@@ -1,3 +1,4 @@
+import { withoutSurfaceMarks } from '@core/cutAnnotations';
 import { remapDynamicVisibilityIndices } from '@core/blockOps';
 import { isDrawingNoteLayer } from '@core/cutLayerNames';
 import type { CadDocument, CadEntity } from '@core/types';
@@ -41,6 +42,7 @@ export function laserFileDocument(doc: CadDocument, keepExtras: boolean): CadDoc
     return entities.filter(e => !excluded(e))
       .map(e => e.type === 'xref' ? { ...e, entities: filter(e.entities) } : e);
   }
+  doc = withoutSurfaceMarks(doc);
   const blocks = { ...doc.blocks };
   for (const [name, block] of Object.entries(blocks)) {
     if (!block.entities.some(e => excluded(e) || e.type === 'xref')) continue;

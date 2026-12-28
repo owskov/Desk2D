@@ -19,6 +19,7 @@
  *    smooth high-speed G02/G03 laser cutting and universal DXF R12/R2000/SVG compatibility.
  * 6. Inside-First Cut Ordering & Manufacturability QA (thin webs, tiny features, physical mm size).
  */
+import { withoutSurfaceMarks } from '@core/cutAnnotations';
 import {
   booleanLoops2D,
   pointInPolygon,
@@ -6188,6 +6189,7 @@ export function prepareAiForLaser(
   lang: import('@core/i18n').AppLanguage = 'en',
   onProgress?: (p: AiLaserProgress) => void,
 ): AiLaserResult {
+  doc = withoutSurfaceMarks(doc);
   const target = options.targetWidthMm;
   const aimed = !!target && target > 0;
   // With a target width up to three passes can run; each gets its own third of the progress bar.

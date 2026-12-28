@@ -45,6 +45,7 @@ import { trFmt } from '@core/i18n';
 import { historyLine } from '@core/historyMessage';
 import { readShowPreviewFeatures } from '@core/appPreferences';
 import { isCommandVisibleInUi } from '@core/featureRegistry';
+import { convertSketchDimsToDimensions, planSketchDimConversion, sketchDimConversionMessage, sketchDimSkipNote } from '../libs/parametric/sketchDimExport';
 
 /** Bundled sample drawings are never the default "other revision" in DWG Compare. */
 export const SAMPLE_DRAWING_NAMES = ['Studio_FloorPlan', 'Mounting_Flange_DN80'];
@@ -945,6 +946,8 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
   // categories above, which the history display translates on its own.
   const shownCats = useMemo(() => new Map(getPreExportCheck(doc, uiLang).map((c) => [c.key, c])), [doc, uiLang]);
   const shown = (c: PreflightCategory) => shownCats.get(c.key) ?? c;
+  // Sketch dimensions the button can show and the ones it cannot (named next to the item, before the click).
+  const sketchPlan = useMemo(() => planSketchDimConversion(doc), [doc]);
   // Opened from the PDF dialog (tab `plot:<item>`): name the item, show it first and offer the way back.
   const fromPlot = initialTab?.startsWith('plot:') ? initialTab.slice(5) : null;
   const plotItem = fromPlot ? cats.find((c) => c.key === fromPlot) : undefined;
@@ -1060,26 +1063,34 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
     const removedBefore = affectedIds.length > 0 ? doc.entities.filter((e) => affectedIds.includes(e.id)) : [];
     let result: ReturnType<typeof applyPreflightFix> | undefined;
     let blockedReason: string | undefined;
+    let sketchLog: string | undefined;
     onCommitDoc((live) => {
       blockedReason = live.activeTraceId ? traceMessage
         : plan && live !== doc ? 'The drawing changed. Review the repair list again before applying it.'
         : undefined;
-      result = blockedReason ? undefined : applyPreflightFix(live, action, plan);
+      if (blockedReason) result = undefined;
+      else if (action === 'showSketchDims') {
+        // Parametric code (core cannot import it): one linked dimension per sketch dimension, one Undo step.
+        const conv = convertSketchDimsToDimensions(live);
+        result = { doc: conv.doc, changed: conv.dimensionIds.length, log: sketchDimConversionMessage(conv) };
+        sketchLog = sketchDimConversionMessage(conv, uiLang);
+      } else result = applyPreflightFix(live, action, plan);
       return result?.changed ? result.doc : live;
     }, true, {
       undoLabel: `Pre-Export: ${category?.title ?? action}`,
       onOutcome: (applied) => {
         if (applied && result) {
-          const summary = !uiLang || uiLang === 'en' ? result.log
-            : `${category ? shown(category).title : tr('Drawing errors')} · ${trFmt('Changes made: {count}.', { count: result.changed }, uiLang)}`;
-          onLog([`PREEXPORTAUDIT: ${summary} Ctrl+Z to undo.`]);
+          const summary = sketchLog ?? (!uiLang || uiLang === 'en' ? result.log
+            : `${category ? shown(category).title : tr('Drawing errors')} · ${trFmt('Changes made: {count}.', { count: result.changed }, uiLang)}`);
+          onLog([sketchLog ? `PREEXPORTAUDIT: ${summary}` : `PREEXPORTAUDIT: ${summary} Ctrl+Z to undo.`]);
           onUxOverlayChange?.(null);
           onPublishOutcome?.({
             cmd: 'PREEXPORT',
             summary,
             tone: 'success',
             removedEntities: action === 'deleteZeroLength' || action === 'deleteStackedCopies' || action === 'audit' ? removedBefore : undefined,
-            changedIds: action === 'flattenZ' ? affectedIds : undefined,
+            changedIds: action === 'flattenZ' ? affectedIds : action === 'showSketchDims' && result.doc !== doc
+              ? result.doc.entities.filter((e) => e.type === 'dimension' && !doc.entities.some((x) => x.id === e.id)).map((e) => e.id) : undefined,
           });
         } else if (blockedReason) {
           onLog([blockedReason === traceMessage ? `PREEXPORTAUDIT: ${traceMessage}` : 'Drawing changed. Check the cleanup preview again.']);
@@ -1198,7 +1209,10 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
                   <span className="preflight-badge">{c.count > 0 ? c.count : '✓'}</span>
                   <strong>{tr(c.title)}</strong>
                 </div>
-                <div className="preflight-text">{shown(c).explanation}</div>
+                <div className="preflight-text">
+                  {shown(c).explanation}
+                  {c.key === 'unexportedSketchDims' && sketchPlan.skipped.length > 0 && ' ' + sketchDimSkipNote(sketchPlan.skipped, uiLang)}
+                </div>
                 {c.count > 0 && (
                   <div className="mini-row" style={{ flexWrap: 'wrap' }}>
                     {c.key !== 'hidden' && (c.entityIds.length > 0 || c.points.length > 0) && (
@@ -1211,7 +1225,7 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
                         <button type="button" className="mini-btn" onClick={() => stepCategory(c, currentPos + 1)} aria-label={tr("Next item")}>›</button>
                       </div>
                     )}
-                    {c.fix && <button type="button" className="mini-btn accent" disabled={traceActive} title={traceActive ? tr('Exit the review trace first') : undefined} onClick={() => fix(c)}>{shown(c).fixLabel}</button>}
+                    {c.fix && !(c.fix === 'showSketchDims' && sketchPlan.convertible === 0) && <button type="button" className="mini-btn accent" data-testid={`preflight-fix-${c.key}`} disabled={traceActive} title={traceActive ? tr('Exit the review trace first') : undefined} onClick={() => fix(c)}>{shown(c).fixLabel}</button>}
                     {c.action === 'laserStudio' && canOpenLaserStudio && (
                       <button type="button" className="mini-btn accent" style={{ whiteSpace: 'nowrap', flex: 'none' }} data-testid={`preflight-action-${c.key}`} onClick={openLaserStudio}>{shown(c).actionLabel}</button>
                     )}

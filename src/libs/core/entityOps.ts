@@ -1,3 +1,4 @@
+import { isSurfaceFinish, roughnessText } from './surfaceFinish';
 import { finishWallSegments, jointOutlines } from './wallJoints';
 import { remapFilletMemoryIds } from './filletMemory';
 import {
@@ -142,6 +143,7 @@ import { getLayer, getLayerExactMap, isEntityLocked, isEntityVisible, layerColor
 import { layoutToleranceCell, parseToleranceCellTokens } from './gdtFrameText';
 import { xrefChildDoc } from './xrefLayers';
 import { blockInsertionScale, setBlockLinetypeScale } from './linetypeScale';
+import { peekCachedStraightDimensionNeighborLayout, resolveStraightDimensionNeighborLayout, type NeighborResolverHelpers } from './dimensionNeighbors';
 import { entityLinetypeName } from './linetypePatterns';
 import { parseRichMText } from './richMtext';
 import { distanceToOutline, outlineGripCorners, visibleUnderlayOutline } from './underlayOutline';
@@ -173,6 +175,7 @@ import {
 import {
   cloneRegionCurves,
   expandOperandEdgeCurves,
+  getCachedPolylineTessellatedCurves,
   getCachedRegionSnapData,
   mirrorRegionCurves,
   reconstructRegionCurves,
@@ -1759,7 +1762,7 @@ export function resolveBlockAttributeTexts(
   insert: InsertEntity,
   blockDef: BlockDefinition,
   parentMatrix?: Matrix2D,
-  options?: { includeExtraAttributes?: boolean },
+  options?: { includeExtraAttributes?: boolean; decimalSeparator?: DimDecimalSeparator },
 ): TextEntity[] {
   const slots = insertAttributeSlots(insert, blockDef).filter(s => s.shown || options?.includeExtraAttributes);
   if (slots.length === 0) return [];
@@ -1776,15 +1779,18 @@ export function resolveBlockAttributeTexts(
   const mConformal = isConformalLinear(m.a, m.b, m.c, m.d);
   const parentConformal = !parentMatrix || isConformalLinear(parentMatrix.a, parentMatrix.b, parentMatrix.c, parentMatrix.d);
 
+  const surface = isSurfaceFinish(blockDef);
   const out: TextEntity[] = [];
   for (const { key, def, value: rawVal, constant } of slots) {
+    // Writers also need empty ATTRIB slots. A blank drawing field has no glyphs or pick box.
+    if (surface && !options?.includeExtraAttributes && !rawVal.trim()) continue;
     const ov =
       !constant && insert.attributeOverrides && Object.prototype.hasOwnProperty.call(insert.attributeOverrides, key)
         ? insert.attributeOverrides[key]
         : undefined;
 
     const isInvisible = ov?.invisible ?? def.invisible ?? false;
-    const worldPos = ov?.position ? (parentMatrix ? matApply(parentMatrix, ov.position) : ov.position) : matApply(m, def.position);
+    let worldPos = ov?.position ? (parentMatrix ? matApply(parentMatrix, ov.position) : ov.position) : matApply(m, def.position);
     const localRot = ov?.rotation ?? def.rotation ?? 0;
     // ATTRIB overrides are already in the containing block's coordinates, unlike ATTDEF.
     const rotationMatrix = ov?.rotation === undefined ? m : parentMatrix;
@@ -1819,6 +1825,17 @@ export function resolveBlockAttributeTexts(
       effObl = textFrame.obliqueDeg;
     }
     const finalHeight = Math.max(1e-4, effHeight);
+    if (surface) {
+      // Read from below or the right. Keep the text on its side of the shelf, including on an underside
+      // or a flipped stamp. File ATTRIB positions are already baselines in the containing frame.
+      if (textRot > Math.PI / 2 + 1e-9 && textRot <= 3 * Math.PI / 2 + 1e-9) {
+        textRot = normalizeAngle(textRot + Math.PI);
+        align = align === 'left' ? 'right' : align === 'right' ? 'left' : 'center';
+      }
+      if (!ov?.position && m.d * Math.cos(textRot) - m.c * Math.sin(textRot) < 0) {
+        worldPos = polarPoint(worldPos, finalHeight, textRot - Math.PI / 2);
+      }
+    }
 
     const lines = def.multiline || rawVal.includes('\n') ? rawVal.split(/\r?\n/) : [rawVal];
     const downAngle = textRot - Math.PI * 0.5;
@@ -1837,7 +1854,8 @@ export function resolveBlockAttributeTexts(
         ltscale: insert.ltscale,
         visible: !isInvisible && (insert.visible ?? true),
         position: linePos,
-        text: lines[li],
+        text: surface && key === 'ROUGHNESS' && !options?.includeExtraAttributes
+          ? roughnessText(lines[li], options?.decimalSeparator) : lines[li],
         height: finalHeight,
         rotation: textRot,
         align,
@@ -2417,7 +2435,7 @@ function resolveInsertLevel(
   }
 
   // 5. Resolved BlockAttributeDef TextEntity objects (composed with parentMatrix when nested!)
-  const attTexts = resolveBlockAttributeTexts(ins, block, parentMatrix);
+  const attTexts = resolveBlockAttributeTexts(ins, block, parentMatrix, { decimalSeparator: doc.dimStyle.decimalSeparator });
   for (const at of attTexts) {
     if (at.layer === '0') {
       at.layer = effParentLayer;
@@ -2491,7 +2509,9 @@ export function resetDimensionTextPosition<T extends CadEntity>(entity: T): T {
   return rest as T;
 }
 
-type StraightLayout = Pick<ComputedDimension, 'textPoint' | 'extraLines' | 'arrowsOutside' | 'dimLineHidden'>;
+type StraightLayout = Pick<ComputedDimension, 'textPoint' | 'extraLines' | 'arrowsOutside' | 'dimLineHidden'> & {
+  textOutside?: boolean;
+};
 
 /**
  * Where the value, the arrows and any further strokes of a linear or aligned dimension go (maal-tekst-udenfor-01),
@@ -2576,6 +2596,7 @@ function straightDimensionLayout(dim: DimensionEntity, ds: DimStyle, sc: number,
     ...(extra.length ? { extraLines: extra } : {}),
     ...(arrowsOut ? { arrowsOutside: true } : {}),
     ...(arrowsOut && ds.lineInside === false ? { dimLineHidden: true } : {}),
+    ...(textOut ? { textOutside: true } : {}),
   };
 }
 
@@ -3198,6 +3219,15 @@ function movedArcDimensionText(dim: DimensionEntity, ds: DimStyle, sc: number, l
   return { textPoint: baseline, extraLines: [[arcMid, start], [start, end]] };
 }
 
+let solvingDimensionNeighbors = false;
+const neighborResolverHelpers: NeighborResolverHelpers = {
+  resolveDimStyle,
+  computeBase: (d, doc) => computeDimensionGeometry(d, doc, false),
+  computeTextPos: (g, textHeight) => computeDimensionTextPos(g as ComputedDimension, textHeight),
+  wrapLabel: wrapDimLabel,
+  labelWidth: dimensionLabelWidth,
+};
+
 export function computeDimensionGeometry(
   dim: DimensionEntity,
   doc: CadDocument,
@@ -3270,7 +3300,22 @@ export function computeDimensionGeometry(
     const ext2End = { x: dEnd.x + dirExt2.x * extExt, y: dEnd.y + dirExt2.y * extExt };
 
     const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, dim, '', isPaper));
-    const layout = straightDimensionLayout(dim, ds, sc, dStart, dEnd, textAngle, label);
+    const cachedLayout = !solvingDimensionNeighbors ? peekCachedStraightDimensionNeighborLayout(dim, doc) : undefined;
+    let layout: Pick<ComputedDimension, 'textPoint' | 'extraLines' | 'arrowsOutside' | 'dimLineHidden'>;
+    if (cachedLayout) {
+      layout = cachedLayout;
+    } else {
+      const { textOutside, ...baseLayout } = straightDimensionLayout(dim, ds, sc, dStart, dEnd, textAngle, label);
+      layout = baseLayout;
+      if (cachedLayout === undefined && !solvingDimensionNeighbors && textOutside && !dim.userTextPos) {
+        solvingDimensionNeighbors = true;
+        try {
+          layout = resolveStraightDimensionNeighborLayout(dim, doc, neighborResolverHelpers) ?? baseLayout;
+        } finally {
+          solvingDimensionNeighbors = false;
+        }
+      }
+    }
 
     return {
       value: val,
@@ -4342,7 +4387,13 @@ function* buildSceneIndex(d: CadDocument, layerVisSig: string): Generator<void, 
               centerCoords.push(pc.arc.center.x, pc.arc.center.y, pc.arc.center.x, pc.arc.center.y);
             }
           }
-        } else if (lf.type === 'region' && lf.curves && lf.curves.length > 0) {
+          const tess = getCachedPolylineTessellatedCurves(lf);
+          for (let ti = 0; ti < tess.length; ti++) {
+            const c = tess[ti].center;
+            centerOwnerIds.push(i);
+            centerCoords.push(c.x, c.y, c.x, c.y);
+          }
+        } else if (lf.type === 'region') {
           const rCurves = getCachedRegionSnapData(lf).curves;
           for (let ri = 0; ri < rCurves.length; ri++) {
             const c = rCurves[ri].center;
@@ -4370,7 +4421,13 @@ function* buildSceneIndex(d: CadDocument, layerVisSig: string): Generator<void, 
             centerCoords.push(pc.arc.center.x, pc.arc.center.y, pc.arc.center.x, pc.arc.center.y);
           }
         }
-      } else if (e.type === 'region' && e.curves && e.curves.length > 0) {
+        const tess = getCachedPolylineTessellatedCurves(e);
+        for (let ti = 0; ti < tess.length; ti++) {
+          const c = tess[ti].center;
+          centerOwnerIds.push(i);
+          centerCoords.push(c.x, c.y, c.x, c.y);
+        }
+      } else if (e.type === 'region') {
         const rCurves = getCachedRegionSnapData(e).curves;
         for (let ri = 0; ri < rCurves.length; ri++) {
           const c = rCurves[ri].center;
@@ -4402,7 +4459,13 @@ function* buildSceneIndex(d: CadDocument, layerVisSig: string): Generator<void, 
                     centerCoords.push(c.x, c.y, c.x, c.y);
                   }
                 }
-              } else if (ch.type === 'region' && ch.curves && ch.curves.length > 0) {
+                const tess = getCachedPolylineTessellatedCurves(ch);
+                for (let ti = 0; ti < tess.length; ti++) {
+                  const c = matApply(xm, tess[ti].center);
+                  centerOwnerIds.push(i);
+                  centerCoords.push(c.x, c.y, c.x, c.y);
+                }
+              } else if (ch.type === 'region') {
                 const rCurves = getCachedRegionSnapData(ch).curves;
                 for (let ri = 0; ri < rCurves.length; ri++) {
                   const c = matApply(xm, rCurves[ri].center);
@@ -5128,13 +5191,30 @@ export function entityDistanceToPoint(entity: CadEntity, p: Point2D, doc: CadDoc
       return dist(p, entity.position);
     }
     case 'arctext': {
-      return closestPointOnArc(p, {
+      const onArc = closestPointOnArc(p, {
         center: entity.center,
         radius: entity.radius,
         startAngle: entity.startAngle,
         endAngle: entity.endAngle,
         clockwise: false,
       }).dist;
+      // The letters themselves pick the arc text too (svg-folie-uden-ark-01), in the boxes its extents use.
+      let best = onArc;
+      const hw = Math.max(entity.height * TEXT_CHAR_WIDTH * 0.5, 1e-4);
+      const down = -entity.height * TEXT_DESCENT;
+      const up = entity.height * TEXT_ASCENT;
+      for (const g of arctextGlyphs(entity)) {
+        const ux = Math.cos(g.rotation);
+        const uy = Math.sin(g.rotation);
+        const dx = p.x - g.pos.x;
+        const dy = p.y - g.pos.y;
+        const along = dx * ux + dy * uy;
+        const across = -dx * uy + dy * ux;
+        const ox = Math.max(0, Math.abs(along) - hw);
+        const oy = Math.max(0, down - across, across - up);
+        best = Math.min(best, Math.hypot(ox, oy));
+      }
+      return best;
     }
     case 'xref': {
       if (entity.loaded && entity.entities.length > 0) {
