@@ -214,12 +214,30 @@ function parseAttrs(tagContent: string): Record<string, string> {
 function parseInlineStyle(styleStr: string | undefined): Record<string, string> {
   const out: Record<string, string> = Object.create(null) as Record<string, string>;
   if (!styleStr) return out;
-  for (const decl of styleStr.split(';')) {
+  let fontImportant = false;
+  for (const decl of inlineDeclarations(styleStr)) {
     const colon = decl.indexOf(':');
     if (colon <= 0) continue;
     const k = decl.slice(0, colon).trim().toLowerCase();
     const v = decl.slice(colon + 1).trim();
-    if (k && v && k !== '__proto__' && k !== 'constructor' && k !== 'prototype') out[k] = v;
+    if (k === 'font-size') {
+      // Relative translations use the winning size on this element or its
+      // ancestors. Ignore invalid overrides before applying CSS priority.
+      const plain = v.replace(/!\s*important$/i, '').trimEnd();
+      const important = plain !== v;
+      if (fontImportant && !important) continue;
+      const size = plain.toLowerCase();
+      if (size === 'inherit' || size === 'unset') out[k] = 'inherit';
+      else if (size === 'initial') out[k] = INITIAL_EM + 'px';
+      else {
+        const length = /^([+-]?(?:\d+|\d*\.\d+)(?:e[+-]?\d+)?)(%|mm|cm|in|pt|pc|px|em|ex)?$/.exec(size);
+        if (!length) continue;
+        const n = Number(length[1]);
+        if (!Number.isFinite(n) || n < 0 || (n !== 0 && !length[2])) continue;
+        out[k] = size;
+      }
+      fontImportant = important;
+    } else if (k && v && k !== '__proto__' && k !== 'constructor' && k !== 'prototype') out[k] = v;
   }
   return out;
 }
@@ -704,6 +722,46 @@ interface Viewport {
   physical: boolean;
 }
 
+/** Only the outer page participates in this cascade. Keep the last valid declaration
+ * at the highest priority per axis, falling back to the presentation attribute. */
+function inlinePageSize(style: string) {
+  const size: { width?: string; height?: string } = {};
+  const important = new Set<string>();
+  const dimension = /^(width|height)\s*:\s*(auto|[+]?(?:\d*\.\d+|\d+)(?:e[+-]?\d+)?(?:mm|cm|in|pt|pc|q|px|em|ex|%)?)\s*(!\s*important)?$/;
+  // Semicolons in strings, comments and functions do not start new declarations.
+  let start = 0, depth = 0, quote = '', prefix = '';
+  for (let i = 0; i <= style.length; i++) {
+    const c = style[i];
+    if (c === '\\') { i++; continue; }
+    if (quote) { if (c === quote) quote = ''; continue; }
+    if (c === '"' || c === "'") { quote = c; continue; }
+    if (c === '/' && style[i + 1] === '*') {
+      const end = style.indexOf('*/', i + 2);
+      prefix += style.slice(start, i) + ' ';
+      i = end < 0 ? style.length - 1 : end + 1;
+      start = i + 1;
+      continue;
+    }
+    if (c === '(' || c === '[' || c === '{') depth++;
+    if (depth && (c === ')' || c === ']' || c === '}')) depth--;
+    if (depth || (c !== ';' && i !== style.length)) continue;
+    const decl = (prefix + style.slice(start, i)).trim().toLowerCase();
+    prefix = '';
+    start = i + 1;
+    const match = dimension.exec(decl);
+    if (!match) continue;
+    const [, axis, value, priority] = match;
+    if (important.has(axis) && !priority) continue;
+    const number = parseFloat(value);
+    // On the SVG root, unitless width and height follow the same pixel scale
+    // as presentation attributes. pageLength already applies the chosen dpi.
+    if (value !== 'auto' && !Number.isFinite(number)) continue;
+    if (priority) important.add(axis);
+    size[axis as 'width' | 'height'] = value.endsWith('q') ? String(number / 4) + 'mm' : value;
+  }
+  return size;
+}
+
 /** SVG 2 viewport transform: physical width/height, viewBox and preserveAspectRatio (default xMidYMid meet) → mm. */
 function svgViewport(svgAttrs: Record<string, string> | null, dpi: number, explicitScale = false): Viewport {
   const v: Viewport = {
@@ -719,13 +777,15 @@ function svgViewport(svgAttrs: Record<string, string> | null, dpi: number, expli
   const pageDpiCoupled = !explicitScale;
   const style = parseInlineStyle(svgAttrs.style);
   const rawFontSize = style['font-size'] ?? svgAttrs['font-size'];
+  const vb = viewBox(svgAttrs);
+  const page = svgAttrs.style ? inlinePageSize(svgAttrs.style) : undefined;
   let physW, physH;
   try {
     const pageFs = computedFontSize(rawFontSize, undefined, !pageDpiCoupled, pageDpiCoupled, dpi);
     const em = pageFs.value ?? INITIAL_EM;
     const emPhysical = pageFs.value !== undefined ? pageFs.physical : !pageDpiCoupled;
-    physW = pageLength(svgAttrs.width, dpi, em, emPhysical, pageDpiCoupled);
-    physH = pageLength(svgAttrs.height, dpi, em, emPhysical, pageDpiCoupled);
+    physW = pageLength(page?.width ?? svgAttrs.width, dpi, em, emPhysical, pageDpiCoupled);
+    physH = pageLength(page?.height ?? svgAttrs.height, dpi, em, emPhysical, pageDpiCoupled);
   } catch (error) {
     if (error !== INVALID_LENGTH) throw error;
     v.invalid = true;
@@ -737,7 +797,6 @@ function svgViewport(svgAttrs: Record<string, string> | null, dpi: number, expli
   const parRaw = (svgAttrs.preserveAspectRatio ?? 'xMidYMid meet').trim().split(/\s+/);
   const parAlign = parRaw[0] || 'xMidYMid';
   const parMeetSlice = parRaw[1] || 'meet';
-  const vb = viewBox(svgAttrs);
   if (vb) {
     [v.vbMinX, v.vbMinY, v.vbW, v.vbH] = vb;
     v.dpiCoupled = !explicitScale && !v.physical;
@@ -1125,6 +1184,112 @@ function diagonal(ctx: WalkCtx): number {
   return Math.hypot(ctx.width, ctx.height) / Math.SQRT2;
 }
 
+// Unlike SVG presentation attributes, CSS uses typed arguments. Reject the
+// entire declaration on a bad function instead of applying a partial matrix.
+function cssGroupMatrix(value: string, ctx: WalkCtx, dpi: number): Matrix2D | undefined {
+  if (/^(none|initial|unset)$/i.test(value)) return matIdentity();
+  const fn = /\s*([a-z]+)\(([^()]{1,200})\)/iy;
+  const number = /^[+-]?(?:\d+|\d*\.\d+)(?:e[+-]?\d+)?$/i;
+  const factor = (s: string) => s.endsWith('%') ? Number(s.slice(0, -1)) / 100 : Number(s);
+  const length = (s: string, x: boolean) => {
+    if (number.test(s)) return Number(s) === 0 ? 0 : NaN;
+    if (!/(?:%|px|mm|cm|in|pt|pc|em|ex)$/i.test(s) || /\s/.test(s)) return NaN;
+    return resolveLength(s, x ? ctx.width : ctx.height, x ? ctx.widthPhysical : ctx.heightPhysical,
+      ctx.fontSize ?? INITIAL_EM, ctx.fontSizePhysical, ctx.dpiCoupled, dpi).value;
+  };
+  let matrix = matIdentity();
+  for (let count = 0; fn.lastIndex < value.length; count++) {
+    const match = fn.exec(value);
+    if (!match || count >= 64) return;
+    const name = match[1].toLowerCase();
+    const args = match[2].split(',').map(s => s.trim());
+    const [x, y] = args;
+    let m: Matrix2D;
+    if (name === 'matrix' && args.length === 6 && args.every(s => number.test(s))) {
+      const [a, b, c, d, e, f] = args.map(Number);
+      m = { a, b, c, d, e, f };
+    } else if (/^scale[xy]?$/.test(name) && args.length <= (name === 'scale' ? 2 : 1)) {
+      if (!args.every(s => number.test(s.replace(/%$/, '')))) return;
+      m = matScale(name === 'scaley' ? 1 : factor(x), name === 'scalex' ? 1 : factor(y ?? x));
+    } else if (/^translate[xy]?$/.test(name) && args.length <= (name === 'translate' ? 2 : 1)) {
+      try {
+        m = name === 'translatey' ? matTranslate(0, length(x, false)) : matTranslate(length(x, true), length(y ?? '0', false));
+      } catch (error) {
+        if (error === INVALID_LENGTH) return;
+        throw error;
+      }
+    } else if (/^(rotate|skewx|skewy)$/.test(name) && args.length === 1) {
+      const unit = /(deg|grad|rad|turn)$/i.exec(x)?.[1].toLowerCase();
+      const raw = unit ? x.slice(0, -unit.length) : x;
+      if (!number.test(raw) || (!unit && Number(raw) !== 0)) return;
+      const degrees = Number(raw) * (unit === 'turn' ? 360 : unit === 'rad' ? 180 / Math.PI : unit === 'grad' ? 0.9 : 1);
+      if (name === 'rotate') m = matRotate(degrees);
+      else {
+        const slope = Math.tan(degrees * Math.PI / 180);
+        m = { a: 1, b: name === 'skewy' ? slope : 0, c: name === 'skewx' ? slope : 0, d: 1, e: 0, f: 0 };
+      }
+    } else return;
+    matrix = matMultiply(matrix, m);
+    if (!Object.values(matrix).every(Number.isFinite)) return;
+  }
+  return matrix;
+}
+
+// A semicolon ends a declaration only at the top level. Keep strings intact
+// and separate tokens across comments so "trans/**/form" cannot become a key.
+function* inlineDeclarations(style: string): Generator<string> {
+  const closers: string[] = [];
+  let quote = '', prefix = '', start = 0;
+  for (let i = 0; i < style.length; i++) {
+    const c = style[i];
+    if (c === '\\') { i++; continue; }
+    if (quote) {
+      if (c === quote || c === '\n' || c === '\r' || c === '\f') quote = '';
+      continue;
+    }
+    if (c === '"' || c === "'") { quote = c; continue; }
+    if (c === '/' && style[i + 1] === '*') {
+      prefix += style.slice(start, i) + ' ';
+      const end = style.indexOf('*/', i + 2);
+      start = end < 0 ? style.length : end + 2;
+      i = start - 1;
+      continue;
+    }
+    if (c === '(' || c === '[' || c === '{') {
+      closers.push(c === '(' ? ')' : c === '[' ? ']' : '}');
+    } else if (c === closers[closers.length - 1]) {
+      closers.pop();
+    } else if (c === ';' && !closers.length) {
+      yield prefix + style.slice(start, i);
+      prefix = '';
+      start = i + 1;
+    }
+  }
+  yield prefix + style.slice(start);
+}
+
+function inlineGroupTransform(style: string, ctx: WalkCtx, dpi: number, fontSize?: string): Matrix2D | undefined {
+  let selected: Matrix2D | undefined;
+  let important = false;
+  if (fontSize && /(?:em|ex)\b/i.test(style)) {
+    const font = computedFontSize(fontSize, ctx.fontSize, ctx.fontSizePhysical, ctx.dpiCoupled, dpi);
+    ctx = { ...ctx, fontSize: font.value, fontSizePhysical: font.physical };
+  }
+  for (const decl of inlineDeclarations(style)) {
+    const colon = decl.indexOf(':');
+    if (colon < 0 || decl.slice(0, colon).trim().toLowerCase() !== 'transform') continue;
+    const value = decl.slice(colon + 1).trim();
+    const plain = value.replace(/!\s*important$/i, '').trimEnd();
+    if (!plain || (important && plain === value)) continue;
+    const matrix = cssGroupMatrix(plain, ctx, dpi);
+    if (matrix) {
+      selected = matrix;
+      important = plain !== value;
+    }
+  }
+  return selected;
+}
+
 function resolveStrokeWidth(raw: string | undefined, ctx: WalkCtx, dpi: number): { value: number | undefined; physical: boolean } {
   if (raw === undefined || raw === 'inherit') return { value: ctx.strokeWidth, physical: ctx.strokeWidthPhysical };
   // Preserve the existing by-layer lineweight for plain unitless drawings.
@@ -1500,7 +1665,9 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
       return;
     }
     const style = attrs.style ? parseInlineStyle(attrs.style) : emptyStyle;
-    const localMat = attrs.transform ? parseSvgTransform(attrs.transform) : undefined;
+    const groupMat = tag === 'g' && attrs.style && /transform/i.test(attrs.style)
+      ? inlineGroupTransform(attrs.style, parent, dpi, style['font-size'] ?? attrs['font-size']) : undefined;
+    const localMat = groupMat ?? (attrs.transform ? parseSvgTransform(attrs.transform) : undefined);
     let mat = localMat ? matMultiply(parent.matrix, localMat) : parent.matrix;
     const display = (style.display ?? attrs.display)?.trim().toLowerCase();
     if (display === 'none') return;

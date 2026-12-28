@@ -13190,10 +13190,10 @@ div.ribbon-smart-wide {
   display: flex;
   gap: 2px;
 }
-/* Four text tools need two short columns above the Annotate caption. */
+/* Keep the five text and markup tools in two columns above the Annotate caption. */
 .ribbon-col:has(> [data-ribbon-cmd="ARCTEXT"]) {
   display: grid;
-  grid-template-rows: repeat(2, auto);
+  grid-template-rows: repeat(3, auto);
   grid-auto-flow: column;
 }
 .cad-header:has([data-ribbon-tab="annotate"].active) .cad-tool-btn.large {
@@ -13354,7 +13354,7 @@ div.ribbon-smart-wide {
     & .ribbon-col:has(> [data-ribbon-cmd="DIMBREAK"]) { --annotate-column: var(--annotate-break); }
     & .ribbon-col:has(> [data-ribbon-cmd="MLEADERALIGN"]) { --annotate-column: var(--annotate-align); }
     & .ribbon-col:has(> [data-ribbon-cmd="WIRECONNECT"]) { --annotate-column: var(--annotate-wire); }
-    & .ribbon-col:has(> [data-ribbon-cmd="ARCTEXT"], > [data-ribbon-cmd="ROOMTAG"]) {
+    & .ribbon-col:has(> [data-ribbon-cmd="ROOMTAG"]) {
       --annotate-column: var(--annotate-pair);
       & .cad-tool-btn.compact { min-height: 35px; }
     }
@@ -14782,6 +14782,24 @@ div.ribbon-smart-wide {
 /* Fit Home (before adding scroll buttons), Output and Insert. Ribbon.tsx sets data-home-fit and --home-width
    (measured, with a lower limit per tab) when the groups are slightly wider than the strip. */
 @supports (width: calc-size(max-content, size * .88)) {
+  /* Pair the tall Home tools in column order. The three-button columns and
+     their keyboard order stay intact, as does the height above the canvas. */
+  .ribbon-row[data-home-pairs] .ribbon-group-body:has(> [data-ribbon-cmd="LINE"], > [data-ribbon-cmd="DIMLINEAR"]) {
+    display: grid;
+    grid-auto-flow: column;
+    grid-template-rows: repeat(2, 33px);
+    gap: 0;
+    & > .ribbon-col { grid-row: span 2; }
+    & > .cad-tool-btn.large {
+      min-height: 0;
+      height: 33px;
+      padding: 0 1px;
+      gap: 0;
+      max-width: none;
+      white-space: nowrap;
+    }
+    & > .cad-tool-btn.large svg { height: 18px; }
+  }
   .ribbon-row[data-home-fit] {
     & .ribbon-group {
       min-width: 0;
@@ -15056,8 +15074,10 @@ div.ribbon-smart-wide {
     clip-path: inset(50%);
     white-space: nowrap;
   }
+  /* Leave room for a long focused or active layout between Model and Add sheet. */
   .cad-statusbar .status-toggles { gap: 1px; }
-  .cad-statusbar .st-btn, .cad-statusbar .space-tab { padding-inline: 4px; }
+  .cad-statusbar .status-toggles .st-btn,
+  .cad-statusbar .space-tab { padding-inline: 2px; }
   .cad-statusbar .status-coords { min-width: 0; }
 }
 /* Keep focus inside the bar, including the bottom edge of the active tab. */

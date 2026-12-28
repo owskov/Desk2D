@@ -786,6 +786,7 @@ import {
 import { dxfTooLargeText, errorReportOfferText } from '@core/openErrorText';
 import { trBi } from '@core/i18n';
 import { isLaserPreparedDoc, LASER_STUDIO_LABEL } from './libs/laser/laserPrepared';
+import { groupInfoOf, pastedGroupInfo, tidyGroups } from '@core/drawingGroups';
 
 /** The download check banner (F4), from the app.history catalog keys. */
 const downloadText = (english: string, name: string, lang: AppLanguage) =>
@@ -1125,6 +1126,8 @@ interface ClipboardPayload {
   constraints?: ClipboardLinks['constraints'];
   wireNets?: ClipboardLinks['wireNets'];
   parameters?: ClipboardLinks['parameters'];
+  /** Names and details of the copied objects' groups, so a paste keeps them (gruppe-navn-01). */
+  groups?: CadDocument['groups'];
 }
 
 /** Name for a new blank tab in the user's language (Drawing1, Tegning1 …), skipping names already open. */
@@ -4175,6 +4178,14 @@ export const App: React.FC = () => {
         if (nextDoc === tab.doc) {
           recordOutcome(false, []);
           return prev;
+        }
+        // gruppe-navn-01: a group left with one object or none is removed, and a new or copied group gets a free name.
+        if (nextDoc.entities !== tab.doc.entities || nextDoc.layouts !== tab.doc.layouts || nextDoc.groups !== tab.doc.groups) {
+          const tidy = tidyGroups(tab.doc, nextDoc, trUi('Group', editLangRef.current, 'groupname'));
+          nextDoc = tidy.doc;
+          if (tidy.dissolved.length) {
+            warningSet.add(formatUi(tUi(tidy.dissolved.length === 1 ? 'group.dissolved.one' : 'group.dissolved.many', editLangRef.current), { names: tidy.dissolved.map((n) => `"${n}"`).join(', ') }));
+          }
         }
         if (pushUndo) {
           // 1. Active Trace non-destructive routing & base-drawing protection (no-op undo prevented on block!)
@@ -8837,6 +8848,7 @@ export const App: React.FC = () => {
       ...collectCopyTables(doc, ents),
       ...(!currentTab.beditSession ? collectClipboardLinks(doc, ents) : {}),
       cutFromBedit: includesField ? fields : undefined,
+      groups: groupInfoOf(doc, ents),
       units: clipboardUnitsOf(doc.settings, currentTab.tabId),
       linetypes: clipboardLinetypesOf(doc.settings),
     });
@@ -8851,7 +8863,7 @@ export const App: React.FC = () => {
         () => { /* no clipboard access: keep the in-app behaviour */ },
       );
     } catch { /* no clipboard API */ }
-  }, [doc.entities, doc.blocks, doc.layers, doc.textStyles, doc.dimStyles, doc.settings, doc.constraints, doc.wireNets, doc.parameters, currentTab.tabId, currentTab.beditSession, selectedIds, appendLogs, uiLang]);
+  }, [doc.entities, doc.blocks, doc.layers, doc.textStyles, doc.dimStyles, doc.settings, doc.constraints, doc.wireNets, doc.parameters, doc.groups, currentTab.tabId, currentTab.beditSession, selectedIds, appendLogs, uiLang]);
 
   const handleCutClip = useCallback(() => {
     if (activeCommand || doc.activeSpace !== 'model') return;
@@ -8983,6 +8995,7 @@ export const App: React.FC = () => {
       pastedIdMap,
     );
 
+    const pastedGroups = pastedGroupInfo(clipboard.entities, pasted, pastedIdMap, copied.groups);
     commitDocChange((d) => {
       if (d.activeTraceId) return { ...d, entities: [...d.entities, ...pasted] };
       // A name the drawing has, in any letter case, is the drawing's (lag-navne-store-smaa-02); new blocks get the
@@ -9004,6 +9017,7 @@ export const App: React.FC = () => {
         blocks,
         ...(ltPlan.patterns || ltPlan.definitions ? { settings: withPastedLinetypes(d.settings, ltPlan) } : {}),
         entities: [...d.entities, ...pasted],
+        ...(Object.keys(pastedGroups).length ? { groups: { ...(d.groups ?? {}), ...pastedGroups } } : {}),
         ...(links?.constraints.length ? { constraints: [...(d.constraints ?? []), ...links.constraints] } : {}),
         ...(links?.wireNets.length ? { wireNets: [...(d.wireNets ?? []), ...links.wireNets] } : {}),
         ...(links?.addedParameters.length ? { parameters: [...(d.parameters ?? []), ...links.addedParameters] } : {}),
@@ -11596,7 +11610,9 @@ export const App: React.FC = () => {
         }
       }
 
-      appendLogs([`> ${isTransparent ? "'" : ''}${resolved}`]);
+      // `GROUP Sofa`: the rest of the line is the group's name, as typed (gruppe-navn-01).
+      const typedGroupName = resolved === 'GROUP' ? rawCmd.trim().replace(/^\S+\s*/, '') : '';
+      appendLogs([`> ${isTransparent ? "'" : ''}${resolved}${typedGroupName ? ` ${typedGroupName}` : ''}`]);
       // A command started while stamping symbols must never act on the last stamp as a noun-first selection
       const replacesPlacement = !isTransparent && activeCommand?.name === 'PLACEBLOCK';
       if (replacesPlacement && selectedIds.size > 0) setSelectedIds(new Set());
@@ -11604,6 +11620,7 @@ export const App: React.FC = () => {
         closeToolPanel();
       }
       let res = startCommandInSpace(resolved, doc, replacesPlacement ? new Set<string>() : (selectionOverride ?? selectedIds), {
+        groupName: typedGroupName || undefined,
         keepIsometric: activeCommand?.name === 'ELLIPSE' && activeCommand.mode?.startsWith('ISO'),
       });
       if (resolved === 'SCALEBAR' || resolved === 'NORTHARROW') {
