@@ -12378,6 +12378,7 @@
   "angle of one object to the X axis": "kąt jednego obiektu względem osi X",
   "its object is missing": "brak jego obiektu",
   "no single dimension can show it": "żaden pojedynczy wymiar tego nie pokaże",
+  "Print sheet border": "Drukuj ramkę arkusza",
   "Print border": "Drukuj ramkę",
   "Viewport {v0}: print border": "Rzutnia {v0}: drukuj ramkę",
   "Show the frame around this view in PDF and print. Turn it off for a clean sheet without a box around the drawing.": "Pokazuje ramkę wokół tego widoku w PDF i na wydruku. Wyłącz ją, aby arkusz był czysty, bez ramki wokół rysunku.",

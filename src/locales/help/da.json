@@ -855,7 +855,8 @@
       "tips": [
         "Enhver eksport viser, hvad den skrev (filer, størrelser, DWG-version) — intet downloades i stilhed.",
         "Åbn en .dwt eller .f2dt med Åbn for at starte en ny tegning fra skabelonen.",
-        "Udskriv ramme ved hvert visningsvindue i Ark bestemmer, om rammen om visningen kommer med i PDF'en og udskriften. Nye visningsvinduer starter med den slået fra. Ark gemt tidligere og modtagne DXF- eller DWG-filer beholder rammen, medmindre den ligger på et lag, der ikke udskrives, fx DEFPOINTS. Det, visningsvinduet viser, udskrives altid, og på skærmen kan rammen stadig ses og vælges."
+        "Udskriv ramme ved hvert visningsvindue i Ark bestemmer, om rammen om visningen kommer med i PDF'en og udskriften. Nye visningsvinduer starter med den slået fra. Ark gemt tidligere og modtagne DXF- eller DWG-filer beholder rammen, medmindre den ligger på et lag, der ikke udskrives, fx DEFPOINTS. Det, visningsvinduet viser, udskrives altid, og på skærmen kan rammen stadig ses og vælges.",
+        "Fjern fluebenet ved Udskriv arkets kant i Arkopsætning eller Plot. Så forsvinder den yderste ramme, mens tegningshoved, margener og målestok bevares."
       ]
     },
     "scripting-automation": {

@@ -824,7 +824,8 @@
       "tips": [
         "Hver eksport viser nøyaktig hva som ble skrevet (filer, størrelser, DWG-versjon) – ingenting lastes ned i det skjulte.",
         "Åpne en .dwt- eller .f2dt-fil med Åpne for å starte en ny tegning fra malen.",
-        "Skriv ut ramme ved hvert visningsvindu i Ark bestemmer om rammen rundt visningen kommer med i PDF-en og utskriften. Nye visningsvinduer starter med den slått av. Ark lagret tidligere og mottatte DXF- eller DWG-filer beholder rammen, med mindre den ligger på et lag som ikke skrives ut, for eksempel DEFPOINTS. Det visningsvinduet viser, skrives alltid ut, og på skjermen er rammen fortsatt synlig, så du kan velge den."
+        "Skriv ut ramme ved hvert visningsvindu i Ark bestemmer om rammen rundt visningen kommer med i PDF-en og utskriften. Nye visningsvinduer starter med den slått av. Ark lagret tidligere og mottatte DXF- eller DWG-filer beholder rammen, med mindre den ligger på et lag som ikke skrives ut, for eksempel DEFPOINTS. Det visningsvinduet viser, skrives alltid ut, og på skjermen er rammen fortsatt synlig, så du kan velge den.",
+        "Fjern avmerkingen for Skriv ut arkkant i sideoppsettet eller ved plotting. Den ytre rammen forsvinner uten at tittelfeltet, margene eller målestokken endres."
       ]
     },
     "scripting-automation": {

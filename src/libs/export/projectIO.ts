@@ -1094,6 +1094,7 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
           (lay.scale !== undefined && (!isFiniteNum(lay.scale) || lay.scale < 0)) ||
           (lay.templateScale !== undefined && (!isFiniteNum(lay.templateScale) || lay.templateScale <= 0)) ||
           (lay.monochrome !== undefined && typeof lay.monochrome !== 'boolean') ||
+          (lay.showSheetBorder !== undefined && typeof lay.showSheetBorder !== 'boolean') ||
           (lay.sheetFraction !== undefined && typeof lay.sheetFraction !== 'boolean') ||
           (lay.showTitleBlock !== undefined && typeof lay.showTitleBlock !== 'boolean') ||
           (lay.title !== undefined && typeof lay.title !== 'string') ||

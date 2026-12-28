@@ -1556,6 +1556,8 @@ export interface LayoutConfig {
   templateScale?: number;
   monochrome: boolean;
   showTitleBlock: boolean;
+  /** Outer sheet frame only. Omitted on older sheets, which follow the automatic title-area rule. */
+  showSheetBorder?: boolean;
   /** Show the sheet position as n/N in the title block label, above the paper format. */
   sheetFraction?: boolean;
   /**

@@ -12378,6 +12378,7 @@
   "angle of one object to the X axis": "angle of one object to the X axis",
   "its object is missing": "its object is missing",
   "no single dimension can show it": "no single dimension can show it",
+  "Print sheet border": "Print sheet border",
   "Print border": "Print border",
   "Viewport {v0}: print border": "Viewport {v0}: print border",
   "Show the frame around this view in PDF and print. Turn it off for a clean sheet without a box around the drawing.": "Show the frame around this view in PDF and print. Turn it off for a clean sheet without a box around the drawing.",

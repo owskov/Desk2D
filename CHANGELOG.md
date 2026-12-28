@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Optional sheet border.** Turn off Print sheet border beside the title block in Page Setup, Plot or Publish PDF, or omit borders in a batch PDF. The drawing, scale, margins and viewport frames stay the same. Existing sheets keep their previous appearance.
 - Open the sheet index from Sheets, place a copy directly on a chosen sheet or in Model Space, and optionally show the sheet number as 1/5 above the paper format in the title block.
 
 - **SVG for a cutter or plotter.** Export SVG (Ribbon, File menu, SVGOUT) and Save As › SVG ask what the file is for. For viewing is as before. For a cutter or plotter writes no white page rectangle and no margin, gives width, height and viewBox the drawing's true size (1:1 in mm or inches), and draws every line solid. When the drawing has text, the dialog says so before the export, because a cutter does not cut text as letters; one tick turns the text into single lines in the file, like Text to Lines, and the drawing keeps its text. Text that stays text (dimensions, blocks, characters without a single-line letter) is counted in the dialog and after the export. The choice is remembered. Desk2D reads the file back at the same size.

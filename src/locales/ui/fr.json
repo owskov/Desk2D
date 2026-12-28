@@ -12378,6 +12378,7 @@
   "angle of one object to the X axis": "angle d'un objet par rapport à l'axe X",
   "its object is missing": "son objet manque",
   "no single dimension can show it": "aucune cote seule ne peut l'afficher",
+  "Print sheet border": "Imprimer le cadre de la feuille",
   "Print border": "Imprimer le cadre",
   "Viewport {v0}: print border": "Fenêtre de présentation {v0} : imprimer le cadre",
   "Show the frame around this view in PDF and print. Turn it off for a clean sheet without a box around the drawing.": "Affiche le cadre de cette vue dans le PDF et à l'impression. Désactivez-le pour une feuille nette sans cadre autour du dessin.",

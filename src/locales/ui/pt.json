@@ -12378,6 +12378,7 @@
   "angle of one object to the X axis": "ângulo de um objeto em relação ao eixo X",
   "its object is missing": "falta o seu objeto",
   "no single dimension can show it": "nenhuma cota sozinha o pode mostrar",
+  "Print sheet border": "Imprimir borda da folha",
   "Print border": "Imprimir moldura",
   "Viewport {v0}: print border": "Viewport {v0}: imprimir moldura",
   "Show the frame around this view in PDF and print. Turn it off for a clean sheet without a box around the drawing.": "Mostra a moldura desta vista no PDF e na impressão. Desligue-a para ter uma folha limpa, sem caixa ao redor do desenho.",
