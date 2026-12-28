@@ -11,7 +11,7 @@ import type {
   InsertEntity,
   TextStyle,
 } from './types';
-import { scaleEntity } from './entityOps';
+import { attributeDefKeys, scaleEntity } from './entityOps';
 import { convertDimStyleUnits, preserveAngle, scaleDimLengths } from './dimensionUnits';
 import { tableNameKey } from './tableNames';
 
@@ -21,7 +21,8 @@ export { convertDimStyleUnits, scaleDimLengths } from './dimensionUnits';
 // with other units. A drawing whose units were not declared (or not representable) is never converted.
 
 const UNIT_TO_MM: Record<CadUnit, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
-const UNIT_NAMES: Record<CadUnit, string> = { mm: 'millimeters', cm: 'centimeters', m: 'meters', in: 'inches', ft: 'feet' };
+/** The English word for each unit (translated in the UI under `app.history` and in the history under `cmd.history`). */
+export const UNIT_NAMES: Record<CadUnit, string> = { mm: 'millimeters', cm: 'centimeters', m: 'meters', in: 'inches', ft: 'feet' };
 
 /** The units a copy remembers about the drawing it came from. */
 export interface ClipboardUnits {
@@ -198,7 +199,7 @@ function dimForUnits(dim: DimensionEntity, ctx: DimUnitContext): void {
  * definitions they use are converted too (new ones) or already belong to the target drawing (existing names).
  * Entity ltscale is dimensionless. Paper dashes need no conversion, and planPasteLinetypes converts file patterns.
  */
-export function scaleEntityForUnits(e: CadEntity, f: number, dims?: DimUnitContext): CadEntity {
+export function scaleEntityForUnits(e: CadEntity, f: number, dims?: DimUnitContext, blocks?: UnitScalablePayload['blocks']): CadEntity {
   if (e.type === 'insert') {
     const ins: InsertEntity = { ...e, position: scaleP(e.position, f) };
     // A definition with its own unit is kept, or the drawing has its own of that name: the copy's scale makes up the
@@ -208,6 +209,16 @@ export function scaleEntityForUnits(e: CadEntity, f: number, dims?: DimUnitConte
     if (bf && bf.scale !== 1) {
       ins.scaleX = tidyScale(e.scaleX * bf.scale);
       ins.scaleY = tidyScale(e.scaleY * bf.scale);
+    }
+    const links = blocks?.[e.blockName]?.attrParamLinks;
+    if (defs !== 1 && links && e.attributes) {
+      for (const { tag, prop } of links) {
+        if ((prop !== 'stretchX' && prop !== 'stretchY') || !Object.hasOwn(e.attributes, tag)) continue;
+        const scaled = scaleLengthValue(e.attributes[tag], defs);
+        if (scaled === e.attributes[tag]) continue;
+        if (ins.attributes === e.attributes) ins.attributes = { ...e.attributes };
+        ins.attributes![tag] = scaled;
+      }
     }
     if (e.dynamicValues) {
       ins.dynamicValues = {
@@ -244,17 +255,25 @@ export function scaleEntityForUnits(e: CadEntity, f: number, dims?: DimUnitConte
   return scaleBaseUnitMeta(out, f);
 }
 
+// Match the numeric interpretation of syncBlockAttrParamLinks. Leave blanks and literal text alone.
+function scaleLengthValue(value: string, f: number): string {
+  const scaled = Number(value) * f;
+  return value.trim() && Number.isFinite(scaled) ? String(Number(scaled.toPrecision(15))) : value;
+}
+
 /** Scale a block definition's geometry, base point, attribute definitions, pins and dynamic parameters. */
-export function scaleBlockForUnits(blk: BlockDefinition, f: number, dims?: DimUnitContext): BlockDefinition {
+export function scaleBlockForUnits(blk: BlockDefinition, f: number, dims?: DimUnitContext, blocks?: UnitScalablePayload['blocks']): BlockDefinition {
   const absF = Math.abs(f);
   return {
     ...blk,
     basePoint: scaleP(blk.basePoint, f),
-    entities: blk.entities.map((e) => scaleEntityForUnits(e, f, dims)),
+    entities: blk.entities.map((e) => scaleEntityForUnits(e, f, dims, blocks)),
     ...(blk.attDefs
       ? {
-          attDefs: blk.attDefs.map((ad) => ({
+          attDefs: attributeDefKeys(blk.attDefs).map(({ key, def: ad }) => ({
             ...ad,
+            defaultValue: blk.attrParamLinks?.some(l => l.tag === key && (l.prop === 'stretchX' || l.prop === 'stretchY'))
+              ? scaleLengthValue(ad.defaultValue, f) : ad.defaultValue,
             position: scaleP(ad.position, f),
             height: ad.height * absF,
             ...(ad.width !== undefined ? { width: ad.width * absF } : {}),
@@ -323,9 +342,9 @@ export function scalePayloadForUnits<P extends UnitScalablePayload>(
   return {
     ...payload,
     ...(dims ? { convertedFrom: dims.from, swappedPrecision: dims.swappedPrecision } : {}),
-    entities: payload.entities.map((e) => scaleEntityForUnits(e, f, dims)),
+    entities: payload.entities.map((e) => scaleEntityForUnits(e, f, dims, payload.blocks)),
     // A definition with its own unit keeps its numbers in that unit.
-    blocks: Object.fromEntries(Object.entries(payload.blocks).map(([name, blk]) => [name, blk.units ? blk : scaleBlockForUnits(blk, f, dims)])),
+    blocks: Object.fromEntries(Object.entries(payload.blocks).map(([name, blk]) => [name, blk.units ? blk : scaleBlockForUnits(blk, f, dims, payload.blocks)])),
     textStyles: payload.textStyles.map(scaleTextStyle),
     dimStyles: payload.dimStyles.map((ds) => (dims ? convertDimStyleUnits(ds, ds, dims.from, dims.to, dims.swappedPrecision) : scaleDimLengths(ds, f))),
   };

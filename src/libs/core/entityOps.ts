@@ -240,6 +240,7 @@ function fastDeepCloneEntity<T extends CadEntity>(entity: T): T {
         ...entity,
         position: { x: entity.position.x, y: entity.position.y },
         ...(entity.clipPolygon ? { clipPolygon: entity.clipPolygon.map((p) => ({ x: p.x, y: p.y })) } : {}),
+        ...(entity.clipOffPolygon ? { clipOffPolygon: entity.clipOffPolygon.map((p) => ({ x: p.x, y: p.y })) } : {}),
       };
     case 'pdfunderlay':
       return {
@@ -2130,6 +2131,7 @@ function stretchLocalBlockEntity(
     case 'pdfunderlay':
       e.position = shiftPt(e.position);
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(shiftPt);
+      if ((e.type === 'xref' || e.type === 'image') && e.clipOffPolygon) e.clipOffPolygon = e.clipOffPolygon.map(shiftPt);
       break;
   }
   return e;
@@ -6698,6 +6700,7 @@ export function translateEntity<T extends CadEntity>(entity: T, dx: number, dy: 
     case 'xref':
       e.position = mv(e.position);
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(mv);
+      if (e.clipOffPolygon) e.clipOffPolygon = e.clipOffPolygon.map(mv);
       break;
     case 'dimension':
       e.p1 = mv(e.p1);
@@ -6724,6 +6727,7 @@ export function translateEntity<T extends CadEntity>(entity: T, dx: number, dy: 
     case 'pdfunderlay':
       e.position = mv(e.position);
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(mv);
+      if (e.type === 'image' && e.clipOffPolygon) e.clipOffPolygon = e.clipOffPolygon.map(mv);
       break;
   }
   transformEntityV4Meta(e, mv, 1);
@@ -6970,6 +6974,7 @@ export function rotateEntity<T extends CadEntity>(
       e.position = rt(e.position);
       e.rotation = normalizeAngle(e.rotation + angleRad);
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(rt);
+      if (e.clipOffPolygon) e.clipOffPolygon = e.clipOffPolygon.map(rt);
       break;
     case 'dimension': {
       const prevRot = e.dimType === 'linear' ? effectiveLinearRotation(e) : undefined;
@@ -7019,6 +7024,7 @@ export function rotateEntity<T extends CadEntity>(
       e.position = rt(e.position);
       e.rotation = normalizeAngle(e.rotation + angleRad);
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(rt);
+      if (e.type === 'image' && e.clipOffPolygon) e.clipOffPolygon = e.clipOffPolygon.map(rt);
       break;
   }
   transformEntityV4Meta(e, rt, 1);
@@ -7114,6 +7120,7 @@ export function scaleEntity<T extends CadEntity>(
       e.scaleX *= f;
       e.scaleY *= f;
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(sc);
+      if (e.clipOffPolygon) e.clipOffPolygon = e.clipOffPolygon.map(sc);
       break;
     case 'dimension':
       e.p1 = sc(e.p1);
@@ -7151,6 +7158,7 @@ export function scaleEntity<T extends CadEntity>(
       e.width *= absF;
       e.height *= absF;
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(sc);
+      if (e.clipOffPolygon) e.clipOffPolygon = e.clipOffPolygon.map(sc);
       break;
     case 'pdfunderlay':
       e.position = sc(e.position);
@@ -7368,6 +7376,7 @@ export function mirrorEntity<T extends CadEntity>(
       e.scaleY = -e.scaleY;
       e.rotation = mirrorAngle(e.rotation);
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(mr);
+      if (e.clipOffPolygon) e.clipOffPolygon = e.clipOffPolygon.map(mr);
       break;
     case 'pdfunderlay':
       e.position = mr(e.position);
@@ -7446,6 +7455,7 @@ export function mirrorEntity<T extends CadEntity>(
       e.height = re.height;
       e.rotation = re.rotation;
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(mr);
+      if (e.clipOffPolygon) e.clipOffPolygon = e.clipOffPolygon.map(mr);
       break;
     }
   }

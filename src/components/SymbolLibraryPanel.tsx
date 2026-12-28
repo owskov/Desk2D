@@ -44,6 +44,7 @@ import {
   applySave,
   deleteEntry,
   entryFromDrawing,
+  legacyFolderEntry,
   MY_BLOCKS_FILE_NAME,
   myBlocksFileText,
   parseMyBlocksFile,
@@ -52,11 +53,13 @@ import {
   readMyBlocks,
   renameEntry,
   savableBlockNames,
+  saveStatusOf,
   writeMyBlocks,
   type MyBlockEntry,
   type MyBlocksWriteResult,
 } from '@export/myBlocks';
 import { downloadBlob } from '@core/fileDownload';
+import { BlockChecklist, MB } from './BlockChecklist';
 
 /**
  * The ONE Symbol Library UI (TOOLPALETTES / SYMBOLS / Insert › Symbol Library / BEDIT & INSERT
@@ -123,12 +126,16 @@ interface Tile {
   sizeReal: string;
   sizeInDrawing: string | null;
   description: string;
+  /** A block from an older drawing that cannot be placed: says why on the tile. */
+  warning?: string;
 }
 
 export interface SymbolLibraryBrowserProps {
   doc: CadDocument;
   /** `scale` already includes the unit conversion (true real-world size) and the Size % factor */
   onPlaceSymbol: (block: BlockDefinition, displayName: string, scale: number, rotDeg: number, symbolId?: string) => void;
+  /** A block an older Desk2D kept in this drawing's folder: placed with the blocks it holds (mine-blokke-valg-01). */
+  onPlaceEntry?: (entry: MyBlockEntry, scale: number, rotDeg: number) => void;
   onOpenStandardParts?: (kind?: StandardPartKind) => void;
   /** Shows "Save this drawing's blocks as My Blocks"; told the outcome of each save (for the history line). */
   onSaveFolder?: (result: MyBlocksSaveResult) => void;
@@ -187,6 +194,7 @@ function readRecent(): string[] {
 export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
   doc,
   onPlaceSymbol,
+  onPlaceEntry,
   onOpenStandardParts,
   onSaveFolder,
   activeBlockName,
@@ -242,8 +250,24 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
   const myItems = useMemo(() => myBlocks.map(myBlockItem), [myBlocks]);
   const myById = useMemo(() => new Map(myBlocks.map((e) => [`${MY_BLOCK_ID_PREFIX}${e.id}`, e])), [myBlocks]);
   const [myStatus, setMyStatus] = useState<{ text: string; error: boolean } | null>(null);
+  const [placeWarning, setPlaceWarning] = useState<string | null>(null);
+  // Blocks that Desk2D up to beta.38 saved inside this drawing (`paletteFolders`), by tile id (`<folder id>:<name>`):
+  // placed with the blocks they hold from the copy that version saved; a block whose inner blocks were never saved
+  // says so on its tile instead of being placed broken.
+  const legacy = useMemo(() => {
+    const out = new Map<string, ReturnType<typeof legacyFolderEntry>>();
+    for (const folder of doc.paletteFolders ?? []) {
+      for (const name of Object.keys(folder.blocks)) out.set(`${folder.id}:${name}`, legacyFolderEntry(doc, folder, name));
+    }
+    return out;
+  }, [doc.paletteFolders, doc.blocks, doc.settings.units]); // eslint-disable-line react-hooks/exhaustive-deps
+  const legacyMissingText = (name: string, missing: readonly string[]) =>
+    formatUi(tr('“{name}” cannot be placed: the blocks inside it ({blocks}) were not saved with it by an older Desk2D version. If you still have the drawing it came from, open it and save the block to My Blocks again. If not, draw the block again.', MB),
+      { name, blocks: missing.join(', ') });
   const [question, setQuestion] = useState<ConfirmDialogRequest | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; value: string; error?: string } | null>(null);
+  // mine-blokke-valg-01: only the blocks the user ticks go to My Blocks (each with the blocks it holds).
+  const [chosen, setChosen] = useState<Set<string>>(() => new Set());
   const importRef = useRef<HTMLInputElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -287,15 +311,19 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
     if (item.id === 'SITE-PARKING' || item.id === 'SITE-ACCESSIBLE') {
       item = { ...item, block: parkingRow(item.id === 'SITE-ACCESSIBLE', spaces) };
     }
+    const old = legacy.get(item.id);
+    // An older folder block is shown (and sized) with the blocks it holds, like a My Blocks tile.
+    const shownItem = old && old.missing.length === 0 ? { ...item, block: previewBlock(old.entry) } : item;
     const factor = activeBlockName && activeBlockName !== item.block.name ? 1 : sizeFactor;
     const noteScale = surfaceScale(item.block, doc.dimStyle);
-    const size = describeSymbolSize(item, units, noteScale === undefined ? factor
+    const size = describeSymbolSize(shownItem, units, noteScale === undefined ? factor
       : factor * noteScale / symbolUnitScale(item.nativeUnit, units));
     return {
       id: item.id,
       title: symbolTitle(item),
       subtitle: item.category !== 'Custom' ? item.category : item.nativeUnit ? formatUi(tr('My block · {unit}', TF), { unit: item.nativeUnit }) : 'My block · drawing units',
-      block: item.block,
+      block: shownItem.block,
+      ...(old && old.missing.length > 0 ? { warning: legacyMissingText(item.block.name, old.missing) } : {}),
       nativeUnit: item.nativeUnit,
       sizeReal: size.real,
       sizeInDrawing: size.inDrawing,
@@ -326,7 +354,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
 
   const staticTiles = useMemo(
     () => allStatic.filter(it => !paper || isSiteAnnotation(it.id)).map(toTile),
-    [allStatic, units, sizeFactor, lang, activeBlockName, paper, sheet, vp, denominator, spaces, doc.dimStyle],
+    [allStatic, units, sizeFactor, lang, activeBlockName, paper, sheet, vp, denominator, spaces, legacy, doc.dimStyle],
   ); // eslint-disable-line react-hooks/exhaustive-deps
 
   const counts = useMemo(() => {
@@ -394,6 +422,12 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
   };
 
   const place = (t: Tile, n = denominator, index = vp, count = spaces) => {
+    const old = legacy.get(t.id);
+    if (old && old.missing.length > 0) {
+      setPlaceWarning(legacyMissingText(old.entry.name, old.missing));
+      return;
+    }
+    setPlaceWarning(null);
     if (isSiteAnnotation(t.id)) {
       const { block, scale } = siteAnnotation(doc, t.id, index, n);
       placedUnitScaleRef.current = null;
@@ -415,7 +449,8 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
       // storage unavailable — placement still works
     }
     // A symbol drawn in real units keeps that unit on its block, so INSERT by name later gives the same size.
-    onPlaceSymbol(t.nativeUnit && !t.block.units ? { ...t.block, units: t.nativeUnit } : t.block, t.title, scale, 0, t.id);
+    if (old && onPlaceEntry) onPlaceEntry(old.entry, scale, 0);
+    else onPlaceSymbol(t.nativeUnit && !t.block.units ? { ...t.block, units: t.nativeUnit } : t.block, t.title, scale, 0, t.id);
   };
 
   const toggleStar = (id: string) => {
@@ -445,7 +480,9 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
     });
   const saveDrawingBlocks = () => {
     const now = new Date().toISOString();
-    const incoming = savableBlockNames(doc).map((n) => entryFromDrawing(doc, n, createId('myblk'), now));
+    const names = savableNames.filter((n) => chosen.has(n) && saveStatus[n] !== 'same');
+    if (names.length === 0) return;
+    const incoming = names.map((n) => entryFromDrawing(doc, n, createId('myblk'), now));
     const finish = (choice: 'replace' | 'keep') => {
       const library = readMyBlocks();
       const plan = planSave(library, incoming);
@@ -465,6 +502,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
           : formatUi(tr('Saved {count} blocks to My Blocks. They are now in every drawing on this computer.', TF), { count }),
         error: false,
       });
+      setChosen(new Set());
       onSaveFolder?.({ ok: true, count });
     };
     const plan = planSave(readMyBlocks(), incoming);
@@ -538,7 +576,9 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
     if (plan.conflicts.length > 0) askReplaceOrKeep(tr('Block name already in My Blocks', TF), plan.conflicts.map((e) => e.name), finish);
     else finish('keep');
   };
-  const savable = onSaveFolder ? savableBlockNames(doc).length : 0;
+  const savableNames = useMemo(() => (onSaveFolder ? savableBlockNames(doc) : []), [onSaveFolder, doc.blocks]); // eslint-disable-line react-hooks/exhaustive-deps
+  const saveStatus = useMemo(() => saveStatusOf(myBlocks, doc, savableNames), [myBlocks, savableNames, doc.layers, doc.settings.units]); // eslint-disable-line react-hooks/exhaustive-deps
+  const toSave = savableNames.filter((n) => chosen.has(n) && saveStatus[n] !== 'same').length;
 
   const showIsoBar = (cat === 'ISOParts' || cat === 'Mechanical' || (cat === 'All' && hasQuery)) && isoTiles.length > 0;
   const hasMetric = isoSearch.items.some((i) => i.isMetricFastener);
@@ -700,18 +740,39 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
       )}
       {!paper && onSaveFolder && (
         <details className="symlib-save">
-          <summary>{tr("Save this drawing’s blocks as “My Blocks”…")}</summary>
+          <summary data-testid="my-blocks-save-summary">{tr('Save blocks from this drawing to My Blocks…', MB)}</summary>
           <div className="symlib-save-body">
             <p className="symlib-save-hint">{tr('My Blocks are kept on this computer and shown in every drawing.', TF)}</p>
-            <div className="symlib-save-row">
-              {savable > 0 ? (
-                <button type="button" className="mini-btn accent" data-testid="my-blocks-save-btn" onClick={saveDrawingBlocks}>
-                  {tr("Save blocks")}
-                </button>
-              ) : (
+            {savableNames.length > 0 ? (
+              <>
+                <BlockChecklist
+                  names={savableNames}
+                  blocks={doc.blocks}
+                  unit={units}
+                  checked={chosen}
+                  onChange={setChosen}
+                  isDisabled={(n) => saveStatus[n] === 'same'}
+                  note={(n) =>
+                    saveStatus[n] === 'same'
+                      ? { text: tr('Already in My Blocks', MB) }
+                      : saveStatus[n] === 'different'
+                        ? { text: tr('My Blocks has a different block with this name: you choose when you save', MB), tone: 'warn' }
+                        : null}
+                  legend={tr('Tick the blocks to save', MB)}
+                  testId="my-blocks-save-list"
+                />
+                <div className="symlib-save-row">
+                  <button type="button" className="mini-btn accent" data-testid="my-blocks-save-btn" disabled={toSave === 0} onClick={saveDrawingBlocks}>
+                    {toSave === 0 ? tr('Save ticked blocks', MB) : toSave === 1 ? tr('Save 1 ticked block', MB) : formatUi(tr('Save {count} ticked blocks', MB), { count: toSave })}
+                  </button>
+                </div>
+                {toSave === 0 && <p className="symlib-save-hint" data-testid="my-blocks-save-hint">{tr('Tick one or more blocks above. The blocks inside them, their fields, layers and unit come along.', MB)}</p>}
+              </>
+            ) : (
+              <div className="symlib-save-row">
                 <span className="symlib-save-hint">{tr('This drawing has no blocks of its own yet.', TF)}</span>
-              )}
-            </div>
+              </div>
+            )}
             <div className="symlib-save-row">
               <button type="button" className="mini-btn" data-testid="my-blocks-export-btn" disabled={myBlocks.length === 0} onClick={exportMyBlocks}>
                 {tr('Save My Blocks to a file…', TF)}
@@ -738,6 +799,11 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
             )}
           </div>
         </details>
+      )}
+      {placeWarning && (
+        <p className="symlib-my-error" role="alert" data-testid="symbol-place-warning">
+          {placeWarning}
+        </p>
       )}
       {shown.length === 0 ? (
         <div className="symlib-empty" data-testid="symbol-empty-state">
@@ -769,7 +835,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
             const starred = favorites.includes(t.id);
             const favoriteAction = starred ? tr('Remove from favorites') : tr('Add to favorites');
             return (
-              <div key={t.id} role="listitem" className={`symlib-tile${isActive ? ' active' : ''}`} title={t.description}>
+              <div key={t.id} role="listitem" className={`symlib-tile${isActive ? ' active' : ''}${t.warning ? ' has-warning' : ''}`} title={t.warning ?? t.description}>
                 <button
                   type="button"
                   className="symlib-tile-main"
@@ -791,6 +857,11 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
                     {t.sizeReal}
                     {t.sizeInDrawing && <span className="symlib-tile-conv"> = {t.sizeInDrawing}</span>}
                   </span>
+                  {t.warning && (
+                    <span className="symlib-tile-warn" data-testid="symbol-tile-warning">
+                      ⚠ {tr('Blocks inside are missing', MB)}
+                    </span>
+                  )}
                 </button>
                 <button
                   type="button"
@@ -870,6 +941,7 @@ export interface SymbolPalettePanelProps {
   onWeldChange?: (block: BlockDefinition, values: Record<string, string>) => void;
   weldValues?: Record<string, string>;
   onPlaceSymbol: SymbolLibraryBrowserProps['onPlaceSymbol'];
+  onPlaceEntry?: SymbolLibraryBrowserProps['onPlaceEntry'];
   onActiveSizeChange?: SymbolLibraryBrowserProps['onActiveSizeChange'];
   onOpenStandardParts?: (kind?: StandardPartKind) => void;
   onSaveFolder?: (result: MyBlocksSaveResult) => void;
@@ -898,6 +970,7 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
   onWeldChange,
   weldValues = {},
   onPlaceSymbol,
+  onPlaceEntry,
   onActiveSizeChange,
   onOpenStandardParts,
   onSaveFolder,
@@ -1034,6 +1107,7 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
         activeScale={placing?.scale}
         previewRotationDeg={placing?.rotDeg ?? 0}
         onPlaceSymbol={onPlaceSymbol}
+        onPlaceEntry={onPlaceEntry}
         onActiveSizeChange={onActiveSizeChange}
         onOpenStandardParts={onOpenStandardParts}
         onSaveFolder={onSaveFolder}

@@ -13,6 +13,7 @@ import type { BlockDefinition, CadDocument, CadEntity, CadUnit, InsertEntity, La
 import { createBlankDocument, resolveInsertEntities } from '@core/index';
 import { isValidBlockLibraryParts } from './projectIO';
 import { fitInsertedDimension } from '@core/dimensionUnits';
+import { clipboardUnitsOf, planPasteUnits, scalePayloadForUnits } from '../core/pasteUnits';
 
 export const MY_BLOCKS_STORAGE_KEY = 'desk2d_my_blocks_v1';
 export const MY_BLOCKS_CHANGED_EVENT = 'desk2d:my-blocks-changed';
@@ -106,11 +107,29 @@ function isQuotaError(e: unknown): boolean {
   return Boolean(err && (err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED' || err.code === 22 || err.code === 1014));
 }
 
+/**
+ * Stored entries this version cannot read (for example saved by a newer Desk2D): kept as they are when the library
+ * is written, after the readable ones, so a save here never deletes them (mine-blokke-valg-01).
+ */
+function unreadStoredEntries(storage: StorageLike, readable: ReadonlySet<string>): unknown[] {
+  try {
+    const raw = storage.getItem(MY_BLOCKS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    const list = Array.isArray(parsed) ? parsed : isRecord(parsed) && Array.isArray(parsed.blocks) ? parsed.blocks : [];
+    const known = new Set(parseMyBlockEntries(list).map((e) => e.id));
+    return list.filter((e) => !(isRecord(e) && typeof e.id === 'string' && (known.has(e.id) || readable.has(e.id))));
+  } catch {
+    return [];
+  }
+}
+
 /** Store the whole library. A failure (full, or storage not allowed) is returned, never hidden. */
 export function writeMyBlocks(entries: readonly MyBlockEntry[], storage: StorageLike | null = defaultStorage()): MyBlocksWriteResult {
   if (!storage) return { ok: false, reason: 'unavailable' };
+  const kept = unreadStoredEntries(storage, new Set(entries.map((e) => e.id)));
   try {
-    storage.setItem(MY_BLOCKS_STORAGE_KEY, JSON.stringify({ version: 1, blocks: entries }));
+    storage.setItem(MY_BLOCKS_STORAGE_KEY, JSON.stringify({ version: 1, blocks: [...entries, ...kept] }));
   } catch (e) {
     return { ok: false, reason: isQuotaError(e) ? 'quota' : 'unavailable' };
   }
@@ -246,6 +265,71 @@ export function entryFromDrawing(doc: Pick<CadDocument, 'blocks' | 'layers' | 's
     block: structuredClone(block),
     nested: structuredClone(nested),
     layers: layersUsedBy(doc, [block, ...Object.values(nested)]),
+  };
+}
+
+/** How a drawing block compares with My Blocks: not there yet, there exactly like this, or a different block of that name. */
+export type MyBlockSaveStatus = 'new' | 'same' | 'different';
+
+/** The status of each named drawing block against the library (names case-insensitive, like `planSave`). */
+export function saveStatusOf(
+  library: readonly MyBlockEntry[],
+  doc: Pick<CadDocument, 'blocks' | 'layers' | 'settings'>,
+  names: readonly string[],
+): Record<string, MyBlockSaveStatus> {
+  const byName = new Map(library.map((e) => [e.name.toLowerCase(), e]));
+  const out: Record<string, MyBlockSaveStatus> = {};
+  for (const n of names) {
+    const existing = byName.get(n.toLowerCase());
+    if (!existing) out[n] = 'new';
+    else out[n] = entrySignature(existing) === entrySignature(entryFromDrawing(doc, n, existing.id, existing.savedAt)) ? 'same' : 'different';
+  }
+  return out;
+}
+
+/** A folder of blocks that Desk2D up to beta.38 kept inside the drawing (`paletteFolders`). */
+export interface LegacyBlockFolder {
+  id: string;
+  name: string;
+  blocks: Record<string, BlockDefinition>;
+}
+
+/**
+ * A block from an older drawing's folder as a My Blocks entry, so it is placed with the blocks it holds from the
+ * copy that version saved (beta.38 placed only the block itself, and the blocks inside it were lost). `missing` names
+ * the blocks it holds that were never saved with it and that the drawing does not have either: such a block is not
+ * placed, the caller says why instead.
+ */
+export function legacyFolderEntry(
+  doc: Pick<CadDocument, 'blocks' | 'layers' | 'settings'>,
+  folder: LegacyBlockFolder,
+  blockName: string,
+): { entry: MyBlockEntry; missing: string[] } {
+  const own = (n: string) => Object.prototype.hasOwnProperty.call(folder.blocks, n);
+  const missing = new Set<string>();
+  const seen = new Set<string>();
+  const visit = (name: string, depth: number) => {
+    if (depth > 32 || seen.has(name) || !own(name)) return;
+    seen.add(name);
+    for (const ref of referencedNames(folder.blocks[name])) {
+      if (own(ref)) visit(ref, depth + 1);
+      else if (!Object.prototype.hasOwnProperty.call(doc.blocks, ref)) missing.add(ref);
+    }
+  };
+  visit(blockName, 0);
+  const block = folder.blocks[blockName];
+  const nested = nestedBlocks(folder.blocks, blockName);
+  return {
+    entry: {
+      id: `${folder.id}:${blockName}`,
+      name: blockName,
+      unit: doc.settings.units,
+      savedAt: '',
+      block: structuredClone(block),
+      nested: structuredClone(nested),
+      layers: layersUsedBy(doc, [block, ...Object.values(nested)]),
+    },
+    missing: [...missing].sort(),
   };
 }
 
@@ -423,4 +507,85 @@ export function prepareInsert(
   const present = new Set(doc.layers.map((l) => layerKey(l.name)));
   const layers = entry.layers.filter((l) => !present.has(layerKey(l.name))).map((l) => ({ ...l }));
   return { rootName: rename[entry.name] ?? entry.name, defs, layers };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Fetching blocks from another file into the drawing (INSERT › Fetch blocks from a file, mine-blokke-valg-01)
+
+/** The named blocks of another drawing that INSERT offers to fetch (no anonymous, layout or external-reference blocks). */
+export function blocksToFetch(source: Pick<CadDocument, 'blocks'>): string[] {
+  return savableBlockNames(source).sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+}
+
+/**
+ * How the blocks of another file are sized in this drawing, with the rules of Paste: converted when both declare
+ * their unit (`scaled`), kept as drawn when either does not (`undeclared`), untouched when the units are the same.
+ */
+export function fetchUnits(
+  doc: Pick<CadDocument, 'settings'>,
+  source: Pick<CadDocument, 'settings'>,
+): { factor: number; kind: 'same' | 'scaled' | 'undeclared'; from: CadUnit; to: CadUnit } {
+  const plan = planPasteUnits(clipboardUnitsOf(source.settings), doc.settings as CadDocument['settings']);
+  return { factor: plan.factor, kind: plan.kind, from: source.settings.units, to: doc.settings.units };
+}
+
+/** One fetched block as an entry in the drawing's unit (`factor` converts the file's unit, 1 when they are the same). */
+function fetchedEntry(doc: Pick<CadDocument, 'settings'>, source: Pick<CadDocument, 'blocks' | 'layers' | 'settings'>, name: string, factor: number): MyBlockEntry {
+  const e = entryFromDrawing(source, name, `fetch:${name}`, '');
+  if (factor === 1 || !Number.isFinite(factor) || factor <= 0) return { ...e, unit: doc.settings.units };
+  // Same rules as Paste: a block with its own unit keeps its numbers, copies of it change their scale instead
+  // (mine-blokke-valg-02: a gear drawn in mm was converted a second time, Ø40 became Ø1016 in a mm drawing).
+  const blocks = { [e.block.name]: e.block, ...e.nested };
+  const scaled = scalePayloadForUnits({ entities: [], blocks, textStyles: [], dimStyles: [], units: clipboardUnitsOf(source.settings) }, factor).blocks;
+  return { ...e, unit: doc.settings.units, block: scaled[e.block.name], nested: Object.fromEntries(Object.keys(e.nested).map((n) => [n, scaled[n]])) };
+}
+
+/** For each named block of the file: not in the drawing yet, there with the same content, or a different block of that name. */
+export function importStatusOf(
+  doc: Pick<CadDocument, 'blocks' | 'settings'>,
+  source: Pick<CadDocument, 'blocks' | 'layers' | 'settings'>,
+  names: readonly string[],
+  factor: number,
+): Record<string, MyBlockSaveStatus> {
+  const out: Record<string, MyBlockSaveStatus> = {};
+  for (const n of names) {
+    if (!Object.prototype.hasOwnProperty.call(doc.blocks, n)) out[n] = 'new';
+    else out[n] = insertConflicts(doc, fetchedEntry(doc, source, n, factor)).length === 0 ? 'same' : 'different';
+  }
+  return out;
+}
+
+export interface BlockImportPlan {
+  /** Block definitions to add to (or, with `replace`, change in) the drawing. */
+  defs: Record<string, BlockDefinition>;
+  /** Layers the drawing does not have yet. */
+  layers: Layer[];
+  /** Name in the drawing of each fetched block, in the order asked for (FRAME_2 when the user keeps both). */
+  roots: string[];
+}
+
+/**
+ * What fetching the ticked blocks of `source` writes into the drawing, with the same rules as placing from My Blocks:
+ * nested blocks, fields and layers come along, the same block already in the drawing is reused, and a different block
+ * of the same name is replaced or kept beside under a free name. Nothing is placed.
+ */
+export function planBlockImport(
+  doc: Pick<CadDocument, 'blocks' | 'layers' | 'settings'>,
+  source: Pick<CadDocument, 'blocks' | 'layers' | 'settings'>,
+  names: readonly string[],
+  choice: 'replace' | 'keep',
+  factor: number,
+): BlockImportPlan {
+  const acc = { blocks: { ...doc.blocks }, layers: [...doc.layers] };
+  const plan: BlockImportPlan = { defs: {}, layers: [], roots: [] };
+  for (const n of names) {
+    if (!Object.prototype.hasOwnProperty.call(source.blocks, n)) continue;
+    const prep = prepareInsert(acc, fetchedEntry(doc, source, n, factor), choice);
+    Object.assign(acc.blocks, prep.defs);
+    Object.assign(plan.defs, prep.defs);
+    acc.layers.push(...prep.layers);
+    plan.layers.push(...prep.layers);
+    plan.roots.push(prep.rootName);
+  }
+  return plan;
 }
