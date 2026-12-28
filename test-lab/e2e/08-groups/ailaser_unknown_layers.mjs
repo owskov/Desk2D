@@ -238,6 +238,11 @@ export default {
           const after = page.getByTestId('bfs-after');
           assert(await studio.getByText('Plot off', { exact: true }).isVisible(), 'The excluded layer explains why');
           assert(await role.inputValue() === 'auto', 'No override by default');
+          const showExcluded = page.getByTestId('ailaser-leftout-show-ignored');
+          await showExcluded.click();
+          const status = await page.getByTestId('ailaser-chg-status').textContent();
+          assert(status.includes('1 / 1') && status.includes('Excluded'), `Excluded object announcement: ${status}`);
+          await showExcluded.click();
           for (const choice of [null, 'score', 'ignore', 'auto']) {
             if (choice) await role.selectOption(choice);
             const include = choice === 'score';

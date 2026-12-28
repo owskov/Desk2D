@@ -661,7 +661,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
     return c.smoothed > 0 && AI_LASER_CHANGE_KINDS.every((k) => k === 'smoothed' || k === 'warning' || !c[k]) ? hiddenNoSmoothed : hiddenKinds;
   };
   // The focused result is held weakly so a replaced/removed result (heavy .ai files) can be garbage-collected.
-  const [focus, setFocus] = useState<{ res: WeakRef<AiLaserResult>; key: string; idx: number; change: AiLaserChange } | null>(null);
+  const [focus, setFocus] = useState<{ res: WeakRef<AiLaserResult>; key: string; idx: number; count: number; change: AiLaserChange } | null>(null);
   const focusOn = (res: AiLaserResult) => (focus && focus.res.deref() === res ? focus : null);
   const lastApiRef = useRef<BatchItemApi | null>(null);
   // Result of the file shown in the preview: a focus on any other (older / other file) result is dropped.
@@ -739,7 +739,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
     const idx = same && cur ? (cur.idx + 1) % list.length : 0;
     const c = list[idx];
     // Keep only the location (not a removed outline's `d`), so a replaced result can be freed completely.
-    setFocus({ res: new WeakRef(res), key, idx, change: { kind: c.kind, sub: c.sub, at: c.at, bbox: c.bbox } });
+    setFocus({ res: new WeakRef(res), key, idx, count: list.length, change: { kind: c.kind, sub: c.sub, at: c.at, bbox: c.bbox } });
     setShowChanges(true);
     if (hiddenFor(res).has(c.kind)) toggleKind(c.kind, res);
     // Decide by the spot itself (boxes are padded, so a spot ON the outer CUT contour must not switch the fit).
@@ -1040,14 +1040,9 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       const holeList = warnList.filter((c) => c.sub === 'small-hole');
       const check = item.result.check;
       const focusHere = focusOn(r);
-      const focusList = (key: string): readonly AiLaserChange[] =>
-        key === 'warn'
-          ? warnList
-          : key === 'holes'
-            ? holeList
-            : key.startsWith('h:')
-              ? (groups.byHeal[key.slice(2) as LaserHealRuleId] ?? [])
-              : (groups.byNote[Number(key.slice(1))] ?? []);
+      const focusLabel = focusHere?.key.startsWith('lo-')
+        ? tr("Excluded")
+        : focusHere && CHANGE_LABELS[focusHere.change.kind][da ? 'da' : 'en'];
       const noteButton = (key: string, kind: AiLaserChangeKind, text: string, list: readonly AiLaserChange[]) => {
         const active = focusHere?.key === key;
         return (
@@ -1345,7 +1340,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
 
           <span className="ailaser-sr-only" role="status" aria-live="polite" data-testid="ailaser-chg-status">
             {focusHere
-              ? `${tr("Showing")} ${focusHere.idx + 1} / ${focusList(focusHere.key).length}${groups.capped.has(focusHere.key) ? '+' : ''}: ${da ? CHANGE_LABELS[focusHere.change.kind].da : CHANGE_LABELS[focusHere.change.kind].en}`
+              ? `${tr("Showing")} ${focusHere.idx + 1} / ${focusHere.count}${groups.capped.has(focusHere.key) ? '+' : ''}: ${focusLabel}`
               : ''}
           </span>
         </div>
