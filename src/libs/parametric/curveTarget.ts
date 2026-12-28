@@ -3,7 +3,7 @@
  * polyline (a rounded RECTANG corner, a FILLET on a polyline), a circular hole / curved outer edge / rounded corner
  * of a REGION, or a tessellated circular polyline/arc (e.g. reopened from DWG/DXF), also inside a block or XREF.
  */
-import { closestPointOnArc, distPointToSegment, polarPoint, type Point2D } from '@geom/index';
+import { closestPointOnArc, distPointToSegment, polarPoint, normalizeAngle, type Point2D } from '@geom/index';
 import { arcEndpoints, bulgeToArc } from '../geom/curves';
 import type { CadDocument, CadEntity, DimensionAssocRef, InsertEntity, RegionEntity } from '../core/types';
 import { isEntityVisible } from '../core/colors';
@@ -24,6 +24,8 @@ export interface CurveTarget {
   /** The arc's ends in counter-clockwise order (a DIMARC measures from `start` to `end`); absent on a circle. */
   start?: Point2D;
   end?: Point2D;
+  /** The picked arc's extent (radians, counter-clockwise from start to end); absent on a full circle. */
+  arcExtent?: { start: number; end: number };
   /** The picked object in the drawing; absent when it lies in a block/XREF (the dimension is then not associative). */
   entityId?: string;
   /** Polyline bulge segment start vertex, or region curveIndex, or tessellated polyline curveIndex. */
@@ -140,7 +142,10 @@ function curveOf(e: CadEntity, pt: Point2D, pickTol: number, allowed: Allowed, i
   }
   if (e.type === 'arc') {
     const { start, end } = arcEndpoints(e);
-    return { kind: 'curve', target: { center: e.center, radius: e.radius, start, end, ...(inBlock ? {} : { entityId: e.id, targetKind: 'entity' }) } };
+    const arcExtent = e.clockwise
+      ? { start: normalizeAngle(e.endAngle), end: normalizeAngle(e.startAngle) }
+      : { start: normalizeAngle(e.startAngle), end: normalizeAngle(e.endAngle) };
+    return { kind: 'curve', target: { center: e.center, radius: e.radius, start, end, arcExtent, ...(inBlock ? {} : { entityId: e.id, targetKind: 'entity' }) } };
   }
   if (e.type === 'region') {
     return regionCurvePick(e, pt, pickTol, allowed, inBlock).pick;
@@ -155,9 +160,13 @@ function curveOf(e: CadEntity, pt: Point2D, pickTol: number, allowed: Allowed, i
     const arc = bulge ? bulgeToArc(p, q, bulge) : null;
     if (arc) {
       const [start, end] = bulge > 0 ? [p, q] : [q, p];
+      const arcExtent = arc.clockwise
+        ? { start: normalizeAngle(arc.endAngle), end: normalizeAngle(arc.startAngle) }
+        : { start: normalizeAngle(arc.startAngle), end: normalizeAngle(arc.endAngle) };
       return {
         kind: 'curve',
         target: {
+          arcExtent,
           center: arc.center,
           radius: arc.radius,
           start: { x: start.x, y: start.y },

@@ -29,6 +29,8 @@ export function isAngleInputStep(state: ActiveCommandState | null | undefined): 
     case 'XLINE':
       return state.mode === 'A_WAIT';
     case 'PLACEBLOCK':
+    case 'IMAGEATTACH':
+    case 'PDFATTACH':
       return state.mode === 'ROTATE_INPUT';
     case 'LENGTHEN':
       // Percentage is a plain number (not an imperial length): 100-1/2 is 99.5 in inches/feet too.

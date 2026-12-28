@@ -779,6 +779,7 @@ function dimensionBands(out: SketchHighlightBand[], dim: DimensionEntity, doc: C
   else band(g.dimLineStart, g.dimLineEnd);
   band(g.ext1Start, g.ext1End);
   band(g.ext2Start, g.ext2End);
+  for (const arc of g.arcExtensions ?? []) arcBands(out, arc.center, arc.radius, arc.startAngle, ccwSweep(arc.startAngle, arc.endAngle));
   // A frame around the value, so the dimension in the way stands out even where its lines are short.
   const ds = resolveDimStyle(dim, doc);
   const h = ds.textHeight * (dim.dimScale ?? ds.scale ?? 1);

@@ -5,6 +5,7 @@ import { resolveTableNameCase } from '@core/tableNames';
 import { isMutantActive } from '@core/testHooks';
 import { filledTitleFields, isDesk2dTitleBlock, sheetFieldsForFile, titleFieldIssues, withFileTitleBlocks, type TitleFieldIssue } from '@core/titleBlockFile';
 import { originalFont } from '@core/cadExchange';
+import { arcExtentXdataStrings } from '@core/radialArcExtent';
 import { freeFieldDef } from '@core/blockFieldEntry';
 import { groupsToWrite, orderGroupHandles } from '@core/drawingGroups';
 import { isAssociativeDim, planDimensionAssociations, writtenAsFileDimension } from '@core/dimensionAssociation';
@@ -61,6 +62,7 @@ import {
   computeDimensionGeometry,
   ordinateMeasurement,
   computeDimensionTicks,
+  dimensionInspectionLayout,
   createDefaultDimStyle,
   DimensionEntity,
   dimDecimalSeparatorCode,
@@ -1825,9 +1827,15 @@ class R2000Builder {
     for (const { position, text } of labels) {
       parts.push({ ...style, type: 'text', position, height, text, rotation: g.textAngle, align: 'center' });
     }
+    // DIMINSPECT: the frame, its label and its rate, as on screen (maal-hjaelpebue-02 r2 N1).
+    const insp = dimensionInspectionLayout(e, g, height);
+    for (const stroke of insp?.strokes ?? []) parts.push({ ...style, type: 'polyline', vertices: stroke.map(p => ({ x: p.x, y: p.y })), closed: false });
+    for (const t of insp?.texts ?? []) {
+      parts.push({ ...style, type: 'text', position: t.pos, height: insp!.fontHeight, text: t.text, rotation: insp!.angle, align: 'center' });
+    }
     for (const part of clip ? clipEntitiesToPolygon(parts, clip, this.doc) : parts) {
       if (part.type === 'text') {
-        this.pushText(out, this.styOf(part), part.position, height, evaluateFieldText(part.text, this.doc, part, this.fieldContext()),
+        this.pushText(out, this.styOf(part), part.position, part.height, evaluateFieldText(part.text, this.doc, part, this.fieldContext()),
           part.rotation, part.align, part.styleName, part.widthFactor, part.obliqueDeg);
       } else if (part.type === 'hatch' && part.pattern === 'SOLID') {
         // Generated arrowheads and dots belong to the dimension. Only source
@@ -2176,9 +2184,12 @@ class R2000Builder {
     block.prims = geometry;
     this.anonBlocks.push(block);
     const eeds: EedBlock[] = [];
-    const dstyle = dstyleEed(this.H_APPID_ACAD, dimensionDstyleEntries(e));
+    const dstyle = dstyleEed(this.H_APPID_ACAD, dimensionDstyleEntries(e, doc));
     if (dstyle) eeds.push(dstyle);
     if (e.dimType === 'ordinate' && !e.ordinatePlain) eeds.push(eedStrings(this.H_APPID_DESK2D, ['ORD_PREFIX']));
+    // The arc a radius or diameter measures, so Desk2D draws its extension arc again after opening (maal-hjaelpebue-01).
+    const arcExt = arcExtentXdataStrings(e);
+    if (arcExt) eeds.push(eedStrings(this.H_APPID_DESK2D, arcExt));
     // A moved value keeps its place (maal-tekst-udenfor-01).
     const userPlaced = !!e.userTextPos && (e.dimType === 'linear' || e.dimType === 'aligned' || e.dimType === 'angular');
     out.push({
@@ -2772,8 +2783,8 @@ class R2000Builder {
     w.B(tolMode === 'limits' ? 1 : 0); // DIMLIM
     w.B(0); // DIMTIH
     w.B(0); // DIMTOH
-    w.B(0); // DIMSE1
-    w.B(0); // DIMSE2
+    w.B(ds.suppressExt1 ? 1 : 0); // DIMSE1
+    w.B(ds.suppressExt2 ? 1 : 0); // DIMSE2
     w.BS(1); // DIMTAD
     // DIMZIN as Desk2D shows it (unset = 0: "100.00"), so the dimensions read the same in every program and after reopening.
     w.BS(ds.zeroSuppression ?? 0); // DIMZIN
