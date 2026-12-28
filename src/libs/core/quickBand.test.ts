@@ -139,15 +139,20 @@ describe('Quick Bar groups', () => {
     expect(quickBandSuggestions(thrice, { ...ctx, last: 'LINE' }).list).not.toContain('LINE');
   });
 
-  it('with objects selected suggests exactly the right-click menu’s list', () => {
+  it('suggests the standalone selection commands and keeps the four draw order options on the menu', () => {
     const r = quickBandSuggestions(play(['LINE']), { last: 'LINE', selectionCount: 2, paper: false });
     expect(r).toEqual({ list: [...SELECTION_CONTEXT_COMMANDS], reason: { kind: 'selection' } });
     const menuStart = canvasSource.indexOf('data-help-cmd="REPEAT"');
     const menuEnd = canvasSource.indexOf('</div>', canvasSource.indexOf('data-help-cmd="ERASE"', menuStart));
-    const selectionItems = [...canvasSource.slice(menuStart, menuEnd).matchAll(/disabled=\{selectedIds\.size === 0\} data-help-cmd="([A-Z]+)"/g)]
+    const menu = canvasSource.slice(menuStart, menuEnd);
+    const selectionItems = [...menu.matchAll(/disabled=\{selectedIds\.size === 0\} data-help-cmd="([A-Z]+)"/g)]
       .map((m) => m[1])
       .filter((c) => !c.endsWith('CLIP'));
-    expect(selectionItems).toEqual([...SELECTION_CONTEXT_COMMANDS]);
+    // These are four answers to one command. None starts the bare DRAWORDER command.
+    const options = [...menu.matchAll(/data-help-cmd="DRAWORDER"[^\n]*?onRunCommand\('DRAWORDER ([A-Z])'\)/g)];
+    expect(options.map(m => m[1])).toEqual(['F', 'B', 'A', 'U']);
+    expect(selectionItems.filter(c => c === 'DRAWORDER')).toHaveLength(options.length);
+    expect(selectionItems.filter(c => c !== 'DRAWORDER')).toEqual([...SELECTION_CONTEXT_COMMANDS]);
   });
 
   it('shows each command in one place only and marks a suggestion that already stands in Most used', () => {

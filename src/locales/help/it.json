@@ -46,7 +46,9 @@
       "tips": [
         "Ctrl+1 mostra o nasconde Proprietà; la disposizione dei pannelli (lato, fissato o nascondi automaticamente) viene memorizzata su questo computer.",
         "Premi Invio o la barra spaziatrice a comando inattivo per ripetere l'ultimo comando CAD.",
-        "Premi Esc in qualsiasi momento per annullare il comando attivo o deselezionare gli oggetti."
+        "Premi Freccia su nella riga di comando per tornare uno alla volta ai comandi precedenti (dentro un comando alle risposte precedenti, come i punti). Freccia giù torna avanti e riporta ciò che stavi scrivendo.",
+        "Premi Esc in qualsiasi momento per annullare il comando attivo o deselezionare gli oggetti.",
+        "Le Impostazioni (⚙ Impostazioni o OPTIONS) offrono tre scelte sul modo di lavorare: Mantieni gli oggetti selezionati dopo un comando (PERSISTSEL) lascia gli oggetti selezionati dopo Sposta, Scala e comandi simili; Annulla cambia solo il disegno (GRANULARUNDO) mantiene vista, layer corrente e snap ad oggetto quando annulli; Dimensione punto (PDSIZE) stabilisce quanto grandi vengono disegnati i punti. Puoi anche digitare PDSIZE, PERSISTSEL o GRANULARUNDO; gli ultimi due dicono se ora sono attivi o disattivi."
       ]
     },
     "new-open-save": {
@@ -163,6 +165,7 @@
         "Fai clic direttamente su qualsiasi entità per selezionarla. Tieni premuto Shift mentre fai clic per aggiungere o rimuovere elementi dalla selezione.",
         "Fai clic in un punto vuoto e trascina da sinistra a destra per una finestra blu (seleziona solo gli oggetti interamente compresi nel riquadro).",
         "Fai clic in un punto vuoto e trascina da destra a sinistra per un riquadro verde di intersezione (seleziona gli oggetti compresi o toccati dal riquadro).",
+        "In un passo in cui scegli un oggetto, per esempio in FILLET, CHAMFER, OFFSET, TRIM o EXTEND, digita L per l’ultimo oggetto, P per la selezione precedente o x,y per un punto sull’oggetto, invece di fare clic. Lì ALL viene rifiutato con un motivo, perché il passo richiede un oggetto. Se il comando ha una propria opzione con la stessa lettera, vale l’opzione: in FILLET P è Polilinea, in OFFSET L è Layer e in LENGTHEN P è Percentuale.",
         "Usa QSELECT per filtrare le entità per tipo, layer o colore.",
         "Usa SELECTSIMILAR per selezionare automaticamente oggetti con proprietà corrispondenti.",
         "Usa GROUP per tenere insieme oggetti correlati (UNGROUP scioglie il gruppo). Un nuovo gruppo riceve un numero o il nome che scrivi dopo GROUP (GROUP Divano). Proprietà mostra il nome e il numero di oggetti, e lì puoi cambiare il nome. Per selezionare un solo oggetto di un gruppo selezionato, fai di nuovo clic su di esso o fai doppio clic.",
@@ -276,9 +279,9 @@
         "punto"
       ],
       "steps": [
-        "LINE (L) traccia singoli segmenti di linea; PLINE (PL) disegna una polilinea continua multi-segmento con supporto per archi e larghezza costante.",
+        "LINE (L) disegna singoli segmenti di linea; PLINE (PL) disegna un'unica polilinea continua di linee e archi. Dopo il primo punto, Larghezza (W) o Mezza larghezza (H) imposta la larghezza iniziale e finale dei segmenti successivi (una freccia larga: W 2 2, poi W 6 0 per la punta). Arco (A) disegna archi che proseguono la linea; in modalità arco Raggio (R), Centro (CE), Angolo (AN) e Secondo punto (S) definiscono l'arco successivo. U rimuove l'ultimo segmento.",
         "CIRCLE (C) supporta Centro-Raggio, Diametro, 2P, 3P e TTR; ARC (A) disegna archi circolari per 3 punti o tramite centro.",
-        "RECTANG (REC) mostra i campi Larghezza e Altezza vicino al cursore dopo il primo angolo (Tab cambia campo, Invio disegna, i valori senza segno seguono il cursore e il segno meno imposta la direzione); POLYGON (POL), ELLIPSE (EL) e SPLINE creano profili chiusi e curve NURBS fluide.",
+        "RECTANG (REC) mostra i campi Larghezza e Altezza vicino al cursore dopo il primo angolo (Tab cambia campo, Invio disegna, i valori senza segno seguono il cursore e il segno meno imposta la direzione); POLYGON (POL), ELLIPSE (EL) e SPLINE creano profili chiusi e curve NURBS fluide. ELLIPSE parte dal centro; digita E per partire da un estremo di un asse, oppure A per un arco ellittico che poi chiede l'angolo iniziale e quello finale.",
         "SPLINECV disegna spline posizionando i vertici di controllo.",
         "HATCH (H, BH) riempie contorni chiusi con motivi CAD standard (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, ecc.) e rimane associativo quando i contorni vengono spostati. Se si cancella parte di un contorno composto o se ne copia solo una parte insieme al tratteggio, il tratteggio mantiene la forma. Solo quel contorno perde il collegamento. OOPS ripristina il collegamento insieme alle parti cancellate. Nelle impostazioni di HATCH cerca per nome in Materiali da costruzione. Con scala predefinita e angolo zero, la lana minerale si adatta a strati rettangolari spessi fino a 600 mm e lunghi almeno il doppio dello spessore. Se la scala scelta è troppo fitta per una grande area, il motivo viene mostrato diradato in modo uniforme su tutta la superficie mantenendo la scala scelta, e HATCH suggerisce una scala adatta.",
         "HATCHLEAKS (Inserisci › Riempimenti e regioni › Aperture tratt.) segna le aperture del contorno direttamente sul disegno con la misura di ciascuna apertura nell’unità del disegno e ti permette di scorrerle con lo zoom; le estremità libere come gli assi vengono ignorate e, se hai selezionato degli oggetti, viene controllata solo la selezione. Premi Esc, modifica il disegno o avvia un altro comando per rimuovere i segni.",
@@ -356,7 +359,14 @@
         "oops",
         "matchprop",
         "overkill",
-        "pedit"
+        "pedit",
+        "ordine di disegno",
+        "draworder",
+        "primo piano",
+        "secondo piano",
+        "dietro",
+        "sopra",
+        "sotto"
       ],
       "steps": [
         "Trasforma gli oggetti selezionati con MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) e STRETCH (S). MIRROR, COPY e ROTATE con copia indicano quante copie coincidono esattamente con oggetti esistenti sullo stesso layer. Le copie restano nel disegno finché non annulli l’operazione con Ctrl+Z.",
@@ -369,9 +379,10 @@
         "Crea geometrie parallele con OFFSET (O) — per impostazione predefinita le copie vengono posizionate sul layer dell'oggetto di origine (passa a Layer corrente nella riga di comando se necessario; la scelta viene ricordata) — oppure crea copie in serie con ARRAY (Rettangolare, Polare o Traiettoria). In ARRAY, Annulla, Ctrl+Z o U annulla le modifiche nel pannello e poi cancella la selezione. Chiudi il pannello per annullare il lavoro precedente. OFFSET e SYMOFFSET mostrano un avviso giallo se su un lato manca spazio o se il lato si divide in più parti.",
         "Seleziona qualsiasi entità a comando inattivo per mostrare i grip blu; fai clic su un grip per stirare direttamente estremità, centri o raggi.",
         "Usa MATCHPROP (MA) per copiare layer, colore e tipo di linea tra oggetti e OVERKILL per rimuovere linee duplicate sovrapposte.",
+        "Scegli quale oggetto sta sopra con Ordine di disegno (DRAWORDER): seleziona gli oggetti, fai clic con il tasto destro e scegli Porta in primo piano, Porta in secondo piano, Metti sopra oggetti… o Metti sotto oggetti…, oppure fai clic su Inizio → Modifica → Ordine di disegno. Sopra e Sotto ti chiedono di fare clic sugli oggetti di riferimento e premere Enter. Esempio: seleziona un tratteggio che copre un testo e scegli Porta in secondo piano.",
         "ERASE (E) funziona in entrambi i modi: seleziona prima gli oggetti e premi Delete o ERASE, oppure avvia prima ERASE, fai clic o trascina un riquadro finestra/intersezione per aggiungere oggetti (tieni premuto Shift mentre fai clic o trascini un riquadro per rimuovere), quindi premi Enter, fai clic destro o fai clic su Cancella per eliminarli insieme in un solo passaggio Annulla (Esc annulla). Usa OOPS per ripristinare gli ultimi oggetti cancellati. Dopo PURGE, OOPS ripristina anche i blocchi e i layer mancanti. Se un blocco con lo stesso nome ha un contenuto diverso, il blocco ripristinato riceve un nuovo nome.",
         "Ctrl+V e Incolla nel menu del tasto destro mettono gli oggetti copiati sul cursore con lo snap ad oggetto: fai clic o digita x,y per l'angolo in basso a sinistra della copia, oppure premi Esc per non incollare nulla. PASTEORIG incolla gli oggetti copiati in un altro disegno alle coordinate da cui sono stati copiati. Le quote incollate usano il formato del disegno di destinazione. UNITSWITCH converte dimensioni e tolleranze. Controlla i testi inseriti a mano. In Impostazioni puoi convertire tutto il disegno. Se hai già usato SCALE, adatta solo le dimensioni.",
-        "FILLET e CHAMFER funzionano anche su un rettangolo o una polilinea chiusa: scegli due dei suoi lati per raccordare o smussare l'angolo tra di essi (raggio 0 lo rende di nuovo vivo).",
+        "FILLET e CHAMFER funzionano anche su un rettangolo o una polilinea chiusa: scegli due dei suoi lati per raccordare o smussare l'angolo tra di essi (raggio 0 lo rende di nuovo vivo). FILLETRAD con un numero imposta il raggio dei prossimi FILLET; scegli invece un arco di raccordo per cambiare solo quell'arco.",
         "FILLET raccorda anche tra una linea e un cerchio, due archi, un arco e un cerchio o due cerchi (i cerchi non vengono tagliati; linee e archi vengono tagliati o estesi fino al punto di tangenza).",
         "Gli oggetti su layer bloccati non vengono modificati. Se tutto ciò che hai scelto è su un layer bloccato, il comando nomina il layer e propone di sbloccarlo; se sono bloccati solo alcuni oggetti, lavora sugli altri e dice quanti ne ha saltati.",
         "In SCALE scegli Riferimento (R) per inserire la lunghezza precedente o cliccare due punti per misurarla (incluso il punto base), quindi inserisci la nuova lunghezza, clicca dal punto base o scegli Punti (P) per misurare la nuova lunghezza tra due punti. Annulla (U o Ctrl+Z) torna indietro di un passaggio nel comando."

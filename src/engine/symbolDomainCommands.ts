@@ -71,7 +71,8 @@ const STATE_KEYWORDS: Record<string, ReadonlySet<string>> = {
   AUTOWIRENUM: new Set(['KEEP', 'K', 'ALL', 'A']),
   PLACEBLOCK: new Set(['DONE', 'D', 'R', 'R90', 'R-90', 'R270', 'A', 'ANGLE', 'ROTATE', 'S', 'SCALE', 'F', 'FLIP', 'U']),
   // FILLET repeats after each corner and its result points to RESTORECORNER: typing that (or another command) starts it
-  FILLET: new Set(['R', 'RADIUS', 'P', 'POLYLINE', 'ZERO', 'U']),
+  // L / LAST / PREVIOUS / ALL choose objects at FILLET's pick (tastatur-valg-01); P stays Polyline.
+  FILLET: new Set(['R', 'RADIUS', 'P', 'POLYLINE', 'ZERO', 'U', 'L', 'LAST', 'PREVIOUS', 'ALL']),
 };
 
 /**

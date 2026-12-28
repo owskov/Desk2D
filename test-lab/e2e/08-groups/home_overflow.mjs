@@ -2,7 +2,7 @@
 export default {
   id: 'home_overflow',
   title: 'Reach the full Home ribbon with buttons and keyboard',
-  commands: ['LINE', 'MOVE', 'BLOCK', 'INSERT', 'DIST', 'AREA', 'CAL', 'GROUP', 'UNGROUP', 'QSELECT'],
+  commands: ['LINE', 'MOVE', 'MEASURE', 'DRAWORDER', 'BLOCK', 'INSERT', 'DIST', 'AREA', 'CAL', 'GROUP', 'UNGROUP', 'QSELECT'],
   async run(ctx) {
     const { assert, waitRaf } = ctx;
     const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 800 }, enablePreview: true });
@@ -31,8 +31,8 @@ export default {
         await waitRaf(page);
         const groups = await read();
         const visible = groups.filter(g => g.whole).flatMap(g => g.commands);
-        const required = atRight ? ['BLOCK', 'INSERT', 'DIST', 'AREA', 'CAL', 'GROUP', 'UNGROUP', 'QSELECT'] : ['LINE', 'MOVE'];
-        assert(required.every(c => visible.includes(c)), 'Incomplete Home groups: ' + JSON.stringify(groups));
+        const required = atRight ? ['BLOCK', 'INSERT', 'DIST', 'AREA', 'CAL', 'GROUP', 'UNGROUP', 'QSELECT'] : ['LINE', 'MOVE', 'MEASURE', 'DRAWORDER'];
+        assert(required.every(c => visible.includes(c)), `Incomplete Home groups at ${page.viewportSize().width}px (${atRight ? 'right' : 'left'}): ` + JSON.stringify(groups));
       };
       for (const [width, height] of [[1024, 680], [1280, 800], [1920, 1080]]) {
         await ctx.recordStep('Home', width + ' px', 'Reach both ends of the ribbon', async () => {

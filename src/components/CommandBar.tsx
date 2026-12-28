@@ -31,6 +31,7 @@ import {
 } from './commandLearningStore';
 import { useUiI18n } from './UiLanguageContext';
 import { correctedScroll, readPosition, resolvePosition, type ReadingPosition } from './commandHistory';
+import { addRecall, isRecalling, recallItems, RECALL_START, stepRecall, type RecallCursor, type RecallEntry } from './commandRecall';
 
 const CLI_PREVIEW_DEBOUNCE_MS = 160;
 const CLI_SHORT_PREFIX_DEBOUNCE_MS = 340;
@@ -273,8 +274,11 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     if (typeof corrected === 'string') setText(corrected);
   }, [onDraft, draft]);
   const [focused, setFocused] = useState(false);
-  const [cmdHistory, setCmdHistory] = useState<string[]>([]);
-  const [histIdx, setHistIdx] = useState(-1);
+  const [recallLog, setRecallLog] = useState<RecallEntry[]>([]);
+  const [recall, setRecall] = useState<RecallCursor>(RECALL_START);
+  const recallList = useMemo(() => recallItems(recallLog, Boolean(activeCommand)), [recallLog, activeCommand]);
+  // A line that Up/Down recalled shows no list of look-alikes: the next Up goes on back through the history.
+  const recalling = isRecalling(recallList, recall, text);
   // -1 means no explicit choice. Enter still submits the typed command.
   const [selectedAuto, setSelectedAuto] = useState(-1);
   const userPickedAuto = selectedAuto >= 0;
@@ -306,7 +310,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   }, [text, customAliases, lispCommands, showPreviewFeatures]);
   const verifiedSuggestions: VerifiedAutocompleteSuggestion[] = useMemo(
     () =>
-      focused && !activeCommand && !isLispExpr && !typedPreviewCommand && text.trim().length > 0
+      focused && !activeCommand && !isLispExpr && !typedPreviewCommand && !recalling && text.trim().length > 0
         ? filterCommandAutocompleteSuggestions(
             searchCommands(text, 32, customAliases, uiLang).filter((c) =>
               isCommandVisibleInUi(c.name, showPreviewFeatures),
@@ -315,7 +319,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
             lispCommands,
           ).slice(0, 7)
         : [],
-    [focused, activeCommand, isLispExpr, typedPreviewCommand, text, customAliases, lispCommands, showPreviewFeatures, uiLang],
+    [focused, activeCommand, isLispExpr, typedPreviewCommand, recalling, text, customAliases, lispCommands, showPreviewFeatures, uiLang],
   );
   const suggestionMetas = useMemo(() => verifiedSuggestions.map((s) => s.meta), [verifiedSuggestions]);
   const suggestionSubmitTokens = useMemo(
@@ -450,7 +454,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   const clearText = () => {
     pastedRef.current = false;
     editor.reset();
-    setHistIdx(-1);
+    setRecall(RECALL_START);
     setSelectedAuto(-1);
     setText('');
   };
@@ -476,8 +480,8 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       : undefined;
     const submitted = onSubmit(val, suppressConstraints ? { suppressConstraints: true } : undefined, origin);
     // Placement keys can be part of a word or separate actions. Recall the actual answer.
-    const recall = typeof submitted === 'string' ? submitted.trim() : trimmed;
-    if (recall) setCmdHistory((prev) => [recall, ...prev.slice(0, 49)]);
+    const answer = typeof submitted === 'string' ? submitted.trim() : trimmed;
+    if (answer) setRecallLog((prev) => addRecall(prev, answer, Boolean(activeCommand)));
   };
 
   const pendingSelectAllRef = useRef(false);
@@ -580,28 +584,21 @@ export const CommandBar: React.FC<CommandBarProps> = ({
         return;
       }
     }
-    if (e.key === 'ArrowUp') {
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
       e.preventDefault();
-      if (verifiedSuggestions.length > 0) {
-        setSelectedAuto(prev => prev <= 0 ? verifiedSuggestions.length - 1 : prev - 1);
-      } else if (cmdHistory.length > 0) {
-        const next = Math.min(cmdHistory.length - 1, histIdx + 1);
-        setHistIdx(next);
-        editor.edit(cmdHistory[next] ?? '');
+      const up = e.key === 'ArrowUp';
+      // Up on a half-typed name goes to the history like on an empty line (the list hides while recalling and the
+      // typed text comes back with Down). Down, or Up once the person has moved into the list, moves in the list.
+      if (verifiedSuggestions.length > 0 && (userPickedAuto || !up || !recallList.length)) {
+        setSelectedAuto((prev) => up ? (prev <= 0 ? verifiedSuggestions.length - 1 : prev - 1) : (prev + 1) % verifiedSuggestions.length);
+        return;
       }
-      return;
-    }
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      if (verifiedSuggestions.length > 0) {
-        setSelectedAuto((prev) => (prev + 1) % verifiedSuggestions.length);
-      } else if (histIdx > 0) {
-        const next = histIdx - 1;
-        setHistIdx(next);
-        editor.edit(cmdHistory[next] ?? '');
-      } else {
-        setHistIdx(-1);
-        setText('');
+      // Up walks back through every earlier command (or answer, inside a command); Down comes forward again and
+      // ends on what was being typed before the first Up.
+      const step = stepRecall(recallList, recall, text, up ? 'up' : 'down');
+      if (step) {
+        setRecall(step.cursor);
+        editor.edit(step.text);
       }
     }
   };
@@ -763,7 +760,6 @@ export const CommandBar: React.FC<CommandBarProps> = ({
                 onClick={() => {
                   inputRef.current?.focus({ preventScroll: true });
                   clearText();
-                  setHistIdx(-1);
                   hatchRepair.onClick();
                 }}>
                 {hatchRepair.label}
@@ -790,7 +786,6 @@ export const CommandBar: React.FC<CommandBarProps> = ({
                   // Return keyboard control to the command before the option can open another UI.
                   inputRef.current?.focus({ preventScroll: true });
                   clearText();
-                  setHistIdx(-1);
                   onOptionClick(opt.keyword);
                 }}
               >
@@ -833,7 +828,8 @@ export const CommandBar: React.FC<CommandBarProps> = ({
           placeholder={
             activeCommand
               ? isObjectPickStep(activeCommand) || activeCommand.name === 'SMARTDIM' ||
-                isPickingRotationReference(activeCommand) || (activeCommand.name === 'ROTATE' && activeCommand.mode === 'REF_NEW')
+                isPickingRotationReference(activeCommand) || (activeCommand.name === 'ROTATE' && activeCommand.mode === 'REF_NEW') ||
+                (activeCommand.name === 'DRAWORDER' && activeCommand.step === 0 && !activeCommand.mode)
                 ? undefined
                 : isCommandTextStep(activeCommand)
                   ? tr("Type text and press Enter...")
