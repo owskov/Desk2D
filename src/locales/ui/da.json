@@ -11053,6 +11053,7 @@
   "Room Area Tag": "Areal og rumstempel",
   "Door width": "Dørmål",
   "Opening width": "Hulmål",
+  "cmd.history::This overlaps an existing opening. Choose another spot on the wall.": "Her er der allerede en åbning. Vælg et andet sted på væggen.",
   "cmd.history::Symbol placed. No opening cut. Check the wall or use Wall Opening.": "Symbolet er placeret uden hul. Kontrollér væggen, eller brug Vægåbning.",
   "cmdDesc::Click inside a room to show its name and area.": "Klik i et rum for at vise navn og areal.",
   "2D Nesting Preview: {placed} parts on {sheets} sheets": "Forhåndsvisning af 2D-nesting: {placed} emner på {sheets} plader",

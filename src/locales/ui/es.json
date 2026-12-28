@@ -10994,6 +10994,7 @@
   "Room Area Tag": "Área y nombre",
   "Door width": "Ancho de puerta",
   "Opening width": "Ancho del hueco",
+  "cmd.history::This overlaps an existing opening. Choose another spot on the wall.": "Se solapa con una abertura existente. Elige otro punto de la pared.",
   "cmd.history::Symbol placed. No opening cut. Check the wall or use Wall Opening.": "Símbolo colocado sin hueco. Revise el muro o use Hueco en muro.",
   "cmdDesc::Click inside a room to show its name and area.": "Haga clic dentro de una estancia para mostrar su nombre y área.",
   "2D Nesting Preview: {placed} parts on {sheets} sheets": "Vista previa de anidado 2D: {placed} piezas en {sheets} chapas",

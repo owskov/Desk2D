@@ -10994,6 +10994,7 @@
   "Room Area Tag": "Room Area Tag",
   "Door width": "Door width",
   "Opening width": "Opening width",
+  "cmd.history::This overlaps an existing opening. Choose another spot on the wall.": "This overlaps an existing opening. Choose another spot on the wall.",
   "cmd.history::Symbol placed. No opening cut. Check the wall or use Wall Opening.": "Symbol placed. No opening cut. Check the wall or use Wall Opening.",
   "cmdDesc::Click inside a room to show its name and area.": "Click inside a room to show its name and area.",
   "2D Nesting Preview: {placed} parts on {sheets} sheets": "2D Nesting Preview: {placed} parts on {sheets} sheets",

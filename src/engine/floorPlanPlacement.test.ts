@@ -1,3 +1,4 @@
+import { commandOutcomeText } from '@core/commandOutcomeText';
 import type { Point2D } from '@geom/index';
 import { describe, expect, it } from 'vitest';
 import { computeDimensionGeometry, createBlankDocument, makeBaseProps, explodeEntity, getAllBuiltInSymbols, type CadDocument, type InsertEntity, type MLineEntity } from '@core/index';
@@ -243,8 +244,40 @@ describe('Floor plan placement', () => {
     expect(healSmartWallOpenings(after).reprojectedCount).toBe(0);
   });
 
+  it.each(['DOOR-SINGLE-90', 'WINDOW-120'])('rejects overlapping %s by click or FROM and keeps placing', name => {
+    const base = wall(createEmptyFloorPlanSheetMm(), p(0,0), p(5000,0));
+    const doc = handleCommandPoint(stamp(), p(997.81,0), base, 2).docPatch!(base);
+    const from = (drawing: CadDocument) => {
+      const first = handleCommandInput(stamp(name), 'FROM', drawing, null, 2).nextState!;
+      const offset = handleCommandInput(first, '-75,-75', drawing, null, 2).nextState!;
+      return handleCommandInput(offset, '@1000,0', drawing, null, 2);
+    };
+    const point = p(997.81,0);
+    const snapped = handleCommandPoint(stamp(name), point, doc, 2, {
+      rawWorldPt: p(1000,0), endSnap: { point, kind: 'endpoint', label: 'Endpoint', guides: [] },
+    });
+    for (const result of [from(doc), handleCommandPoint(stamp(name), p(925,-75), doc, 2), snapped]) {
+      expect(result.docPatch).toBeUndefined();
+      expect(result.pushUndo).toBeFalsy();
+      expect(result.selection).toBeUndefined();
+      expect(result.logs?.join(' ')).toMatch(/overlap/i);
+      expect(result.outcome).toMatchObject({ tone: 'warn', summary: result.logs![0] });
+      for (const lang of ['da','de','es','fr','it','nl','no','pl','pt','sv','tr','zh'] as const) {
+        expect(commandOutcomeText('PLACEBLOCK', result.logs![0], lang), lang).not.toBe(result.logs![0]);
+      }
+      expect(result.nextState?.name).toBe('PLACEBLOCK');
+      expect(result.nextState?.pointModifier).toBeUndefined();
+      const retry = handleCommandPoint(result.nextState!, p(3000,0), doc, 2).docPatch!(doc);
+      expect((retry.entities[0] as MLineEntity).openings).toHaveLength(2);
+      expect(retry.entities).toHaveLength(3);
+    }
+    const alone = from(base).docPatch!(base);
+    expect((alone.entities[1] as InsertEntity).position).toEqual(p(925,0));
+    expect((alone.entities[0] as MLineEntity).openings).toHaveLength(1);
+  });
+
   it('measured input places a door: FROM with an offset, and @dx,dy from the last copy (vaeg-doer-maal-01)', () => {
-    let doc = wall(createEmptyFloorPlanSheetMm(), p(0,0), p(4000,0));
+    let doc = wall(createEmptyFloorPlanSheetMm(), p(0,0), p(5000,0));
     let state: ActiveCommandState = stamp();
     const type = (input: string) => {
       const r = handleCommandInput(state, input, doc, null, 2);
@@ -266,9 +299,9 @@ describe('Floor plan placement', () => {
     expect(wallNow.openings!.map(o => o.offsetAlong).sort((a, b) => a - b)).toEqual([1450, 2950]);
     // M2P between two points on the wall puts the hinge in the middle of them.
     type('M2P');
-    type('3000,0');
-    type('3600,0');
-    expect(doors()[2].position).toEqual(p(3300,0));
+    type('3500,0');
+    type('3700,0');
+    expect(doors()[2].position).toEqual(p(3600,0));
   });
 
   it('an older room opens unchanged: a door centred on its point and its dimensions stay put in F2D, DXF, DWG and PDF (vaeg-doer-maal-01)', async () => {

@@ -6188,27 +6188,6 @@ function handleCommandPointInner(
     if (finish) worldPt = finish.position;
     const rotation = finish?.rotation ?? (rotDeg * DEG2RAD + ucsRotation(doc.ucs));
     const placedAngle = finish ? Number(((rotation - ucsRotation(doc.ucs)) / DEG2RAD).toFixed(4)) : rotDeg;
-    // Zoomed far out, OSNAP can pull a click onto an existing stamp's insertion point — never stack an identical
-    // copy (same symbol, point, rotation and scale) there, whether it was placed now or earlier. Overlaps with a
-    // different symbol, rotation or scale, and unsnapped clicks, stay possible.
-    if (finish || pointMeta?.endSnap?.kind) {
-      const dupTol = Math.max(1e-9, pickTol * 1e-3);
-      const same = (e: CadEntity) =>
-        e.type === 'insert' &&
-        e.blockName === blockName &&
-        Math.abs(e.position.x - worldPt.x) < dupTol &&
-        Math.abs(e.position.y - worldPt.y) < dupTol &&
-        // same angle modulo a full turn (0° and 360° stack exactly)
-        Math.abs(Math.atan2(Math.sin((e.rotation ?? 0) - rotation), Math.cos((e.rotation ?? 0) - rotation))) < 1e-9 &&
-        e.scaleX === sx &&
-        e.scaleY === sy;
-      if (doc.entities.some(same)) {
-        return {
-          nextState: state,
-          logs: [`PLACEBLOCK: Skipped — OSNAP pulled this click onto an identical symbol already there. Zoom in, or press F3 to turn OSNAP off.`],
-        };
-      }
-    }
     // From the INSERT dialog the copy gets the values typed there (then the last ones typed in the value box).
     const attributes = state.blockValues ? newCopyValues(blockDef, state.blockValues.values) : attributeDefaultValues(blockDef.attDefs);
     // Electrical symbols get the next free reference designator (F1, S1, H1, H2 …) instead of "H?"
@@ -6236,6 +6215,32 @@ function handleCommandPointInner(
     const extraDefs = state.pendingBlockDefs;
     const extraLayers = state.pendingLayers;
     const placement = state.fromSymbolLibrary ? openingPlacement(doc, ins, blockDef) : undefined;
+    if (placement?.overlap) {
+      const summary = historyLine('This overlaps an existing opening. Choose another spot on the wall.');
+      return { nextState: state, logs: [summary], outcome: { cmd: state.name, summary, tone: 'warn', zero: true } };
+    }
+    // Give the wall-specific guidance first, even when OSNAP hits the exact same opening.
+    // Zoomed far out, OSNAP can pull a click onto an existing stamp's insertion point — never stack an identical
+    // copy (same symbol, point, rotation and scale) there, whether it was placed now or earlier. Overlaps with a
+    // different symbol, rotation or scale, and unsnapped clicks, stay possible.
+    if (finish || pointMeta?.endSnap?.kind) {
+      const dupTol = Math.max(1e-9, pickTol * 1e-3);
+      const same = (e: CadEntity) =>
+        e.type === 'insert' &&
+        e.blockName === blockName &&
+        Math.abs(e.position.x - worldPt.x) < dupTol &&
+        Math.abs(e.position.y - worldPt.y) < dupTol &&
+        // same angle modulo a full turn (0° and 360° stack exactly)
+        Math.abs(Math.atan2(Math.sin((e.rotation ?? 0) - rotation), Math.cos((e.rotation ?? 0) - rotation))) < 1e-9 &&
+        e.scaleX === sx &&
+        e.scaleY === sy;
+      if (doc.entities.some(same)) {
+        return {
+          nextState: state,
+          logs: [`PLACEBLOCK: Skipped — OSNAP pulled this click onto an identical symbol already there. Zoom in, or press F3 to turn OSNAP off.`],
+        };
+      }
+    }
     if (placement && (isEntityLocked(placement.ins,doc) || !isEntityVisible(placement.ins,doc))) {
       return { nextState: state, logs: ['WALLOPENING: That door/window is on a locked layer — unlock it first.'] };
     }

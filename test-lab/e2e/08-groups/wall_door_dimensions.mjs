@@ -101,6 +101,18 @@ export default {
           await page.keyboard.press('F3');
           await waitRaf(page);
           assert((await getActiveDoc(page)).settings.osnapEnabled === false, 'F3 did not turn OSNAP off');
+          const depth = (await summary()).undoDepth;
+          const original = JSON.stringify(doc.entities);
+          for (const via of ['FROM', 'click']) {
+            if (via === 'FROM') {
+              for (const input of ['FROM', '-75,-75', '@1000,0']) await submitCli(page, input);
+            } else await clickWorld(925, 0);
+            const s = await summary();
+            assert(s.undoDepth === depth && JSON.stringify((await getActiveDoc(page)).entities) === original,
+              via + ' must not leave a loose door or change the wall');
+            assert(s.activeCommand?.name === 'PLACEBLOCK', via + ' ended placement');
+            assert(await page.locator('.command-outcome-summary').filter({ hasText: /overlaps an existing opening/i }).isVisible(), via + ' overlap message missing');
+          }
           await clickWorld(2800, 0);
           await page.keyboard.press('F3');
           await waitRaf(page);

@@ -11062,6 +11062,7 @@
   "Room Area Tag": "房间面积和名称",
   "Door width": "门宽",
   "Opening width": "洞口宽度",
+  "cmd.history::This overlaps an existing opening. Choose another spot on the wall.": "与现有洞口重叠。请在墙上选择其他位置。",
   "cmd.history::Symbol placed. No opening cut. Check the wall or use Wall Opening.": "已放置符号，未开洞。请检查墙体或使用墙体开洞工具。",
   "cmdDesc::Click inside a room to show its name and area.": "在房间内单击以显示名称和面积。",
   "2D Nesting Preview: {placed} parts on {sheets} sheets": "二维排样预览：{sheets} 张板材上 {placed} 个零件",

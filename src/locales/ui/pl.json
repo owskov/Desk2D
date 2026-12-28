@@ -10994,6 +10994,7 @@
   "Room Area Tag": "Powierzchnia i nazwa",
   "Door width": "Szerokość drzwi",
   "Opening width": "Szerokość otworu",
+  "cmd.history::This overlaps an existing opening. Choose another spot on the wall.": "W tym miejscu jest już otwór. Wybierz inne miejsce na ścianie.",
   "cmd.history::Symbol placed. No opening cut. Check the wall or use Wall Opening.": "Wstawiono symbol bez otworu. Sprawdź ścianę lub użyj narzędzia Otwór w ścianie.",
   "cmdDesc::Click inside a room to show its name and area.": "Po kliknięciu w pokoju pojawi się jego nazwa i powierzchnia.",
   "2D Nesting Preview: {placed} parts on {sheets} sheets": "Podgląd rozkroju 2D: {placed} części na {sheets} arkuszach",
