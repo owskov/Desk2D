@@ -3,6 +3,7 @@ import { PAPER_HEIGHT_APP, readPaperHeight } from '@core/paperHeight';
 import { DESK2D_TEXT_CAP_APPID, dxfFactorToLineSpacing, estimateTextWidth, restoreLegacyDesk2dMTextSpacing, TEXT_CHAR_WIDTH } from '@core/textMetrics';
 import { applyParsedDimAltPost, applyParsedDimPost, restoreBlockDimensionSpace } from '@core/entityOps';
 import { importedFont } from '@core/cadExchange';
+import { ARC_EXTENT_XDATA_TAG, parseArcExtentXdata } from '@core/radialArcExtent';
 import { applyOwnTitleBlockDefault } from '@core/titleBlockDetect';
 import { applySheetFieldsFromFile, restoreFileTitleBlocks } from '@core/titleBlockFile';
 import { julianDateToMs } from '@core/compareOrder';
@@ -1415,9 +1416,14 @@ function convertDwgEntity(
         typeof e.styleName === 'string' && e.styleName.trim()
           ? decodeDxfSymbolName(e.styleName.trim())
           : undefined;
+      // The arc a Desk2D radius or diameter measured (DESK2D ARC_EXT), for its extension arc (maal-hjaelpebue-01).
+      const desk2dStrings = dimKind === 3 || dimKind === 4 ? desk2dXdataStrings(e.xdata) : undefined;
+      const arcExtent = desk2dStrings?.[0]?.trim().toUpperCase() === ARC_EXTENT_XDATA_TAG
+        ? parseArcExtentXdata(desk2dStrings.slice(1)) : undefined;
       const dimExtra = {
         ...(styleName ? { styleName } : {}),
         ...parseDwgXdataDimensionDstyle(e.xdata),
+        ...(arcExtent ? { arcExtent } : {}),
       };
       const textPos = e.textPoint
         ? { x: e.textPoint.x, y: e.textPoint.y }
@@ -2735,6 +2741,11 @@ function convertDwgDatabase(
     if (rawDs.DIMSCALE > 0) ds.scale = rawDs.DIMSCALE;
     if (Number.isFinite(rawDs.DIMEXO) && rawDs.DIMEXO >= 0) ds.extOffset = rawDs.DIMEXO;
     if (Number.isFinite(rawDs.DIMEXE) && rawDs.DIMEXE >= 0) ds.extExtend = rawDs.DIMEXE;
+    // DIMSE1 / DIMSE2: extension line off (the extension arc of a radius or diameter, maal-hjaelpebue-01).
+    for (const [key, field] of [['DIMSE1', 'suppressExt1'], ['DIMSE2', 'suppressExt2']] as const) {
+      // Only "off" is kept: missing means drawn, as every Desk2D style.
+      if (Number(rawDs[key] ?? rawDs[key.toLowerCase()]) === 1) ds[field] = true;
+    }
     if (Number.isFinite(rawDs.DIMDLI) && rawDs.DIMDLI >= 0) ds.lineIncrement = rawDs.DIMDLI;
     if (Number.isFinite(rawDs.DIMDEC) && rawDs.DIMDEC >= 0 && rawDs.DIMDEC <= 8) ds.precision = rawDs.DIMDEC;
     if (Number.isFinite(rawDs.DIMLFAC) && Math.abs(rawDs.DIMLFAC) > 1e-9) ds.linearFactor = rawDs.DIMLFAC;

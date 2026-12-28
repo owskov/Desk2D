@@ -51,6 +51,12 @@ import {
   normalizeHyperlinkUrl,
   resolveDimStyle,
   setDimPropertyOverride,
+  dimSuffix,
+  editDimTolerance,
+  hasMeasuredValue,
+  type DimToleranceField,
+  type DimStyle,
+  type DimensionEntity,
   setDimScaleOverride,
   stretchParamAxis,
   tableColLetters,
@@ -657,10 +663,83 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   const dimStyleOptions = (doc.dimStyles?.length ? doc.dimStyles : [doc.dimStyle]).map((s) => ({ value: s.name, label: s.name }));
   const dimOverride = (key: 'textHeight' | 'precision', v: number) => (e: CadEntity): CadEntity =>
     e.type === 'dimension' ? setDimPropertyOverride(e, doc, key, v) : e;
+  const toleranceFields = () => {
+    const dims = sharedFrom.filter((e): e is DimensionEntity => e.type === 'dimension');
+    if (!dims.length || !dims.every(hasMeasuredValue)) return null;
+    const styles = dims.map((e) => resolveDimStyle(e, doc));
+    const mode = sharedValue(styles, (s) => s.toleranceMode ?? 'none');
+    const suffix = sharedValue(styles, dimSuffix);
+    const change = <K extends DimToleranceField,>(key: K, label: string, value: DimStyle[K] | undefined) =>
+      commitShared(label, (e) => e.type === 'dimension' ? editDimTolerance(e, doc, key, value) : e);
+    const row = (key: DimToleranceField, label: string, control: React.ReactNode) => {
+      const reset = tr('Use style value');
+      return (
+        <div className="prop-row dim-tol-row" data-shared-field={key}>
+          <label>{label}</label>
+          {control}
+          <button type="button" className="mini-btn" title={reset} aria-label={label + ' — ' + reset}
+            disabled={targetsLocked || !dims.some((e) =>
+              e.styleOverrides?.[key === 'tolerancePrecision' && e.dimType === 'angular' ? 'angularPrecision' : key] !== undefined)}
+            onClick={() => change(key, label, undefined)}>↶</button>
+        </div>
+      );
+    };
+    const number = (key: 'toleranceUpper' | 'toleranceLower' | 'tolerancePrecision', label: string) => {
+      const precision = key === 'tolerancePrecision';
+      const value = precision
+        ? sharedValue(dims, (e) => {
+            const style = resolveDimStyle(e, doc);
+            return e.dimType === 'angular' ? style.angularPrecision : style.tolerancePrecision;
+          })
+        : sharedValue(styles, (s) => key === 'toleranceLower' ? -(s.toleranceLower ?? 0) : s.toleranceUpper ?? 0);
+      return row(key, label, <CommitNumberInput
+        aria-label={label} step={precision ? 1 : 0.01} cancelOnEscape
+        value={typeof value === 'number' ? value : null}
+        placeholder={value === VARIES ? tr('Varies') : tr('Auto')}
+        onFocus={() => setNotice(null)}
+        onRejectedInput={() => setNotice({ text: trFmt('{field} must be a number.', { field: label }, uiLang), error: true })}
+        onCommit={(v) => {
+          if (v === null) return;
+          const err = numberRuleError(precision ? 'precision' : mode === 'symmetrical' ? 'nonNegative' : 'any', v);
+          if (err) setNotice({ text: trFmt(err, { field: label }, uiLang), error: true });
+          else change(key, label, v);
+        }}
+      />);
+    };
+    return (
+      <div className="dim-tolerance" data-testid="dim-tolerance" key={dims.map(e => e.id).join(',')}>
+        {row('toleranceMode', tr('Tolerance'), (
+          <select aria-label={tr('Tolerance')} value={mode} onChange={(e) => {
+            const group = e.currentTarget.closest('.dim-tolerance');
+            change('toleranceMode', tr('Tolerance'), e.target.value as DimStyle['toleranceMode']);
+            requestAnimationFrame(() => group?.scrollIntoView({ block: 'nearest' }));
+          }}>
+            {mode === VARIES && <option disabled value={VARIES}>{tr('Varies')}</option>}
+            <option value="none">{tr('None')}</option>
+            <option value="symmetrical">{tr('Symmetrical (±)')}</option>
+            <option value="deviation">{tr('Upper and lower')}</option>
+            <option value="limits">{tr('Limits (Max / Min)')}</option>
+          </select>
+        ))}
+        {mode !== 'none' && mode !== VARIES && <>
+          {number('toleranceUpper', mode === 'symmetrical' ? '±' : tr('Upper Tol'))}
+          {mode !== 'symmetrical' && number('toleranceLower', tr('Lower Tol'))}
+          {number('tolerancePrecision', tr('Decimals'))}
+        </>}
+        {row('dimPost', tr('Fit / suffix'), <DraftTextField
+          ariaLabel={tr('Fit / suffix')} value={suffix === VARIES ? '' : suffix ?? ''}
+          placeholder={suffix === VARIES ? tr('Varies') : 'H7, g6'}
+          onCommit={(v) => change('dimPost', tr('Fit / suffix'), v)}
+        />)}
+        <div className="prop-hint">↶ {tr('Use style value')}</div>
+      </div>
+    );
+  };
   const dimensionFields = () => (
     <>
       {sharedSelect('Dim Style', (e) => (e.type === 'dimension' ? e.styleName ?? doc.dimStyle.name : ''), dimStyleOptions,
         (e, v) => e.type === 'dimension' && (e.styleName ?? doc.dimStyle.name) !== v ? { ...e, styleName: v } : e)}
+      {toleranceFields()}
       {sharedNum('Text Height', (e) => (e.type === 'dimension' ? resolveDimStyle(e, doc).textHeight : 0), (e, v) => dimOverride('textHeight', v)(e), 'positive', 0.5)}
       {sharedNum('Precision', (e) => (e.type === 'dimension' ? resolveDimStyle(e, doc).precision : 0), (e, v) => dimOverride('precision', v)(e), 'precision', 1)}
     </>
@@ -1669,7 +1748,16 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                         disabled={singleLocked}
                         placeholder={tr("Auto value")}
                         value={single.textOverride ?? ''}
-                        onCommit={(v) => updateSingle((c) => { if (c.type === 'dimension') c.textOverride = v || undefined; })}
+                        onCommit={(v) => updateSingle((c) => {
+                          if (c.type === 'dimension') {
+                            const nextVal = v || undefined;
+                            if (nextVal !== c.textOverride) {
+                              c.textOverride = nextVal;
+                              delete c.holeCountRefs;
+                              delete c.holePartIds;
+                            }
+                          }
+                        })}
                       />
                     </div>
                     {!single.paperHeightMm && numField('Dim Scale', single.dimScale ?? resolveDimStyle(single, doc).scale, (v) => updateSingle((c) => {

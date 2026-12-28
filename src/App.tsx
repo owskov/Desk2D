@@ -128,6 +128,8 @@ import {
   applyAnnotationScale,
   createBlankDocument,
   createFloorPlanSample,
+  createHoleCalloutDimensions,
+  type HoleCountNotice,
   createId,
   createMechanicalFlangeSample,
   createTemplateDocument,
@@ -815,6 +817,8 @@ function lightDrawingSave(save: DrawingSave): DrawingSave {
 const RELOAD_ALL_XREFS = '\u0000all-xrefs';
 /** A DXF import shows its progress banner (with Cancel) only once it has run this long. */
 const IMPORT_BANNER_DELAY_MS = 300;
+/** Point modifiers typed while placing a symbol: F and R there are instant flip/rotate keys until a word shows (FROM). */
+const POINT_MODIFIER_WORDS = ['FROM', 'M2P', 'MTP'];
 
 interface BeditTabSession {
   historyId: symbol;
@@ -2881,7 +2885,7 @@ export const App: React.FC = () => {
 
         if (!entitiesUnchanged) {
           const repaired = syncIsoLinks(tab.doc, repairDimensionVertexRefs(tab.doc, nextDoc)).doc;
-          const synced = syncDocumentTables(syncAssociativeHatches(syncAssociativeDimensions(repaired), tab.doc));
+          const synced = syncDocumentTables(syncAssociativeHatches(syncAssociativeDimensions(repaired, tab.doc), tab.doc));
           nextDoc = {
             ...synced,
             [AGENT_COMMITS_SYM]: nextCommits,
@@ -3778,8 +3782,9 @@ export const App: React.FC = () => {
   const editLangRef = useRef(uiLang);
   editLangRef.current = uiLang;
   const [editNotice, setEditNotice] = useState<string | null>(null);
+  const [pendingHoleNotice, setPendingHoleNotice] = useState<{ notices: HoleCountNotice[]; doc: CadDocument } | null>(null);
   const pendingCallbacksRef = useRef<Map<number, ((applied: boolean, rejected?: boolean, finalDoc?: CadDocument) => void) | undefined>>(new Map());
-  const computedCommitResultsRef = useRef<Map<number, { applied: boolean; rejected: boolean; warnings: string[]; finalDoc?: CadDocument }>>(new Map());
+  const computedCommitResultsRef = useRef<Map<number, { applied: boolean; rejected: boolean; warnings: string[]; finalDoc?: CadDocument; holeNotices?: HoleCountNotice[] }>>(new Map());
   const [settledCommitIds, setSettledCommitIds] = useState<number[]>([]);
 
   useLayoutEffect(() => {
@@ -3789,6 +3794,7 @@ export const App: React.FC = () => {
     const ready = settledCommitIds.filter((id) => pendingCallbacksRef.current.has(id));
     if (ready.length === 0) return;
     const allWarnings: string[] = [];
+    let latestHoleNotice: { notices: HoleCountNotice[]; doc: CadDocument } | null = null;
     for (const id of ready) {
       const res = computedCommitResultsRef.current.get(id);
       const cb = pendingCallbacksRef.current.get(id);
@@ -3796,6 +3802,9 @@ export const App: React.FC = () => {
       pendingCallbacksRef.current.delete(id);
       if (res) {
         allWarnings.push(...res.warnings);
+        if (res.holeNotices?.length && res.finalDoc) {
+          latestHoleNotice = { notices: res.holeNotices, doc: res.finalDoc };
+        }
         cb?.(res.applied, res.rejected, res.finalDoc);
       } else {
         cb?.(false, false);
@@ -3813,6 +3822,7 @@ export const App: React.FC = () => {
     if (isoManage && !activeCommandRef.current) {
       applyActionResultRef.current?.(isoManage.result, false, true);
     }
+    if (latestHoleNotice) setPendingHoleNotice(latestHoleNotice);
   }, [settledCommitIds, appendLogs]);
 
   const commitDocChange = useCallback(
@@ -3840,10 +3850,10 @@ export const App: React.FC = () => {
       const reqId = ++commitSeqRef.current;
       const targetTabId = currentTab.tabId;
       pendingCallbacksRef.current.set(reqId, opts?.onOutcome);
-      const recordOutcome = (applied: boolean, warnings: string[], rejected = false, finalDoc?: CadDocument) => {
+      const recordOutcome = (applied: boolean, warnings: string[], rejected = false, finalDoc?: CadDocument, holeNotices?: HoleCountNotice[]) => {
         // Guard against React concurrent transition rebase replaying an already-drained updater!
         if (!pendingCallbacksRef.current.has(reqId)) return;
-        computedCommitResultsRef.current.set(reqId, { applied, rejected, warnings, finalDoc });
+        computedCommitResultsRef.current.set(reqId, { applied, rejected, warnings, finalDoc, holeNotices });
       };
 
       setTabs((prev) => {
@@ -3854,6 +3864,10 @@ export const App: React.FC = () => {
         }
         const tab = prev[targetIdx];
         const warningSet = new Set<string>();
+        const holeNotices: HoleCountNotice[] = [];
+        const recordHoleNotice = (notice: HoleCountNotice) => {
+          holeNotices.push(notice);
+        };
         // A hatch moved away from a boundary that stayed keeps its shape and loses associativity (skravering-areal-01).
         let detachedFills = 0;
         let detachedLine = '';
@@ -3909,7 +3923,7 @@ export const App: React.FC = () => {
             }
             nextDoc = repairDimensionVertexRefs(tab.doc, nextDoc, countDetachedRegionDim);
             emitDetachedRegionDimNotice();
-            nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc), tab.doc, countDetached, countKept);
+            nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc, tab.doc, recordHoleNotice), tab.doc, countDetached, countKept);
             nextDoc = syncDocumentTables(nextDoc);
             if (getLastUnlinkedDimEdit(nextDoc) && getLastUnlinkedDimEdit(nextDoc) === getLastUnlinkedDimEdit(tab.doc)) {
               nextDoc = clearLastUnlinkedDimEdit(nextDoc);
@@ -3924,7 +3938,7 @@ export const App: React.FC = () => {
                 tab.beditSession.undoMarks,
               )
             : null;
-          recordOutcome(true, Array.from(warningSet));
+          recordOutcome(true, Array.from(warningSet), false, nextDoc, holeNotices.length ? holeNotices : undefined);
           const nextTab: DocTabState = {
             ...tab,
             doc: nextDoc,
@@ -4149,7 +4163,7 @@ export const App: React.FC = () => {
               recordOutcome(false, isoSync.warnings, true, tab.doc);
               return prev;
             }
-            nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc), tab.doc, countDetached, countKept);
+            nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc, tab.doc, recordHoleNotice), tab.doc, countDetached, countKept);
             if (nextDoc.entities !== tab.doc.entities) {
               const wsIds = nextDoc.entities.filter((e) => e.type === 'table' && e.worksheetBinding).map((e) => e.id);
               for (const wsId of wsIds) {
@@ -4190,7 +4204,7 @@ export const App: React.FC = () => {
           const survivingIds = new Set(nextDoc.entities.map((entity) => entity.id));
           selectedIds = new Set([...selectedIds].filter((id) => survivingIds.has(id)));
         }
-        recordOutcome(true, Array.from(warningSet), false, nextDoc);
+        recordOutcome(true, Array.from(warningSet), false, nextDoc, holeNotices.length ? holeNotices : undefined);
         if (undoSnapshot) nameUndoStep(undoSnapshot, opts?.undoLabel);
         // A setting or named view changed without undo history is still unsaved work (Undo cannot restore it).
         const edited = pushUndo || Boolean(opts?.amendsLastStep) || changesSavedContentWithoutUndo(tab.doc, nextDoc);
@@ -8174,7 +8188,7 @@ export const App: React.FC = () => {
       setEditNotice(isoLinkDisplayText(last, uiLang) ?? last);
     }
     if (isoSynced.blockedLinkId) return;
-    const syncedDoc = refreshGroupedPartsLists(syncAssociativeHatches(syncAssociativeDimensions(isoSynced.doc)));
+    const syncedDoc = refreshGroupedPartsLists(syncAssociativeHatches(syncAssociativeDimensions(isoSynced.doc, sess.savedDoc)));
     mutateTab((tab) => {
       const pushed = pushUndoToStack(tab.undoStack, sess.savedDoc, tab.undoControl, tab.undoGroupStarts, tab.undoMarks);
       return {
@@ -9230,6 +9244,86 @@ export const App: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [doc, selectedIds, uiLang, commitDocChange, publishOutcome, setSelectedIds, openPropsPanel, currentTab.tabId],
   );
+
+  // hulantal-foraeldet-01: when a counted hole changes size, moves outside the part, or a new hole size is drawn
+  // inside a SMARTDIM'd part, inform the user immediately with a 1-click button to dimension it.
+  useEffect(() => {
+    if (!pendingHoleNotice) return;
+    const { notices, doc: noticeDoc } = pendingHoleNotice;
+    setPendingHoleNotice(null);
+    if (notices.length === 0) return;
+    const first = notices[0];
+    const allHoleIds = Array.from(new Set(notices.flatMap((n) => n.holeIds)));
+    const fmtDia = (v: number) => String(Number(v.toFixed(Math.min(2, Math.max(0, noticeDoc.dimStyle.precision)))));
+    const dia = fmtDia(first.diameter);
+    const prevDia = first.previousDiameter !== undefined ? fmtDia(first.previousDiameter) : dia;
+    const count = allHoleIds.length;
+    const summary =
+      first.kind === 'resized'
+        ? count === 1
+          ? trFmt('1 hole changed to Ø{dia} and is no longer counted in Ø{prev}. It has no diameter dimension.', { dia, prev: prevDia }, uiLang)
+          : trFmt('{count} holes changed size and are no longer counted in Ø{prev}. They have no diameter dimension.', { count, prev: prevDia }, uiLang)
+        : first.kind === 'movedOut'
+          ? count === 1
+            ? trFmt('1 hole moved outside the part and is no longer counted in Ø{prev}. It has no diameter dimension.', { prev: prevDia }, uiLang)
+            : trFmt('{count} holes moved outside the part and are no longer counted in Ø{prev}. They have no diameter dimension.', { count, prev: prevDia }, uiLang)
+          : count === 1
+            ? trFmt('New Ø{dia} hole in the part has no diameter dimension.', { dia }, uiLang)
+            : trFmt('{count} new holes in the part have no diameter dimension.', { count }, uiLang);
+    const actionLabelFor = (lang: AppLanguage) =>
+      notices.length === 1 && first.holeIds.length === 1
+        ? trFmt('Add Ø{dia} dimension', { dia }, lang)
+        : notices.length === 1
+          ? trFmt('Add {count}x Ø{dia} dimension', { count: first.holeIds.length, dia }, lang)
+          : trFmt('Dimension {count} holes', { count }, lang);
+    publishOutcome(
+      {
+        cmd: 'SMARTDIM',
+        tone: 'warn',
+        persistent: true,
+        summary,
+        changedIds: allHoleIds,
+        extraAction: {
+          label: actionLabelFor(uiLang),
+          labelForLang: actionLabelFor,
+          tone: 'primary',
+          testId: 'outcome-add-hole-dim-btn',
+          onClick: () => {
+            let totalAdded: string[] = [];
+            commitDocChange(
+              (d) => {
+                let cur = d;
+                const added: string[] = [];
+                for (const n of notices) {
+                  const r = createHoleCalloutDimensions(cur, n);
+                  cur = r.doc;
+                  added.push(...r.addedIds);
+                }
+                totalAdded = added;
+                return cur;
+              },
+              true,
+              {
+                undoLabel: `Add Ø${dia} hole dimension`,
+                onOutcome: (applied, rejected) => {
+                  if (!applied || rejected) return;
+                  setCommandOutcome(null);
+                  if (totalAdded.length > 0) {
+                    appendLogs([
+                      totalAdded.length === 1
+                        ? `SMARTDIM: Added 1 diameter dimension (Ø${dia}).`
+                        : `SMARTDIM: Added ${totalAdded.length} diameter dimensions.`,
+                    ]);
+                  }
+                },
+              },
+            );
+          },
+        },
+      },
+      noticeDoc,
+    );
+  }, [pendingHoleNotice, uiLang, publishOutcome, commitDocChange, appendLogs]);
 
   // maal-paa-valgt-lag-01: new dimensions that did not go on the current layer. The banner shows where they went, and
   // one click moves exactly those dimensions to the layer that is current at the click (one Ctrl+Z puts them back).
@@ -11172,7 +11266,8 @@ export const App: React.FC = () => {
   const stableRibbonRunCommand = useCallback((cmd: string) => runCommandByNameRef.current?.(cmd), []);
 
   /** Last instant R/F while stamping: undone when the user was actually typing a command (R+O = ROTATE …). */
-  const placeInstantKeyRef = useRef<{ letter: string; undo: string; at: number; step: number; inCli?: boolean } | null>(null);
+  // `letter` holds every R/F pressed in a row (F, R = "FR"); `undos` are the inputs that take each of them back, in order.
+  const placeInstantKeyRef = useRef<{ letter: string; undo: string; undos: string[]; at: number; step: number; inCli?: boolean } | null>(null);
   const handleCliSubmit = useCallback(
     (rawInput: string, inputMeta?: CommandPointMeta, restoreOnRefusal = false) => {
       followLogs();
@@ -14276,10 +14371,12 @@ export const App: React.FC = () => {
       const inQuickCalcDock = Boolean(target?.closest('[data-tool-panel="calc"]'));
       // Find & Replace keeps what was typed for the session too, so one Esc closes it as well.
       const inFindDock = Boolean(target?.closest('[data-tool-panel="find"]'));
+      // The style name is focused automatically. Escape closes the untouched form in one step.
+      const inUntouchedDimStyle = target?.closest('[data-style-tab="dim"]') && (target as HTMLElement).dataset.d2dTyped !== '1';
       const inDockedPanelWithText = Boolean(
         target?.closest('.modal-docked') && isTextInput && (target as HTMLElement).dataset.d2dTyped === '1',
       );
-      if ((inAiDock || (inSideDock && isTextInput && !inCli && !inArrayToolDock && !inQuickCalcDock && !inFindDock) || inDockedPanelWithText) && e.key === 'Escape') {
+      if ((inAiDock || (inSideDock && isTextInput && !inCli && !inArrayToolDock && !inQuickCalcDock && !inFindDock && !inUntouchedDimStyle) || inDockedPanelWithText) && e.key === 'Escape') {
         if (target instanceof HTMLElement && (isTextInput || isSelectInput)) {
           e.preventDefault();
           // Tool docks (QuickCalc/Find/etc.) keep focus on the dock shell so the next Esc closes the temporary dock.
@@ -14400,7 +14497,7 @@ export const App: React.FC = () => {
           return;
         }
         // A focused list (select) holds nothing typed, so Esc closes the panel there too.
-        if (!activeCommand && target?.closest('.tool-dock') && (!isTextInput || inArrayToolDock || inFindDock)) {
+        if (!activeCommand && target?.closest('.tool-dock') && (!isTextInput || inArrayToolDock || inFindDock || inUntouchedDimStyle)) {
           e.preventDefault();
           closeToolPanel();
           return;
@@ -14482,10 +14579,24 @@ export const App: React.FC = () => {
           placeStep === lastInstant.step
         ) {
           const typed = lastInstant.letter + e.key.toUpperCase();
-          const continuesCommand = COMMAND_CATALOG.some((c) => c.name.startsWith(typed) || c.aliases.some((a) => a.toUpperCase().startsWith(typed)));
+          // FROM and M2P are typed while placing too (F, R, O = FROM), not only command names (vaeg-doer-maal-01).
+          const continuesCommand = POINT_MODIFIER_WORDS.some((w) => w.startsWith(typed)) ||
+            COMMAND_CATALOG.some((c) => c.name.startsWith(typed) || c.aliases.some((a) => a.toUpperCase().startsWith(typed)));
           if (continuesCommand) {
             e.preventDefault();
-            handleCliSubmit(lastInstant.undo);
+            // Several instant keys in a row (F then R): take each back, last first, so the history ends with what the
+            // screen shows (vaeg-doer-maal-01 User Test R3). One key: as before.
+            if (lastInstant.undos.length > 1 && activeCommand) {
+              let back: ActiveCommandState = activeCommand;
+              const lines: string[] = [];
+              for (const u of [...lastInstant.undos].reverse()) {
+                const r = handleCommandInputInSpace(back, u, doc, null, 0);
+                if (r.nextState) back = r.nextState;
+                if (r.logs) lines.push(...r.logs);
+              }
+              setActiveCommand(back);
+              appendLogs(lines);
+            } else handleCliSubmit(lastInstant.undo);
             const input = cliInputRef.current;
             if (input) {
               const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
@@ -14510,7 +14621,9 @@ export const App: React.FC = () => {
           e.preventDefault();
           const instant = e.shiftKey ? 'R-90' : 'R90';
           handleCliSubmit(instant);
-          placeInstantKeyRef.current = { letter: 'R', undo: instant === 'R90' ? 'R-90' : 'R90', at: performance.now(), step: placeStep, inCli };
+          const chain = lastInstant && performance.now() - lastInstant.at < 700 && lastInstant.step === placeStep ? lastInstant : null;
+          const undo = instant === 'R90' ? 'R-90' : 'R90';
+          placeInstantKeyRef.current = { letter: (chain?.letter ?? '') + 'R', undo, undos: [...(chain?.undos ?? []), undo], at: performance.now(), step: placeStep, inCli };
           return;
         }
         // While stamping symbols: single keys R (rotate 90°, Shift+R = -90°) and F (flip) act immediately
@@ -14526,7 +14639,9 @@ export const App: React.FC = () => {
           e.preventDefault();
           const instant = k === 'f' ? 'F' : e.shiftKey ? 'R-90' : 'R90';
           handleCliSubmit(instant);
-          placeInstantKeyRef.current = { letter: k.toUpperCase(), undo: instant === 'F' ? 'F' : instant === 'R90' ? 'R-90' : 'R90', at: performance.now(), step: activeCommand.step ?? 0, inCli };
+          const chain = lastInstant && performance.now() - lastInstant.at < 700 && lastInstant.step === (activeCommand.step ?? 0) ? lastInstant : null;
+          const undo = instant === 'F' ? 'F' : instant === 'R90' ? 'R-90' : 'R90';
+          placeInstantKeyRef.current = { letter: (chain?.letter ?? '') + k.toUpperCase(), undo, undos: [...(chain?.undos ?? []), undo], at: performance.now(), step: activeCommand.step ?? 0, inCli };
           return;
         }
         // Typing any alphanumeric or @ / ( / - symbol focuses the AutoCAD Command Line seamlessly!
@@ -14552,7 +14667,7 @@ export const App: React.FC = () => {
     // Mark docked-panel fields the user has typed in since focusing them (see the Escape rule above).
     const onPanelInput = (ev: Event) => {
       const el = ev.target as HTMLElement | null;
-      if (el?.closest?.('.modal-docked')) el.dataset.d2dTyped = '1';
+      if (el?.closest?.('.modal-docked, [data-style-tab="dim"]')) el.dataset.d2dTyped = '1';
     };
     const onPanelFocus = (ev: Event) => {
       const el = ev.target as HTMLElement | null;
