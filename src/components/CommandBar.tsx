@@ -54,7 +54,7 @@ export interface CommandBarSubmitOrigin {
 
 interface CommandBarProps {
   actionsRef?: React.Ref<CommandBarActions>;
-  onDraft?: (text: string) => void;
+  onDraft?: (text: string) => string | void;
   logs: string[];
   logIds: number[];
   logReset: number;
@@ -74,7 +74,7 @@ interface CommandBarProps {
   multipleNotices?: boolean;
   onToggleHistory?: () => void;
   onClearLogs?: () => void;
-  onSubmit: (value: string, inputMeta?: CommandPointMeta, origin?: CommandBarSubmitOrigin) => void;
+  onSubmit: (value: string, inputMeta?: CommandPointMeta, origin?: CommandBarSubmitOrigin) => string | void;
   /** "Comma on the command line" choice (#252): with the decimal mark, the prompt shows points as 10,5;20. */
   commaMode?: TypedCommaMode | null;
   hatchRepair?: { label: string; onClick: () => void };
@@ -269,7 +269,10 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   }, [!!peekLines]);
   const [text, setText] = useState('');
   const draft = activeCommand ? text.trim() : '';
-  React.useLayoutEffect(() => onDraft?.(draft), [onDraft, draft]);
+  React.useLayoutEffect(() => {
+    const corrected = onDraft?.(draft);
+    if (typeof corrected === 'string') setText(corrected);
+  }, [onDraft, draft]);
   const [focused, setFocused] = useState(false);
   const [recallLog, setRecallLog] = useState<RecallEntry[]>([]);
   const [recall, setRecall] = useState<RecallCursor>(RECALL_START);
@@ -465,7 +468,6 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     if (trimmed || !activeCommand) {
       clearCliHint();
     }
-    if (trimmed) setRecallLog((prev) => addRecall(prev, trimmed, Boolean(activeCommand)));
     if (!activeCommand) {
       setCliPreviewCommand(null);
     }
@@ -476,7 +478,10 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     const origin: CommandBarSubmitOrigin | undefined = pasted || viaSpace
       ? { ...(pasted ? { pasted: true } : {}), ...(viaSpace ? { space: true } : {}) }
       : undefined;
-    onSubmit(val, suppressConstraints ? { suppressConstraints: true } : undefined, origin);
+    const submitted = onSubmit(val, suppressConstraints ? { suppressConstraints: true } : undefined, origin);
+    // Placement keys can be part of a word or separate actions. Recall the actual answer.
+    const answer = typeof submitted === 'string' ? submitted.trim() : trimmed;
+    if (answer) setRecallLog((prev) => addRecall(prev, answer, Boolean(activeCommand)));
   };
 
   const pendingSelectAllRef = useRef(false);

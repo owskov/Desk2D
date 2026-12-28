@@ -2520,6 +2520,8 @@
   "laserClean::Geometry rules are off in this profile — only layer/block names, types and linetypes were used.": "Geometrireglerna är avstängda i den här profilen — bara lager-/blocknamn, typer och linjetyper användes.",
   "laserClean::No units in file — assumed millimetres.": "Inga enheter i filen — millimeter antogs.",
   "laserClean::Unit declaration corrected to millimetres for this file. Coordinates were used at their original values.": "Enhetsangivelsen rättades till millimeter för den här filen. Koordinaterna användes med sina ursprungliga värden.",
+  "laserClean::Cleaning {picked} of {total} objects": "Rensar {picked} av {total} objekt",
+  "laserClean::Laser DXF without unused blocks and layers": "Laser-DXF utan oanvända block och lager",
   "laserClean::DXF Laser Cleanup": "DXF-laserrensning",
   "laserClean::Could not read file: {error}": "Kunde inte läsa filen: {error}",
   "laserClean::no drawable objects found — is this a valid ASCII/binary DXF or DWG? Re-export it from your CAD program, or remove it from the list.": "inga objekt som kan ritas hittades — är detta en giltig ASCII-/binär DXF eller DWG? Exportera den igen från ditt CAD-program, eller ta bort den från listan.",
@@ -11031,6 +11033,7 @@
   "Room Area Tag": "Rumsarea och namn",
   "Door width": "Dörrbredd",
   "Opening width": "Öppningsbredd",
+  "cmd.history::This overlaps an existing opening. Choose another spot on the wall.": "Här finns redan en öppning. Välj en annan plats på väggen.",
   "cmd.history::Symbol placed. No opening cut. Check the wall or use Wall Opening.": "Symbolen placerades utan öppning. Kontrollera väggen eller använd Väggöppning.",
   "cmdDesc::Click inside a room to show its name and area.": "Klicka i ett rum för att visa namn och area.",
   "2D Nesting Preview: {placed} parts on {sheets} sheets": "Förhandsgranskning av 2D-nesting: {placed} delar på {sheets} plåtar",
@@ -12729,5 +12732,6 @@
   "DONUT: Enter outside diameter or press Enter for {value}.": "DONUT: Ange ytterdiameter eller tryck Enter för {value}.",
   "DONUT: Inside diameter must be 0 or greater.": "DONUT: Innerdiametern måste vara 0 eller större.",
   "DONUT: Outside diameter must be greater than 0.": "DONUT: Ytterdiametern måste vara större än 0.",
-  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Ytterdiametern måste vara minst lika stor som innerdiametern ({value})."
+  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Ytterdiametern måste vara minst lika stor som innerdiametern ({value}).",
+  "Plot off": "Plottning av"
 }

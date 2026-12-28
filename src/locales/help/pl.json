@@ -1292,7 +1292,7 @@
         "Przeglądaj listę strzałkami ↑/↓ (lub Poprzedni/Następny) i porównuj Przed/Po obok siebie lub suwakiem; usunięte obiekty są pokazane przerywaną linią w kolorze kategorii, a czerwone kropki oznaczają otwarte kontury.",
         "Wpisz uwagę w kolumnie Notatka, odznacz Zapisz dla plików do pominięcia i użyj Wyjątków, aby wyłączyć lub włączyć regułę tylko dla jednego pliku.",
         "W sekcji Reguły i wyjście wybierz profil, włączaj/wyłączaj reguły, ustaw Warstwy do zachowania / Dodatkowo usuwaj warstwy / kolory, łączenie konturów i wyjście (DXF R12 lub R2000, jedna warstwa i kolor); zapisz własny profil.",
-        "Naciśnij Save (Zapisz), aby pobrać archiwum ZIP z wyczyszczonymi plikami DXF z przyrostkiem _laser. Wypakuj je do folderu docelowego. Opcjonalny raport CSV/JSON zawiera wykaz usuniętych elementów dla każdego pliku.",
+        "Zapisz jeden DXF bezpośrednio z przyrostkiem _laser. Wiele plików lub raport CSV/JSON tworzą ZIP. Nad listą przełącz zaznaczenie na cały rysunek. Po zastosowaniu zmian na rysunku zapisz z paska wyników DXF do lasera bez nieużywanych bloków i warstw.",
         "Jeśli plik ma błędną deklarację jednostek, a jego współrzędne już wyrażają milimetry, wybierz Popraw jednostki źródłowe na mm w Wyjątkach dla tego pliku.",
         "Kliknij Zastosuj do rysunku na otwartym rysunku, aby usunąć oczyszczone obiekty w jednym kroku Cofnij (Ctrl+Z), lub na dodanym pliku wsadowym, aby dodać jego oczyszczoną geometrię do otwartego rysunku w jednym kroku Cofnij. Zaznaczone pliki, których nie można zapisać, są wymienione z powodem przed i po Zapisz."
       ],

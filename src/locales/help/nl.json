@@ -1358,7 +1358,7 @@
         "Blader door de lijst met ↑/↓ (of Vorige/Volgende) en vergelijk Voor/Na naast elkaar of met de schuifregelaar; verwijderde objecten worden per categorie in kleur gestreept weergegeven en rode stippen markeren open contouren.",
         "Typ een opmerking in de kolom Notitie, vink Opslaan uit voor bestanden die je wilt overslaan en gebruik Uitzonderingen om een regel voor één enkel bestand uit of aan te zetten.",
         "Kies onder Regels & uitvoer een profiel, schakel regels in/uit, stel Lagen behouden / Ook lagen/kleuren verwijderen, contoursamenvoeging en uitvoer (DXF R12 of R2000, één laag en kleur) in; sla je eigen profiel op.",
-        "Klik op Save (Opslaan) om een ZIP te downloaden met de opgeschoonde DXF-bestanden voorzien van het achtervoegsel _laser. Pak deze uit in je uitvoermap. Het optionele CSV/JSON-rapport vermeldt per bestand wat er is verwijderd.",
+        "Sla één DXF direct op met het achtervoegsel _laser. Meerdere bestanden of een CSV/JSON-rapport leveren een ZIP op. Wissel boven de lijst van selectie naar de hele tekening. Sla na toepassing op de tekening via de resultaatbalk een laser-DXF zonder ongebruikte blokken en lagen op.",
         "Heeft een bestand een onjuiste eenheidsopgave terwijl de coördinaten al millimeters zijn, kies dan Broneenheden corrigeren naar mm bij Uitzonderingen voor dat bestand.",
         "Klik bij de open tekening op Toepassen op tekening om de opgeschoonde objecten in één Ongedaan maken-stap (Ctrl+Z) te verwijderen, of op een geüpload batchbestand om de opgeschoonde geometrie in één Ongedaan maken-stap aan de open tekening toe te voegen. Aangevinkte bestanden die niet opgeslagen kunnen worden, worden vóór en na Opslaan met reden vermeld."
       ],

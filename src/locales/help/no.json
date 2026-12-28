@@ -1324,7 +1324,7 @@
         "Bla gjennom listen med ↑/↓ (eller Forrige/Neste) og sammenlign Før/Etter side ved side eller med skyveknappen; fjernede objekter vises stiplet i farge per kategori, og røde prikker markerer åpne konturer.",
         "Skriv et notat i Notat-kolonnen, fjern avmerkingen for Lagre på filer du vil hoppe over, og bruk Unntak for å slå en regel av eller på for bare én fil.",
         "Under Regler og utdata velger du en profil, slår regler av/på, angir Behold lag / Fjern også lag / farger, kontursammenslåing og utdata (DXF R12 eller R2000, ett lag og én farge); lagre din egen profil.",
-        "Trykk Save (Lagre) for å laste ned en ZIP-fil som inneholder de ryddede DXF-filene med suffikset _laser. Pakk den ut til utdatamappen din. Den valgfrie CSV-/JSON-rapporten viser hva som ble fjernet fra hver fil.",
+        "Lagre én DXF direkte med endelsen _laser. Flere filer eller en CSV/JSON-rapport gir en ZIP. Bytt fra markering til hele tegningen over listen. Etter bruk på tegningen kan du lagre en laser-DXF uten ubrukte blokker og lag fra resultatlinjen.",
         "Hvis en fil har feil enhetsangivelse mens koordinatene allerede er i millimeter, velger du Korriger kildeenheter til mm under Unntak for den filen.",
         "Klikk Bruk på tegning på den åpne tegningen for å fjerne rensede objekter i ett Angre-trinn (Ctrl+Z), eller på en opplastet bunkefil for å legge dens rensede geometri til den åpne tegningen i ett Angre-trinn. Avkryssede filer som ikke kan lagres, vises med årsak både før og etter Lagre."
       ],

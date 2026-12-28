@@ -1358,7 +1358,7 @@
         "Bladr i listen med ↑/↓ (eller Forrige/Næste) og sammenlign Før/Efter side om side eller med skyderen; fjernede objekter vises stiplet i farve pr. kategori, og røde prikker markerer åbne konturer.",
         "Skriv en note i Note-kolonnen, fravælg Gem for filer du vil springe over, og brug Undtagelser til at slå en regel fra eller til for én enkelt fil.",
         "Under Regler & Output vælger du en profil, slår regler til/fra, angiver Behold lag / Fjern også lag / farver, samling af konturer og output (DXF R12 eller R2000, ét lag og én farve); gem din egen profil.",
-        "Tryk Gem for at hente en ZIP med de rensede DXF-filer med suffikset _laser. Pak den ud i din outputmappe. Den valgfri CSV/JSON-rapport viser hvad der blev fjernet fra hver fil.",
+        "Gem én DXF direkte med endelsen _laser. Flere filer eller en CSV/JSON-rapport giver en ZIP. Skift fra Markering til Hele tegningen over listen. Efter Anvend på tegning kan du gemme en laser-DXF uden ubrugte blokke og lag fra resultatlinjen.",
         "Hvis en fil har forkert enhedsangivelse, men koordinaterne allerede er i millimeter, vælger du Ret kildeenheder til mm under Undtagelser for den fil.",
         "Klik på Anvend på tegning på den åbne tegning for at fjerne de rensede objekter i ét fortrydelsestrin (Ctrl+Z), eller på en indlæst batchfil for at tilføje dens rensede geometri til den åbne tegning i ét fortrydelsestrin. Afkrydsede filer, der ikke kan gemmes, vises med årsag både før og efter Gem."
       ],

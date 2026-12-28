@@ -2520,6 +2520,8 @@
   "laserClean::Geometry rules are off in this profile — only layer/block names, types and linetypes were used.": "Le regole geometriche sono disattivate in questo profilo — sono stati usati solo nomi di layer/blocco, tipi e tipi di linea.",
   "laserClean::No units in file — assumed millimetres.": "Nessuna unità nel file — si assumono millimetri.",
   "laserClean::Unit declaration corrected to millimetres for this file. Coordinates were used at their original values.": "Dichiarazione delle unità corretta in millimetri per questo file. Le coordinate sono state usate con i valori originali.",
+  "laserClean::Cleaning {picked} of {total} objects": "Pulizia di {picked} oggetti su {total}",
+  "laserClean::Laser DXF without unused blocks and layers": "DXF laser senza blocchi e layer inutilizzati",
   "laserClean::DXF Laser Cleanup": "Pulizia DXF per laser",
   "laserClean::Could not read file: {error}": "Impossibile leggere il file: {error}",
   "laserClean::no drawable objects found — is this a valid ASCII/binary DXF or DWG? Re-export it from your CAD program, or remove it from the list.": "nessun oggetto disegnabile trovato — è un DXF ASCII/binario o un DWG valido? Riesportalo dal tuo programma CAD o rimuovilo dall’elenco.",
@@ -11031,6 +11033,7 @@
   "Room Area Tag": "Area e nome",
   "Door width": "Larghezza porta",
   "Opening width": "Larghezza vano",
+  "cmd.history::This overlaps an existing opening. Choose another spot on the wall.": "Questa posizione si sovrappone a un’apertura esistente. Scegli un altro punto sulla parete.",
   "cmd.history::Symbol placed. No opening cut. Check the wall or use Wall Opening.": "Simbolo inserito senza apertura. Verificare la parete o usare Apertura parete.",
   "cmdDesc::Click inside a room to show its name and area.": "Fai clic in una stanza per mostrarne il nome e l’area.",
   "2D Nesting Preview: {placed} parts on {sheets} sheets": "Anteprima nesting 2D: {placed} pezzi su {sheets} fogli",
@@ -12729,5 +12732,6 @@
   "DONUT: Enter outside diameter or press Enter for {value}.": "DONUT: Inserisci il diametro esterno o premi Enter per {value}.",
   "DONUT: Inside diameter must be 0 or greater.": "DONUT: Il diametro interno deve essere 0 o maggiore.",
   "DONUT: Outside diameter must be greater than 0.": "DONUT: Il diametro esterno deve essere maggiore di 0.",
-  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Il diametro esterno deve essere almeno pari al diametro interno ({value})."
+  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Il diametro esterno deve essere almeno pari al diametro interno ({value}).",
+  "Plot off": "Stampa disattivata"
 }

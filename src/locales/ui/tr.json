@@ -2484,6 +2484,8 @@
   "laserClean::Geometry rules are off in this profile — only layer/block names, types and linetypes were used.": "Bu profilde geometri kuralları kapalı — yalnızca katman/blok adları, türler ve çizgi tipleri kullanıldı.",
   "laserClean::No units in file — assumed millimetres.": "Dosyada birim yok — milimetre varsayıldı.",
   "laserClean::Unit declaration corrected to millimetres for this file. Coordinates were used at their original values.": "Bu dosya için birim bildirimi milimetre olarak düzeltildi. Koordinatlar özgün değerleriyle kullanıldı.",
+  "laserClean::Cleaning {picked} of {total} objects": "{total} nesneden {picked} tanesi temizleniyor",
+  "laserClean::Laser DXF without unused blocks and layers": "Kullanılmayan blok ve katmanlar olmadan lazer DXF",
   "laserClean::DXF Laser Cleanup": "DXF lazer temizliği",
   "laserClean::Could not read file: {error}": "Dosya okunamadı: {error}",
   "laserClean::no drawable objects found — is this a valid ASCII/binary DXF or DWG? Re-export it from your CAD program, or remove it from the list.": "çizilebilir nesne bulunamadı — bu geçerli bir ASCII/ikili DXF veya DWG mi? CAD programınızdan yeniden dışa aktarın veya listeden kaldırın.",
@@ -11098,6 +11100,7 @@
   "Room Area Tag": "Alan ve oda adı",
   "Door width": "Kapı genişliği",
   "Opening width": "Boşluk genişliği",
+  "cmd.history::This overlaps an existing opening. Choose another spot on the wall.": "Mevcut bir açıklıkla çakışıyor. Duvarda başka bir yer seçin.",
   "cmd.history::Symbol placed. No opening cut. Check the wall or use Wall Opening.": "Simge yerleştirildi ancak boşluk açılmadı. Duvarı kontrol edin veya Duvar açıklığı aracını kullanın.",
   "cmdDesc::Click inside a room to show its name and area.": "Oda adını ve alanını göstermek için odanın içine tıklayın.",
   "2D Nesting Preview: {placed} parts on {sheets} sheets": "2B Yerleşim Önizlemesi: {sheets} plakada {placed} parça",
@@ -12796,5 +12799,6 @@
   "DONUT: Enter outside diameter or press Enter for {value}.": "DONUT: Dış çapı girin veya {value} için Enter tuşuna basın.",
   "DONUT: Inside diameter must be 0 or greater.": "DONUT: İç çap 0 veya daha büyük olmalıdır.",
   "DONUT: Outside diameter must be greater than 0.": "DONUT: Dış çap 0’dan büyük olmalıdır.",
-  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Dış çap en az iç çap ({value}) kadar olmalıdır."
+  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Dış çap en az iç çap ({value}) kadar olmalıdır.",
+  "Plot off": "Yazdırma kapalı"
 }

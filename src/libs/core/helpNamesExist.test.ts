@@ -69,7 +69,7 @@ const STATUS_LABELS: Readonly<Record<string, string>> = {
 const PLACE_KEYS: ReadonlyArray<{ keys: string; source: string; handler: RegExp; where: string }> = [
   { keys: 'Ctrl+Enter', source: scriptConsoleSource, handler: /e\.key === 'Enter' && \(e\.ctrlKey \|\| e\.metaKey\)/, where: 'Scripts & Macros editor' },
   { keys: 'Ctrl+click', source: superHatchSource, handler: /e\.ctrlKey \|\| e\.metaKey \|\| e\.shiftKey/, where: 'SuperHatch item list' },
-  { keys: 'Shift+R', source: appSource, handler: /\(k === 'r' \|\| k === 'f'\)[\s\S]{0,200}e\.shiftKey \? 'R-90' : 'R90'/, where: 'symbol placement (PLACEBLOCK)' },
+  { keys: 'Shift+R', source: appSource, handler: /\(k === 'r' \|\| \(stampingBlock && k === 'f'\)\)[\s\S]{0,200}e\.shiftKey \? 'R-90' : 'R90'/, where: 'symbol placement (PLACEBLOCK)' },
 ];
 
 const LANGS = APP_LANGUAGES.map((l) => l.code);

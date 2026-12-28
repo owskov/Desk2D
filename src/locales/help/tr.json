@@ -1295,7 +1295,7 @@
         "Listede ↑/↓ (veya Önceki/Sonraki) ile gezinin ve Önce/Sonra görünümlerini yan yana veya kaydırıcıyla karşılaştırın; kaldırılan nesneler kategoriye göre renkli ve kesikli gösterilir, kırmızı noktalar açık konturları işaretler.",
         "Not sütununa bir not yazın, atlamak istediğiniz dosyalar için Kaydet işaretini kaldırın ve bir kuralı yalnızca bir dosya için kapatmak veya açmak üzere İstisnalar'ı kullanın.",
         "Kurallar ve çıktı altında bir profil seçin, kuralları açın/kapatın, Tutulacak katmanlar / Ayrıca kaldırılacak katmanlar / renkler, kontur birleştirme ve çıktıyı (DXF R12 veya R2000, tek katman ve renk) ayarlayın; kendi profilinizi kaydedin.",
-        "_laser son ekli temizlenmiş DXF'leri içeren bir ZIP indirmek için Save (Kaydet) düğmesine basın. Bunu çıktı klasörünüze çıkarın. İsteğe bağlı CSV/JSON raporu, her dosyadan neyin kaldırıldığını listeler.",
+        "Tek bir DXF dosyasını _laser son ekiyle doğrudan kaydedin. Birden çok dosya veya CSV/JSON raporu ZIP olarak kaydedilir. Listenin üstünde seçimden tüm çizime geçin. Çizime uyguladıktan sonra sonuç çubuğundan kullanılmayan blok ve katmanlar olmadan lazer DXF dosyasını kaydedin.",
         "Bir dosyanın birim bildirimi yanlışsa ve koordinatları zaten milimetreyi temsil ediyorsa, o dosya için İstisnalar'da Kaynak birimlerini mm olarak düzelt seçeneğini seçin.",
         "Açık çizimde temizlenen nesneleri tek Geri Al adımında (Ctrl+Z) kaldırmak için Çizime Uygula’ya tıklayın veya yüklenen bir toplu iş dosyasında temizlenen geometriyi tek Geri Al adımında açık çizime ekleyin. Kaydedilemeyen işaretli dosyalar Kaydet öncesinde ve sonrasında nedenleriyle listelenir."
       ],

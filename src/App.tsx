@@ -357,7 +357,6 @@ import {
   runLargeAutosaveIdbWrite,
   writeShowPreviewFeatures,
   writeSuppressDefaultAppPrompt,
-  COMMAND_CATALOG,
   ACADEMY_MODE_STORAGE_KEY,
   isAcademyIgnoredCommand,
   isAcademyModeActive,
@@ -457,6 +456,7 @@ import {
   clearLastUnlinkedDimEdit,
   clearUnlinkedDimBannerSuppression,
   getLastUnlinkedDimEdit,
+  trackUnlinkedDimensionsInPatch,
   linkDimensionsActionLabel,
   markUnlinkedDimBannerSuppressed,
   shouldShowUnlinkedDimBanner,
@@ -727,6 +727,7 @@ import {
 import { AgentConnectDialog, type AgentWindowStatus } from './components/AgentConnectDialog';
 import type { AgentTabView, DesktopMcpHostDeps } from './libs/agent/desktopMcpHost';
 import { CommandBar, type CommandBarActions, type CommandBarSubmitOrigin } from './components/CommandBar';
+import { isPlacementWord, placementInput, placementPrefix, type PlacementKey, type PlacementTyping } from './components/placementTyping';
 import { clearHistory, commitHistory, requestFollow, type LogOrigin } from './components/commandHistory';
 import { addPaperSheet, copySheet, moveSheet } from '@core/sheetOrder';
 import { StatusBar } from './components/StatusBar';
@@ -735,8 +736,8 @@ import { DesktopAppNudge } from './components/DesktopAppNudge';
 import { ResultFeedbackPrompt, type ResultFeedbackCloseReason } from './components/ResultFeedbackPrompt';
 import { FloatingCardSlot } from './components/FloatingCardSlot';
 import { guessedSheetPapers } from '@dxf/sheetPaper';
-import { hasLaserFileExtras, laserFileExtras, laserFileDocument, type LaserFileExtras } from '@dxf/laserFile';
-import { laserSelection, retainLaserBlocks, type LaserSelection } from '@dxf/laserSelection';
+import { hasLaserFileExtras, laserFileExtras, laserDxfDocument, type LaserFileExtras } from '@dxf/laserFile';
+import { laserSelection, type LaserSelection } from '@dxf/laserSelection';
 import { laserQuestion } from '@dxf/laserQuestion';
 import { ActiveDialog, type BlockCreateDraft, Dialogs, type ModalDialog, type MTextDraft } from './components/Dialogs';
 import { bindPlotMemory, PlotChoiceMemory } from '@core/plotChoices';
@@ -758,6 +759,7 @@ import { EngraveDialog, type EngravePreferences } from './components/EngraveDial
 import { createEngravePlaceState, ENGRAVE_PLACE_COMMAND } from './engine/engraveCommands';
 import { SplitPartsDialog } from './components/SplitPartsDialog';
 import { LaserCleanupDialog } from './components/LaserCleanupDialog';
+import { LC_STUDIO, lcText } from './libs/laser/laserCleanText';
 import { AiToLaserDialog } from './components/AiToLaserDialog';
 import {
   externalPasteDoneMessage,
@@ -829,8 +831,6 @@ function lightDrawingSave(save: DrawingSave): DrawingSave {
 const RELOAD_ALL_XREFS = '\u0000all-xrefs';
 /** A DXF import shows its progress banner (with Cancel) only once it has run this long. */
 const IMPORT_BANNER_DELAY_MS = 300;
-/** Point modifiers typed while placing a symbol: F and R there are instant flip/rotate keys until a word shows (FROM). */
-const POINT_MODIFIER_WORDS = ['FROM', 'M2P', 'MTP'];
 
 interface BeditTabSession {
   historyId: symbol;
@@ -2917,6 +2917,7 @@ export const App: React.FC = () => {
   const writeLogs = useCallback((lines: string[], opening: boolean, origin: LogOrigin = 'user') => {
     const batch = logSource.group(lines);
     setHistory((prev) => commitHistory(prev, batch, { opening, origin }));
+    return batch;
   }, [logSource]);
   const appendLogs = useCallback((lines?: string[]) => {
     if (!lines || lines.length === 0) return;
@@ -6440,7 +6441,7 @@ export const App: React.FC = () => {
       });
     }), [uiLang]);
   const publishOutcomeRef = useRef<((raw: Omit<CommandOutcomeBanner, 'id'>) => void) | null>(null);
-  const exportDxfRef = useRef<((overrideDoc?: CadDocument, interactive?: boolean, extras?: 'keep' | 'ask' | 'leave-out') => Promise<boolean>) | null>(null);
+  const saveLaserCopyRef = useRef<(ask: boolean) => void>(() => {});
   const askDxfLoss = useCallback((tabId: string, doc: CadDocument, offerSketch = true) => {
     const sketch = sketchDimSaveOffer(tabId, offerSketch ? doc : undefined);
     if (askedDxfLoss.current.has(tabId) && !sketch.askAgain(askedDxfSketch.current)) return Promise.resolve('dxf' as const);
@@ -6863,8 +6864,7 @@ export const App: React.FC = () => {
         }
         leftOut = !answer.keep && hasLaserFileExtras(found);
       }
-      if (extras !== 'keep') targetDoc = laserFileDocument(targetDoc, !leftOut);
-      if (scope?.selected && count === scope.selected) targetDoc = retainLaserBlocks(targetDoc);
+      if (extras !== 'keep') targetDoc = laserDxfDocument(targetDoc, !leftOut);
       const inspected = inspectDxfExport(targetDoc, uiLang);
       let simplifications = inspected.notes;
       let dxfInfo = inspected.info;
@@ -6916,14 +6916,19 @@ export const App: React.FC = () => {
           : trFmt('Saved {v0} without dimensions and sheets.', { v0: `${targetDoc.name}.dxf` }, uiLang);
         appendLogs([saved]);
         publishOutcomeRef.current?.({ cmd: 'DXFOUT', tone: 'success', tabId: snapshotTab.tabId, summary: saved });
-      } else if (interactive && extras === 'keep' && hasLaserFileExtras(found)) {
-        const label = (lang: AppLanguage) => trUi('Save without them', lang);
+      } else if (interactive && extras === 'keep') {
+        const hasExtras = hasLaserFileExtras(found);
+        const copy = laserDxfDocument(targetDoc, false);
+        const unused = copy.layers.length < targetDoc.layers.length || Object.keys(copy.blocks).length < Object.keys(targetDoc.blocks).length;
+        if (!hasExtras && !unused) return true;
+        const label = (lang: AppLanguage) => unused ? lcText(LC_STUDIO.laserCopy, lang) : trUi('Save without them', lang);
         publishOutcomeRef.current?.({
           cmd: 'DXFOUT', tone: 'info', tabId: snapshotTab.tabId,
-          summary: `${laserExtrasText(found, uiLang)} ${trUi('A laser or cutting program may cut them as lines. Leave them out for a laser file.', uiLang)}`,
+          summary: hasExtras ? `${laserExtrasText(found, uiLang)} ${trUi('A laser or cutting program may cut them as lines. Leave them out for a laser file.', uiLang)}`
+            : trFmt('Saved {v0}.', { v0: `${targetDoc.name}.dxf` }, uiLang),
           extraAction: {
             label: label(uiLang), labelForLang: label, tone: 'primary', testId: 'outcome-dxf-without-extras-btn',
-            onClick: () => { setCommandOutcome(null); void exportDxfRef.current?.(undefined, false, 'leave-out'); },
+            onClick: () => { setCommandOutcome(null); saveLaserCopyRef.current(false); },
           },
         });
       }
@@ -6931,7 +6936,6 @@ export const App: React.FC = () => {
     },
     [exportableDoc, currentTab, appendLogs, uiLang, confirmArrayCopy, downloadBlobWithUsage, askDxfLoss, saveF2dAfter, askLaserFile, laserExtrasText, showSketchDimsForSave],
   );
-  exportDxfRef.current = handleExportDxf;
 
   // billede-i-dxf-01: a picture file whose name a placeholder links to (a file's IMAGE) shows it in every such
   // placeholder of the drawing instead of being placed as a new picture. When the drawing links the same filename on
@@ -7119,6 +7123,11 @@ export const App: React.FC = () => {
     },
     [currentTab, chooseNestExport, appendLogs, uiLang, blockStaleSheetKerf, checkedSheetFile],
   );
+
+  // Read the live drawing after Apply has committed. Retain the usual nesting and laser-file choices.
+  saveLaserCopyRef.current = (ask) => {
+    void exportWithNestChoice('dxf', (sheets) => handleExportDxf(sheets, ask && !sheets, ask && !sheets ? 'ask' : 'leave-out'));
+  };
 
   // Export SVG (Ribbon, File menu, typed SVGOUT): first what the file is for (svg-folie-uden-ark-01), then as before.
   // After NEST the file is a cutting file already and the Sheets-only question follows at once.
@@ -9812,6 +9821,26 @@ export const App: React.FC = () => {
     [uiLang, commitDocChange, appendLogs, publishOutcome, doc],
   );
 
+  const showUnlinkedDimensions = useCallback((finalDoc: CadDocument, undoable: boolean) => {
+    const analysis = getLastUnlinkedDimEdit(finalDoc);
+    const key = finalDoc.id ?? currentTab.tabId;
+    if (!analysis || !shouldShowUnlinkedDimBanner(unlinkedDimNoticeSuppressedRef.current, key)) return false;
+    markUnlinkedDimBannerSuppressed(unlinkedDimNoticeSuppressedRef.current, key);
+    const tab = tabsRef.current.find(t => t.tabId === currentTab.tabId);
+    publishOutcome({
+      cmd: analysis.cmd,
+      summary: unlinkedDimsBannerText(analysis.dimIds.length, 'en'),
+      summaryForLang: l => unlinkedDimsBannerText(analysis.dimIds.length, l),
+      tone: 'warn',
+      persistent: true,
+      changedIds: analysis.dimIds,
+      undoDepth: undoable && tab ? (tab.beditSession ?? tab).undoStack.length : undefined,
+      extraAction: unlinkedDimLinkAction(analysis, key, currentTab.tabId),
+      tabId: currentTab.tabId,
+    }, finalDoc);
+    return true;
+  }, [currentTab.tabId, publishOutcome, unlinkedDimLinkAction]);
+
   // ROOMTAG closed a narrow door opening to keep the next room out.
   // One click replaces the tag with the combined area across that opening (undoable with Ctrl+Z).
   const roomTagIncludeNeighborAction = useCallback(
@@ -10550,42 +10579,13 @@ export const App: React.FC = () => {
                 setUxOverlay(withoutGapMarks);
               }
               const unlinkedEdit = finalDoc ? getLastUnlinkedDimEdit(finalDoc) : undefined;
-              if (unlinkedEdit) {
-                const suppressKey = finalDoc?.id ?? currentTab.tabId;
-                if (shouldShowUnlinkedDimBanner(unlinkedDimNoticeSuppressedRef.current, suppressKey)) {
-                  markUnlinkedDimBannerSuppressed(unlinkedDimNoticeSuppressedRef.current, suppressKey);
-                  const activeTabNow = tabsRef.current.find((t) => t.tabId === currentTab.tabId);
-                  const depthNow = activeTabNow
-                    ? (activeTabNow.beditSession ? activeTabNow.beditSession.undoStack.length : activeTabNow.undoStack.length)
-                    : undefined;
-                  publishOutcome(
-                    {
-                      cmd: unlinkedEdit.cmd,
-                      summary: unlinkedDimsBannerText(unlinkedEdit.dimIds.length, 'en'),
-                      summaryForLang: (l) => unlinkedDimsBannerText(unlinkedEdit.dimIds.length, l),
-                      tone: 'warn',
-                      persistent: true,
-                      changedIds: unlinkedEdit.dimIds,
-                      undoDepth: res.pushUndo ? depthNow : undefined,
-                      extraAction: unlinkedDimLinkAction(unlinkedEdit, suppressKey, currentTab.tabId),
-                      tabId: currentTab.tabId,
-                    },
-                    finalDoc ?? doc,
-                  );
-                } else {
-                  setCommandOutcome((prev) =>
-                    (prev?.cmd === 'ROOMTAG' && restoredPrevCmd?.name === 'ROOMTAG') || prev?.extraAction?.testId === 'outcome-link-dims-btn'
-                      ? null
-                      : outcomeAfterCommandSuccess(prev, restoredPrevCmd?.name),
-                  );
-                }
-              } else {
+              if (!finalDoc || !showUnlinkedDimensions(finalDoc, !!res.pushUndo)) {
                 setCommandOutcome((prev) =>
                   (prev?.cmd === 'ROOMTAG' && restoredPrevCmd?.name === 'ROOMTAG') || prev?.extraAction?.testId === 'outcome-link-dims-btn'
                     ? null
                     : outcomeAfterCommandSuccess(prev, restoredPrevCmd?.name),
                 );
-                if (finalDoc && !res.zoomAction) offerWholePart(doc, finalDoc, restoredPrevCmd?.name ?? res.nextState?.name ?? '');
+                if (!unlinkedEdit && finalDoc && !res.zoomAction) offerWholePart(doc, finalDoc, restoredPrevCmd?.name ?? res.nextState?.name ?? '');
               }
             }
             if (applied && placementView && windowZoom) {
@@ -10980,7 +10980,7 @@ export const App: React.FC = () => {
       roomTagIncludeNeighborAction,
       hatchGapAction,
       offerWholePart,
-      unlinkedDimLinkAction,
+      showUnlinkedDimensions,
       currentTab.undoStack,
       currentTab.beditSession,
       showPreviewFeatures,
@@ -11675,23 +11675,64 @@ export const App: React.FC = () => {
   applyActionResultRef.current = applyActionResult;
   const stableRibbonRunCommand = useCallback((cmd: string) => runCommandByNameRef.current?.(cmd), []);
 
-  /** Last instant R/F while stamping: undone when the user was actually typing a command (R+O = ROTATE …). */
-  // `letter` holds every R/F pressed in a row (F, R = "FR"); `undos` are the inputs that take each of them back, in order.
-  const placeInstantKeyRef = useRef<{ letter: string; undo: string; undos: string[]; at: number; step: number; inCli?: boolean } | null>(null);
+  // Snapshot the state before each instant key, including its in-command undo stack.
+  // A click, a different placement or a completed step invalidates the chain.
+  const placeInstantKeyRef = useRef<PlacementTyping | null>(null);
+  useLayoutEffect(() => {
+    if (placeInstantKeyRef.current?.after !== activeCommand) placeInstantKeyRef.current = null;
+  }, [activeCommand]);
+
+  const retractPlacementKeys = useCallback((keys: PlacementKey[]) => {
+    const removed = new Set(keys.flatMap(k => k.logs));
+    setHistory(prev => ({ ...prev, entries: prev.entries.filter(entry => !removed.has(entry)) }));
+    setActiveCommand(keys[0].before);
+    return keys[0].before;
+  }, []);
+
+  // Abandon an editable draft just as if it had been erased. A bare F or R
+  // has no draft and must still affect the next click.
+  const discardPlacementDraft = useCallback(() => {
+    const pending = placeInstantKeyRef.current;
+    if (!pending?.shown || pending.after !== activeCommandRef.current) return;
+    placeInstantKeyRef.current = null;
+    cliActions.current?.clear();
+    return retractPlacementKeys(pending.keys.slice(-pending.shown.length));
+  }, [retractPlacementKeys]);
+
+  const onPlacementDraft = useCallback((text: string) => {
+    forwardDraft(text);
+    const pending = placeInstantKeyRef.current;
+    // Explicitly editing away the displayed prefix also erases those keystrokes.
+    if (!pending?.shown || pending.after !== activeCommandRef.current) return;
+    if (!text.toUpperCase().startsWith(pending.shown)) {
+      placeInstantKeyRef.current = null;
+      retractPlacementKeys(pending.keys.slice(-pending.shown.length));
+      return;
+    }
+    // R + A might start RAY. Once the draft is clearly a separate answer
+    // (R then ANGLE), leave the rotation alone and display just that answer.
+    const answer = text.slice(pending.shown.length);
+    if (answer.length > 1 && isPlacementWord(pending.after, answer.toUpperCase(), effectiveAliases) &&
+        !placementPrefix(pending.shown, answer, effectiveAliases)) {
+      placeInstantKeyRef.current = null;
+      return answer;
+    }
+  }, [forwardDraft, retractPlacementKeys, effectiveAliases]);
+
   const handleCliSubmit = useCallback(
-    (rawInput: string, inputMeta?: CommandPointMeta, restoreOnRefusal = false) => {
+    (rawInput: string, inputMeta?: CommandPointMeta, restoreOnRefusal = false, placementBefore?: ActiveCommandState) => {
       followLogs();
       const trimmed = rawInput.trim();
       // "R Enter" / "F Enter" typed on the command line while stamping (the option habit): the R or F already acted, so
       // this Enter only confirms it and does not end the placement (lagpanel-fokus-01).
       const lastInstant = placeInstantKeyRef.current;
+      placeInstantKeyRef.current = null;
       if (
         !trimmed &&
         lastInstant?.inCli &&
         performance.now() - lastInstant.at < 1000 &&
         (activeCommand?.name === 'PLACEBLOCK' || (activeCommand?.name === PLACE_ENTITIES_CMD && Boolean(activeCommand.placeStamp)))
       ) {
-        placeInstantKeyRef.current = null;
         return;
       }
       if (activeCommand?.name === 'UX_PICK' && trimmed.toUpperCase() === 'U') {
@@ -11783,7 +11824,8 @@ export const App: React.FC = () => {
           }
         }
         // Typing a command name while a pick tool (WIRECONNECT, ROOMTAG, PLACEBLOCK …) waits ends it cleanly and starts the new one
-        const interruptCmd = resolveInterruptingCommand(activeCommand, trimmed, doc.customAliases);
+        const interruptCmd = resolveInterruptingCommand(activeCommand, trimmed,
+          activeCommand.name === 'PLACEBLOCK' ? effectiveAliases : doc.customAliases);
         if (interruptCmd) {
           // A Preview command (Preview off) must not end the running tool: explain it and keep the tool.
           const interruptGate = getPreviewGateForCommand(interruptCmd, showPreviewFeatures);
@@ -11822,7 +11864,7 @@ export const App: React.FC = () => {
         }
         const pickTol = 10 / Math.max(doc.camera.zoom, MIN_CAMERA_ZOOM);
         const res = handleCommandInputInSpace(
-          activeCommand,
+          placementBefore ?? activeCommand,
           rawInput,
           doc,
           cursorWorldRef.current,
@@ -12072,6 +12114,18 @@ export const App: React.FC = () => {
   );
   const handleTypedCliSubmit = useCallback(
     (rawInput: string, inputMeta?: CommandPointMeta, origin?: CommandBarSubmitOrigin) => {
+      const pending = placeInstantKeyRef.current;
+      if (pending && pending.after === activeCommand && rawInput && !origin?.pasted) {
+        const { text, undo } = placementInput(pending, rawInput, word => isPlacementWord(pending.after, word, effectiveAliases));
+        placeInstantKeyRef.current = null;
+        if (undo.length) {
+          retractPlacementKeys(undo);
+          handleCliSubmit(text, inputMeta, true, undo[0].before);
+        } else {
+          submitTypedInput(text, inputMeta, false);
+        }
+        return text;
+      }
       // "14 1/2,-1" / "6 3/4" typed with a space: Space ended the whole number immediately like Enter.
       // When the next typed input is a proper fraction, catch it before drawing, keep the text on the line
       // (Enter again uses it as typed), and show the short U / Ctrl+Z hint (broek-mellemrum-02).
@@ -12119,7 +12173,7 @@ export const App: React.FC = () => {
       const { readings } = withTypedCommaMode('separator', () => handleCliSubmit(rawInput, inputMeta));
       noteCommaReadings(readings, expectsNumber);
     },
-    [activeCommand, currentTab.tabId, currentTab.lispCommands, effectiveAliases, handleCliSubmit, submitTypedInput, noteCommaReadings, doc.settings.units, appendLogs, uiLang],
+    [activeCommand, currentTab.tabId, currentTab.lispCommands, effectiveAliases, handleCliSubmit, retractPlacementKeys, submitTypedInput, noteCommaReadings, doc.settings.units, appendLogs, uiLang],
   );
   const handleTypedCanvasInput = useCallback(
     (rawInput: string, inputMeta?: CommandPointMeta) => {
@@ -12277,10 +12331,11 @@ export const App: React.FC = () => {
         if (typed.nextState) applyActionResult(handleCommandPointInSpace(typed.nextState, worldPt, doc, pickTol, pointMeta));
         return;
       }
-      const res = handleCommandPointInSpace(activeCommand, worldPt, doc, pickTol, pointMeta);
+      const placement = discardPlacementDraft() ?? activeCommand;
+      const res = handleCommandPointInSpace(placement, worldPt, doc, pickTol, pointMeta);
       applyActionResult(res);
     },
-    [activeCommand, doc, selectedIds, applyActionResult, appendLogs, openModal],
+    [activeCommand, doc, selectedIds, applyActionResult, appendLogs, openModal, discardPlacementDraft],
   );
   canvasPointRef.current = handleCanvasPoint;
   restorePlotSpaceRef.current = (space: string) => commitDocChange((d) => ({ ...d, activeSpace: space }), false);
@@ -12463,6 +12518,7 @@ export const App: React.FC = () => {
     spaceWholeRef.current = null;
     const dialogFirst = windowClosePrompt || closeConfirmState || (dialog && !((dialog === 'parameters' || dialog === 'constraints') && activeCommand));
     if (!dialogFirst && sheetView?.vp) { sheetView.leave(); return; }
+    if (!dialogFirst) discardPlacementDraft();
     const back = !dialogFirst && suspendedStack.length === 0 ? escapeFirstPick(activeCommand, doc) : null;
     if (!back) {
       handleCancel();
@@ -12473,7 +12529,7 @@ export const App: React.FC = () => {
     clearRibbonHighlight();
     setActiveCommand(back);
     if (back.notice) appendLogs([back.notice]);
-  }, [sheetView, windowClosePrompt, closeConfirmState, dialog, activeCommand, suspendedStack.length, doc, handleCancel, appendLogs]);
+  }, [sheetView, windowClosePrompt, closeConfirmState, dialog, activeCommand, suspendedStack.length, doc, handleCancel, appendLogs, discardPlacementDraft]);
 
   const handleEraseSelected = useCallback(() => {
     if (activeCommand || selectedIds.size === 0) return;
@@ -15004,96 +15060,42 @@ export const App: React.FC = () => {
           else handleCliSubmit('');
           return;
         }
-        // R/F followed quickly by a letter that continues a command name (RO -> ROTATE, FI -> FILLET):
-        // the user was typing — undo the instant rotate/flip and hand both letters to the command line.
-        // A digit or point sign after R/F starts the next copy's position (R, then 200,0): the rotation stays.
-        const lastInstant = placeInstantKeyRef.current;
-        // A lone Shift/Ctrl/Alt press (e.g. before Shift+R) does not end the R/F typing window
-        if (e.key !== 'Shift' && e.key !== 'Control' && e.key !== 'Alt' && e.key !== 'Meta') placeInstantKeyRef.current = null;
-        const stampingParts = activeCommand?.name === PLACE_ENTITIES_CMD && Boolean(activeCommand.placeStamp);
-        // R and F act at once until a coordinate has been started: also in an empty command line (lagpanel-fokus-01).
-        const placeKeysFree = cliEmpty || (!inCli && !isTextInput);
-        const placeStep = stampingParts ? (activeCommand?.placeStamp?.placed ?? 0) : (activeCommand?.step ?? 0);
-        if (
-          lastInstant &&
-          (activeCommand?.name === 'PLACEBLOCK' || stampingParts) &&
-          placeKeysFree &&
-          !e.ctrlKey &&
-          !e.metaKey &&
-          !e.altKey &&
-          /^[a-z]$/i.test(e.key) &&
-          // R R / R F / F R are repeated rotate/flip presses, never typing
-          k !== 'r' &&
-          k !== 'f' &&
-          performance.now() - lastInstant.at < 700 &&
-          // a stamp placed since then means the letters were not typed together
-          placeStep === lastInstant.step
-        ) {
-          const typed = lastInstant.letter + e.key.toUpperCase();
-          // FROM and M2P are typed while placing too (F, R, O = FROM), not only command names (vaeg-doer-maal-01).
-          const continuesCommand = POINT_MODIFIER_WORDS.some((w) => w.startsWith(typed)) ||
-            COMMAND_CATALOG.some((c) => c.name.startsWith(typed) || c.aliases.some((a) => a.toUpperCase().startsWith(typed)));
-          if (continuesCommand) {
+        const stampingParts = activeCommand?.name === PLACE_ENTITIES_CMD && activeCommand.placeStamp && activeCommand.mode !== 'LEADER';
+        const stampingBlock = activeCommand?.name === 'PLACEBLOCK' && (activeCommand.mode ?? 'PLACE') === 'PLACE';
+        if (activeCommand && (stampingBlock || stampingParts) && !activeCommand.pointModifier &&
+            !e.ctrlKey && !e.metaKey && !e.altKey && !cliInputRef.current?.value && !e.isComposing) {
+          const pending = placeInstantKeyRef.current;
+          const keys = pending?.after === activeCommand ? pending.keys : [];
+          const letters = keys.map(key => key.letter).join('');
+          if (k === 'r' || (stampingBlock && k === 'f')) {
             e.preventDefault();
-            // Several instant keys in a row (F then R): take each back, last first, so the history ends with what the
-            // screen shows (vaeg-doer-maal-01 User Test R3). One key: as before.
-            if (lastInstant.undos.length > 1 && activeCommand) {
-              let back: ActiveCommandState = activeCommand;
-              const lines: string[] = [];
-              for (const u of [...lastInstant.undos].reverse()) {
-                const r = handleCommandInputInSpace(back, u, doc, null, 0);
-                if (r.nextState) back = r.nextState;
-                if (r.logs) lines.push(...r.logs);
-              }
-              setActiveCommand(back);
-              appendLogs(lines);
-            } else handleCliSubmit(lastInstant.undo);
-            const input = cliInputRef.current;
-            if (input) {
-              const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-              setValue?.call(input, typed);
-              input.dispatchEvent(new Event('input', { bubbles: true }));
-              input.focus();
-              input.setSelectionRange(typed.length, typed.length);
+            const instant = k === 'f' ? 'F' : e.shiftKey ? 'R-90' : 'R90';
+            const result = handleCommandInputInSpace(activeCommand, instant, doc, null, 0);
+            const { logs: lines, nextState } = result;
+            if (!nextState || !lines?.length) {
+              placeInstantKeyRef.current = null;
+              applyActionResult(result);
+              return;
             }
+            applyActionResult({ ...result, logs: undefined });
+            const logs = writeLogs(lines, false);
+            const letter = k.toUpperCase();
+            const prefix = placementPrefix(letters, letter, effectiveAliases);
+            placeInstantKeyRef.current = {
+              after: nextState, inCli, at: performance.now(), shown: '',
+              keys: [...keys.slice(keys.length - prefix.length), { letter, before: activeCommand, logs }],
+            };
             return;
           }
-        }
-        // While stamping parts (PLACEENTITIES stamp, e.g. FINGERBOX): R rotates 90° (Shift+R = -90°) immediately
-        if (
-          stampingParts &&
-          activeCommand?.mode !== 'LEADER' &&
-          !e.ctrlKey &&
-          !e.metaKey &&
-          !e.altKey &&
-          placeKeysFree &&
-          k === 'r'
-        ) {
-          e.preventDefault();
-          const instant = e.shiftKey ? 'R-90' : 'R90';
-          handleCliSubmit(instant);
-          const chain = lastInstant && performance.now() - lastInstant.at < 700 && lastInstant.step === placeStep ? lastInstant : null;
-          const undo = instant === 'R90' ? 'R-90' : 'R90';
-          placeInstantKeyRef.current = { letter: (chain?.letter ?? '') + 'R', undo, undos: [...(chain?.undos ?? []), undo], at: performance.now(), step: placeStep, inCli };
-          return;
-        }
-        // While stamping symbols: single keys R (rotate 90°, Shift+R = -90°) and F (flip) act immediately
-        if (
-          activeCommand?.name === 'PLACEBLOCK' &&
-          (activeCommand.mode ?? 'PLACE') === 'PLACE' &&
-          !e.ctrlKey &&
-          !e.metaKey &&
-          !e.altKey &&
-          placeKeysFree &&
-          (k === 'r' || k === 'f')
-        ) {
-          e.preventDefault();
-          const instant = k === 'f' ? 'F' : e.shiftKey ? 'R-90' : 'R90';
-          handleCliSubmit(instant);
-          const chain = lastInstant && performance.now() - lastInstant.at < 700 && lastInstant.step === (activeCommand.step ?? 0) ? lastInstant : null;
-          const undo = instant === 'F' ? 'F' : instant === 'R90' ? 'R-90' : 'R90';
-          placeInstantKeyRef.current = { letter: (chain?.letter ?? '') + k.toUpperCase(), undo, undos: [...(chain?.undos ?? []), undo], at: performance.now(), step: activeCommand.step ?? 0, inCli };
-          return;
+          if (pending && /^[a-z]$/i.test(e.key)) {
+            // Show the possible word for editing. Orientation and history stay
+            // untouched until submission, regardless of typing speed.
+            // Include the last instant key even for a typo such as FOO.
+            pending.shown = placementPrefix(letters, e.key, effectiveAliases) || letters.slice(-1);
+            e.preventDefault();
+            cliActions.current?.restore(pending.shown + e.key);
+            return;
+          } else if (e.key !== 'Shift') placeInstantKeyRef.current = null;
         }
         // Typing any alphanumeric or @ / ( / - symbol focuses the AutoCAD Command Line seamlessly!
         // Dock tabs, like Ribbon buttons, keep Enter/Space but allow typing a CAD command.
@@ -15165,6 +15167,9 @@ export const App: React.FC = () => {
     handleEscapeKey,
     handleEraseSelected,
     handleCliSubmit,
+    writeLogs,
+    applyActionResult,
+    effectiveAliases,
     togglePropsPanel,
     closeLayersPanel,
     closePropsPanelByUser,
@@ -16061,7 +16066,7 @@ export const App: React.FC = () => {
         }}
         onExportLaserDxf={() => {
           // A nest's packed sheets are already a cutting file; otherwise ask about dimensions and sheets.
-          void exportWithNestChoice('dxf', (sheets) => (sheets ? handleExportDxf(laserFileDocument(sheets, false), false) : handleExportDxf(undefined, true, 'ask')));
+          saveLaserCopyRef.current(true);
         }}
         onExportSvg={() => askSvgExport()}
         onExportPng={handleExportPng}
@@ -16618,7 +16623,8 @@ export const App: React.FC = () => {
                 if (moved === entity) return d;
                 const entities = d.entities.slice();
                 entities[index] = moved;
-                return { ...d, entities };
+                const changed = { ...d, entities };
+                return entity.type === 'insert' ? trackUnlinkedDimensionsInPatch(d, changed, 'MOVE') : changed;
               },
               true,
               {
@@ -16632,7 +16638,10 @@ export const App: React.FC = () => {
                   const sameEntity = () =>
                     JSON.stringify(doc.entities.find((e) => e.id === entityId)) === JSON.stringify(finalDoc?.entities.find((e) => e.id === entityId));
                   if (finalDoc && largestShift(doc, finalDoc) <= 1e-9 && sameEntity()) appendLogs([paramMsg('gripNoChange', undefined, uiLang)]);
-                  else logApplied();
+                  else {
+                    logApplied();
+                    if (gripTarget?.type === 'insert' && finalDoc) showUnlinkedDimensions(finalDoc, true);
+                  }
                 },
               },
             );
@@ -16643,14 +16652,16 @@ export const App: React.FC = () => {
               return;
             }
             commitDocChange(
-              (d) => ({
+              (d) => trackUnlinkedDimensionsInPatch(d, {
                 ...d,
                 entities: d.entities.map((e) =>
                   e.id === entityId && e.type === 'insert' ? applyDynamicGripAction(e, gripId, newPos, d) : e,
                 ),
-              }),
+              }, 'STRETCH'),
               true,
-              { undoLabel: 'Grip edit' },
+              { undoLabel: 'Grip edit', onOutcome: (applied, rejected, finalDoc) => {
+                if (applied && !rejected && finalDoc) showUnlinkedDimensions(finalDoc, true);
+              } },
             );
             appendLogs([`Dynamic Block grip updated on ${entityId}.`]);
           }}
@@ -17136,7 +17147,7 @@ export const App: React.FC = () => {
         actionsRef={cliActions}
         hatchRepair={activeCommand?.name === 'HATCH' && activeCommand.pendingHatchGap
           ? hatchGapAction(activeCommand.pendingHatchGap) : undefined}
-        onDraft={forwardDraft}
+        onDraft={onPlacementDraft}
         logs={logs}
         logIds={logIds}
         logReset={logReset}
@@ -18579,6 +18590,12 @@ export const App: React.FC = () => {
                       changedIds: leftIds.length > 0 ? leftIds : undefined,
                       gapPoints: leftovers.openEnds.length > 0 ? leftovers.openEnds : undefined,
                       persistent: leftIds.length > 0,
+                      extraAction: {
+                        label: lcText(LC_STUDIO.laserCopy, uiLang),
+                        labelForLang: lang => lcText(LC_STUDIO.laserCopy, lang),
+                        testId: 'outcome-laser-compact-btn', tone: 'primary',
+                        onClick: () => saveLaserCopyRef.current(true),
+                      },
                       undoDepth: activeTabNow ? activeTabNow.undoStack.length : undefined,
                     },
                     finalDoc ?? doc,

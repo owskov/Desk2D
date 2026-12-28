@@ -2520,6 +2520,8 @@
   "laserClean::Geometry rules are off in this profile — only layer/block names, types and linetypes were used.": "Reguły geometrii są w tym profilu wyłączone — użyto tylko nazw warstw/bloków, typów i rodzajów linii.",
   "laserClean::No units in file — assumed millimetres.": "Brak jednostek w pliku — przyjęto milimetry.",
   "laserClean::Unit declaration corrected to millimetres for this file. Coordinates were used at their original values.": "Deklarację jednostek poprawiono na milimetry dla tego pliku. Współrzędnych użyto z ich pierwotnymi wartościami.",
+  "laserClean::Cleaning {picked} of {total} objects": "Czyszczone obiekty — {picked} z {total}",
+  "laserClean::Laser DXF without unused blocks and layers": "DXF do lasera bez nieużywanych bloków i warstw",
   "laserClean::DXF Laser Cleanup": "Czyszczenie DXF do lasera",
   "laserClean::Could not read file: {error}": "Nie można odczytać pliku: {error}",
   "laserClean::no drawable objects found — is this a valid ASCII/binary DXF or DWG? Re-export it from your CAD program, or remove it from the list.": "nie znaleziono obiektów do narysowania — czy to poprawny DXF ASCII/binarny lub DWG? Wyeksportuj go ponownie z programu CAD albo usuń z listy.",
@@ -11031,6 +11033,7 @@
   "Room Area Tag": "Powierzchnia i nazwa",
   "Door width": "Szerokość drzwi",
   "Opening width": "Szerokość otworu",
+  "cmd.history::This overlaps an existing opening. Choose another spot on the wall.": "W tym miejscu jest już otwór. Wybierz inne miejsce na ścianie.",
   "cmd.history::Symbol placed. No opening cut. Check the wall or use Wall Opening.": "Wstawiono symbol bez otworu. Sprawdź ścianę lub użyj narzędzia Otwór w ścianie.",
   "cmdDesc::Click inside a room to show its name and area.": "Po kliknięciu w pokoju pojawi się jego nazwa i powierzchnia.",
   "2D Nesting Preview: {placed} parts on {sheets} sheets": "Podgląd rozkroju 2D: {placed} części na {sheets} arkuszach",
@@ -12729,5 +12732,6 @@
   "DONUT: Enter outside diameter or press Enter for {value}.": "DONUT: Wpisz średnicę zewnętrzną lub naciśnij Enter dla {value}.",
   "DONUT: Inside diameter must be 0 or greater.": "DONUT: Średnica wewnętrzna musi być większa lub równa 0.",
   "DONUT: Outside diameter must be greater than 0.": "DONUT: Średnica zewnętrzna musi być większa od 0.",
-  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Średnica zewnętrzna musi być co najmniej równa średnicy wewnętrznej ({value})."
+  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Średnica zewnętrzna musi być co najmniej równa średnicy wewnętrznej ({value}).",
+  "Plot off": "Drukowanie wyłączone"
 }

@@ -1907,6 +1907,8 @@
   "laserClean::Geometry rules are off in this profile — only layer/block names, types and linetypes were used.": "Geometrireglerne er slået fra i denne profil — kun lag- og bloknavne, typer og stregtyper blev brugt.",
   "laserClean::No units in file — assumed millimetres.": "Ingen enheder i filen — millimeter er antaget.",
   "laserClean::Unit declaration corrected to millimetres for this file. Coordinates were used at their original values.": "Enhedsangivelsen er rettet til millimeter for denne fil. Koordinaterne blev brugt med deres oprindelige værdier.",
+  "laserClean::Cleaning {picked} of {total} objects": "Renser {picked} af {total} objekter",
+  "laserClean::Laser DXF without unused blocks and layers": "Laser-DXF uden ubrugte blokke og lag",
   "laserClean::DXF Laser Cleanup": "DXF-laserrensning",
   "laserClean::Could not read file: {error}": "Kunne ikke læse filen: {error}",
   "laserClean::no drawable objects found — is this a valid ASCII/binary DXF or DWG? Re-export it from your CAD program, or remove it from the list.": "ingen objekter, der kan tegnes — er det en gyldig ASCII- eller binær DXF eller DWG? Eksportér den igen fra dit CAD-program, eller fjern den fra listen.",
@@ -11090,6 +11092,7 @@
   "Room Area Tag": "Areal og rumstempel",
   "Door width": "Dørmål",
   "Opening width": "Hulmål",
+  "cmd.history::This overlaps an existing opening. Choose another spot on the wall.": "Her er der allerede en åbning. Vælg et andet sted på væggen.",
   "cmd.history::Symbol placed. No opening cut. Check the wall or use Wall Opening.": "Symbolet er placeret uden hul. Kontrollér væggen, eller brug Vægåbning.",
   "cmdDesc::Click inside a room to show its name and area.": "Klik i et rum for at vise navn og areal.",
   "2D Nesting Preview: {placed} parts on {sheets} sheets": "Forhåndsvisning af 2D-nesting: {placed} emner på {sheets} plader",
@@ -12788,5 +12791,6 @@
   "DONUT: Enter outside diameter or press Enter for {value}.": "DONUT: Angiv udvendig diameter, eller tryk Enter for {value}.",
   "DONUT: Inside diameter must be 0 or greater.": "DONUT: Indvendig diameter skal være 0 eller større.",
   "DONUT: Outside diameter must be greater than 0.": "DONUT: Udvendig diameter skal være større end 0.",
-  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Udvendig diameter skal mindst være lig med den indvendige diameter ({value})."
+  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Udvendig diameter skal mindst være lig med den indvendige diameter ({value}).",
+  "Plot off": "Plot slået fra"
 }

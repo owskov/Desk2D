@@ -2520,6 +2520,8 @@
   "laserClean::Geometry rules are off in this profile — only layer/block names, types and linetypes were used.": "Geometry rules are off in this profile — only layer/block names, types and linetypes were used.",
   "laserClean::No units in file — assumed millimetres.": "No units in file — assumed millimetres.",
   "laserClean::Unit declaration corrected to millimetres for this file. Coordinates were used at their original values.": "Unit declaration corrected to millimetres for this file. Coordinates were used at their original values.",
+  "laserClean::Cleaning {picked} of {total} objects": "Cleaning {picked} of {total} objects",
+  "laserClean::Laser DXF without unused blocks and layers": "Laser DXF without unused blocks and layers",
   "laserClean::DXF Laser Cleanup": "DXF Laser Cleanup",
   "laserClean::Could not read file: {error}": "Could not read file: {error}",
   "laserClean::no drawable objects found — is this a valid ASCII/binary DXF or DWG? Re-export it from your CAD program, or remove it from the list.": "no drawable objects found — is this a valid ASCII/binary DXF or DWG? Re-export it from your CAD program, or remove it from the list.",
@@ -11031,6 +11033,7 @@
   "Room Area Tag": "Room Area Tag",
   "Door width": "Door width",
   "Opening width": "Opening width",
+  "cmd.history::This overlaps an existing opening. Choose another spot on the wall.": "This overlaps an existing opening. Choose another spot on the wall.",
   "cmd.history::Symbol placed. No opening cut. Check the wall or use Wall Opening.": "Symbol placed. No opening cut. Check the wall or use Wall Opening.",
   "cmdDesc::Click inside a room to show its name and area.": "Click inside a room to show its name and area.",
   "2D Nesting Preview: {placed} parts on {sheets} sheets": "2D Nesting Preview: {placed} parts on {sheets} sheets",
@@ -12729,5 +12732,6 @@
   "DONUT: Enter outside diameter or press Enter for {value}.": "DONUT: Enter outside diameter or press Enter for {value}.",
   "DONUT: Inside diameter must be 0 or greater.": "DONUT: Inside diameter must be 0 or greater.",
   "DONUT: Outside diameter must be greater than 0.": "DONUT: Outside diameter must be greater than 0.",
-  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Outside diameter must be at least the inside diameter ({value})."
+  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Outside diameter must be at least the inside diameter ({value}).",
+  "Plot off": "Plot off"
 }
