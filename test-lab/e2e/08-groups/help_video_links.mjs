@@ -92,49 +92,47 @@ export default {
       return id;
     };
 
-    const { page, context, guards, network } = await ctx.openWorkflowPage({ academy: true, viewport: { width: 1280, height: 800 }, enablePreview: true });
-    // No network for films: the address is resolved below with the repository's own function, never fetched.
-    const blocked = [];
-    await context.route(/^https:\/\/((www\.)?youtube\.com\/|desk2d\.com\/v\/)/, async (route) => {
-      blocked.push(route.request().url());
-      await route.abort();
-    });
-    /** Where /v/<slug> sends the browser, following the function's own redirects (none today) up to YouTube. */
-    const resolve = async (url) => {
-      let at = url;
-      for (let hop = 0; hop < 5 && /^https:\/\/desk2d\.com\/v\//.test(at); hop++) {
-        const u = new URL(at);
-        const res = await onRequest({ request: new Request(u.href), params: { slug: u.pathname.split('/')[2] || '' } });
-        assert(res.status === 301 || res.status === 302, `${at} answered ${res.status}, not a redirect`);
-        at = new URL(res.headers.get('location'), u).href;
-      }
-      return at;
-    };
-    /**
-     * Clicks `target` with the mouse and returns the address the app hands to the browser (window.open for the
-     * Academy poster, the link of a Watch button) and the YouTube URL it resolves to.
-     */
-    const followClick = async (target) => {
-      await page.evaluate(() => {
-        window.__filmOpened = [];
-        // Answer like a browser that allows the film window: null would mean "blocked", and the app then
-        // opens a plain tab as its fallback (a second call).
-        window.open = (url) => { window.__filmOpened.push(String(url)); return { opener: null, closed: false, focus() {} }; };
-        if (!window.__filmLinkTrap) {
-          window.__filmLinkTrap = true;
-          document.addEventListener('click', (ev) => {
-            const a = ev.target instanceof Element ? ev.target.closest('a[target="_blank"]') : null;
-            if (a) { ev.preventDefault(); window.__filmOpened.push(a.href); }
-          }, true);
-        }
+    await ctx.withAcademyPage({ viewport: { width: 1280, height: 800 }, enablePreview: true }, async ({ page, context, guards, network }) => {
+      // No network for films: the address is resolved below with the repository's own function, never fetched.
+      const blocked = [];
+      await context.route(/^https:\/\/((www\.)?youtube\.com\/|desk2d\.com\/v\/)/, async (route) => {
+        blocked.push(route.request().url());
+        await route.abort();
       });
-      await target.click();
-      await page.waitForFunction(() => window.__filmOpened.length === 1, null, { timeout: 3000 });
-      const asked = await page.evaluate(() => window.__filmOpened[0]);
-      return { asked, landed: await resolve(asked) };
-    };
-
-    try {
+      /** Where /v/<slug> sends the browser, following the function's own redirects (none today) up to YouTube. */
+      const resolve = async (url) => {
+        let at = url;
+        for (let hop = 0; hop < 5 && /^https:\/\/desk2d\.com\/v\//.test(at); hop++) {
+          const u = new URL(at);
+          const res = await onRequest({ request: new Request(u.href), params: { slug: u.pathname.split('/')[2] || '' } });
+          assert(res.status === 301 || res.status === 302, `${at} answered ${res.status}, not a redirect`);
+          at = new URL(res.headers.get('location'), u).href;
+        }
+        return at;
+      };
+      /**
+       * Clicks `target` with the mouse and returns the address the app hands to the browser (window.open for the
+       * Academy poster, the link of a Watch button) and the YouTube URL it resolves to.
+       */
+      const followClick = async (target) => {
+        await page.evaluate(() => {
+          window.__filmOpened = [];
+          // Answer like a browser that allows the film window: null would mean "blocked", and the app then
+          // opens a plain tab as its fallback (a second call).
+          window.open = (url) => { window.__filmOpened.push(String(url)); return { opener: null, closed: false, focus() {} }; };
+          if (!window.__filmLinkTrap) {
+            window.__filmLinkTrap = true;
+            document.addEventListener('click', (ev) => {
+              const a = ev.target instanceof Element ? ev.target.closest('a[target="_blank"]') : null;
+              if (a) { ev.preventDefault(); window.__filmOpened.push(a.href); }
+            }, true);
+          }
+        });
+        await target.click();
+        await page.waitForFunction(() => window.__filmOpened.length === 1, null, { timeout: 3000 });
+        const asked = await page.evaluate(() => window.__filmOpened[0]);
+        return { asked, landed: await resolve(asked) };
+      };
       await network.start();
       await ctx.startBlankViaRibbon(page);
       await ctx.recordStep('Film links', 'Settings > Preview > Academy Mode', 'Turn Academy on', async () => {
@@ -268,10 +266,7 @@ export default {
       assert(blocked.length === 0, `The app fetched film pages itself: ${blocked.slice(0, 3).join(', ')}`);
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
         `Console/page errors: ${[...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors].join(' | ')}`);
-    } finally {
-      await context.close();
-      network.verify();
-    }
+    });
     return { ok: true };
   },
 };

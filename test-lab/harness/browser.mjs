@@ -460,41 +460,81 @@ export function buildIsolatedWindowsEnv(overrides = {}) {
 }
 
 /**
- * Academy uses navigator.onLine, which can be false even with a working loopback server.
- * Keep requests local from the first navigation. Change only this page's reported network
- * state, and require Chromium itself to notify the app on every transition.
+ * Own the context before the first fallible setup step. Even a failed navigation,
+ * evidence capture or close must leave a final count and the original failure.
  */
-export async function academyNetwork(page, baseUrl) {
-  const context = page.context();
-  const origin = new URL(baseUrl).origin;
-  if (!['127.0.0.1', 'localhost', '[::1]'].includes(new URL(baseUrl).hostname)) {
+export async function withAcademyPage(browser, baseUrl, options, run, capture) {
+  const { origin, hostname } = new URL(baseUrl);
+  if (!['127.0.0.1', 'localhost', '[::1]'].includes(hostname)) {
     throw new Error('Academy requires a loopback server');
   }
   const external = (url) => /^https?:$/.test(url.protocol) && url.origin !== origin;
+  const errors = [];
   let requests = 0;
-  context.on('request', (req) => {
-    if (external(new URL(req.url()))) requests++;
-  });
-  await context.route(external, (route) => route.abort());
-  await context.routeWebSocket('**/*', (socket) => {
-    requests++;
-    return socket.close();
-  });
+  let result;
+  const context = await browser.newContext({ ...options, serviceWorkers: 'block' });
+  try {
+    context.on('request', (req) => {
+      if (external(new URL(req.url()))) requests++;
+    });
+    await context.route(external, (route) => route.abort());
+    await context.routeWebSocket('**/*', (socket) => {
+      requests++;
+      return socket.close();
+    });
+    const page = await context.newPage();
+    const guards = await attachDesk2dPageGuards(page);
+    const network = await academyNetwork(page, origin);
+    await page.goto(baseUrl + '/', { waitUntil: 'load' });
+    await waitForDesk2dReady(page, { requireTestHooks: true });
+    result = await run({ context, page, guards, network });
+  } catch (error) {
+    errors.push(error);
+  }
+  try {
+    await capture?.(context);
+  } catch (error) {
+    errors.push(error);
+  }
+  let closed = false;
+  try {
+    await context.close();
+    closed = true;
+  } catch (error) {
+    errors.push(new Error(`Academy context closure unconfirmed: ${error}`, { cause: error }));
+  }
+  console.log(`Academy: external requests=${requests}, context closure=${closed ? 'confirmed' : 'unconfirmed'}`);
+  if (requests) errors.push(new Error(`Academy must not contact external services (${requests} requests)`));
+  if (errors.length === 1) throw errors[0];
+  if (errors.length) throw new AggregateError(errors, errors.map(String).join(' | '), { cause: errors[0] });
+  return result;
+}
 
-  const session = await context.newCDPSession(page);
+// A working loopback server does not imply navigator.onLine. Change only this page's
+// reported network state, and require Chromium itself to notify the app.
+async function academyNetwork(page, origin) {
+  const session = await page.context().newCDPSession(page);
   const expected = [];
   let events;
   async function change(online) {
     const type = online ? 'online' : 'offline';
     expected.push(type);
+    const timeout = 5000;
+    await events.evaluate((observer, ms) => observer.arm(ms), timeout);
     // Zero latency and unlimited throughput clear the override on an isolated host.
     await session.send('Network.overrideNetworkState', {
       offline: !online, connectionType: online ? 'wifi' : 'none',
       latency: 1, downloadThroughput: 10_000_000, uploadThroughput: 10_000_000,
     });
-    await waitForPageCondition(page, ({ log, count }) => log.length >= count,
-      { log: events, count: expected.length }, { timeout: 5000, label: `Academy browser event: ${type}` });
-    const actual = await events.evaluate((log) => ({ log, online: navigator.onLine }));
+    // The host timer only bounds an unresponsive renderer. The page measures the event.
+    let timer;
+    const actual = await Promise.race([
+      events.evaluate(async (observer) => ({
+        timely: await observer.result, log: observer.log, online: navigator.onLine,
+      })),
+      new Promise((resolve) => { timer = setTimeout(() => resolve(null), timeout); }),
+    ]).finally(() => clearTimeout(timer));
+    if (!actual?.timely) throw new Error(`Timeout ${timeout}ms waiting for Academy browser event: ${type}`);
     if (actual.online !== online || actual.log.join() !== expected.join()) {
       throw new Error(`Academy expected ${expected}, observed ${JSON.stringify(actual)}`);
     }
@@ -519,12 +559,33 @@ export async function academyNetwork(page, baseUrl) {
       // Install after the last reload. Even a machine starting online must prove a real transition.
       events = await page.evaluateHandle(() => {
         const log = [];
+        let notify;
         for (const type of ['offline', 'online']) {
           window.addEventListener(type, (event) => {
-            if (event.isTrusted && navigator.onLine === (type === 'online')) log.push(type);
+            if (!event.isTrusted || navigator.onLine !== (type === 'online')) return;
+            log.push(type);
+            notify?.();
           });
         }
-        return log;
+        return {
+          log,
+          arm(ms) {
+            // Arm before CDP so a synchronous transition counts. A delayed timeout
+            // callback must never let a late event win the race.
+            const deadline = performance.now() + ms;
+            this.result = new Promise((resolve) => {
+              const timer = setTimeout(() => {
+                notify = null;
+                resolve(false);
+              }, ms);
+              notify = () => {
+                clearTimeout(timer);
+                notify = null;
+                resolve(performance.now() < deadline);
+              };
+            });
+          },
+        };
       });
       if (await page.evaluate(() => navigator.onLine)) await change(false);
       await change(true);
@@ -548,10 +609,6 @@ export async function academyNetwork(page, baseUrl) {
       await page.getByTestId('academy-offline').waitFor({ state: 'detached', timeout: 5000 });
       await page.getByTestId('academy-play').waitFor();
       await checkPoster();
-    },
-    verify() {
-      console.log(`Academy: external requests=${requests}`);
-      if (requests) throw new Error('Academy must not contact external services');
     },
   };
 }

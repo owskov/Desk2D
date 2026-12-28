@@ -24,48 +24,47 @@ export default {
 
     // Use the standard workspace at the smaller size and check Preview compatibility at the larger one.
     for (const viewport of [{ width: 1280, height: 800 }, { width: 1920, height: 1080 }]) {
-      const { page, context, guards, network } = await ctx.openWorkflowPage({ academy: true, viewport, enablePreview: viewport.width === 1920 });
-      const external = [];
-      page.on('request', (req) => {
-        try {
-          const host = new URL(req.url()).hostname;
-          if (YOUTUBE_HOSTS.test(host)) external.push(req.url());
-        } catch {
-          // data: / blob: URLs
-        }
-      });
-      const panel = page.locator('[data-testid="academy-panel"]');
-      const state = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
-      const shot = async (name) => {
-        if (!shotDir) return;
-        fs.mkdirSync(shotDir, { recursive: true });
-        await page.screenshot({ path: path.join(shotDir, `${viewport.width}-${name}.png`) });
-      };
-      const canvasBox = () => page.locator('canvas.cad-canvas-overlay').boundingBox();
-      const academyBtn = page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: /^Academy$/i }).first();
-      // R2-S2: closing the column turns Academy Mode off, so the user opens it again with one click on View → Academy.
-      const openFromRibbon = async (backTo = 'Home') => {
-        await clickRibbonTab(page, 'View');
-        assert((await panel.count()) === 0 && !(await academyBtn.getAttribute('class')).includes('active'),
-          'Closed column: View → Academy must not look pressed');
-        await academyBtn.click();
-        await panel.waitFor({ state: 'visible', timeout: 4000 });
-        assert((await academyBtn.getAttribute('class')).includes('active'), 'View → Academy must look pressed again');
-        if (backTo) await clickRibbonTab(page, backTo);
-      };
-      const clickWorld = async (x, y) => {
-        const p = await worldToPagePoint(page, x, y);
-        await page.mouse.click(p.x, p.y);
-        await waitRaf(page);
-      };
-      // F-061 R1-1: after a Ribbon click a waiting panel pops out only once the mouse is in the drawing, clear of the
-      // place the open panel would take. The user moves there to draw: the left part of the canvas.
-      const toDrawing = async () => {
-        const c = await canvasBox();
-        await page.mouse.move(c.x + c.width * 0.2, c.y + c.height * 0.5, { steps: 3 });
-        await waitRaf(page);
-      };
-      try {
+      await ctx.withAcademyPage({ viewport, enablePreview: viewport.width === 1920 }, async ({ page, context, guards, network }) => {
+        const external = [];
+        page.on('request', (req) => {
+          try {
+            const host = new URL(req.url()).hostname;
+            if (YOUTUBE_HOSTS.test(host)) external.push(req.url());
+          } catch {
+            // data: / blob: URLs
+          }
+        });
+        const panel = page.locator('[data-testid="academy-panel"]');
+        const state = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
+        const shot = async (name) => {
+          if (!shotDir) return;
+          fs.mkdirSync(shotDir, { recursive: true });
+          await page.screenshot({ path: path.join(shotDir, `${viewport.width}-${name}.png`) });
+        };
+        const canvasBox = () => page.locator('canvas.cad-canvas-overlay').boundingBox();
+        const academyBtn = page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: /^Academy$/i }).first();
+        // R2-S2: closing the column turns Academy Mode off, so the user opens it again with one click on View → Academy.
+        const openFromRibbon = async (backTo = 'Home') => {
+          await clickRibbonTab(page, 'View');
+          assert((await panel.count()) === 0 && !(await academyBtn.getAttribute('class')).includes('active'),
+            'Closed column: View → Academy must not look pressed');
+          await academyBtn.click();
+          await panel.waitFor({ state: 'visible', timeout: 4000 });
+          assert((await academyBtn.getAttribute('class')).includes('active'), 'View → Academy must look pressed again');
+          if (backTo) await clickRibbonTab(page, backTo);
+        };
+        const clickWorld = async (x, y) => {
+          const p = await worldToPagePoint(page, x, y);
+          await page.mouse.click(p.x, p.y);
+          await waitRaf(page);
+        };
+        // F-061 R1-1: after a Ribbon click a waiting panel pops out only once the mouse is in the drawing, clear of the
+        // place the open panel would take. The user moves there to draw: the left part of the canvas.
+        const toDrawing = async () => {
+          const c = await canvasBox();
+          await page.mouse.move(c.x + c.width * 0.2, c.y + c.height * 0.5, { steps: 3 });
+          await waitRaf(page);
+        };
         await network.start();
         await ctx.startBlankViaRibbon(page);
         await ctx.recordStep('Academy Mode', 'Settings > Academy Mode', `Off by default (${viewport.width})`, async () => {
@@ -647,10 +646,7 @@ export default {
         assert(external.length === 0, `YouTube must not be contacted: ${external.join(', ')}`);
         assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
           `Console/page errors (${viewport.width}): ${[...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors].join(' | ')}`);
-      } finally {
-        await context.close();
-        network.verify();
-      }
+      });
     }
     return { ok: true };
   },

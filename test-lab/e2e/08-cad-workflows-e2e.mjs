@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  academyNetwork,
+  withAcademyPage,
   attachDesk2dPageGuards,
   launchEdgeBrowser,
   submitCli,
@@ -66,17 +66,16 @@ async function ensurePreviewFeaturesEnabled(page) {
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 }
 
-async function openWorkflowPage(browser, baseUrl, viewport = { width: 1440, height: 900 }, { enablePreview = true, academy = false } = {}) {
-  const context = await browser.newContext({ viewport, acceptDownloads: true, serviceWorkers: academy ? 'block' : undefined });
+async function openWorkflowPage(browser, baseUrl, viewport = { width: 1440, height: 900 }, { enablePreview = true } = {}) {
+  const context = await browser.newContext({ viewport, acceptDownloads: true });
   const page = await context.newPage();
   const guards = await attachDesk2dPageGuards(page);
-  const network = academy ? await academyNetwork(page, baseUrl) : undefined;
   await page.goto(baseUrl + '/', { waitUntil: 'load' });
   await waitForDesk2dReady(page, { requireTestHooks: true });
   if (enablePreview) {
     await ensurePreviewFeaturesEnabled(page);
   }
-  return { context, page, guards, network };
+  return { context, page, guards };
 }
 
 /**
@@ -111,11 +110,17 @@ function createGroupFailureEvidence() {
     if (traceOn) await context.tracing.stop({ path: path.join(dir, `context-${n}-trace.zip`) }).catch(() => {});
   };
 
+  const startTrace = async (context) => {
+    if (traceOn) await context.tracing.start({ screenshots: traceFull, snapshots: traceFull, title: `8.G[${group}]` }).catch(() => {});
+  };
+
   return {
+    startTrace,
+    capture,
     async watch(result) {
       const { context } = result;
       if (!group) return result;
-      if (traceOn) await context.tracing.start({ screenshots: traceFull, snapshots: traceFull, title: `8.G[${group}]` }).catch(() => {});
+      await startTrace(context);
       const close = context.close.bind(context);
       let closing = null;
       context.close = (...args) => {
@@ -2512,7 +2517,13 @@ export async function runCadWorkflowsSuite({
       submitCli,
       recordStep,
       openWorkflowPage: async (opts = {}) =>
-        evidence.watch(await openWorkflowPage(browser, srv.baseUrl, opts.viewport, { enablePreview: opts.enablePreview ?? true, academy: opts.academy })),
+        evidence.watch(await openWorkflowPage(browser, srv.baseUrl, opts.viewport, { enablePreview: opts.enablePreview ?? true })),
+      withAcademyPage: ({ viewport, enablePreview }, run) =>
+        withAcademyPage(browser, srv.baseUrl, { viewport, acceptDownloads: true }, async (result) => {
+          if (enablePreview) await ensurePreviewFeaturesEnabled(result.page);
+          await evidence.startTrace(result.context);
+          return run(result);
+        }, evidence.capture),
       ensurePreviewFeaturesEnabled,
       startBlankViaRibbon,
       startSampleViaQuickSetup,
