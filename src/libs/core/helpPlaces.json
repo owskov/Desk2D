@@ -3,6 +3,7 @@
   "da": {
    "Open": "Åbn",
    "Modify": "Redigér",
+   "Measure": "Afsæt",
    "Blocks & Symbols": "Blokke og symboler",
    "Fills & Regions": "Fyld og regioner",
    "Xref, PDF/Illustrator, Trace & Parts": "Xref, PDF/Illustrator, sporing og emner",
@@ -59,6 +60,7 @@
   },
   "de": {
    "Modify": "Ändern",
+   "Measure": "Messen",
    "Blocks & Symbols": "Blöcke & Symbole",
    "Fills & Regions": "Füllungen & Regionen",
    "Xref, PDF/Illustrator, Trace & Parts": "XREF, PDF/Illustrator, Nachzeichnen & Teile",
@@ -116,6 +118,7 @@
   },
   "es": {
    "Modify": "Modificar",
+   "Measure": "Medir",
    "Blocks & Symbols": "Bloques y símbolos",
    "Fills & Regions": "Rellenos y regiones",
    "Xref, PDF/Illustrator, Trace & Parts": "XREF, PDF/Illustrator, vectorizar y piezas",
@@ -175,6 +178,7 @@
   },
   "fr": {
    "Modify": "Modifier",
+   "Measure": "Mesurer",
    "Blocks & Symbols": "Blocs et symboles",
    "Fills & Regions": "Remplissages et régions",
    "Xref, PDF/Illustrator, Trace & Parts": "Xref, PDF/Illustrator, vectorisation et pièces",
@@ -233,6 +237,7 @@
   },
   "it": {
    "Modify": "Modifica",
+   "Measure": "Misura",
    "Blocks & Symbols": "Blocchi e simboli",
    "Fills & Regions": "Riempimenti e regioni",
    "Xref, PDF/Illustrator, Trace & Parts": "XREF, PDF/Illustrator, traccia e parti",
@@ -295,6 +300,7 @@
   },
   "nl": {
    "Modify": "Bewerken",
+   "Measure": "Meten",
    "Blocks & Symbols": "Blokken & symbolen",
    "Fills & Regions": "Vullingen & regio's",
    "Xref, PDF/Illustrator, Trace & Parts": "XREF, PDF/Illustrator, traceren & onderdelen",
@@ -353,6 +359,7 @@
   },
   "pl": {
    "Modify": "Modyfikuj",
+   "Measure": "Zmierz",
    "Blocks & Symbols": "Bloki i symbole",
    "Fills & Regions": "Wypełnienia i regiony",
    "Xref, PDF/Illustrator, Trace & Parts": "XREF, PDF/Illustrator, wektoryzacja i części",
@@ -413,6 +420,7 @@
   },
   "pt": {
    "Modify": "Modificar",
+   "Measure": "Medir",
    "Blocks & Symbols": "Blocos e símbolos",
    "Fills & Regions": "Preenchimentos e regiões",
    "Xref, PDF/Illustrator, Trace & Parts": "Xref, PDF/Illustrator, vetorização e peças",
@@ -469,6 +477,7 @@
   },
   "sv": {
    "Modify": "Ändra",
+   "Measure": "Mät",
    "Blocks & Symbols": "Block och symboler",
    "Fills & Regions": "Fyllningar och regioner",
    "Xref, PDF/Illustrator, Trace & Parts": "XREF, PDF/Illustrator, spårning och detaljer",
@@ -527,6 +536,7 @@
   },
   "no": {
    "Modify": "Endre",
+   "Measure": "Mål ut",
    "Blocks & Symbols": "Blokker og symboler",
    "Fills & Regions": "Fyll og regioner",
    "Xref, PDF/Illustrator, Trace & Parts": "XREF, PDF/Illustrator, sporing og deler",
@@ -584,6 +594,7 @@
   },
   "tr": {
    "Modify": "Düzenle",
+   "Measure": "Ölç",
    "Blocks & Symbols": "Bloklar ve semboller",
    "Fills & Regions": "Dolgular ve bölgeler",
    "Xref, PDF/Illustrator, Trace & Parts": "XREF, PDF/Illustrator, izleme ve parçalar",
@@ -644,6 +655,7 @@
   },
   "zh": {
    "Modify": "修改",
+   "Measure": "定距等分",
    "Blocks & Symbols": "块和符号",
    "Fills & Regions": "填充和面域",
    "Xref, PDF/Illustrator, Trace & Parts": "外部参照、PDF/Illustrator、描摹和零件",
@@ -987,6 +999,51 @@
    ]
   },
   {
+   "cmd": "DONUT",
+   "at": "ribbon",
+   "label": "Donut",
+   "tab": "home",
+   "group": "Draw",
+   "slide": "Draw · More curves",
+   "slideId": "ribbon-draw-more",
+   "icon": "DONUT",
+   "mode": "both",
+   "order": [
+    23,
+    23
+   ]
+  },
+  {
+   "cmd": "XLINE",
+   "at": "ribbon",
+   "label": "XLine",
+   "tab": "home",
+   "group": "Draw",
+   "slide": "Draw · More curves",
+   "slideId": "ribbon-draw-more",
+   "icon": "XLINE",
+   "mode": "both",
+   "order": [
+    24,
+    24
+   ]
+  },
+  {
+   "cmd": "RAY",
+   "at": "ribbon",
+   "label": "Ray",
+   "tab": "home",
+   "group": "Draw",
+   "slide": "Draw · More curves",
+   "slideId": "ribbon-draw-more",
+   "icon": "RAY",
+   "mode": "both",
+   "order": [
+    25,
+    25
+   ]
+  },
+  {
    "cmd": "SKETCH",
    "at": "ribbon",
    "label": "Freehand",
@@ -997,8 +1054,8 @@
    "icon": "SPLINE",
    "mode": "both",
    "order": [
-    23,
-    23
+    26,
+    26
    ]
   },
   {
@@ -1012,8 +1069,8 @@
    "icon": "SPLINE",
    "mode": "both",
    "order": [
-    24,
-    24
+    27,
+    27
    ]
   },
   {
@@ -1027,8 +1084,8 @@
    "icon": "ELLIPSE",
    "mode": "both",
    "order": [
-    25,
-    25
+    28,
+    28
    ]
   },
   {
@@ -1042,8 +1099,8 @@
    "icon": "SPLINE",
    "mode": "both",
    "order": [
-    26,
-    26
+    29,
+    29
    ]
   },
   {
@@ -1057,8 +1114,8 @@
    "icon": "ARC",
    "mode": "both",
    "order": [
-    27,
-    27
+    30,
+    30
    ]
   },
   {
@@ -1070,8 +1127,8 @@
    "icon": "MOVE",
    "mode": "both",
    "order": [
-    28,
-    28
+    31,
+    31
    ]
   },
   {
@@ -1083,8 +1140,8 @@
    "icon": "COPY",
    "mode": "both",
    "order": [
-    29,
-    29
+    32,
+    32
    ]
   },
   {
@@ -1096,8 +1153,8 @@
    "icon": "STRETCH",
    "mode": "both",
    "order": [
-    30,
-    30
+    33,
+    33
    ]
   },
   {
@@ -1109,8 +1166,8 @@
    "icon": "ROTATE",
    "mode": "both",
    "order": [
-    31,
-    31
+    34,
+    34
    ]
   },
   {
@@ -1122,8 +1179,8 @@
    "icon": "MIRROR",
    "mode": "both",
    "order": [
-    32,
-    32
+    35,
+    35
    ]
   },
   {
@@ -1135,8 +1192,21 @@
    "icon": "SCALE",
    "mode": "both",
    "order": [
-    33,
-    33
+    36,
+    36
+   ]
+  },
+  {
+   "cmd": "BREAK",
+   "at": "ribbon",
+   "label": "Break",
+   "tab": "home",
+   "group": "Modify",
+   "icon": "BREAK",
+   "mode": "both",
+   "order": [
+    37,
+    37
    ]
   },
   {
@@ -1148,8 +1218,8 @@
    "icon": "ROTATE",
    "mode": "both",
    "order": [
-    34,
-    34
+    38,
+    38
    ]
   },
   {
@@ -1161,8 +1231,47 @@
    "icon": "POINT",
    "mode": "both",
    "order": [
-    35,
-    35
+    39,
+    39
+   ]
+  },
+  {
+   "cmd": "MEASURE",
+   "at": "ribbon",
+   "label": "Measure",
+   "tab": "home",
+   "group": "Modify",
+   "icon": "POINT",
+   "mode": "both",
+   "order": [
+    40,
+    40
+   ]
+  },
+  {
+   "cmd": "UNION",
+   "at": "ribbon",
+   "label": "Union",
+   "tab": "home",
+   "group": "Modify",
+   "icon": "JOIN",
+   "mode": "both",
+   "order": [
+    41,
+    41
+   ]
+  },
+  {
+   "cmd": "SUBTRACT",
+   "at": "ribbon",
+   "label": "Subtract",
+   "tab": "home",
+   "group": "Modify",
+   "icon": "TRIM",
+   "mode": "both",
+   "order": [
+    42,
+    42
    ]
   },
   {
@@ -1174,8 +1283,8 @@
    "icon": "TRIM",
    "mode": "both",
    "order": [
-    36,
-    36
+    43,
+    43
    ]
   },
   {
@@ -1187,8 +1296,8 @@
    "icon": "EXTEND",
    "mode": "both",
    "order": [
-    37,
-    37
+    44,
+    44
    ]
   },
   {
@@ -1200,8 +1309,8 @@
    "icon": "OFFSET",
    "mode": "both",
    "order": [
-    38,
-    38
+    45,
+    45
    ]
   },
   {
@@ -1213,8 +1322,8 @@
    "icon": "FILLET",
    "mode": "both",
    "order": [
-    39,
-    39
+    46,
+    46
    ]
   },
   {
@@ -1226,8 +1335,8 @@
    "icon": "CHAMFER",
    "mode": "both",
    "order": [
-    40,
-    40
+    47,
+    47
    ]
   },
   {
@@ -1239,8 +1348,8 @@
    "icon": "ARRAY",
    "mode": "both",
    "order": [
-    41,
-    41
+    48,
+    48
    ]
   },
   {
@@ -1252,8 +1361,8 @@
    "icon": "JOIN",
    "mode": "both",
    "order": [
-    42,
-    42
+    49,
+    49
    ]
   },
   {
@@ -1265,8 +1374,8 @@
    "icon": "EXPLODE",
    "mode": "both",
    "order": [
-    43,
-    43
+    50,
+    50
    ]
   },
   {
@@ -1278,8 +1387,8 @@
    "icon": "EXTEND",
    "mode": "both",
    "order": [
-    44,
-    44
+    51,
+    51
    ]
   },
   {
@@ -1291,8 +1400,8 @@
    "icon": "MATCHPROP",
    "mode": "both",
    "order": [
-    45,
-    45
+    52,
+    52
    ]
   },
   {
@@ -1304,8 +1413,8 @@
    "icon": "TRIM",
    "mode": "both",
    "order": [
-    46,
-    46
+    53,
+    53
    ]
   },
   {
@@ -1317,8 +1426,21 @@
    "icon": "ERASE",
    "mode": "both",
    "order": [
-    47,
-    47
+    54,
+    54
+   ]
+  },
+  {
+   "cmd": "DRAWORDER",
+   "at": "ribbon",
+   "label": "Draw Order",
+   "tab": "home",
+   "group": "Modify",
+   "icon": "DRAWORDER",
+   "mode": "both",
+   "order": [
+    55,
+    55
    ]
   },
   {
@@ -1332,8 +1454,8 @@
    "icon": "SCALE",
    "mode": "both",
    "order": [
-    48,
-    48
+    56,
+    56
    ]
   },
   {
@@ -1346,8 +1468,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    49,
-    49
+    57,
+    57
    ]
   },
   {
@@ -1359,8 +1481,8 @@
    "icon": "DOORSYMBOL",
    "mode": "both",
    "order": [
-    50,
-    50
+    58,
+    58
    ]
   },
   {
@@ -1372,8 +1494,8 @@
    "icon": "WALLOPENING",
    "mode": "both",
    "order": [
-    51,
-    51
+    59,
+    59
    ]
   },
   {
@@ -1385,8 +1507,8 @@
    "icon": "ROOMTAG",
    "mode": "both",
    "order": [
-    52,
-    52
+    60,
+    60
    ]
   },
   {
@@ -1399,8 +1521,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    53,
-    53
+    61,
+    61
    ]
   },
   {
@@ -1413,8 +1535,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    54,
-    54
+    62,
+    62
    ]
   },
   {
@@ -1426,8 +1548,8 @@
    "icon": "LEADER",
    "mode": "both",
    "order": [
-    55,
-    55
+    63,
+    63
    ]
   },
   {
@@ -1440,7 +1562,7 @@
    "mode": "preview",
    "order": [
     -1,
-    56
+    64
    ]
   },
   {
@@ -1452,8 +1574,8 @@
    "icon": "TEXT",
    "mode": "both",
    "order": [
-    56,
-    57
+    64,
+    65
    ]
   },
   {
@@ -1466,8 +1588,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    57,
-    58
+    65,
+    66
    ]
   },
   {
@@ -1478,8 +1600,8 @@
    "group": "Layers & Blocks",
    "mode": "both",
    "order": [
-    58,
-    59
+    66,
+    67
    ]
   },
   {
@@ -1490,8 +1612,8 @@
    "group": "Layers & Blocks",
    "mode": "both",
    "order": [
-    59,
-    60
+    67,
+    68
    ]
   },
   {
@@ -1502,8 +1624,8 @@
    "group": "Layers & Blocks",
    "mode": "both",
    "order": [
-    60,
-    61
+    68,
+    69
    ]
   },
   {
@@ -1515,8 +1637,8 @@
    "icon": "DIST",
    "mode": "both",
    "order": [
-    61,
-    62
+    69,
+    70
    ]
   },
   {
@@ -1528,8 +1650,8 @@
    "icon": "AREA",
    "mode": "both",
    "order": [
-    62,
-    63
+    70,
+    71
    ]
   },
   {
@@ -1541,8 +1663,8 @@
    "icon": "DIST",
    "mode": "both",
    "order": [
-    63,
-    64
+    71,
+    72
    ]
   },
   {
@@ -1554,8 +1676,8 @@
    "icon": "BLOCK",
    "mode": "both",
    "order": [
-    64,
-    65
+    72,
+    73
    ]
   },
   {
@@ -1567,8 +1689,8 @@
    "icon": "EXPLODE",
    "mode": "both",
    "order": [
-    65,
-    66
+    73,
+    74
    ]
   },
   {
@@ -1580,8 +1702,8 @@
    "icon": "QSELECT",
    "mode": "both",
    "order": [
-    66,
-    67
+    74,
+    75
    ]
   },
   {
@@ -1594,8 +1716,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    67,
-    68
+    75,
+    76
    ]
   },
   {
@@ -1607,8 +1729,8 @@
    "icon": "SCALEBAR",
    "mode": "both",
    "order": [
-    68,
-    69
+    76,
+    77
    ]
   },
   {
@@ -1620,8 +1742,8 @@
    "icon": "NORTHARROW",
    "mode": "both",
    "order": [
-    69,
-    70
+    77,
+    78
    ]
   },
   {
@@ -1633,8 +1755,8 @@
    "icon": "INSERT",
    "mode": "both",
    "order": [
-    70,
-    71
+    78,
+    79
    ]
   },
   {
@@ -1646,8 +1768,8 @@
    "icon": "BLOCK",
    "mode": "both",
    "order": [
-    71,
-    72
+    79,
+    80
    ]
   },
   {
@@ -1659,8 +1781,8 @@
    "icon": "SAVE",
    "mode": "both",
    "order": [
-    72,
-    73
+    80,
+    81
    ]
   },
   {
@@ -1672,8 +1794,8 @@
    "icon": "BLOCK",
    "mode": "both",
    "order": [
-    73,
-    74
+    81,
+    82
    ]
   },
   {
@@ -1685,8 +1807,8 @@
    "icon": "BLOCK",
    "mode": "both",
    "order": [
-    74,
-    75
+    82,
+    83
    ]
   },
   {
@@ -1698,8 +1820,8 @@
    "icon": "BLOCK",
    "mode": "both",
    "order": [
-    75,
-    76
+    83,
+    84
    ]
   },
   {
@@ -1711,8 +1833,8 @@
    "icon": "TEXT",
    "mode": "both",
    "order": [
-    76,
-    77
+    84,
+    85
    ]
   },
   {
@@ -1724,8 +1846,8 @@
    "icon": "TEXT",
    "mode": "both",
    "order": [
-    77,
-    78
+    85,
+    86
    ]
   },
   {
@@ -1737,8 +1859,8 @@
    "icon": "TEXT",
    "mode": "both",
    "order": [
-    78,
-    79
+    86,
+    87
    ]
   },
   {
@@ -1750,8 +1872,8 @@
    "icon": "BLOCK",
    "mode": "both",
    "order": [
-    79,
-    80
+    87,
+    88
    ]
   },
   {
@@ -1763,8 +1885,8 @@
    "icon": "BLOCK",
    "mode": "both",
    "order": [
-    80,
-    81
+    88,
+    89
    ]
   },
   {
@@ -1777,8 +1899,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    81,
-    82
+    89,
+    90
    ]
   },
   {
@@ -1791,8 +1913,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    82,
-    83
+    90,
+    91
    ]
   },
   {
@@ -1805,8 +1927,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    83,
-    84
+    91,
+    92
    ]
   },
   {
@@ -1819,8 +1941,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    84,
-    85
+    92,
+    93
    ]
   },
   {
@@ -1832,8 +1954,8 @@
    "icon": "JOIN",
    "mode": "both",
    "order": [
-    85,
-    86
+    93,
+    94
    ]
   },
   {
@@ -1845,8 +1967,8 @@
    "icon": "TRIM",
    "mode": "both",
    "order": [
-    86,
-    87
+    94,
+    95
    ]
   },
   {
@@ -1858,8 +1980,8 @@
    "icon": "FILLET",
    "mode": "both",
    "order": [
-    87,
-    88
+    95,
+    96
    ]
   },
   {
@@ -1871,8 +1993,8 @@
    "icon": "RECTANG",
    "mode": "both",
    "order": [
-    88,
-    89
+    96,
+    97
    ]
   },
   {
@@ -1884,21 +2006,8 @@
    "icon": "HATCH",
    "mode": "both",
    "order": [
-    89,
-    90
-   ]
-  },
-  {
-   "cmd": "REVCLOUD",
-   "at": "ribbon",
-   "label": "RevCloud",
-   "tab": "insert",
-   "group": "Fills & Regions",
-   "icon": "REVCLOUD",
-   "mode": "both",
-   "order": [
-    90,
-    91
+    97,
+    98
    ]
   },
   {
@@ -1910,8 +2019,8 @@
    "icon": "OPEN",
    "mode": "both",
    "order": [
-    91,
-    92
+    98,
+    99
    ]
   },
   {
@@ -1923,8 +2032,8 @@
    "icon": "OPEN",
    "mode": "both",
    "order": [
-    92,
-    93
+    99,
+    100
    ]
   },
   {
@@ -1936,8 +2045,8 @@
    "icon": "TRIM",
    "mode": "both",
    "order": [
-    93,
-    94
+    100,
+    101
    ]
   },
   {
@@ -1949,8 +2058,8 @@
    "icon": "BLOCK",
    "mode": "both",
    "order": [
-    94,
-    95
+    101,
+    102
    ]
   },
   {
@@ -1962,8 +2071,8 @@
    "icon": "PLOT",
    "mode": "both",
    "order": [
-    95,
-    96
+    102,
+    103
    ]
   },
   {
@@ -1975,8 +2084,8 @@
    "icon": "OPEN",
    "mode": "both",
    "order": [
-    96,
-    97
+    103,
+    104
    ]
   },
   {
@@ -1988,8 +2097,8 @@
    "icon": "PLOT",
    "mode": "both",
    "order": [
-    97,
-    98
+    104,
+    105
    ]
   },
   {
@@ -2001,8 +2110,8 @@
    "icon": "TRIM",
    "mode": "both",
    "order": [
-    98,
-    99
+    105,
+    106
    ]
   },
   {
@@ -2014,8 +2123,8 @@
    "icon": "SPLINE",
    "mode": "both",
    "order": [
-    99,
-    100
+    106,
+    107
    ]
   },
   {
@@ -2027,8 +2136,8 @@
    "icon": "OPEN",
    "mode": "both",
    "order": [
-    100,
-    101
+    107,
+    108
    ]
   },
   {
@@ -2040,8 +2149,8 @@
    "icon": "OPEN",
    "mode": "both",
    "order": [
-    101,
-    102
+    108,
+    109
    ]
   },
   {
@@ -2053,8 +2162,8 @@
    "icon": "POINT",
    "mode": "both",
    "order": [
-    102,
-    103
+    109,
+    110
    ]
   },
   {
@@ -2066,8 +2175,8 @@
    "icon": "INSERT",
    "mode": "both",
    "order": [
-    103,
-    104
+    110,
+    111
    ]
   },
   {
@@ -2079,21 +2188,8 @@
    "icon": "CIRCLE",
    "mode": "both",
    "order": [
-    104,
-    105
-   ]
-  },
-  {
-   "cmd": "XLINE",
-   "at": "ribbon",
-   "label": "XLine",
-   "tab": "insert",
-   "group": "Xref, PDF/Illustrator, Trace & Parts",
-   "icon": "XLINE",
-   "mode": "both",
-   "order": [
-    105,
-    106
+    111,
+    112
    ]
   },
   {
@@ -2105,34 +2201,8 @@
    "icon": "TRIM",
    "mode": "both",
    "order": [
-    106,
-    107
-   ]
-  },
-  {
-   "cmd": "RAY",
-   "at": "ribbon",
-   "label": "Ray",
-   "tab": "insert",
-   "group": "Xref, PDF/Illustrator, Trace & Parts",
-   "icon": "RAY",
-   "mode": "both",
-   "order": [
-    107,
-    108
-   ]
-  },
-  {
-   "cmd": "DONUT",
-   "at": "ribbon",
-   "label": "Donut",
-   "tab": "insert",
-   "group": "Xref, PDF/Illustrator, Trace & Parts",
-   "icon": "DONUT",
-   "mode": "both",
-   "order": [
-    108,
-    109
+    112,
+    113
    ]
   },
   {
@@ -2146,7 +2216,7 @@
    "mode": "preview",
    "order": [
     -1,
-    110
+    114
    ]
   },
   {
@@ -2160,7 +2230,7 @@
    "mode": "preview",
    "order": [
     -1,
-    111
+    115
    ]
   },
   {
@@ -2174,7 +2244,7 @@
    "mode": "preview",
    "order": [
     -1,
-    112
+    116
    ]
   },
   {
@@ -2188,7 +2258,7 @@
    "mode": "preview",
    "order": [
     -1,
-    113
+    117
    ]
   },
   {
@@ -2201,7 +2271,20 @@
    "mode": "preview",
    "order": [
     -1,
-    114
+    118
+   ]
+  },
+  {
+   "cmd": "REVCLOUD",
+   "at": "ribbon",
+   "label": "RevCloud",
+   "tab": "annotate",
+   "group": "Text, Tables & GD&T",
+   "icon": "REVCLOUD",
+   "mode": "preview",
+   "order": [
+    -1,
+    119
    ]
   },
   {
@@ -2214,7 +2297,7 @@
    "mode": "preview",
    "order": [
     -1,
-    115
+    120
    ]
   },
   {
@@ -2227,7 +2310,7 @@
    "mode": "preview",
    "order": [
     -1,
-    116
+    121
    ]
   },
   {
@@ -2240,7 +2323,7 @@
    "mode": "preview",
    "order": [
     -1,
-    117
+    122
    ]
   },
   {
@@ -2252,8 +2335,8 @@
    "icon": "DIMLINEAR",
    "mode": "both",
    "order": [
-    112,
-    118
+    117,
+    123
    ]
   },
   {
@@ -2265,8 +2348,8 @@
    "icon": "DIMLINEAR",
    "mode": "both",
    "order": [
-    113,
-    119
+    118,
+    124
    ]
   },
   {
@@ -2278,8 +2361,8 @@
    "icon": "DIMALIGNED",
    "mode": "both",
    "order": [
-    114,
-    120
+    119,
+    125
    ]
   },
   {
@@ -2291,8 +2374,8 @@
    "icon": "DIMALIGNED",
    "mode": "both",
    "order": [
-    115,
-    121
+    120,
+    126
    ]
   },
   {
@@ -2305,7 +2388,7 @@
    "mode": "preview",
    "order": [
     -1,
-    122
+    127
    ]
   },
   {
@@ -2317,8 +2400,8 @@
    "icon": "DIMANGULAR",
    "mode": "both",
    "order": [
-    116,
-    123
+    121,
+    128
    ]
   },
   {
@@ -2330,8 +2413,8 @@
    "icon": "DIMRADIUS",
    "mode": "both",
    "order": [
-    117,
-    124
+    122,
+    129
    ]
   },
   {
@@ -2343,8 +2426,8 @@
    "icon": "DIMDIAMETER",
    "mode": "both",
    "order": [
-    118,
-    125
+    123,
+    130
    ]
   },
   {
@@ -2357,7 +2440,7 @@
    "mode": "preview",
    "order": [
     -1,
-    126
+    131
    ]
   },
   {
@@ -2369,8 +2452,8 @@
    "icon": "ARC",
    "mode": "both",
    "order": [
-    119,
-    127
+    124,
+    132
    ]
   },
   {
@@ -2382,8 +2465,8 @@
    "icon": "POINT",
    "mode": "both",
    "order": [
-    120,
-    128
+    125,
+    133
    ]
   },
   {
@@ -2395,8 +2478,8 @@
    "icon": "DIMLINEAR",
    "mode": "both",
    "order": [
-    121,
-    129
+    126,
+    134
    ]
   },
   {
@@ -2408,8 +2491,8 @@
    "icon": "DIMLINEAR",
    "mode": "both",
    "order": [
-    122,
-    130
+    127,
+    135
    ]
   },
   {
@@ -2422,7 +2505,7 @@
    "mode": "preview",
    "order": [
     -1,
-    131
+    136
    ]
   },
   {
@@ -2434,8 +2517,8 @@
    "icon": "POINT",
    "mode": "both",
    "order": [
-    123,
-    132
+    128,
+    137
    ]
   },
   {
@@ -2447,8 +2530,8 @@
    "icon": "LINE",
    "mode": "both",
    "order": [
-    124,
-    133
+    129,
+    138
    ]
   },
   {
@@ -2460,8 +2543,8 @@
    "icon": "BOLTHOLES",
    "mode": "both",
    "order": [
-    125,
-    134
+    130,
+    139
    ]
   },
   {
@@ -2474,7 +2557,7 @@
    "mode": "preview",
    "order": [
     -1,
-    135
+    140
    ]
   },
   {
@@ -2487,7 +2570,7 @@
    "mode": "preview",
    "order": [
     -1,
-    136
+    141
    ]
   },
   {
@@ -2500,7 +2583,7 @@
    "mode": "preview",
    "order": [
     -1,
-    137
+    142
    ]
   },
   {
@@ -2513,7 +2596,7 @@
    "mode": "preview",
    "order": [
     -1,
-    138
+    143
    ]
   },
   {
@@ -2526,7 +2609,7 @@
    "mode": "preview",
    "order": [
     -1,
-    139
+    144
    ]
   },
   {
@@ -2539,7 +2622,7 @@
    "mode": "preview",
    "order": [
     -1,
-    140
+    145
    ]
   },
   {
@@ -2552,8 +2635,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    126,
-    141
+    131,
+    146
    ]
   },
   {
@@ -2565,8 +2648,8 @@
    "icon": "DIMLINEAR",
    "mode": "both",
    "order": [
-    127,
-    142
+    132,
+    147
    ]
   },
   {
@@ -2579,7 +2662,7 @@
    "mode": "preview",
    "order": [
     -1,
-    143
+    148
    ]
   },
   {
@@ -2592,7 +2675,7 @@
    "mode": "preview",
    "order": [
     -1,
-    144
+    149
    ]
   },
   {
@@ -2604,8 +2687,8 @@
    "icon": "TEXT",
    "mode": "both",
    "order": [
-    128,
-    145
+    133,
+    150
    ]
   },
   {
@@ -2617,8 +2700,8 @@
    "icon": "TEXT",
    "mode": "both",
    "order": [
-    129,
-    146
+    134,
+    151
    ]
   },
   {
@@ -2631,7 +2714,7 @@
    "mode": "preview",
    "order": [
     -1,
-    147
+    152
    ]
   },
   {
@@ -2645,8 +2728,8 @@
    "icon": "WIRECONNECT",
    "mode": "both",
    "order": [
-    130,
-    148
+    135,
+    153
    ]
   },
   {
@@ -2660,8 +2743,8 @@
    "icon": "WIREREPORT",
    "mode": "both",
    "order": [
-    131,
-    149
+    136,
+    154
    ]
   },
   {
@@ -2675,8 +2758,8 @@
    "icon": "AUTOWIRENUM",
    "mode": "both",
    "order": [
-    132,
-    150
+    137,
+    155
    ]
   },
   {
@@ -2689,8 +2772,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    133,
-    151
+    138,
+    156
    ]
   },
   {
@@ -2702,8 +2785,8 @@
    "icon": "UNITS",
    "mode": "both",
    "order": [
-    134,
-    152
+    139,
+    157
    ]
   },
   {
@@ -2715,8 +2798,8 @@
    "icon": "POINT",
    "mode": "both",
    "order": [
-    135,
-    153
+    140,
+    158
    ]
   },
   {
@@ -2728,8 +2811,8 @@
    "icon": "LINE",
    "mode": "both",
    "order": [
-    136,
-    154
+    141,
+    159
    ]
   },
   {
@@ -2741,8 +2824,8 @@
    "icon": "LINE",
    "mode": "both",
    "order": [
-    137,
-    155
+    142,
+    160
    ]
   },
   {
@@ -2754,8 +2837,8 @@
    "icon": "FILLET",
    "mode": "both",
    "order": [
-    138,
-    156
+    143,
+    161
    ]
   },
   {
@@ -2767,8 +2850,8 @@
    "icon": "OFFSET",
    "mode": "both",
    "order": [
-    139,
-    157
+    144,
+    162
    ]
   },
   {
@@ -2780,8 +2863,8 @@
    "icon": "CIRCLE",
    "mode": "both",
    "order": [
-    140,
-    158
+    145,
+    163
    ]
   },
   {
@@ -2793,8 +2876,8 @@
    "icon": "CIRCLE",
    "mode": "both",
    "order": [
-    141,
-    159
+    146,
+    164
    ]
   },
   {
@@ -2806,8 +2889,8 @@
    "icon": "JOIN",
    "mode": "both",
    "order": [
-    142,
-    160
+    147,
+    165
    ]
   },
   {
@@ -2819,8 +2902,8 @@
    "icon": "LAYER",
    "mode": "both",
    "order": [
-    143,
-    161
+    148,
+    166
    ]
   },
   {
@@ -2832,8 +2915,8 @@
    "icon": "LINE",
    "mode": "both",
    "order": [
-    144,
-    162
+    149,
+    167
    ]
   },
   {
@@ -2845,8 +2928,8 @@
    "icon": "MIRROR",
    "mode": "both",
    "order": [
-    145,
-    163
+    150,
+    168
    ]
   },
   {
@@ -2858,8 +2941,8 @@
    "icon": "SPLINE",
    "mode": "both",
    "order": [
-    146,
-    164
+    151,
+    169
    ]
   },
   {
@@ -2873,7 +2956,7 @@
    "mode": "preview",
    "order": [
     -1,
-    165
+    170
    ]
   },
   {
@@ -2885,8 +2968,8 @@
    "icon": "DIMLINEAR",
    "mode": "both",
    "order": [
-    147,
-    166
+    152,
+    171
    ]
   },
   {
@@ -2898,8 +2981,8 @@
    "icon": "DIMLINEAR",
    "mode": "both",
    "order": [
-    148,
-    167
+    153,
+    172
    ]
   },
   {
@@ -2911,8 +2994,8 @@
    "icon": "DIMLINEAR",
    "mode": "both",
    "order": [
-    149,
-    168
+    154,
+    173
    ]
   },
   {
@@ -2924,8 +3007,8 @@
    "icon": "DIMRADIUS",
    "mode": "both",
    "order": [
-    150,
-    169
+    155,
+    174
    ]
   },
   {
@@ -2937,8 +3020,8 @@
    "icon": "DIMDIAMETER",
    "mode": "both",
    "order": [
-    151,
-    170
+    156,
+    175
    ]
   },
   {
@@ -2950,8 +3033,8 @@
    "icon": "DIMANGULAR",
    "mode": "both",
    "order": [
-    152,
-    171
+    157,
+    176
    ]
   },
   {
@@ -2964,8 +3047,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    153,
-    172
+    158,
+    177
    ]
   },
   {
@@ -2978,8 +3061,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    154,
-    173
+    159,
+    178
    ]
   },
   {
@@ -2991,8 +3074,8 @@
    "icon": "FILLET",
    "mode": "both",
    "order": [
-    155,
-    174
+    160,
+    179
    ]
   },
   {
@@ -3004,8 +3087,8 @@
    "icon": "DIMLINEAR",
    "mode": "both",
    "order": [
-    156,
-    175
+    161,
+    180
    ]
   },
   {
@@ -3017,8 +3100,8 @@
    "icon": "ERASE",
    "mode": "both",
    "order": [
-    157,
-    176
+    162,
+    181
    ]
   },
   {
@@ -3031,8 +3114,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    158,
-    177
+    163,
+    182
    ]
   },
   {
@@ -3045,8 +3128,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    159,
-    178
+    164,
+    183
    ]
   },
   {
@@ -3059,8 +3142,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    160,
-    179
+    165,
+    184
    ]
   },
   {
@@ -3073,8 +3156,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    161,
-    180
+    166,
+    185
    ]
   },
   {
@@ -3086,8 +3169,8 @@
    "icon": "GRID",
    "mode": "both",
    "order": [
-    162,
-    181
+    167,
+    186
    ]
   },
   {
@@ -3099,8 +3182,8 @@
    "icon": "RECTANG",
    "mode": "both",
    "order": [
-    163,
-    182
+    168,
+    187
    ]
   },
   {
@@ -3112,8 +3195,8 @@
    "icon": "REGEN",
    "mode": "both",
    "order": [
-    164,
-    183
+    169,
+    188
    ]
   },
   {
@@ -3126,8 +3209,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    165,
-    184
+    170,
+    189
    ]
   },
   {
@@ -3140,8 +3223,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    166,
-    185
+    171,
+    190
    ]
   },
   {
@@ -3154,8 +3237,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    167,
-    186
+    172,
+    191
    ]
   },
   {
@@ -3168,8 +3251,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    168,
-    187
+    173,
+    192
    ]
   },
   {
@@ -3183,7 +3266,7 @@
    "mode": "preview",
    "order": [
     -1,
-    188
+    193
    ]
   },
   {
@@ -3195,8 +3278,8 @@
    "icon": "LAYER",
    "mode": "both",
    "order": [
-    169,
-    189
+    174,
+    194
    ]
   },
   {
@@ -3208,8 +3291,8 @@
    "icon": "ERASE",
    "mode": "both",
    "order": [
-    170,
-    190
+    175,
+    195
    ]
   },
   {
@@ -3221,8 +3304,8 @@
    "icon": "LAYER",
    "mode": "both",
    "order": [
-    171,
-    191
+    176,
+    196
    ]
   },
   {
@@ -3235,8 +3318,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    172,
-    192
+    177,
+    197
    ]
   },
   {
@@ -3249,8 +3332,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    173,
-    193
+    178,
+    198
    ]
   },
   {
@@ -3263,8 +3346,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    174,
-    194
+    179,
+    199
    ]
   },
   {
@@ -3277,8 +3360,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    175,
-    195
+    180,
+    200
    ]
   },
   {
@@ -3290,8 +3373,8 @@
    "icon": "POINT",
    "mode": "both",
    "order": [
-    176,
-    196
+    181,
+    201
    ]
   },
   {
@@ -3303,8 +3386,8 @@
    "icon": "TEXT",
    "mode": "both",
    "order": [
-    177,
-    197
+    182,
+    202
    ]
   },
   {
@@ -3316,8 +3399,8 @@
    "icon": "LAYER",
    "mode": "both",
    "order": [
-    178,
-    198
+    183,
+    203
    ]
   },
   {
@@ -3330,8 +3413,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    179,
-    199
+    184,
+    204
    ]
   },
   {
@@ -3344,8 +3427,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    180,
-    200
+    185,
+    205
    ]
   },
   {
@@ -3358,8 +3441,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    181,
-    201
+    186,
+    206
    ]
   },
   {
@@ -3372,8 +3455,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    182,
-    202
+    187,
+    207
    ]
   },
   {
@@ -3386,8 +3469,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    183,
-    203
+    188,
+    208
    ]
   },
   {
@@ -3400,8 +3483,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    184,
-    204
+    189,
+    209
    ]
   },
   {
@@ -3414,8 +3497,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    185,
-    205
+    190,
+    210
    ]
   },
   {
@@ -3428,8 +3511,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    186,
-    206
+    191,
+    211
    ]
   },
   {
@@ -3443,7 +3526,7 @@
    "mode": "preview",
    "order": [
     -1,
-    207
+    212
    ]
   },
   {
@@ -3456,8 +3539,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    187,
-    208
+    192,
+    213
    ]
   },
   {
@@ -3470,8 +3553,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    188,
-    209
+    193,
+    214
    ]
   },
   {
@@ -3483,8 +3566,8 @@
    "icon": "UNITS",
    "mode": "both",
    "order": [
-    189,
-    210
+    194,
+    215
    ]
   },
   {
@@ -3496,8 +3579,8 @@
    "icon": "SAVE",
    "mode": "both",
    "order": [
-    190,
-    211
+    195,
+    216
    ]
   },
   {
@@ -3509,8 +3592,8 @@
    "icon": "OPEN",
    "mode": "both",
    "order": [
-    191,
-    212
+    196,
+    217
    ]
   },
   {
@@ -3523,8 +3606,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    192,
-    213
+    197,
+    218
    ]
   },
   {
@@ -3536,8 +3619,8 @@
    "icon": "SPLINE",
    "mode": "both",
    "order": [
-    193,
-    214
+    198,
+    219
    ]
   },
   {
@@ -3549,8 +3632,8 @@
    "icon": "PLINE",
    "mode": "both",
    "order": [
-    194,
-    215
+    199,
+    220
    ]
   },
   {
@@ -3562,8 +3645,8 @@
    "icon": "MATCHPROP",
    "mode": "both",
    "order": [
-    195,
-    216
+    200,
+    221
    ]
   },
   {
@@ -3575,8 +3658,8 @@
    "icon": "LAYER",
    "mode": "both",
    "order": [
-    196,
-    217
+    201,
+    222
    ]
   },
   {
@@ -3588,8 +3671,8 @@
    "icon": "PLINE",
    "mode": "both",
    "order": [
-    197,
-    218
+    202,
+    223
    ]
   },
   {
@@ -3601,8 +3684,8 @@
    "icon": "RECTANG",
    "mode": "both",
    "order": [
-    198,
-    219
+    203,
+    224
    ]
   },
   {
@@ -3614,8 +3697,8 @@
    "icon": "COPY",
    "mode": "both",
    "order": [
-    199,
-    220
+    204,
+    225
    ]
   },
   {
@@ -3627,8 +3710,8 @@
    "icon": "POINT",
    "mode": "both",
    "order": [
-    200,
-    221
+    205,
+    226
    ]
   },
   {
@@ -3640,8 +3723,8 @@
    "icon": "BREAK",
    "mode": "both",
    "order": [
-    201,
-    222
+    206,
+    227
    ]
   },
   {
@@ -3653,8 +3736,8 @@
    "icon": "MIRROR",
    "mode": "both",
    "order": [
-    202,
-    223
+    207,
+    228
    ]
   },
   {
@@ -3666,8 +3749,8 @@
    "icon": "UNDO",
    "mode": "both",
    "order": [
-    203,
-    224
+    208,
+    229
    ]
   },
   {
@@ -3679,8 +3762,8 @@
    "icon": "STRETCH",
    "mode": "both",
    "order": [
-    204,
-    225
+    209,
+    230
    ]
   },
   {
@@ -3692,8 +3775,8 @@
    "icon": "ARRAY",
    "mode": "both",
    "order": [
-    205,
-    226
+    210,
+    231
    ]
   },
   {
@@ -3705,8 +3788,8 @@
    "icon": "SPLINE",
    "mode": "both",
    "order": [
-    206,
-    227
+    211,
+    232
    ]
   },
   {
@@ -3718,8 +3801,8 @@
    "icon": "FILLET",
    "mode": "both",
    "order": [
-    207,
-    228
+    212,
+    233
    ]
   },
   {
@@ -3731,8 +3814,8 @@
    "icon": "CHAMFER",
    "mode": "both",
    "order": [
-    208,
-    229
+    213,
+    234
    ]
   },
   {
@@ -3744,8 +3827,8 @@
    "icon": "DONUT",
    "mode": "both",
    "order": [
-    209,
-    230
+    214,
+    235
    ]
   },
   {
@@ -3757,8 +3840,8 @@
    "icon": "DONUT",
    "mode": "both",
    "order": [
-    210,
-    231
+    215,
+    236
    ]
   },
   {
@@ -3770,8 +3853,8 @@
    "icon": "LINE",
    "mode": "both",
    "order": [
-    211,
-    232
+    216,
+    237
    ]
   },
   {
@@ -3783,8 +3866,8 @@
    "icon": "OFFSET",
    "mode": "both",
    "order": [
-    212,
-    233
+    217,
+    238
    ]
   },
   {
@@ -3796,8 +3879,8 @@
    "icon": "XLINE",
    "mode": "both",
    "order": [
-    213,
-    234
+    218,
+    239
    ]
   },
   {
@@ -3810,7 +3893,7 @@
    "mode": "preview",
    "order": [
     -1,
-    235
+    240
    ]
   },
   {
@@ -3822,8 +3905,8 @@
    "icon": "EXPLODE",
    "mode": "both",
    "order": [
-    214,
-    236
+    219,
+    241
    ]
   },
   {
@@ -3835,8 +3918,8 @@
    "icon": "TEXT",
    "mode": "both",
    "order": [
-    215,
-    237
+    220,
+    242
    ]
   },
   {
@@ -3848,8 +3931,8 @@
    "icon": "OPEN",
    "mode": "both",
    "order": [
-    216,
-    238
+    221,
+    243
    ]
   },
   {
@@ -3861,8 +3944,8 @@
    "icon": "EXPLODE",
    "mode": "both",
    "order": [
-    217,
-    239
+    222,
+    244
    ]
   },
   {
@@ -3874,8 +3957,8 @@
    "icon": "COPY",
    "mode": "both",
    "order": [
-    218,
-    240
+    223,
+    245
    ]
   },
   {
@@ -3887,8 +3970,8 @@
    "icon": "SCALE",
    "mode": "both",
    "order": [
-    219,
-    241
+    224,
+    246
    ]
   },
   {
@@ -3900,8 +3983,8 @@
    "icon": "ARC",
    "mode": "both",
    "order": [
-    220,
-    242
+    225,
+    247
    ]
   },
   {
@@ -3913,8 +3996,8 @@
    "icon": "MOVE",
    "mode": "both",
    "order": [
-    221,
-    243
+    226,
+    248
    ]
   },
   {
@@ -3926,8 +4009,8 @@
    "icon": "UNITS",
    "mode": "both",
    "order": [
-    222,
-    244
+    227,
+    249
    ]
   },
   {
@@ -3939,8 +4022,8 @@
    "icon": "PLOT",
    "mode": "both",
    "order": [
-    223,
-    245
+    228,
+    250
    ]
   },
   {
@@ -3952,8 +4035,8 @@
    "icon": "PLOT",
    "mode": "both",
    "order": [
-    224,
-    246
+    229,
+    251
    ]
   },
   {
@@ -3965,8 +4048,8 @@
    "icon": "GRID",
    "mode": "both",
    "order": [
-    225,
-    247
+    230,
+    252
    ]
   },
   {
@@ -3978,8 +4061,8 @@
    "icon": "SAVE",
    "mode": "both",
    "order": [
-    226,
-    248
+    231,
+    253
    ]
   },
   {
@@ -3992,8 +4075,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    227,
-    249
+    232,
+    254
    ]
   },
   {
@@ -4005,8 +4088,8 @@
    "icon": "RECTANG",
    "mode": "both",
    "order": [
-    228,
-    250
+    233,
+    255
    ]
   },
   {
@@ -4018,8 +4101,8 @@
    "icon": "UNITS",
    "mode": "both",
    "order": [
-    229,
-    251
+    234,
+    256
    ]
   },
   {
@@ -4031,8 +4114,8 @@
    "icon": "LAYER",
    "mode": "both",
    "order": [
-    230,
-    252
+    235,
+    257
    ]
   },
   {
@@ -4044,8 +4127,8 @@
    "icon": "PLOT",
    "mode": "both",
    "order": [
-    231,
-    253
+    236,
+    258
    ]
   },
   {
@@ -4057,8 +4140,8 @@
    "icon": "PLOT",
    "mode": "both",
    "order": [
-    232,
-    254
+    237,
+    259
    ]
   },
   {
@@ -4070,8 +4153,8 @@
    "icon": "HATCH",
    "mode": "both",
    "order": [
-    233,
-    255
+    238,
+    260
    ]
   },
   {
@@ -4084,8 +4167,8 @@
    "large": true,
    "mode": "both",
    "order": [
-    234,
-    256
+    239,
+    261
    ]
   },
   {
@@ -4097,8 +4180,8 @@
    "icon": "SAVE",
    "mode": "both",
    "order": [
-    235,
-    257
+    240,
+    262
    ]
   },
   {
@@ -4110,8 +4193,8 @@
    "icon": "SAVE",
    "mode": "both",
    "order": [
-    236,
-    258
+    241,
+    263
    ]
   },
   {
@@ -4123,8 +4206,8 @@
    "icon": "SAVE",
    "mode": "both",
    "order": [
-    237,
-    259
+    242,
+    264
    ]
   },
   {
@@ -4136,8 +4219,8 @@
    "icon": "SAVE",
    "mode": "both",
    "order": [
-    238,
-    260
+    243,
+    265
    ]
   },
   {
@@ -4149,8 +4232,8 @@
    "icon": "SAVE",
    "mode": "both",
    "order": [
-    239,
-    261
+    244,
+    266
    ]
   },
   {
@@ -4163,7 +4246,7 @@
    "mode": "preview",
    "order": [
     -1,
-    262
+    267
    ]
   },
   {
@@ -4175,8 +4258,8 @@
    "icon": "SAVE",
    "mode": "both",
    "order": [
-    240,
-    263
+    245,
+    268
    ]
   },
   {
@@ -4189,7 +4272,7 @@
    "mode": "preview",
    "order": [
     -1,
-    264
+    269
    ]
   },
   {
@@ -4202,7 +4285,7 @@
    "mode": "preview",
    "order": [
     -1,
-    265
+    270
    ]
   },
   {
@@ -4215,7 +4298,7 @@
    "mode": "preview",
    "order": [
     -1,
-    266
+    271
    ]
   },
   {
@@ -4228,7 +4311,7 @@
    "mode": "preview",
    "order": [
     -1,
-    267
+    272
    ]
   },
   {
@@ -4241,7 +4324,7 @@
    "mode": "preview",
    "order": [
     -1,
-    268
+    273
    ]
   },
   {
@@ -4254,7 +4337,7 @@
    "mode": "preview",
    "order": [
     -1,
-    269
+    274
    ]
   },
   {
@@ -4267,7 +4350,7 @@
    "mode": "preview",
    "order": [
     -1,
-    270
+    275
    ]
   },
   {
@@ -4280,7 +4363,7 @@
    "mode": "preview",
    "order": [
     -1,
-    271
+    276
    ]
   },
   {
@@ -4293,7 +4376,7 @@
    "mode": "preview",
    "order": [
     -1,
-    272
+    277
    ]
   },
   {
@@ -4306,7 +4389,7 @@
    "mode": "preview",
    "order": [
     -1,
-    273
+    278
    ]
   },
   {
@@ -4319,7 +4402,7 @@
    "mode": "preview",
    "order": [
     -1,
-    274
+    279
    ]
   },
   {
@@ -4332,7 +4415,7 @@
    "mode": "preview",
    "order": [
     -1,
-    275
+    280
    ]
   },
   {
@@ -4345,7 +4428,7 @@
    "mode": "preview",
    "order": [
     -1,
-    276
+    281
    ]
   },
   {
@@ -4357,8 +4440,8 @@
    "icon": "ERASE",
    "mode": "both",
    "order": [
-    247,
-    277
+    252,
+    282
    ]
   },
   {
@@ -4370,8 +4453,8 @@
    "icon": "TRIM",
    "mode": "both",
    "order": [
-    248,
-    278
+    253,
+    283
    ]
   },
   {
@@ -4382,8 +4465,8 @@
    "group": "Cleanup & Setup",
    "mode": "both",
    "order": [
-    249,
-    279
+    254,
+    284
    ]
   },
   {
@@ -4393,8 +4476,8 @@
    "group": "New & Open",
    "mode": "both",
    "order": [
-    250,
-    280
+    255,
+    285
    ]
   },
   {
@@ -4404,8 +4487,8 @@
    "group": "New & Open",
    "mode": "both",
    "order": [
-    251,
-    281
+    256,
+    286
    ]
   },
   {
@@ -4415,8 +4498,8 @@
    "group": "New & Open",
    "mode": "both",
    "order": [
-    252,
-    282
+    257,
+    287
    ]
   },
   {
@@ -4426,8 +4509,8 @@
    "group": "New & Open",
    "mode": "both",
    "order": [
-    253,
-    283
+    258,
+    288
    ]
   },
   {
@@ -4437,8 +4520,8 @@
    "group": "Save",
    "mode": "both",
    "order": [
-    254,
-    284
+    259,
+    289
    ]
   },
   {
@@ -4448,8 +4531,8 @@
    "group": "Save",
    "mode": "both",
    "order": [
-    255,
-    285
+    260,
+    290
    ]
   },
   {
@@ -4459,8 +4542,8 @@
    "group": "Save",
    "mode": "both",
    "order": [
-    256,
-    286
+    261,
+    291
    ]
   },
   {
@@ -4470,8 +4553,8 @@
    "group": "Save",
    "mode": "both",
    "order": [
-    257,
-    287
+    262,
+    292
    ]
   },
   {
@@ -4481,8 +4564,8 @@
    "group": "Export & Batch",
    "mode": "both",
    "order": [
-    258,
-    288
+    263,
+    293
    ]
   },
   {
@@ -4492,8 +4575,8 @@
    "group": "Export & Batch",
    "mode": "both",
    "order": [
-    259,
-    289
+    264,
+    294
    ]
   },
   {
@@ -4503,8 +4586,8 @@
    "group": "Export & Batch",
    "mode": "both",
    "order": [
-    260,
-    290
+    265,
+    295
    ]
   },
   {
@@ -4515,7 +4598,7 @@
    "mode": "preview",
    "order": [
     -1,
-    291
+    296
    ]
   },
   {
@@ -4525,8 +4608,8 @@
    "group": "Export & Batch",
    "mode": "both",
    "order": [
-    261,
-    292
+    266,
+    297
    ]
   },
   {
@@ -4536,8 +4619,8 @@
    "group": "Export & Batch",
    "mode": "both",
    "order": [
-    262,
-    293
+    267,
+    298
    ]
   },
   {
@@ -4547,8 +4630,8 @@
    "group": "Export & Batch",
    "mode": "both",
    "order": [
-    263,
-    294
+    268,
+    299
    ]
   },
   {
@@ -4558,8 +4641,8 @@
    "group": "Export & Batch",
    "mode": "both",
    "order": [
-    264,
-    295
+    269,
+    300
    ]
   },
   {
@@ -4569,8 +4652,8 @@
    "group": "Export & Batch",
    "mode": "both",
    "order": [
-    265,
-    296
+    270,
+    301
    ]
   },
   {
@@ -4580,8 +4663,8 @@
    "group": "Drawing & Tabs",
    "mode": "both",
    "order": [
-    266,
-    297
+    271,
+    302
    ]
   },
   {
@@ -4591,8 +4674,8 @@
    "group": "Drawing & Tabs",
    "mode": "both",
    "order": [
-    267,
-    298
+    272,
+    303
    ]
   },
   {
@@ -4602,8 +4685,8 @@
    "group": "Close",
    "mode": "both",
    "order": [
-    268,
-    299
+    273,
+    304
    ]
   },
   {
@@ -4613,8 +4696,8 @@
    "group": "Close",
    "mode": "both",
    "order": [
-    269,
-    300
+    274,
+    305
    ]
   },
   {
@@ -4624,8 +4707,8 @@
    "group": "Close",
    "mode": "both",
    "order": [
-    270,
-    301
+    275,
+    306
    ]
   },
   {
@@ -4635,8 +4718,8 @@
    "group": "Close",
    "mode": "both",
    "order": [
-    271,
-    302
+    276,
+    307
    ]
   },
   {
@@ -4645,8 +4728,8 @@
    "label": "GRID",
    "mode": "both",
    "order": [
-    272,
-    303
+    277,
+    308
    ]
   },
   {
@@ -4655,8 +4738,8 @@
    "label": "SNAP",
    "mode": "both",
    "order": [
-    273,
-    304
+    278,
+    309
    ]
   },
   {
@@ -4665,8 +4748,8 @@
    "label": "ORTHO",
    "mode": "both",
    "order": [
-    274,
-    305
+    279,
+    310
    ]
   },
   {
@@ -4675,8 +4758,8 @@
    "label": "POLAR 45°",
    "mode": "both",
    "order": [
-    275,
-    306
+    280,
+    311
    ]
   },
   {
@@ -4685,8 +4768,8 @@
    "label": "OSNAP",
    "mode": "both",
    "order": [
-    276,
-    307
+    281,
+    312
    ]
   },
   {
@@ -4695,8 +4778,8 @@
    "label": "OTRACK",
    "mode": "both",
    "order": [
-    277,
-    308
+    282,
+    313
    ]
   },
   {
@@ -4705,8 +4788,8 @@
    "label": "DYN",
    "mode": "both",
    "order": [
-    278,
-    309
+    283,
+    314
    ]
   },
   {
@@ -4715,8 +4798,8 @@
    "label": "CONSTR",
    "mode": "both",
    "order": [
-    279,
-    310
+    284,
+    315
    ]
   },
   {
@@ -4725,8 +4808,8 @@
    "label": "LWT",
    "mode": "both",
    "order": [
-    280,
-    311
+    285,
+    316
    ]
   },
   {
@@ -4735,8 +4818,8 @@
    "label": "ISO",
    "mode": "both",
    "order": [
-    281,
-    312
+    286,
+    317
    ]
   },
   {
@@ -4745,8 +4828,8 @@
    "label": "1:1",
    "mode": "both",
    "order": [
-    282,
-    313
+    287,
+    318
    ]
   },
   {
@@ -4755,8 +4838,8 @@
    "label": "WCS",
    "mode": "both",
    "order": [
-    283,
-    314
+    288,
+    319
    ]
   },
   {
@@ -4765,8 +4848,8 @@
    "label": "MM",
    "mode": "both",
    "order": [
-    284,
-    315
+    289,
+    320
    ]
   },
   {
@@ -4775,8 +4858,8 @@
    "label": "Repeat Last Command",
    "mode": "both",
    "order": [
-    285,
-    316
+    290,
+    321
    ]
   },
   {
@@ -4785,8 +4868,8 @@
    "label": "Zoom Extents",
    "mode": "both",
    "order": [
-    286,
-    317
+    291,
+    322
    ]
   },
   {
@@ -4795,8 +4878,8 @@
    "label": "Move",
    "mode": "both",
    "order": [
-    287,
-    318
+    292,
+    323
    ]
   },
   {
@@ -4805,8 +4888,8 @@
    "label": "Copy",
    "mode": "both",
    "order": [
-    288,
-    319
+    293,
+    324
    ]
   },
   {
@@ -4815,8 +4898,8 @@
    "label": "Rotate",
    "mode": "both",
    "order": [
-    289,
-    320
+    294,
+    325
    ]
   },
   {
@@ -4825,8 +4908,48 @@
    "label": "Mirror",
    "mode": "both",
    "order": [
-    290,
-    321
+    295,
+    326
+   ]
+  },
+  {
+   "cmd": "DRAWORDER",
+   "at": "context",
+   "label": "Bring to Front",
+   "mode": "both",
+   "order": [
+    296,
+    327
+   ]
+  },
+  {
+   "cmd": "DRAWORDER",
+   "at": "context",
+   "label": "Send to Back",
+   "mode": "both",
+   "order": [
+    297,
+    328
+   ]
+  },
+  {
+   "cmd": "DRAWORDER",
+   "at": "context",
+   "label": "Bring Above Objects…",
+   "mode": "both",
+   "order": [
+    298,
+    329
+   ]
+  },
+  {
+   "cmd": "DRAWORDER",
+   "at": "context",
+   "label": "Send Under Objects…",
+   "mode": "both",
+   "order": [
+    299,
+    330
    ]
   },
   {
@@ -4835,8 +4958,8 @@
    "label": "Copy to Clipboard",
    "mode": "both",
    "order": [
-    291,
-    322
+    300,
+    331
    ]
   },
   {
@@ -4845,8 +4968,8 @@
    "label": "Paste",
    "mode": "both",
    "order": [
-    292,
-    323
+    301,
+    332
    ]
   },
   {
@@ -4855,8 +4978,8 @@
    "label": "Erase Selected",
    "mode": "both",
    "order": [
-    293,
-    324
+    302,
+    333
    ]
   },
   {
@@ -4869,7 +4992,7 @@
    "large": true,
    "mode": "core",
    "order": [
-    109,
+    113,
     -1
    ]
   },
@@ -4883,7 +5006,7 @@
    "large": true,
    "mode": "core",
    "order": [
-    110,
+    114,
     -1
    ]
   },
@@ -4896,7 +5019,20 @@
    "icon": "LEADER",
    "mode": "core",
    "order": [
-    111,
+    115,
+    -1
+   ]
+  },
+  {
+   "cmd": "REVCLOUD",
+   "at": "ribbon",
+   "label": "RevCloud",
+   "tab": "annotate",
+   "group": "Text & Leaders",
+   "icon": "REVCLOUD",
+   "mode": "core",
+   "order": [
+    116,
     -1
    ]
   },
@@ -4909,7 +5045,7 @@
    "icon": "NEST",
    "mode": "core",
    "order": [
-    241,
+    246,
     -1
    ]
   },
@@ -4922,7 +5058,7 @@
    "icon": "LASERCLEAN",
    "mode": "core",
    "order": [
-    242,
+    247,
     -1
    ]
   },
@@ -4935,7 +5071,7 @@
    "icon": "NEST",
    "mode": "core",
    "order": [
-    243,
+    248,
     -1
    ]
   },
@@ -4948,7 +5084,7 @@
    "icon": "FINGERBOX",
    "mode": "core",
    "order": [
-    244,
+    249,
     -1
    ]
   },
@@ -4961,7 +5097,7 @@
    "icon": "AILASER",
    "mode": "core",
    "order": [
-    245,
+    250,
     -1
    ]
   },
@@ -4974,7 +5110,7 @@
    "icon": "ENGRAVETEXT",
    "mode": "core",
    "order": [
-    246,
+    251,
     -1
    ]
   }

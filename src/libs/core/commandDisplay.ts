@@ -218,7 +218,27 @@ const PLINE_STEP = /^PLINE (Specify next point|Specify arc endpoint) \[[^\]]*\](
 
 // The English [Arc/Close/Undo] list shows each key as the first letter. A translated word does not, e.g. Danish
 // "Luk" closes with C, and L is the Line toggle (#322). So translated prompts name each key: "Luk (C)".
+// The steps after a PLINE Width, Halfwidth or arc choice (tegn-pline-ellipse-01); the value stays as written.
+const PLINE_ASKS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/^PLINE Specify starting width <(.*)>:$/, 'PLINE Specify starting width <{value}>:'],
+  [/^PLINE Specify ending width <(.*)>:$/, 'PLINE Specify ending width <{value}>:'],
+  [/^PLINE Specify starting half-width <(.*)>:$/, 'PLINE Specify starting half-width <{value}>:'],
+  [/^PLINE Specify ending half-width <(.*)>:$/, 'PLINE Specify ending half-width <{value}>:'],
+  [/^PLINE Specify endpoint of arc \(R=(.*)\):$/, 'PLINE Specify endpoint of arc (R={value}):'],
+  [/^PLINE Specify endpoint of arc \(angle=(.*)°\):$/, 'PLINE Specify endpoint of arc (angle={value}°):'],
+  [/^PLINE Specify radius of arc:$/, 'PLINE Specify radius of arc:'],
+  [/^PLINE Specify center point of arc:$/, 'PLINE Specify center point of arc:'],
+  [/^PLINE Specify endpoint of arc, or type the included angle:$/, 'PLINE Specify endpoint of arc, or type the included angle:'],
+  [/^PLINE Specify included angle:$/, 'PLINE Specify included angle:'],
+  [/^PLINE Specify second point on arc:$/, 'PLINE Specify second point on arc:'],
+  [/^PLINE Specify end point of arc:$/, 'PLINE Specify end point of arc:'],
+];
+
 function polylinePrompt(prompt: string, options: readonly CommandChoice[] | undefined, lang: AppLanguage): string | null {
+  for (const [re, key] of PLINE_ASKS) {
+    const m = re.exec(prompt);
+    if (m) return trFmt(key, { value: m[1] ?? '' }, lang);
+  }
   const step = PLINE_STEP.exec(prompt);
   if (!step || !options?.length) return null;
   const choices = options.map((opt) => `${commandChoiceLabel(opt, 'PLINE', lang)} (${opt.keyword})`).join(', ');
@@ -565,6 +585,11 @@ const CATALOG_HISTORY_LINES: ReadonlySet<string> = new Set([
   'EXPLODE: Selected object(s) cannot be exploded further.',
   'EXPLODE: Arc text cannot be exploded. Use Text to Lines (TXTEXP) to turn it into lines.',
   'UNGROUP: Selected objects are not in a group.',
+  // GROUP names (gruppe-navn-01).
+  'GROUP: To give it a name, type it in Properties, or type GROUP and the name.',
+  'GROUP: The selected objects are already a group. To name it, type GROUP and the name, or use Properties.',
+  'GROUP: A group name can have at most 255 characters. Nothing was changed.',
+  'GROUP: Type a name for the group. Nothing was changed.',
   'UNISOLATEOBJECTS: All hidden objects restored.',
   'DRAWORDER: Select objects first.',
   'DRAWORDER: Brought selected object(s) to front.',
@@ -669,6 +694,18 @@ const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: R
   [/^ERASE: Deleted (\d+) objects? from the sheet\. \(Ctrl\+Z to undo\.\)$/,
     (m) => (m[1] === '1' ? 'ERASE: Deleted 1 object from the sheet. (Ctrl+Z to undo.)' : 'ERASE: Deleted {count} objects from the sheet. (Ctrl+Z to undo.)'), ['count']],
   [/^GROUP: Grouped (\d+) objects\.$/, 'GROUP: Grouped {count} objects.', ['count']],
+  // The group name stays as written (gruppe-navn-01).
+  [/^GROUP: Grouped (\d+) objects as (".+")\.$/s, 'GROUP: Grouped {count} objects as {name}.', ['count', 'name']],
+  [/^GROUP: The selected objects are already the group (".+")\. To rename it, type GROUP and the new name, or use Properties\.$/s,
+    'GROUP: The selected objects are already the group {name}. To rename it, type GROUP and the new name, or use Properties.', ['name']],
+  [/^GROUP: The group is already named (".+")\.$/s, 'GROUP: The group is already named {name}.', ['name']],
+  [/^GROUP: Renamed the group (".+") to (".+")\.$/s, 'GROUP: Renamed the group {old} to {name}.', ['old', 'name']],
+  [/^GROUP: Named the group (".+")\.$/s, 'GROUP: Named the group {name}.', ['name']],
+  [/^GROUP: The new group will be named (".+")\.$/s, 'GROUP: The new group will be named {name}.', ['name']],
+  [/^GROUP: There is already a group named (".+")\. Nothing was changed\. Type another name\.$/s,
+    'GROUP: There is already a group named {name}. Nothing was changed. Type another name.', ['name']],
+  [/^GROUP: A group name cannot start with \* or contain these characters: (.+)\. Nothing was changed\.$/s,
+    'GROUP: A group name cannot start with * or contain these characters: {chars}. Nothing was changed.', ['chars']],
   [/^UNGROUP: Ungrouped (\d+) group\(s\)\.$/,
     (m) => (m[1] === '1' ? 'UNGROUP: Ungrouped 1 group.' : 'UNGROUP: Ungrouped {count} groups.'), ['count']],
   [/^ISOLATEOBJECTS: Isolated (\d+) object\(s\)\. Run UNISOLATEOBJECTS to restore all\.$/,
