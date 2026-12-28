@@ -1,5 +1,5 @@
 import type { ArcEntity, CadDocument, CadEntity, DimensionEntity, ParametricConstraint, RegionCurveSpan, RegionEntity } from '../core/types';
-import { jambVisitor, resolveJamb } from '../core/jambDimensions';
+import { jambAfterHingeChange, jambVisitor, resolveJamb } from '../core/jambDimensions';
 import { isEntityLocked, isEntityVisible } from '../core/colors';
 import { LOST_DIMENSION_VALUE, withLostDimensionValue } from '../core/dimensionLostValue';
 import { syncHoleCountScope, type HoleCountNotice } from '../core/holeCountSync';
@@ -1206,7 +1206,7 @@ export function syncAssociativeDimensions(
   }
 
   return syncEntities(doc, e => isAssociativeDimension(e) || (e.type === 'leader' && !!e.arrowRef) ||
-    (e.type === 'line' && !!e.centerMarkOf), (entity, get) => {
+    (e.type === 'line' && !!e.centerMarkOf), (entity, get, before) => {
     if (entity.type === 'leader' && entity.arrowRef && !isEntityLocked(entity, doc)) {
       const ref = entity.arrowRef, src = get(ref.entityId);
       const tip = ref.pointRole === 'rim' && (src?.type === 'circle' || src?.type === 'arc')
@@ -1224,6 +1224,15 @@ export function syncAssociativeDimensions(
     if (entity.type !== 'dimension' || !(entity.assocRef1 || entity.assocRef2 || entity.assocRef3)) return entity;
     if (isEntityLocked(entity, doc)) return entity;
     if (isSketchAngleDimension(entity)) return syncSketchAngleDimension(entity as DimensionEntity, get, doc.constraints);
+    if (prev && (entity.assocRef1?.pointRole === 'jamb' || entity.assocRef2?.pointRole === 'jamb')) {
+      const keepSide = (ref: Ref | undefined, point: Point2D) => ref?.pointRole === 'jamb'
+        ? jambAfterHingeChange(doc, before(ref.entityId), get(ref.entityId), ref, point) : ref;
+      const assocRef1 = keepSide(entity.assocRef1, entity.p1);
+      const assocRef2 = keepSide(entity.assocRef2, entity.p2);
+      if (assocRef1 !== entity.assocRef1 || assocRef2 !== entity.assocRef2) {
+        entity = { ...entity, assocRef1, assocRef2 };
+      }
+    }
     const dim = entity;
     const lost = (ref?: Ref) => ref?.pointRole === 'jamb' && get(ref.entityId)?.type !== 'insert';
     if (lost(dim.assocRef1) || lost(dim.assocRef2)) {
@@ -1305,7 +1314,7 @@ export function syncAssociativeDimensions(
     const nextP3 = entity.p3 ? (follow(entity.assocRef3, entity.p3) ?? entity.p3) : undefined;
     // A radius or diameter keeps the arc it measures, for its extension arc (maal-hjaelpebue-01).
     return withMeasuredArcExtent(attach(entity, nextP1, nextP2 ?? entity.p2, nextP3), get);
-  });
+  }, prev);
 }
 
 /** The boundary object is where it was before this edit (same object, or the same outline). */

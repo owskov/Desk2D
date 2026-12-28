@@ -46,7 +46,9 @@
       "tips": [
         "Ctrl+1 visar eller döljer Egenskaper; din panellayout (sida, fastnålad eller dölj automatiskt) sparas på den här datorn.",
         "Tryck på Enter eller mellanslag i viloläge för att upprepa ditt senaste CAD-kommando.",
-        "Tryck på Esc när som helst för att avbryta aktivt kommando eller rensa den aktuella markeringen."
+        "Tryck på Uppåtpil på kommandoraden för att gå tillbaka genom dina tidigare kommandon ett i taget (inne i ett kommando går den genom dina tidigare svar, till exempel punkter). Nedåtpil går framåt igen och tar tillbaka det du höll på att skriva.",
+        "Tryck på Esc när som helst för att avbryta aktivt kommando eller rensa den aktuella markeringen.",
+        "Inställningar (⚙ Inställningar eller OPTIONS) har tre val för hur du arbetar: Behåll markeringen efter ett kommando (PERSISTSEL) låter objekten vara markerade efter Flytta, Skala och liknande kommandon; Ångra ändrar bara ritningen (GRANULARUNDO) behåller vyn, aktuellt lager och objektsnäpp när du ångrar; Punktstorlek (PDSIZE) bestämmer hur stora punkter ritas. Du kan också skriva PDSIZE, PERSISTSEL eller GRANULARUNDO, och de två sista säger om de nu är på eller av."
       ]
     },
     "new-open-save": {
@@ -168,6 +170,7 @@
         "Klicka direkt på ett objekt för att markera det. Håll ned Shift medan du klickar för att lägga till eller ta bort objekt ur markeringen.",
         "Klicka på en tom yta och dra från vänster till höger för en blå fönstermarkering (markerar bara objekt som ligger helt innanför ramen).",
         "Klicka på en tom yta och dra från höger till vänster för en grön korsande markering (markerar objekt som ligger innanför eller vidrör ramen).",
+        "I ett steg där du väljer ett objekt, till exempel i FILLET, CHAMFER, OFFSET, TRIM eller EXTEND, kan du skriva L för det senaste objektet, P för det förra urvalet eller x,y för en punkt på objektet i stället för att klicka. ALL avvisas där med en förklaring, eftersom steget behöver ett objekt. Har kommandot ett eget alternativ med samma bokstav gäller det: FILLET P är Polylinje, OFFSET L är Lager och LENGTHEN P är Procent.",
         "Använd QSELECT för att filtrera objekt efter typ, lager eller färg.",
         "Använd SELECTSIMILAR för att automatiskt markera matchande objekt.",
         "Använd GROUP för att hålla ihop objekt som hör ihop (UNGROUP löser upp gruppen). En ny grupp får ett nummer eller det namn du skriver efter GROUP (GROUP Soffa). Egenskaper visar namnet och antalet objekt, och där kan du ändra namnet. Om du bara vill välja ett objekt i en vald grupp klickar du på det igen eller dubbelklickar på det.",
@@ -290,9 +293,9 @@
         "point"
       ],
       "steps": [
-        "LINE (L) ritar fristående linjesegment; PLINE (PL) ritar en sammanhängande polylinje med stöd för bågsegment och konstant bredd.",
+        "LINE (L) ritar enskilda linjestycken; PLINE (PL) ritar en sammanhängande polylinje av linjer och bågar. Efter första punkten sätter Bredd (W) eller Halv bredd (H) start- och slutbredden för nästa stycken (en bred pil: W 2 2 och sedan W 6 0 för spetsen). Båge (A) ritar bågar som fortsätter linjen; i bågläge formar Radie (R), Centrum (CE), Vinkel (AN) och Andra punkt (S) nästa båge. U tar bort det sista stycket.",
         "CIRCLE (C) stöder Centrum-Radie, Diameter, 2P, 3P och TTR; ARC (A) ritar trepunkts- eller centrumbaserade cirkelbågar.",
-        "RECTANG (REC) visar fälten Bredd och Höjd vid markören efter första hörnet (Tab byter fält, Enter ritar, tal utan tecken följer markören och minus bestämmer riktningen); POLYGON (POL), ELLIPSE (EL) och SPLINE skapar slutna profiler och mjuka NURBS-kurvor.",
+        "RECTANG (REC) visar fälten Bredd och Höjd vid markören efter första hörnet (Tab byter fält, Enter ritar, tal utan tecken följer markören och minus bestämmer riktningen); POLYGON (POL), ELLIPSE (EL) och SPLINE skapar slutna profiler och mjuka NURBS-kurvor. ELLIPSE börjar i centrum; skriv E för att börja från en axels ände, eller A för en elliptisk båge som sedan frågar efter start- och slutvinkel.",
         "SPLINECV ritar splines genom att placera styrpunkter (kontrollpunkter).",
         "HATCH (H, BH) fyller slutna konturer med standardiserade CAD-mönster (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX m.fl.) och förblir associativ när konturen flyttas. Om du raderar en del av en sammansatt kant eller bara kopierar en del av kanten tillsammans med skrafferingen behåller skrafferingen sin form. Bara den kanten förlorar kopplingen. OOPS återställer kopplingen tillsammans med de raderade delarna. Sök på namn under Byggmaterial i HATCH-inställningarna. Vid standardskala och noll vinkel anpassas mineralull till rektangulära lager som är högst 600 mm tjocka och minst dubbelt så långa som tjocka. Om en vald skala är för tät för en stor yta visas mönstret jämnt uttunnat över hela ytan medan den valda skalan behålls, och HATCH föreslår en passande skala.",
         "HATCHLEAKS (Infoga › Fyllningar och regioner › Skraff.-glapp) markerar öppna konturglapp direkt på ritningen med storleken i ritningens enhet och låter dig stega vidare med zoom; fria ändar som centrumlinjer utesluts, och om objekt är markerade kontrolleras bara markeringen. Tryck på Esc, ändra ritningen eller starta ett nytt kommando för att ta bort markeringarna.",
@@ -389,7 +392,14 @@
         "oops",
         "matchprop",
         "overkill",
-        "pedit"
+        "pedit",
+        "ritordning",
+        "draworder",
+        "längst fram",
+        "längst bak",
+        "bakom",
+        "över",
+        "under"
       ],
       "steps": [
         "Transformera markerade objekt med MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) och STRETCH (S). MIRROR, COPY och ROTATE med kopia visar hur många kopior som ligger exakt ovanpå befintliga objekt på samma lager. Kopiorna finns kvar i ritningen tills du ångrar med Ctrl+Z.",
@@ -402,9 +412,10 @@
         "Skapa parallell geometri med OFFSET (O) — kopior läggs på källobjektets lager som standard (växla till Aktuellt lager på kommandoraden vid behov; ditt val sparas) — eller skapa mönsterkopior med ARRAY (rektangulär, polär eller längs bana). I ARRAY går Ångra, Ctrl+Z eller U tillbaka genom ändringarna i panelen och tar sedan bort markeringen. Stäng panelen för att ångra tidigare arbete. OFFSET och SYMOFFSET visar en gul varning om det saknas utrymme på en sida eller om sidan delas i flera delar.",
         "Markera valfritt objekt i viloläge för att visa blå grepp; klicka på ett grepp för att sträcka ändpunkter, centrum eller radier direkt.",
         "Använd MATCHPROP (MA) för att kopiera lager/färg/linjetyp mellan objekt och OVERKILL för att ta bort överlappande dubblettlinjer.",
+        "Välj vilket objekt som ligger överst med Ritordning (DRAWORDER): markera objekten, högerklicka och välj Lägg längst fram, Lägg längst bak, Lägg över objekt… eller Lägg under objekt…, eller klicka på Start → Ändra → Ritordning. Över och Under ber dig klicka på objekten att jämföra med och trycka Enter. Exempel: markera en skraffering som täcker en text och välj Lägg längst bak.",
         "ERASE (E) fungerar på båda sätten: välj objekt först och tryck Delete eller ERASE, eller starta ERASE först, klicka eller dra en fönster- eller korsningsram för att lägga till (håll ned Shift när du klickar eller drar en ram för att ta bort), och tryck sedan Enter, högerklicka eller klicka på Radera för att ta bort dem tillsammans i ett Ångra-steg (Esc avbryter). Använd OOPS för att återställa de senast raderade objekten. Efter PURGE återställer OOPS även saknade block och lager. Om ett block med samma namn har ett annat innehåll får det återställda blocket ett nytt namn.",
         "Ctrl+V och Klistra in i högerklicksmenyn sätter de kopierade objekten på markören med objektsnäpp: klicka eller skriv x,y för kopians nedre vänstra hörn, eller tryck Esc för att inte klistra in något. PASTEORIG klistrar in objekt som kopierats i en annan ritning på de koordinater de kopierades från. Inklistrade mått använder målritningens talformat. UNITSWITCH räknar om storlekar och toleranser. Kontrollera text du har skrivit själv. I Inställningar kan du räkna om hela ritningen. Om du redan har använt SCALE anpassar du bara storlekarna.",
-        "FILLET och CHAMFER fungerar också på en rektangel eller en sluten polylinje: välj två av kanterna för att runda av eller fasa hörnet mellan dem (radie 0 gör det skarpt igen).",
+        "FILLET och CHAMFER fungerar också på en rektangel eller en sluten polylinje: välj två av kanterna för att runda av eller fasa hörnet mellan dem (radie 0 gör det skarpt igen). FILLETRAD med ett tal anger radien för nästa FILLET; välj i stället en avrundningsbåge för att bara ändra den bågen.",
         "FILLET avrundar även mellan en linje och en cirkel, två bågar, en båge och en cirkel eller två cirklar (cirklar trimmas inte; linjer och bågar trimmas eller förlängs till tangeringspunkten).",
         "Objekt på låsta lager ändras inte. Ligger allt du valde på ett låst lager, nämner kommandot lagret och erbjuder att låsa upp det; är bara några objekt låsta, arbetar det med resten och säger hur många det hoppade över.",
         "I SCALE väljer du Referens (R) för att skriva den gamla längden eller klicka två punkter för att mäta den (även själva baspunkten), och sedan skriva den nya längden, klicka från baspunkten eller välja Punkter (P) för att mäta den nya längden mellan två punkter. Ångra (U eller Ctrl+Z) går ett steg tillbaka inne i kommandot."
@@ -614,7 +625,7 @@
         "Anteckna → Arbetsritning anpassar en komplett detalj till ett ritningsblad. Börja i Modell och markera eventuellt konturen och alla hål. Granska förhandsvisningen och varningar, välj en lokal bladsprofil eller ange material och tolerans, och klicka sedan på Skapa blad. Använd Plotta för PDF eller Spara som för DXF. Ångra tar bort bladet och de nya måttsättningarna tillsammans.",
         "Auto använder håltabell vid trånga lägen och rundade ändar utan raka referenskanter. En virtuell nedre vänsterpunkt är hörnet på omskrivande rektangel. Bekräfta bearbetningsreferensen separat. P-rader följer en sluten trappstegskontur. Spårhål visar bredd × totallängd och vinkel från X. Avfasade hörn visar horisontell × vertikal katet vid ursprungshörnet. Uppdatera tabeller efter ändringar.",
         "Arbetsritning → Ritassistent jämför modellen med en tidigare öppen flik. Välj upp till tio exempelflikar för att föreslå vanliga presentationsinställningar. Granska dem, välj Använd föreslagen stil och spara en namngiven profil för återanvändning. Standarder fungerar som påminnelser för lokal kontroll. Verifiera specifikationer och datumreferenser med konstruktören.",
-        "Företagsmall och referenser styr ritningsram, bladspråk, anteckning och måttstil. Ett valt XY-origo tvingar fram en tabell med teckenförsedda avstånd längs ritningens axlar. P-rader följer konturens brytpunkter i ordning. Ett par B-rader anger ändpunkter för en linje på ett bockningslager. Verifiera bockningsuppgifter separat. Detaljförslag använder modellkoordinater.",
+        "Företagsmall och referenser styr ritningsram, bladspråk, anteckning och måttstil. Ett valt XY-origo tvingar fram en tabell med teckenförsedda avstånd längs ritningens axlar. P-rader följer konturens brytpunkter i ordning. Varje linje på ett bockningslager får en B-rad: avståndet från referenskanten, var den börjar och slutar, och längden. Ange riktning, vinkel och innerradie under Bockningslinjer; ett tomt värde visas som ?. Bockningstillägg beräknas inte. Detaljförslag använder modellkoordinater.",
         "Anteckna → Bulthål (BOLTHOLES) lägger till centrummarkeringar och en delningscirkel för ett hålmönster i ett steg. På ett bultmönster ritar Båda delningscirkeln genom hålens centrum, en radiell centrumlinje genom varje hål och en vågrät och en lodrät huvudcentrumlinje genom mitten, som på en teknisk ritning. Centrummarkeringar sätter ett vanligt kors på varje hål. Flera mönster i samma markering, till exempel två flänsar, får var sin delningscirkel och sina centrumlinjer. Markera hålen först, eller starta verktyget och klicka på hålen eller dra en ruta, och tryck Enter. Förhandsvisningen visar resultatet: välj Båda, Centrummarkeringar eller Delningscirkel, klicka på ett hål för att ta med eller utesluta det och tryck Enter för att tillämpa. Ett centrumhål i mitten tas inte med i delningscirkeln. Om hålen inte ligger på en cirkel anger verktyget vilket hål som avviker och ritar ingen delningscirkel. Allt hamnar på lagret CENTER och Ctrl+Z ångrar det i ett steg.",
         "Skapa associativa måttsättningar med DIMLINEAR (DLI), DIMALIGNED (DAL), DIMANGULAR (DAN), DIMRADIUS (DRA), DIMDIAMETER (DDI) och DIMORDINATE (DOR). Med DIMANGULAR klickar du på två linjer (även polylinjesegment, linjer i block eller linjer som inte möts) och för muspekaren till önskad sektor för en vinkel under 180°, klickar på en båge för bågens vinkel, eller klickar i ett hörn med snap (eller trycker Enter) för tre punkter med tydlig förhandsvisning av värdet, även över 180°. DIMDIAMETER och DIMRADIUS mäter även runda hål, bågformade ytterkanter och avrundade hörn i regioner (även efter sparning och återöppning i .f2d, DXF eller DWG), med centrum- och kvadrant-OSNAP på hålet.",
         "Välj mått före eller efter DIMEDIT → O. Ange en riktning, välj två punkter eller välj en axel (30°, 90°, 150°). P gör hjälplinjerna vinkelräta igen.",
@@ -1325,7 +1336,7 @@
         "Bläddra i listan med ↑/↓ (eller Föreg./Nästa) och jämför Före/Efter sida vid sida eller med reglaget; borttagna objekt visas streckade i färg per kategori och röda punkter markerar öppna konturer.",
         "Skriv en anteckning i kolumnen Anteckning, avmarkera Spara för filer du vill hoppa över och använd Undantag för att slå av eller på en regel för enbart en fil.",
         "Under Regler och utdata väljer du profil, slår regler på/av, anger Behåll lager / Ta även bort lager / färger, kontursammanfogning och utdata (DXF R12 eller R2000, ett lager och en färg); spara din egen profil.",
-        "Klicka på Spara för att ladda ned en ZIP med de rensade DXF-filerna och suffixet _laser. Packa upp den i din utdatamapp. Den valfria CSV-/JSON-rapporten listar vad som togs bort ur varje fil.",
+        "Spara en DXF direkt med suffixet _laser. Flera filer eller en CSV/JSON-rapport ger en ZIP. Byt från markering till hela ritningen ovanför listan. Efter tillämpning på ritningen kan du spara en laser-DXF utan oanvända block och lager från resultatraden.",
         "Om en fil har fel enhetsangivelse och koordinaterna redan avser millimeter väljer du Korrigera källenheter till mm under Undantag för den filen.",
         "Klicka på Använd på ritning på den öppna ritningen för att ta bort de rensade objekten i ett Ångra-steg (Ctrl+Z), eller på en uppladdad batchfil för att lägga till dess rensade geometri i den öppna ritningen i ett Ångra-steg. Ikryssade filer som inte kan sparas visas med orsak före och efter Spara."
       ],

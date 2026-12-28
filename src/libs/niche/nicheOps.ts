@@ -27,6 +27,7 @@ import {
   isLargeDocumentForIndex,
   CadDocument,
   CadEntity,
+  type DynamicBlockParam,
   computeBlockLocalBounds,
   createId,
   detectEnclosedLoops,
@@ -1382,6 +1383,21 @@ export function isInsertInLineWallOpening(doc: CadDocument, insertId: string): b
   if (ops.length === 0) return false;
   const c = currentOpeningCenter(ins, doc);
   return ops.some((op) => pointInLineWallOpening(c, op));
+}
+
+/** Edit the Properties copy. Only a fitted door changes hinge about its jamb midpoint. */
+export function setInsertFlip(doc: CadDocument, ins: InsertEntity, param: DynamicBlockParam, checked: boolean): void {
+  const isY = param.axis === 'y';
+  const hinge = !isY && param.id === 'flip_x' && param.name === 'Flip Hinge Side';
+  const fitted = hinge && (doc.entities.some(e => e.type === 'mline' && e.openings?.some(o => o.insertId === ins.id))
+    || isInsertInLineWallOpening(doc, ins.id));
+  const before = fitted && currentOpeningCenter(ins, doc);
+  ins.dynamicValues = { ...ins.dynamicValues, ...(isY ? { flipY: checked } : { flipX: checked }) };
+  if (before) {
+    // Measure both transformed jambs so stretch, negative scale and wall angle are already included.
+    const after = currentOpeningCenter(ins, doc);
+    ins.position = pt(ins.position.x + (before.x - after.x), ins.position.y + (before.y - after.y));
+  }
 }
 
 /**

@@ -104,6 +104,8 @@ import {
   type TracedFace,
   TWO_PI,
   unitDir,
+  transferPolylineWidths,
+  polylineMaxWidth,
 } from '@geom/index';
 import {
   ArcEntity,
@@ -4940,8 +4942,9 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
           );
         }
       }
-      if (isBBoxValid(box) && entity.width && entity.width > 1e-6) {
-        const hw = entity.width * 0.5;
+      const maxWidth = polylineMaxWidth(entity);
+      if (isBBoxValid(box) && maxWidth > 1e-6) {
+        const hw = maxWidth * 0.5;
         return { minX: box.minX - hw, minY: box.minY - hw, maxX: box.maxX + hw, maxY: box.maxY + hw };
       }
       return box;
@@ -10034,9 +10037,14 @@ export function joinEntitiesForCommand(
   consumedIds: Set<string>;
   consumedIdsByChain: Set<string>[];
 } {
-  const { joined: rawJoined, consumedIds: rawConsumed, consumedIdsByChain } = joinEntities(entities, tol, false, paths);
+  const { joined: rawJoined0, consumedIds: rawConsumed, consumedIdsByChain } = joinEntities(entities, tol, false, paths);
   const byId = new Map<string, CadEntity>();
   for (const e of entities) byId.set(e.id, e);
+  // Joined wide or tapered polylines keep the width each piece had (polylineWidth.ts).
+  const rawJoined = rawJoined0.map((poly, i) => {
+    const wide = [...(consumedIdsByChain[i] ?? [])].map((id) => byId.get(id)).filter((e): e is PolylineEntity => e?.type === 'polyline');
+    return wide.length ? transferPolylineWidths(wide, poly) : poly;
+  });
 
   const consumedIds = new Set<string>(rawConsumed);
   const out: (PolylineEntity | LineEntity | ArcEntity)[] = [];
@@ -10161,6 +10169,7 @@ export function joinEntitiesForCommand(
       type: 'polyline',
       vertices: poly.vertices,
       closed: poly.closed,
+      ...(poly.width ? { width: poly.width } : {}),
     });
     outConsumedByChain.push(chainIds ?? new Set<string>());
   }

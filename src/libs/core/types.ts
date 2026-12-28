@@ -397,7 +397,7 @@ export interface DrawingSettings {
   hatchGapTolerance?: number;
   /** Hatch island detection mode (FR-014) */
   hatchIslandMode?: 'normal' | 'outer' | 'ignore';
-  /** Rhino-style persistent selection across chained commands (FR-008) */
+  /** PERSISTSEL: objects stay selected after Move, Scale and similar commands (FR-008) */
   persistentSelection?: boolean;
   /** Granular Undo/Redo: preserve camera, active layer & OSNAP when undoing (FR-012) */
   granularUndo?: boolean;
@@ -1561,6 +1561,8 @@ export interface LayoutConfig {
   templateScale?: number;
   monochrome: boolean;
   showTitleBlock: boolean;
+  /** Show the sheet position as n/N in the title block label, above the paper format. */
+  sheetFraction?: boolean;
   /**
    * papirrum-skriv: objects the user drew on the sheet lie in the strip of Desk2D's title block. They are notes, not a
    * title block of the sheet's own, so Desk2D's title block stays while `showTitleBlock` is on.

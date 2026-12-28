@@ -493,18 +493,20 @@ export function writeDwg(doc: CadDocument): Uint8Array {
 
   const writeRawPolyline = (
     layerIdx: number,
-    verts: readonly { x: number; y: number; bulge?: number }[],
+    verts: readonly { x: number; y: number; bulge?: number; startWidth?: number; endWidth?: number }[],
     closed: boolean,
     width?: number,
   ) => {
     if (verts.length < 2) return;
-    const hasWidth = typeof width === 'number' && width > 1e-6;
+    // Tapered segments (PLINE Width) keep their own start and end width on each VERTEX.
+    const vertexWidths = verts.some((v) => v.startWidth !== undefined || v.endWidth !== undefined);
+    const hasWidth = vertexWidths || (typeof width === 'number' && width > 1e-6);
     // AC1004 POLYLINE opts: 0x01=flag(u8), 0x02=start_width(f64), 0x04=end_width(f64)
     const plStart = writeEntHeader(19, layerIdx, (closed ? 0x01 : 0x00) | (hasWidth ? 0x06 : 0x00), true);
     if (closed) w.u8(1);
     if (hasWidth) {
-      w.f64(width!);
-      w.f64(width!);
+      w.f64(vertexWidths ? (verts[0].startWidth ?? width ?? 0) : width!);
+      w.f64(vertexWidths ? (verts[0].endWidth ?? width ?? 0) : width!);
     }
     w.patchU16(plStart + 2, w.pos - plStart);
 
@@ -515,8 +517,8 @@ export function writeDwg(doc: CadDocument): Uint8Array {
       w.f64(v.x);
       w.f64(v.y);
       if (hasWidth) {
-        w.f64(width!);
-        w.f64(width!);
+        w.f64(v.startWidth ?? width ?? 0);
+        w.f64(v.endWidth ?? width ?? 0);
       }
       if (hasBulge) w.f64(v.bulge!);
       w.patchU16(vStart + 2, w.pos - vStart);
@@ -530,7 +532,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
 
   const writePolyline = (
     layerIdx: number,
-    verts: readonly { x: number; y: number; bulge?: number }[],
+    verts: readonly { x: number; y: number; bulge?: number; startWidth?: number; endWidth?: number }[],
     closed: boolean,
     width?: number,
   ) => {

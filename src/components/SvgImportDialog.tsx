@@ -1,3 +1,4 @@
+import { DISPLAY_WARNING } from '@export/svgDisplay';
 import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { FillChoice, preferredFill, rememberFill } from './FillChoice';
 import { cutOutlines, hasUnstrokedFills, type FillMode } from '@export/cutOutlines';
@@ -142,7 +143,9 @@ function SvgImportDialog({ question, finish }: { question: Question; finish: (c:
   };
 
   const source = mode === 'empty'
-    ? tr('The file has nothing Desk2D can import: no lines, curves, shapes or text.')
+    ? base.warnings.includes(DISPLAY_WARNING)
+      ? tr('Desk2D cannot tell which shapes the CSS shows. Save a copy with only the visible shapes and import it again.')
+      : tr('The file has nothing Desk2D can import: no lines, curves, shapes or text.')
     : base.physical
       ? tr('The file states its own size, so it comes in at that size.')
       : mode === 'height'

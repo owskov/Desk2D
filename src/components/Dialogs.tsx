@@ -4338,6 +4338,7 @@ const UnitsModal: React.FC<{
       snapSpacing: s.snapSpacing === settings.snapSpacing && isImperialUnits(settings.units) ? s.snapSpacing : Number.isFinite(s.snapSpacing) ? Math.max(0.001, Math.min(1e9, s.snapSpacing)) : 5,
       ltscale: Number.isFinite(s.ltscale) ? Math.max(0.001, Math.min(1e6, s.ltscale)) : 1,
       pdmode: Number.isFinite(s.pdmode) ? Math.max(0, Math.min(100, Math.round(s.pdmode))) : 34,
+      pdsize: Number.isFinite(s.pdsize) ? s.pdsize : 0,
     };
     if (newFileFormat !== defaultDrawingFormat) {
       onSaveDefaultDrawingFormat(newFileFormat);
@@ -5091,6 +5092,46 @@ const UnitsModal: React.FC<{
             <option value={34}>{__tr("Circle + Cross (34)")}</option>
           </select>
         </label>
+        <label>
+          {__tr("Point size (PDSIZE)")}
+          <NumberInput
+            data-testid="settings-pdsize"
+            step="any"
+            min={-100}
+            max={1000000000}
+            value={s.pdsize ?? 0}
+            onChange={(e) => { const v = Number(e.target.value); setS({ ...s, pdsize: Number.isFinite(v) ? v : s.pdsize }); }}
+          />
+          <span className="prop-hint" data-testid="settings-pdsize-hint">
+            {__tr("0 is 5 % of the screen height, a minus number is that percent of the screen, and a plus number is a size in drawing units.")}
+          </span>
+        </label>
+        <div className="span-2" data-testid="settings-selection-undo">
+          <label className="check-inline">
+            <input
+              type="checkbox"
+              data-testid="settings-persistsel"
+              checked={Boolean(s.persistentSelection)}
+              onChange={(e) => setS({ ...s, persistentSelection: e.target.checked })}
+            />
+            <span>{__tr("Keep objects selected after a command (PERSISTSEL)")}</span>
+          </label>
+          <p className="prop-hint" style={{ margin: '2px 0 6px' }} data-testid="settings-persistsel-hint">
+            {__tr("Objects stay selected after Move, Scale and similar commands, so the next command can use them at once.")}
+          </p>
+          <label className="check-inline">
+            <input
+              type="checkbox"
+              data-testid="settings-granularundo"
+              checked={s.granularUndo ?? true}
+              onChange={(e) => setS({ ...s, granularUndo: e.target.checked })}
+            />
+            <span>{__tr("Undo changes only the drawing (GRANULARUNDO)")}</span>
+          </label>
+          <p className="prop-hint" style={{ margin: '2px 0 6px' }} data-testid="settings-granularundo-hint">
+            {__tr("When this is on, Undo and Redo keep your view, current layer and object snap as they are.")}
+          </p>
+        </div>
 
         <div className="span-2 prop-section-title" style={{ marginTop: 8 }}>{__tr("Dimension Style (")}{dimStyle.name})</div>
         <div

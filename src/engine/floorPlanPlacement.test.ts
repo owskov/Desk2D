@@ -2,7 +2,6 @@ import { applyEntityGripMove, stretchEntity } from '@core/entityOps';
 import { applyDynamicGripAction } from '@core/blockOps';
 import { applyUnlinkedDimensionLinks, detectUnlinkedDimensionsAfterEdit } from '@core/unlinkedDimensionGuard';
 import { dimensionAssociationsLostOnSave } from '@core/dimensionAssociation';
-import { syncAssociativeDimensions } from '@parametric/associative';
 import { inspectDxfExport } from '@dxf/writer';
 import { serializeDrawingDwg } from '@export/drawingDwg';
 import { commandOutcomeText } from '@core/commandOutcomeText';
@@ -17,7 +16,8 @@ import { parseDxf } from '@dxf/parser';
 import { writeDxf } from '@dxf/writer';
 import { serializeProject, deserializeProject } from '@export/projectIO';
 import { exportDocumentToPdf } from '@export/index';
-import { createRoomAreaTag, currentOpeningCenter, healSmartWallOpenings } from '@niche/index';
+import { createRoomAreaTag, currentOpeningCenter, healSmartWallOpenings, setInsertFlip } from '@niche/index';
+import { bindDimensionAssociations, syncAssociativeDimensions } from '@parametric/index';
 import { createPlaceBlockCommandState, switchPlaceBlockSymbol, handleCommandInput, handleCommandPoint, startCommand, computeCommandPreview, type ActiveCommandState } from './commandRunner';
 
 const p = (x: number, y: number) => ({ x, y });
@@ -35,6 +35,16 @@ function lines(doc: CadDocument, i: number) {
 function stamp(name = 'DOOR-SINGLE-90') {
   const block = getAllBuiltInSymbols().find(x => x.id === name)!.block;
   return { ...createPlaceBlockCommandState(name, 10, 10, 0, block), fromSymbolLibrary: true };
+}
+
+function flipDoor(doc: CadDocument, checked: boolean, id = 'flip_x') {
+  const door = doc.entities.filter(e => e.type === 'insert').at(-1)!;
+  const param = doc.blocks[door.blockName].dynamicParams!.find(p => p.id === id)!;
+  const copy = { ...door };
+  setInsertFlip(doc, copy, param, checked);
+  const updated = { ...doc, entities: doc.entities.map(e => e === door ? copy : e) };
+  const synced = syncAssociativeDimensions(healSmartWallOpenings(updated).doc, doc);
+  return deserializeProject(serializeProject(synced));
 }
 
 describe('Floor plan placement', () => {
@@ -364,6 +374,61 @@ describe('Floor plan placement', () => {
     expect(serializeDrawingDwg(mixed).notices.length).toBeGreaterThan(serializeDrawingDwg(measured).notices.length);
   });
 
+  it.each([false, true])('keeps each dimension on its physical jamb through a hinge change and a move (vertical %s)', vertical => {
+    const along = (x: number, y = 0) => vertical ? p(-y,x) : p(x,y);
+    const base = wall(createEmptyFloorPlanSheetMm(), along(0), along(4000));
+    let doc = handleCommandPoint(stamp(), along(1000), base, 2).docPatch!(base);
+    const door = doc.entities[1];
+    for (const x of [960,1940]) {
+      let state = startCommand('DIMLINEAR', doc, new Set()).nextState!;
+      for (const v of [along(0,-75),along(x,-75)]) state = handleCommandPoint(state,v,doc,2).nextState!;
+      doc = handleCommandPoint(state,along(x/2,-x/2),doc,2).docPatch!(doc);
+    }
+    const original = dims(doc);
+    const check = (offset: number, flipped: boolean) => {
+      const opening = (doc.entities[0] as MLineEntity).openings![0];
+      expect(opening).toMatchObject({ insertId: door.id, width: 980 });
+      expect(opening.offsetAlong).toBeCloseTo(1450 + offset);
+      original.forEach(({ id }, index) => {
+        const dim = dims(doc).find(d => d.id === id)!;
+        const point = along([960,1940][index] + offset,-75);
+        expect(dim.p2.x).toBeCloseTo(point.x);
+        expect(dim.p2.y).toBeCloseTo(point.y);
+        expect(dim.assocRef2).toEqual(original[flipped ? 1-index : index].assocRef2);
+        expect(dim.assocRef2).toMatchObject({ entityId: door.id, pointRole: 'jamb' });
+      });
+    };
+    check(0,false);
+    for (const flip of [true,false,true]) {
+      doc = flipDoor(doc,flip);
+      check(0,flip);
+    }
+    const start = startCommand('MOVE',doc,new Set([door.id])).nextState!;
+    const to = handleCommandPoint(start,p(0,0),doc,2).nextState!;
+    doc = syncAssociativeDimensions(handleCommandPoint(to,along(500),doc,2).docPatch!(doc),doc);
+    check(500,true);
+  });
+
+  it('keeps both ends of a jamb span in place when changing the hinge of a stretched door', () => {
+    const base = measuredDoor();
+    const wide = syncAssociativeDimensions(healSmartWallOpenings({ ...base, entities: base.entities.map(e =>
+      e.type === 'insert' ? applyDynamicGripAction(e, 'stretch_width', p(1550,0), base) : e) }).doc, base);
+    const after = flipDoor(wide,true);
+    expect(dims(after).map(d => [d.id,d.p1,d.p2])).toEqual(dims(wide).map(d => [d.id,d.p1,d.p2]));
+    expect(dims(flipDoor(after,false))).toEqual(dims(wide));
+  });
+
+  it('does not pin an anchor on a moving part of the block to a stationary jamb', () => {
+    const doc = measuredDoor();
+    const dim = dims(doc)[0];
+    // A block-local point inside the leaf has no corresponding jamb at its original location.
+    dim.assocRef2 = { ...dim.assocRef2!, jambPoint: p(30,0) };
+    dim.p2 = p(850,0);
+    const changed = dims(flipDoor(doc,true))[0];
+    expect(changed.assocRef2).toEqual(dim.assocRef2);
+    expect(changed.p2).toEqual(p(1150,0));
+  });
+
   it('keeps mirrored jamb anchors on the copied door', () => {
     const doc = measuredDoor();
     const st = startCommand('MIRROR', doc, new Set(doc.entities.map(e => e.id))).nextState!;
@@ -463,6 +528,88 @@ describe('Floor plan placement', () => {
       // F puts the leaf on the other side of the hinge.
       expect(sides[0]).toBe(-sides[1]);
     }
+  });
+
+  it.each([[1, 0, 900], [0, 1, 750], [0.8, 0.6, 1120], [-0.6, 0.8, 820]])(
+    'flips a placed hinge twice along (%s,%s) with a %s mm leaf, keeping the opening through F2D',
+    (x, y, width) => {
+      const along = (s: number) => p(700 + x*s, 300 + y*s);
+      const base = wall(createEmptyFloorPlanSheetMm(), along(0), along(6000));
+      for (const state of [stamp(), handleCommandInput(stamp(), 'F', base, null, 2).nextState!]) {
+        const placed = handleCommandPoint(state, along(3000), base, 2).docPatch!(base);
+        const door = placed.entities[1] as InsertEntity;
+        door.dynamicValues = { stretchX: (width - 900) / 10, flipY: true };
+        const sized = healSmartWallOpenings(placed).doc;
+        const opening = (sized.entities[0] as MLineEntity).openings![0];
+        expect(opening.width).toBeCloseTo(width + 80);
+        const opposite = along(2 * opening.offsetAlong - 3000);
+        const center = along(opening.offsetAlong);
+        let doc = sized;
+        for (const flipped of [true, false]) {
+          doc = flipDoor(doc, flipped);
+          const ins = doc.entities[1] as InsertEntity;
+          const hinge = flipped ? opposite : along(3000);
+          expect(ins.position.x).toBeCloseTo(hinge.x, 6);
+          expect(ins.position.y).toBeCloseTo(hinge.y, 6);
+          expect(ins.dynamicValues).toEqual({ ...door.dynamicValues, flipX: flipped });
+          expect(currentOpeningCenter(ins, doc).x).toBeCloseTo(center.x, 6);
+          expect(currentOpeningCenter(ins, doc).y).toBeCloseTo(center.y, 6);
+          expect(doc.entities[0]).toEqual(sized.entities[0]);
+          expect(lines(doc, 0)).toEqual(lines(sized, 0));
+        }
+      }
+    },
+  );
+
+  it('keeps neighbouring openings separate on the return wall', () => {
+    let doc = wall(createEmptyFloorPlanSheetMm(), p(4000,3000), p(0,3000));
+    for (const x of [1000, 2000]) doc = handleCommandPoint(stamp(), p(x,3000), doc, 2).docPatch!(doc);
+    const flipped = flipDoor(doc, true);
+    expect(flipped.entities.slice(0,2)).toEqual(doc.entities.slice(0,2));
+    expect((flipped.entities[2] as InsertEntity).position).toEqual(p(2900,3000));
+    expect((flipped.entities[0] as MLineEntity).openings).toHaveLength(2);
+  });
+
+  it('preserves both existing dimension references to the jambs in a cut line wall', () => {
+    let doc = createBlankDocument('Test', 'mm');
+    for (const y of [0,150]) doc.entities.push({ ...makeBaseProps(doc), type: 'line', p1: p(0,y), p2: p(6000,y) });
+    doc = handleCommandPoint(stamp(), p(2000,75), doc, 2).docPatch!(doc);
+    const jambs = doc.entities.filter(e => e.type === 'line' && e.wallJamb);
+    expect(jambs).toHaveLength(2);
+    let state = startCommand('DIMLINEAR', doc, new Set()).nextState!;
+    for (const jamb of jambs) {
+      if (jamb.type !== 'line') throw Error('Expected jamb');
+      state = handleCommandPoint(state, jamb.p1, doc, 2).nextState!;
+    }
+    doc = handleCommandPoint(state, p(2400,-500), doc, 2).docPatch!(doc);
+    const dim = doc.entities.find(e => e.type === 'dimension')!;
+    const linked = bindDimensionAssociations(dim, doc, 1e-4, undefined, undefined, new Set(jambs.map(e => e.id)));
+    expect([linked.assocRef1?.entityId, linked.assocRef2?.entityId]).toEqual(jambs.map(e => e.id));
+    doc = { ...doc, entities: doc.entities.map(e => e === dim ? linked : e) };
+    const after = flipDoor(doc, true);
+    expect(after.entities.find(e => e.type === 'insert')?.position).toEqual(p(2900,75));
+    const saved = after.entities.find(e => e.type === 'dimension')!;
+    expect(saved).toEqual(linked);
+    expect(Number(computeDimensionGeometry(saved, after).label)).toBe(980);
+    // Prove the reopened dimension still follows its jamb, not just its saved value.
+    const shifted = syncAssociativeDimensions({ ...after, entities: after.entities.map(e =>
+      e.id === jambs[1].id && e.type === 'line'
+        ? { ...e, p1: p(e.p1.x + 50, e.p1.y), p2: p(e.p2.x + 50, e.p2.y) } : e) }, after);
+    const updated = shifted.entities.find(e => e.type === 'dimension')!;
+    expect(updated.p2.x).toBeCloseTo(saved.p2.x + 50);
+  });
+
+  it('keeps the original pivot for a loose door, swing direction and unrelated dynamic blocks', () => {
+    const base = wall(createEmptyFloorPlanSheetMm(), p(0,0), p(6000,0));
+    const loose = handleCommandPoint(stamp(), p(2000,3000), base, 2).docPatch!(base);
+    expect(flipDoor(loose, true).entities[1]).toMatchObject({ position: p(2000,3000), dynamicValues: { flipX: true } });
+    const placed = handleCommandPoint(stamp(), p(2000,0), base, 2).docPatch!(base);
+    expect(flipDoor(placed, true, 'flip_y').entities[1]).toMatchObject({ position: p(2000,0), dynamicValues: { flipY: true } });
+    const door = placed.entities[1] as InsertEntity;
+    const block = placed.blocks[door.blockName];
+    const other = { ...block, dynamicParams: block.dynamicParams!.map(param => ({ ...param, name: 'Flip layout' })) };
+    const doc = { ...placed, blocks: { ...placed.blocks, [door.blockName]: other } };
+    expect(flipDoor(doc, true).entities[1]).toMatchObject({ position: p(2000,0), dynamicValues: { flipX: true } });
   });
 
   it('requires both faces of an imported wall and preserves the current layer without the template', () => {

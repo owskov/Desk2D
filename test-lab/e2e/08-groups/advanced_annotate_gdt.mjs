@@ -1102,6 +1102,35 @@ async function runWorkflow(ctx, page) {
         const left = await worldToPagePoint(page, old.find(d => Math.abs(d.p2.y-d.p1.y) === 80).textPos.x, 40);
         assert(bottom.y < view.y + view.height && left.x > view.x,
           'Existing dimensions clipped after DXF reopen in ' + phase + JSON.stringify({view,bottom,left}));
+        // A label can be inside the viewport and still be behind a floating message.
+        const { topLabel, bottomLabel } = await outerDimBounds();
+        assert(topLabel && bottomLabel, 'Missing reopened hole or overall label in ' + phase);
+        const messages = page.locator('.drafting-prompt, .command-outcome-bar');
+        if (phase === 'cancel') {
+          assert(!await messages.count(), 'Cancel left a message over the plate');
+          return;
+        }
+        const message = await messages.boundingBox();
+        assert(message, 'Missing Smart Dimension message in ' + phase);
+        const start = await worldToPagePoint(page, total.p1.x, total.textPos.y);
+        const end = await worldToPagePoint(page, total.p2.x, total.textPos.y);
+        const line = { left: Math.min(start.x, end.x), right: Math.max(start.x, end.x), top: bottom.y - 1, bottom: bottom.y + 1 };
+        for (const box of [topLabel.box, bottomLabel.box, line]) {
+          assert(message.y >= box.bottom || message.y + message.height <= box.top ||
+            message.x >= box.right || message.x + message.width <= box.left,
+            'Smart Dimension message covers a dimension in ' + phase + JSON.stringify({ message, box }));
+        }
+        if (phase === 'preview' || phase === 'pick') {
+          await messages.locator('.cmd-cancel-x').click({ trial: true, timeout: 2000 });
+          if (phase === 'preview') {
+            assert((await messages.innerText()).includes('4 holes'), 'Lost the incorrect hole count warning');
+          }
+        } else {
+          const actions = phase === 'move' ? ['zoom', 'dismiss'] : ['zoom', 'dim-layer-move', 'undo', 'dismiss'];
+          for (const action of actions) {
+            await page.getByTestId('outcome-' + action + '-btn').click({ trial: true, timeout: 2000 });
+          }
+        }
       };
       await clickRibbonTool(page, /^Smart Dimension$/i);
       await waitForCommand(page, 'SMARTDIM');
@@ -1109,11 +1138,37 @@ async function runWorkflow(ctx, page) {
       await clickChip(page, /^Cancel$/i);
       await waitForNoCommand(page);
       await existingFits('cancel');
+      // Leave the new-layer notice open through picking, preview and Apply.
+      if (!await page.getByTestId('layer-add-input').isVisible()) {
+        await clickRibbonTab(page, 'Home');
+        await clickRibbonTool(page, /^Layers?$/i);
+        await clickRibbonTab(page, 'Annotate');
+      }
+      await page.getByTestId('layer-add-input').fill('SMART_DIMS');
+      await page.getByTestId('layer-add-btn').click();
+      const checkLayerNotice = async () => {
+        await page.getByTestId('file-notice-make-layer-current').click({ trial: true, timeout: 2000 });
+        const notice = await page.getByTestId('file-notice').boundingBox();
+        const dock = await page.locator('.smartdim-dock').boundingBox();
+        assert(notice && dock && notice.x + notice.width <= dock.x, 'Layer notice overlaps Smart Dimension');
+      };
       await clickRibbonTool(page, /^Smart Dimension$/i);
+      await clickChip(page, /^Pick part$/i);
+      await existingFits('pick');
+      await checkLayerNotice();
+      await clickChip(page, /^All$/i);
+      await clickChip(page, /^Done$/i);
+      await checkLayerNotice();
+      await page.locator('.drafting-prompt .cmd-cancel-x').click({ trial: true, timeout: 2000 });
       await clickChip(page, /^Apply$/i);
       await waitForNoCommand(page);
       await existingFits('apply');
+      await checkLayerNotice();
       assert((await ents('dimension')).length === 7, 'Expected one new position dimension');
+      await page.getByTestId('outcome-dim-layer-move-btn').click();
+      await existingFits('move');
+      await checkLayerNotice();
+      await page.getByTestId('outcome-dismiss-btn').click();
       return 'Editable plate dimensions, grouped diameter, preview, Escape and Undo';
     });
     await recordStep(`Automatic dimensions and GD&T builder ${viewport.width}`, 'Ribbon Annotate -> Auto Space / Dim Break / GD&T Tol', 'Menus, canvas result, Undo/Redo', async () => {

@@ -671,7 +671,7 @@ type PrimBody =
   | { k: 'circle'; c: Point2D; r: number }
   | { k: 'arc'; c: Point2D; r: number; a0: number; a1: number }
   | { k: 'point'; p: Point2D; ang: number }
-  | { k: 'lwpoly'; v: ReadonlyArray<{ x: number; y: number; bulge?: number }>; closed: boolean; width: number; eed?: EedBlock[] }
+  | { k: 'lwpoly'; v: ReadonlyArray<{ x: number; y: number; bulge?: number; startWidth?: number; endWidth?: number }>; closed: boolean; width: number; eed?: EedBlock[] }
   | { k: 'text'; t: TextSpec; eed?: EedBlock[] }
   | { k: 'mtext'; p: Point2D; h: number; w: number; rot: number; text: string; spacing: number; style: number; lines: number }
   | { k: 'ellipse'; c: Point2D; major: Point2D; ratio: number; s: number; e: number }
@@ -1776,7 +1776,7 @@ class R2000Builder {
   private pushPolyline(
     out: Prim[],
     sty: Sty,
-    verts: ReadonlyArray<{ x: number; y: number; bulge?: number }>,
+    verts: ReadonlyArray<{ x: number; y: number; bulge?: number; startWidth?: number; endWidth?: number }>,
     closed: boolean,
     width = 0,
   ): void {
@@ -3537,11 +3537,14 @@ class R2000Builder {
         const w = ctx.w;
         const v = prim.v;
         const hasBulge = v.some((p) => p.bulge !== undefined && Math.abs(p.bulge) > 1e-12);
-        const flag = (prim.closed ? 0x200 : 0) | (prim.width > 0 ? 4 : 0) | (hasBulge ? 16 : 0);
+        // Start and end width per segment (flag 32) replace the constant width (flag 4), as AutoCAD writes them.
+        const hasWidths = v.some((p) => p.startWidth !== undefined || p.endWidth !== undefined);
+        const flag = (prim.closed ? 0x200 : 0) | (prim.width > 0 && !hasWidths ? 4 : 0) | (hasBulge ? 16 : 0) | (hasWidths ? 32 : 0);
         w.BS(flag);
         if (flag & 4) w.BD(prim.width);
         w.BL(v.length);
         if (flag & 16) w.BL(v.length);
+        if (flag & 32) w.BL(v.length);
         w.RD(v[0].x);
         w.RD(v[0].y);
         for (let i = 1; i < v.length; i++) {
@@ -3549,6 +3552,12 @@ class R2000Builder {
           w.DD(v[i].y, v[i - 1].y);
         }
         if (flag & 16) for (const p of v) w.BD(p.bulge ?? 0);
+        if (flag & 32) {
+          for (const p of v) {
+            w.BD(p.startWidth ?? prim.width);
+            w.BD(p.endWidth ?? prim.width);
+          }
+        }
         this.entityHandles(ctx, sty, entmode, owner, prev, next);
         this.finish(handle, w);
         return;

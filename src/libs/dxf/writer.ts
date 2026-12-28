@@ -11,6 +11,7 @@ import { formatUi, trBi, tUi, type AppLanguage } from '@core/i18n';
 import { describeTitleFieldIssue, isStoredUserSheetTitle, titleFieldIssues, withFileTitleBlocks } from '@core/titleBlockFile';
 import { arcLengthPrimitives } from '@export/arcLengthDimension';
 import { emitPaperSpaceViewports } from './paperSpaceWriter';
+import { solidAlpha } from './solidAlpha';
 import { withViewportBorderLayer } from '@core/paperSheet';
 import { boundXrefChild, originalFont } from '@core/cadExchange';
 import { XREF_BLOCK_CLIPS, XREF_INSERT_XDATA, xrefsToBlocks } from '@core/xrefExchange';
@@ -47,6 +48,7 @@ import {
   Point2D,
   pointInsideAllPolygons,
   polarPoint,
+  polylineHasVertexWidths,
   RAD2DEG,
   rotatePoint,
   sampleArcWithClipIntersections,
@@ -1165,10 +1167,16 @@ function writeCommonProps(b: DxfBuilder, e: CadEntity, ownerHandle: string, inPa
   if (e.ltscale !== 1) {
     b.pair(48, e.ltscale);
   }
-  if (e.visible === false) {
+  const fillAlpha = e.type === 'hatch' && e.pattern === 'SOLID'
+    ? solidAlpha(e.solidOpacity ?? 1, e.transparency ?? 0) : undefined;
+  // Some readers ignore transparency. Keep the loops, with the native
+  // invisible flag as well as a zero alpha for fully transparent solids.
+  if (e.visible === false || fillAlpha === 0) {
     b.pair(60, 1);
   }
-  if (e.transparency !== undefined && Number.isFinite(e.transparency) && e.transparency > 0) {
+  if (fillAlpha !== undefined) {
+    if (fillAlpha < 255) b.pair(440, 0x02000000 | fillAlpha);
+  } else if (e.transparency !== undefined && Number.isFinite(e.transparency) && e.transparency > 0) {
     const alpha = Math.round(Math.max(0, Math.min(1, 1 - e.transparency)) * 255);
     b.pair(440, 0x02000000 | alpha);
   }
@@ -1746,7 +1754,9 @@ function* writeEntity(
       b.pair(100, 'AcDbPolyline');
       b.pair(90, e.vertices.length);
       b.pair(70, e.closed ? 1 : 0);
-      if (e.width) b.pair(43, e.width);
+      // One width for the whole polyline is the constant width (43); tapered segments write 40/41 per vertex.
+      const vertexWidths = polylineHasVertexWidths(e);
+      if (e.width && !vertexWidths) b.pair(43, e.width);
       let vertexIndex = 0;
       for (const v of e.vertices) {
         if (++vertexIndex % 2048 === 0) yield;
@@ -1754,6 +1764,10 @@ function* writeEntity(
         // Rounding their bulges changes the arc centres and can invalidate the saved path.
         b.pair(10, e.camKerf ? String(v.x) : v.x);
         b.pair(20, e.camKerf ? String(v.y) : v.y);
+        if (vertexWidths) {
+          b.pair(40, v.startWidth ?? e.width ?? 0);
+          b.pair(41, v.endWidth ?? e.width ?? 0);
+        }
         if (v.bulge && (e.camKerf || Math.abs(v.bulge) > 1e-7)) {
           b.pair(42, e.camKerf ? String(v.bulge) : v.bulge);
         }
@@ -2331,6 +2345,9 @@ function* writeEntity(
         }
       }
       b.pair(98, 0);
+      if (e.pattern === 'SOLID' && ((e.solidOpacity ?? 1) < 1 || e.transparency)) {
+        emitDesk2dXdata(b, 'SOLID_ALPHA', [e.solidOpacity ?? 1, e.transparency ?? 0]);
+      }
       break;
     }
 

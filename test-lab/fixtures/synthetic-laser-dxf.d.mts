@@ -7,7 +7,7 @@ export interface SyntheticExpect {
 }
 export function buildDxf(spec: {
   units?: number | null;
-  layers?: Array<{ name: string; color?: number; ltype?: string }>;
+  layers?: Array<{ name: string; color?: number; ltype?: string; printable?: boolean }>;
   ltypes?: Array<string | { name: string; pattern: number[] }>;
   blocks?: Array<{ name: string; base?: [number, number]; entities: unknown[]; attdefs?: unknown[] }>;
   entities?: unknown[];
@@ -20,3 +20,4 @@ export function makeSheetMetalDrawing(o?: {
 }): { dxf: string; expect: SyntheticExpect };
 export function makeSyntheticBatch(n?: number): Array<{ name: string; dxf: string; expect: SyntheticExpect }>;
 export function makeBendPartDxf(): string;
+export function makePlotPlateDxf(): string;
