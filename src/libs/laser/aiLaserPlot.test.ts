@@ -59,6 +59,17 @@ describe('Laser Studio respects the DXF layer plot flag', () => {
     expect(applyAiLaserKeepingLeftOut(applied, prepareAiForLaserWithText(applied, opts)).layers).toEqual(applied.layers);
   });
 
+  it('keeps canonical output roles when printable artwork has a mixed-case layer name', () => {
+    const doc = parseDxf(buildDxf({
+      layers: [{ name: 'Engrave' }],
+      entities: [{ t: 'LINE', layer: 'Engrave', a: [5, 6], b: [8, 7] }],
+    }), 'artwork.dxf');
+    const result = prepareAiForLaserWithText(doc, { ...getAiLaserPreset(), layerRoles: { Engrave: 'engrave' } });
+    const applied = applyAiLaserKeepingLeftOut(doc, result);
+    expect(applied.entities.map(e => e.layer)).toEqual(['ENGRAVE']);
+    expect(applied.layers.some(l => l.name === 'ENGRAVE' && l.printable !== false)).toBe(true);
+  });
+
   it('avoids non-printable destinations for appended CUT and ENGRAVE, including case-insensitive collisions', () => {
     const dest = parseDxf(buildDxf({
       layers: [{ name: 'cut', printable: false }, { name: 'CUT_1', printable: false }, { name: 'ENGRAVE', printable: false }],

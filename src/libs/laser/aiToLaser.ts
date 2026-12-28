@@ -9092,8 +9092,9 @@ export function applyAiLaserToDocument(
   const destinations = new Map<string, string>();
   const layerByName = new Map(doc.layers.map(l => [l.name.toLowerCase(), l]));
   for (const l of built.layers) {
-    const prev = layerByName.get(l.name.toLowerCase());
-    if (prev?.printable === false) {
+    // Check Plot case-insensitively, but keep the canonical role name for printable artwork.
+    const prev = existing.get(l.name);
+    if ((prev ?? layerByName.get(l.name.toLowerCase()))?.printable === false) {
       if (!built.entities.some(e => e.layer === l.name)) continue;
       for (let i = 1; ; i++) {
         const name = `${l.name}_${i}`;
@@ -9108,11 +9109,8 @@ export function applyAiLaserToDocument(
     }
     if (!prev) {
       existing.set(l.name, l);
-    } else {
-      if (prev.name !== l.name) destinations.set(l.name, prev.name);
-      if (!prev.visible || prev.frozen) {
-        existing.set(prev.name, { ...prev, visible: true, frozen: false });
-      }
+    } else if (!prev.visible || prev.frozen) {
+      existing.set(l.name, { ...prev, visible: true, frozen: false });
     }
   }
   if (destinations.size) {
