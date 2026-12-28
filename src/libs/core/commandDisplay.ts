@@ -594,6 +594,14 @@ const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: R
   [/^(Desk2D v\S+) (— Strictly 2D CAD Studio: .+)$/, (m) => `{version} ${m[2]}`, ['version']],
   [/^NEW: Opened blank (\w+) drawing (".+" \([^)]+\))\.$/, 'NEW: Opened blank {format} drawing {file}.', ['format', 'file']],
   [/^Already open: (".+")\. Switched to its tab\.$/s, 'Already open: {file}. Switched to its tab.', ['file']],
+  // fortryd-graense (skabelon-indgange-01): the oldest Undo steps of a drawing are dropped.
+  [/^UNDO: Desk2D keeps the last (\d+) steps of this drawing\. Older steps are removed as you work; the drawing itself does not change\.$/,
+    'UNDO: Desk2D keeps the last {count} steps of this drawing. Older steps are removed as you work; the drawing itself does not change.', ['count']],
+  [/^Nothing more to undo: only the last (\d+) steps of this drawing are kept\. Older steps were removed\.$/,
+    'Nothing more to undo: only the last {count} steps of this drawing are kept. Older steps were removed.', ['count']],
+  // gem-alle (skabelon-indgange-01): Save All names its files and the ones copied unchanged.
+  [/^SAVEALL: Files: (.+)\.$/s, 'SAVEALL: Files: {files}.', ['files']],
+  [/^SAVEALL: Unchanged, copied as opened: (.+)\.$/s, 'SAVEALL: Unchanged, copied as opened: {files}.', ['files']],
   [/^ARRAY \(Rectangular\): Created (\d+) associative copies \((\d+)×(\d+)\)\. Edit live with ARRAYEDIT \(AE\)\.$/,
     'ARRAY (Rectangular): Created {count} associative copies ({rows}×{cols}). Edit live with ARRAYEDIT (AE).', ['count', 'rows', 'cols']],
   [/^ARRAY \(Polar\): Created (\d+) associative copies \((\d+) total items over (-?\d+(?:\.\d+)?)°\)\. Edit live with ARRAYEDIT \(AE\)\.$/,
@@ -842,6 +850,8 @@ const UNDO_LABEL_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: RegExp
   [/^Rectangular Array \((\d+)×(\d+)\)$/, 'Rectangular Array ({rows}×{cols})', ['rows', 'cols']],
   [/^Path Array \(1 copy\)$/, 'Path Array (1 copy)', []],
   [/^Path Array \((\d+) copies\)$/, 'Path Array ({count} copies)', ['count']],
+  [/^Copy \((\d+) copies\)$/, 'Copy ({count} copies)', ['count']],
+  [/^Grip edit$/, 'Grip edit', []],
   [/^Sheet (".*") \(([^()]+)\)$/s, 'Sheet {name} ({paper})', ['name', 'paper']],
   [/^(Create|Delete) Block (".*")$/s, (m) => `${m[1]} Block {name}`, ['', 'name']],
   [/^(Save|Restore|Delete) Layer State (.+)$/s, (m) => `${m[1]} Layer State {name}`, ['', 'name']],
@@ -1187,17 +1197,26 @@ export function commandOutcomeDetail(cmd: string, detail: string, lang: AppLangu
     : trFmt('Block: {v0}', { v0: m[2] }, lang, 'purge');
 }
 
-// Undo/Redo history lines (#284): "UNDO", "REDO" and "UNDO: <label>". The prefix is translated, and so is a
-// fixed label from UNDO_LABEL_TEMPLATES. Names in the label and unknown labels are copied unchanged.
+// Undo/Redo history lines (#284, fortryd-navne-01): "UNDO", "REDO", "UNDO: <label>", and "REDO: <label>".
+// The prefix is translated, and so is any label from UNDO_LABEL_TEMPLATES, cmdLabel::<label>, or UI catalog.
+// Names in the label and unknown labels are copied unchanged.
+function translateUndoStepLabel(label: string, lang: AppLanguage): string {
+  const preExport = /^Pre-Export: (.*)$/s.exec(label);
+  if (preExport) return trFmt('Pre-Export: {title}', { title: trUi(preExport[1], lang) }, lang);
+  const templated = fillCatalogTemplate(label, UNDO_LABEL_TEMPLATES, lang);
+  if (templated !== null) return templated;
+  if (hasUiKey(`cmdLabel::${label}`, lang)) return trUi(label, lang, 'cmdLabel');
+  if (hasUiKey(label, lang)) return trUi(label, lang);
+  return label;
+}
+
 function undoRedoHistoryLine(line: string, lang: AppLanguage): string | null {
   if (line === 'UNDO' || line === 'REDO') return trUi(line, lang, 'history');
-  if (!line.startsWith('UNDO: ')) return null;
-  const label = line.slice('UNDO: '.length);
-  const preExport = /^Pre-Export: (.*)$/s.exec(label);
-  // The Pre-Export category title is application text, so it is translated when the catalog has it.
-  const text = preExport ? trFmt('Pre-Export: {title}', { title: trUi(preExport[1], lang) }, lang)
-    : fillCatalogTemplate(label, UNDO_LABEL_TEMPLATES, lang) ?? label;
-  return trFmt('UNDO: {label}', { label: text }, lang, 'log');
+  const kind = line.startsWith('UNDO: ') ? 'UNDO' : line.startsWith('REDO: ') ? 'REDO' : null;
+  if (!kind) return null;
+  const label = line.slice(kind.length + 2);
+  const text = translateUndoStepLabel(label, lang);
+  return trFmt(`${kind}: {label}`, { label: text }, lang, 'log');
 }
 
 function danishMviewLine(line: string): string {
