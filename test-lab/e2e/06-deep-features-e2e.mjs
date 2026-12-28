@@ -344,8 +344,9 @@ export async function runDeepFeaturesSuite({ recordHistory = false, releaseCandi
       await submitCli(page, 'FILLET');
       await submitCli(page, 'R');
       await submitCli(page, '10');
-      await submitCli(page, '50,0');
-      await submitCli(page, '0,50');
+      // The first prompt also takes a radius. Use unambiguous points in this geometry check.
+      await submitCli(page, '50;0');
+      await submitCli(page, '0;50');
       doc = await getActiveDoc(page);
       const lines = doc.entities.filter((e) => e.type === 'line');
       const arc = doc.entities.find((e) => e.type === 'arc');

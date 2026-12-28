@@ -8,7 +8,7 @@ import { clearLaserHealPrefs, laserHealPrefsToJson, loadLaserHealPrefs, saveLase
  */
 import { useFillPrompt } from './FillChoice';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { AppLanguage, CadDocument } from '@core/index';
+import { getLayer, type AppLanguage, type CadDocument } from '@core/index';
 import {
   BatchFileStudio,
   type BatchColumn,
@@ -559,8 +559,13 @@ const RULE_FIT_ARCS = 'fitArcs';
 function extractLayerOverrides(
   base: Record<string, AiLaserLayerOverride>,
   fields: Record<string, string>,
+  doc: CadDocument,
 ): Record<string, AiLaserLayerOverride> {
   const out: Record<string, AiLaserLayerOverride> = { ...base };
+  // A batch choice for an unknown name in another file must not enable a non-plotting layer here.
+  for (const name of Object.keys(base)) {
+    if (getLayer(doc, name)?.printable === false) delete out[name];
+  }
   for (const [k, v] of Object.entries(fields)) {
     if (!k.startsWith(LAYER_FIELD_PREFIX)) continue;
     const layerName = k.slice(LAYER_FIELD_PREFIX.length);
@@ -675,7 +680,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
     return c.smoothed > 0 && AI_LASER_CHANGE_KINDS.every((k) => k === 'smoothed' || k === 'warning' || !c[k]) ? hiddenNoSmoothed : hiddenKinds;
   };
   // The focused result is held weakly so a replaced/removed result (heavy .ai files) can be garbage-collected.
-  const [focus, setFocus] = useState<{ res: WeakRef<AiLaserResult>; key: string; idx: number; change: AiLaserChange } | null>(null);
+  const [focus, setFocus] = useState<{ res: WeakRef<AiLaserResult>; key: string; idx: number; count: number; change: AiLaserChange } | null>(null);
   const focusOn = (res: AiLaserResult) => (focus && focus.res.deref() === res ? focus : null);
   const lastApiRef = useRef<BatchItemApi | null>(null);
   // Result of the file shown in the preview: a focus on any other (older / other file) result is dropped.
@@ -753,7 +758,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
     const idx = same && cur ? (cur.idx + 1) % list.length : 0;
     const c = list[idx];
     // Keep only the location (not a removed outline's `d`), so a replaced result can be freed completely.
-    setFocus({ res: new WeakRef(res), key, idx, change: { kind: c.kind, sub: c.sub, at: c.at, bbox: c.bbox } });
+    setFocus({ res: new WeakRef(res), key, idx, count: list.length, change: { kind: c.kind, sub: c.sub, at: c.at, bbox: c.bbox } });
     setShowChanges(true);
     if (hiddenFor(res).has(c.kind)) toggleKind(c.kind, res);
     // Decide by the spot itself (boxes are padded, so a spot ON the outer CUT contour must not switch the fit).
@@ -884,7 +889,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
     const ov = item.overrides;
     const effectiveOpts: AiLaserOptions & { engraveTextLayers: string[] } = {
       ...cur,
-      layerRoles: extractLayerOverrides(cur.layerRoles, item.fields),
+      layerRoles: extractLayerOverrides(cur.layerRoles, item.fields, parsed.doc),
       engraveTextLayers: engraveTextLayersFrom(item.fields),
       artworkLayerNames: ARTWORK_FILE_RE.test(item.source.kind === 'custom' ? (item.source.data as DrawingSourceData).doc.name ?? '' : (item.source.file as File).name),
       ignoreHiddenLayers: typeof ov[RULE_SKIP_HIDDEN] === 'boolean' ? ov[RULE_SKIP_HIDDEN] : cur.ignoreHiddenLayers,
@@ -1074,7 +1079,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       if (!item.result) return null;
       const r = item.result.res;
       const s = r.stats;
-      const effectiveOverrides = extractLayerOverrides(options.layerRoles, item.fields);
+      const effectiveOverrides = r.options.layerRoles;
       const groups = getChangeGroups(r);
       const counts = r.preview.changeCounts;
       const beforeMarks = getBeforeMarks(r);
@@ -1086,14 +1091,9 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       const holeList = warnList.filter((c) => c.sub === 'small-hole');
       const check = item.result.check;
       const focusHere = focusOn(r);
-      const focusList = (key: string): readonly AiLaserChange[] =>
-        key === 'warn'
-          ? warnList
-          : key === 'holes'
-            ? holeList
-            : key.startsWith('h:')
-              ? (groups.byHeal[key.slice(2) as LaserHealRuleId] ?? [])
-              : (groups.byNote[Number(key.slice(1))] ?? []);
+      const focusLabel = focusHere?.key.startsWith('lo-')
+        ? tr("Excluded")
+        : focusHere && CHANGE_LABELS[focusHere.change.kind][da ? 'da' : 'en'];
       const noteButton = (key: string, kind: AiLaserChangeKind, text: string, list: readonly AiLaserChange[]) => {
         const active = focusHere?.key === key;
         return (
@@ -1348,8 +1348,9 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
                       {!layer.visible ? '◌ ' : ''}
                       {layer.name} <span className="bfs-dim">({layer.entityCount})</span>
                     </span>
+                    {layer.plotOff && <strong>{tr("Plot off")}</strong>}
                     <select
-                      aria-label={`${tr("Role for layer")} ${layer.name}`}
+                      aria-label={`${tr("Role for layer")} ${layer.name}${layer.plotOff ? ` · ${tr("Plot off")}` : ''}`}
                       data-testid={`ailaser-layer-role-${layer.name}`}
                       value={curVal}
                       onChange={(e) => {
@@ -1358,7 +1359,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
                       }}
                     >
                       <option value="auto">
-                        {tr("Auto")} ({layer.autoRole.toUpperCase()})
+                        {tr("Auto")} ({layer.plotOff ? tr("Excluded") : layer.autoRole.toUpperCase()})
                       </option>
                       <option value="cut">CUT</option>
                       <option value="score">SCORE</option>
@@ -1401,14 +1402,14 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
 
           <span className="ailaser-sr-only" role="status" aria-live="polite" data-testid="ailaser-chg-status">
             {focusHere
-              ? `${tr("Showing")} ${focusHere.idx + 1} / ${focusList(focusHere.key).length}${groups.capped.has(focusHere.key) ? '+' : ''}: ${da ? CHANGE_LABELS[focusHere.change.kind].da : CHANGE_LABELS[focusHere.change.kind].en}`
+              ? `${tr("Showing")} ${focusHere.idx + 1} / ${focusHere.count}${groups.capped.has(focusHere.key) ? '+' : ''}: ${focusLabel}`
               : ''}
           </span>
         </div>
       );
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [da, decSep, uiLang, fit, options.layerRoles, showChanges, hiddenKinds, smoothedTouched, focus],
+    [da, decSep, uiLang, fit, showChanges, hiddenKinds, smoothedTouched, focus],
   );
 
   const fmtMm = (v: number) => fmtDec(v, decSep);

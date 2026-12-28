@@ -1,3 +1,4 @@
+import { markTrimmedUndoStack, undoStepsToKeep } from '@core/undoBudget';
 import { lockedRefusalLine, lockedSkippedLine, splitLocked } from '@core/lockedLayers';
 import {
   arcMidpoint,
@@ -1003,7 +1004,6 @@ function isSameDocContent(a: CadDocument, b: CadDocument): boolean {
   );
 }
 
-const SCRIPT_MAX_UNDO_HISTORY = 80;
 const SCRIPT_MAX_OPEN_GROUP_HISTORY = 10000;
 
 function shiftAndPruneScriptIndices(arr: number[], droppedFromFront: number, maxLen: number): void {
@@ -1050,10 +1050,12 @@ function capScriptUndoStack(ctx: RuntimeCtx): void {
     }
     return;
   }
-  const maxLen = ctx.undoControl === 'ONE' ? 1 : SCRIPT_MAX_UNDO_HISTORY;
+  // The same memory-based limit as the app's own Undo (at least 80 steps), so a script never cuts it shorter.
+  const maxLen = ctx.undoControl === 'ONE' ? 1 : undoStepsToKeep(ctx.undoStack);
   if (ctx.undoStack.length > maxLen) {
     const dropped = ctx.undoStack.length - maxLen;
     ctx.undoStack.splice(0, dropped);
+    if (ctx.undoControl !== 'ONE') markTrimmedUndoStack(ctx.undoStack);
     shiftAndPruneScriptIndices(ctx.undoGroupStarts, dropped, ctx.undoStack.length);
     shiftAndPruneScriptIndices(ctx.undoMarks, dropped, ctx.undoStack.length);
   }
@@ -1124,9 +1126,8 @@ function applyUndoOrRedoStep(ctx: RuntimeCtx, dir: 'undo' | 'redo'): boolean {
   stack.pop();
   if (dir === 'undo') {
     ctx.redoStack.push(ctx.doc);
-    if (ctx.redoStack.length > SCRIPT_MAX_UNDO_HISTORY) {
-      ctx.redoStack.splice(0, ctx.redoStack.length - SCRIPT_MAX_UNDO_HISTORY);
-    }
+    const keepRedo = undoStepsToKeep(ctx.redoStack);
+    if (ctx.redoStack.length > keepRedo) ctx.redoStack.splice(0, ctx.redoStack.length - keepRedo);
     shiftAndPruneScriptIndices(ctx.undoGroupStarts, 0, ctx.undoStack.length);
     shiftAndPruneScriptIndices(ctx.undoMarks, 0, ctx.undoStack.length);
   } else {

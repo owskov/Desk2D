@@ -641,10 +641,17 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
   };
 
   // ---- initial source: the open drawing (or the selection when noun-first) ----
-  const initialSources = useMemo<BatchSource[]>(() => {
-    if (doc.entities.length === 0) return [];
-    const selected = new Set(selectedIds.size > 0 ? doc.entities.filter((e) => selectedIds.has(e.id)).map((e) => e.id) : []);
-    const label = selected.size > 0
+  const [wholeDrawing, setWholeDrawing] = usePanelState(false);
+  const [snapshot] = useState(() => ({
+    doc, picked: new Set(doc.entities.filter(e => selectedIds.has(e.id)).map(e => e.id)),
+  }));
+  const drawingSource = useMemo<Extract<BatchSource, { kind: 'custom' }> | undefined>(() => {
+    const { doc, picked } = snapshot;
+    if (doc.entities.length === 0) return;
+    // Explicitly choosing all also includes originals after nesting. Keep the
+    // same duplicate-cut warning as if the user selected everything on canvas.
+    const selected = wholeDrawing ? new Set(doc.entities.map(e => e.id)) : picked;
+    const label = selected.size > 0 && !wholeDrawing
       ? trFmt('Selection ({v0}) — {v1}', { v0: selected.size, v1: doc.name }, lang)
       : trFmt('Current drawing — {v0}', { v0: doc.name }, lang);
     const data: DrawingSourceData = {
@@ -655,10 +662,9 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       tagsMissing: laserNestTagsMissing(doc),
     };
     // The list says »Current drawing — Tegning1«; the saved file is named after the drawing (Tegning1_laser.dxf).
-    return [{ kind: 'custom', label, outputName: `${doc.name || 'Drawing1'}.dxf`, data }];
-    // The studio snapshots the drawing when it opens.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    return { kind: 'custom', label, outputName: `${doc.name || 'Drawing1'}.dxf`, data };
+  }, [snapshot, wholeDrawing, lang]);
+  const initialSources = drawingSource ? [drawingSource] : [];
 
   const profileRef = useRef(profile);
   profileRef.current = profile;
@@ -765,7 +771,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
   // Only what changes the cleanup result: saving the same settings as a named profile (new id/name,
   // builtIn false) must not re-process the batch and wipe the review marks.
   // The language too: warnings are written in it when a file is processed.
-  const configKey = `${laserCleanupConfigKey(profile, removedLayers, layerChoices, engraveText)}|${lang}|${nestSheetsOnly ? 'sheets' : 'whole'}`;
+  const configKey = `${laserCleanupConfigKey(profile, removedLayers, layerChoices, engraveText)}|${lang}|${nestSheetsOnly ? 'sheets' : 'whole'}|${wholeDrawing}`;
 
   const operation = useMemo<BatchOperation<LaserItemResult>>(
     () => ({
@@ -781,6 +787,8 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       outputExt: '.dxf',
       defaultSuffix: '_laser',
       downloadOnly: true,
+      directSingleFileDownload: 'default',
+      drawingSource,
       configKey,
       // Layer name / colour only change the written file: no re-processing, but earlier saves are outdated.
       outputKey: JSON.stringify(profile.output),
@@ -810,6 +818,16 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       },
       // The layer overview and Batch layers never take more than part of the pane: the file list keeps its rows.
       renderListTools: (items, selected) => <div className="laser-list-tools">
+        {snapshot.picked.size > 0 && snapshot.picked.size < snapshot.doc.entities.length && selected?.source.kind === 'custom' && (
+          <div className="file-action-notice warning" data-testid="laser-scope">
+            <span role="status">{lcText(LC_STUDIO.scope, lang, {
+              picked: wholeDrawing ? snapshot.doc.entities.length : snapshot.picked.size, total: snapshot.doc.entities.length,
+            })}</span>{' '}
+            <button type="button" className="mini-btn" data-testid="laser-use-all" onClick={() => setWholeDrawing(!wholeDrawing)}>
+              {wholeDrawing ? tr('Selection') : tr('Whole drawing')}
+            </button>
+          </div>
+        )}
         {selected?.source.kind === 'custom' && (
           <LaserNestNotice data={selected.source.data as DrawingSourceData} sheetsOnly={nestSheetsOnly} onChange={setNestSheetsOnly} />
         )}

@@ -31,7 +31,7 @@ describe('XCLIP on an ordinary block', () => {
     const { doc } = drawing();
     const start = startCommand('XCLIP', doc, new Set());
     expect(start.nextState?.mode).toBe('PICKOBJ');
-    expect(start.nextState?.prompt).toBe('XCLIP: Click the block, Xref or image to clip:');
+    expect(start.nextState?.prompt).toBe('XCLIP: Click the block, Xref or image to clip, or press Enter for Block STAIR:');
     // Nothing to clip at all: a clear message with the way forward.
     const empty = startCommand('XCLIP', createBlankDocument(), new Set());
     expect(empty.nextState).toBeNull();
@@ -53,7 +53,7 @@ describe('XCLIP on an ordinary block', () => {
     let s = startCommand('XCLIP', doc, new Set(['stair'])).nextState!;
     expect(s.entityIds).toEqual(['stair']);
     s = handleCommandInput(s, 'P', doc, null, 2).nextState!;
-    expect(s.prompt).toBe('XCLIP: Click the first corner of the clip polygon:');
+    expect(s.prompt).toBe('XCLIP (Block STAIR): Click the first corner of the clip polygon:');
     for (const p of ['0,-5', '80,-5', '200,200', '40,40']) s = handleCommandInput(s, p, doc, null, 2).nextState!;
     s = handleCommandInput(s, 'U', doc, null, 2).nextState!;
     expect(s.points).toHaveLength(3);
@@ -73,12 +73,12 @@ describe('XCLIP on an ordinary block', () => {
     const rect = [{ x: -5, y: -5 }, { x: 55, y: -5 }, { x: 55, y: 35 }, { x: -5, y: 35 }];
     doc.entities = [{ ...ins, clipPolygon: rect }];
     const s0 = startCommand('XCLIP', doc, new Set(['stair'])).nextState!;
-    expect(s0.options.map((o) => o.keyword)).toEqual(['P', 'D', 'OFF', 'F']);
+    expect(s0.options.map((o) => o.keyword)).toEqual(['N', 'P', 'OFF', 'D', 'F']);
     const off = apply(doc, handleCommandInput(s0, 'OFF', doc, null, 2));
     expect(block(off).clipPolygon).toBeUndefined();
     expect(block(off).clipFilter?.off).toBe(true);
     const s1 = startCommand('XCLIP', off, new Set(['stair'])).nextState!;
-    expect(s1.options.map((o) => o.keyword)).toEqual(['P', 'D', 'ON', 'F']);
+    expect(s1.options.map((o) => o.keyword)).toEqual(['N', 'P', 'ON', 'D', 'F']);
     expect(handleCommandInput(s1, 'OFF', off, null, 2).logs?.join(' ')).toMatch(/no clip that is on/);
     const on = apply(off, handleCommandInput(s1, 'ON', off, null, 2));
     expect(block(on).clipPolygon?.map((p) => ({ x: +p.x.toFixed(9), y: +p.y.toFixed(9) }))).toEqual(rect);
@@ -120,10 +120,10 @@ describe('XCLIP on an ordinary block', () => {
         expect(text, `${lang} ${s.prompt}`).not.toMatch(/Click the|Pick first corner|clip polygon/);
       }
       // Every button has its word in the language (some are the same word, e.g. Polygonal in German).
-      for (const label of ['Polygonal', 'Delete', 'Off', 'On', 'Frame', 'Undo', 'Close', 'Off (Unclip)']) {
+      for (const label of ['New boundary', 'Polygonal', 'Delete', 'Off', 'On', 'Frame', 'Undo', 'Close', 'Use suggested']) {
         expect(trUi(`option:XCLIP::${label}`, lang), `${lang} ${label}`).not.toBe(`option:XCLIP::${label}`);
       }
-      if (lang === 'da') expect(first.options.map((o) => commandChoiceLabel(o, 'XCLIP', lang))).toEqual(['Polygon', 'Slet', 'Fra', 'Ramme']);
+      if (lang === 'da') expect(first.options.map((o) => commandChoiceLabel(o, 'XCLIP', lang))).toEqual(['Ny beskæring', 'Polygon', 'Fra', 'Slet', 'Ramme']);
       else expect(commandOptionLabel('Delete', 'XCLIP', lang)).not.toBe('Delete');
       for (const line of logs) expect(commandHistoryLine(line, lang), `${lang} ${line}`).not.toBe(line);
     }

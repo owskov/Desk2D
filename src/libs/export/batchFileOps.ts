@@ -37,6 +37,12 @@ export interface BatchTabSource {
   readonly dirty?: boolean;
   /** Last completed PDF in this tab, for drawings without sheets only. */
   readonly modelOutput?: PlotChoiceFields;
+  /**
+   * The bytes of the file this tab was opened from, given only while the drawing is unchanged since it was
+   * opened and keeps that file's name. Save All then copies them as they are instead of writing the drawing
+   * again (an unchanged AC1009 DXF stays the same file, skabelon-indgange-01).
+   */
+  readonly unchangedBytes?: Uint8Array | null;
 }
 
 export interface SerializedDrawingFile {
@@ -53,7 +59,15 @@ export interface SerializedDrawingFile {
 export interface SaveAllArtifact extends SerializedDrawingFile {
   readonly tabIndex: number;
   readonly format: DefaultDrawingFormat;
+  /** The drawing had no changes: these are the bytes of the file it was opened from, not written again. */
+  readonly unchanged?: boolean;
 }
+
+const DRAWING_MIME: Record<DefaultDrawingFormat, string> = {
+  dwg: 'application/octet-stream',
+  dxf: 'application/dxf',
+  f2d: 'application/json',
+};
 
 export interface BatchPdfConfig {
   readonly paperSize: PaperSizeName;
@@ -314,6 +328,13 @@ export function buildSaveAllArtifacts(
   );
 
   return selected.map(({ tab, tabIndex, format }, idx) => {
+    // Only a file already in the format it is saved as (a .dxf stays .dxf); an opened PDF or SVG is written as a drawing.
+    if (tab.unchangedBytes && !tab.dirty && tab.sourceFileName?.toLowerCase().endsWith(`.${format}`)) {
+      return {
+        fileName: uniqueNames[idx], bytes: tab.unchangedBytes, mimeType: DRAWING_MIME[format],
+        format, notices: [], info: [], tabIndex, unchanged: true,
+      };
+    }
     const serialized = serializeDrawingForFormat(tab.doc, format, undefined, options?.lang);
     return {
       ...serialized,
