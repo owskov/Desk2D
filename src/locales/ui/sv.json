@@ -12649,5 +12649,13 @@
   "DONUT: Enter outside diameter or press Enter for {value}.": "DONUT: Ange ytterdiameter eller tryck Enter för {value}.",
   "DONUT: Inside diameter must be 0 or greater.": "DONUT: Innerdiametern måste vara 0 eller större.",
   "DONUT: Outside diameter must be greater than 0.": "DONUT: Ytterdiametern måste vara större än 0.",
-  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Ytterdiametern måste vara minst lika stor som innerdiametern ({value})."
+  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Ytterdiametern måste vara minst lika stor som innerdiametern ({value}).",
+  "One row per bend line: distance from the reference edge, extent and length. Bend allowance is not calculated.": "En rad per bockningslinje: avstånd från referenskanten, utsträckning och längd. Bockningstillägg beräknas inte.",
+  "A bend line that is not parallel to X or Y shows ? for its position. Check it on the drawing.": "En bockningslinje som inte är parallell med X eller Y visar ? som position. Kontrollera den på ritningen.",
+  "Bend direction, angle or inside radius not entered. The sheet shows ? for each missing value.": "Riktning, vinkel eller innerradie för bockning har inte angetts. Arket visar ? för varje saknat värde.",
+  "Enter the bend data as direction, angle and inside radius.": "Ange bockningsdata som riktning, vinkel och innerradie.",
+  "Choose up or down as the bend direction.": "Välj upp eller ned som bockningsriktning.",
+  "A bend angle must be more than 0 and at most 180 degrees.": "En bockningsvinkel måste vara över 0 och högst 180 grader.",
+  "A bend inside radius must be 0 or more.": "En innerradie för bockning måste vara 0 eller mer.",
+  "Enter direction, angle and inside radius for each bend. Empty values print as ? on the sheet. Nothing is guessed.": "Ange riktning, vinkel och innerradie för varje bockning. Tomma värden visas som ? på arket. Inget gissas."
 }

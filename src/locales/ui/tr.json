@@ -12716,5 +12716,13 @@
   "DONUT: Enter outside diameter or press Enter for {value}.": "DONUT: Dış çapı girin veya {value} için Enter tuşuna basın.",
   "DONUT: Inside diameter must be 0 or greater.": "DONUT: İç çap 0 veya daha büyük olmalıdır.",
   "DONUT: Outside diameter must be greater than 0.": "DONUT: Dış çap 0’dan büyük olmalıdır.",
-  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Dış çap en az iç çap ({value}) kadar olmalıdır."
+  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Dış çap en az iç çap ({value}) kadar olmalıdır.",
+  "One row per bend line: distance from the reference edge, extent and length. Bend allowance is not calculated.": "Her büküm çizgisi için bir satır: referans kenarına uzaklık, kapsam ve uzunluk. Büküm payı hesaplanmaz.",
+  "A bend line that is not parallel to X or Y shows ? for its position. Check it on the drawing.": "X veya Y eksenine paralel olmayan bir büküm çizgisi konum olarak ? gösterir. Çizimde kontrol edin.",
+  "Bend direction, angle or inside radius not entered. The sheet shows ? for each missing value.": "Büküm yönü, açısı veya iç yarıçapı girilmedi. Pafta her eksik değer için ? gösterir.",
+  "Enter the bend data as direction, angle and inside radius.": "Büküm verilerini yön, açı ve iç yarıçap olarak girin.",
+  "Choose up or down as the bend direction.": "Büküm yönü olarak yukarı veya aşağı seçin.",
+  "A bend angle must be more than 0 and at most 180 degrees.": "Büküm açısı 0’dan büyük ve en fazla 180 derece olmalıdır.",
+  "A bend inside radius must be 0 or more.": "Büküm iç yarıçapı 0 veya daha büyük olmalıdır.",
+  "Enter direction, angle and inside radius for each bend. Empty values print as ? on the sheet. Nothing is guessed.": "Her büküm için yön, açı ve iç yarıçap girin. Boş değerler paftada ? olarak görünür. Hiçbir şey tahmin edilmez."
 }

@@ -8,6 +8,8 @@ import { mmPerUnit } from './v4SymbolLibrary';
 
 type Features = NonNullable<AutoDimensionResult['sheetFeatures']>;
 export interface Coordinate { ref:string; point:Point2D; group:string }
+/** A line on a bend layer. axis is the drawing axis it runs along, or null when it is diagonal. */
+export interface BendLine { ref:string; id:string; p1:Point2D; p2:Point2D; length:number; axis:'x'|'y'|null }
 
 export function locateFeatures(doc:CadDocument,f:Features,b:BBox,datum:SheetOrigin) {
   const size=Math.max(b.maxX-b.minX,b.maxY-b.minY);
@@ -20,12 +22,17 @@ export function locateFeatures(doc:CadDocument,f:Features,b:BBox,datum:SheetOrig
   let xEdge=false,yEdge=false;
   const coordinates:Coordinate[]=[];
   const warnings:string[]=[];
-  let bends=0,steps=0;
+  const bendLines:BendLine[]=[];
+  let steps=0;
   for(const e of f.geometry) {
     if(e.type==='circle')continue;
     if (e.type==='line' && /^(bend|fold|buk)(?:$|[-_ ])/i.test(e.layer)) {
-      bends++;
-      for(const point of [e.p1,e.p2]) coordinates.push({ref:'B'+bends,point,group:'Bend'});
+      // One row per bend line. Only a line along X or Y has a distance from a straight reference edge.
+      const axis=near(e.p1.y,e.p2.y)?'x':near(e.p1.x,e.p2.x)?'y':null;
+      // Two inserts of one block share child IDs. Keep each bend's own key.
+      const same=bendLines.filter(b=>b.id===e.id||b.id.startsWith(e.id+'#')).length;
+      bendLines.push({ref:'B'+(bendLines.length+1),id:same?e.id+'#'+same:e.id,p1:{...e.p1},p2:{...e.p2},
+        length:Math.hypot(e.p2.x-e.p1.x,e.p2.y-e.p1.y),axis});
       continue;
     }
     for(const p of entityToPrimitives(e,doc)) {
@@ -50,7 +57,7 @@ export function locateFeatures(doc:CadDocument,f:Features,b:BBox,datum:SheetOrig
   }
   // Exploded DXFs often have unordered LINE edges. Only accept one closed,
   // unbranched orthogonal loop. Never bridge a gap or change the source.
-  if (!steps && !bends && !f.circular && f.geometry.length<=100+f.holes.length) {
+  if (!steps && !bendLines.length && !f.circular && f.geometry.length<=100+f.holes.length) {
     const edges=f.geometry.filter(e=>e.type!=='circle');
     if (edges.length>4 && edges.length<=100 && edges.every(e=>e.type==='line')) {
       const points=orderedSteps(edges);
@@ -81,13 +88,16 @@ export function locateFeatures(doc:CadDocument,f:Features,b:BBox,datum:SheetOrig
     if (datum!=='auto') throw new Error('The selected corner lacks two meeting straight edges. Choose another corner or Auto.');
     warnings.push('Virtual lower-left origin. Verify the reference edges before machining.');
   }
-  if (bends) warnings.push('Bend layer endpoints only. Check direction, allowance and angles separately.');
+  if (bendLines.length) warnings.push('One row per bend line: distance from the reference edge, extent and length. Bend allowance is not calculated.');
+  if (bendLines.some(b=>!b.axis)) warnings.push('A bend line that is not parallel to X or Y shows ? for its position. Check it on the drawing.');
   if (steps) warnings.push('Outline points follow the closed contour. Verify the step locations.');
-  if (coordinates.length>100) {
+  const bends=bendLines.length;
+  if (coordinates.length+bendLines.length>100) {
     warnings.push('Too many outline or bend points for a coordinate table. Check them manually.');
     coordinates.length=0;
+    bendLines.length=0;
   }
-  return {origin,name,virtual,coordinates,warnings,bends,steps};
+  return {origin,name,virtual,coordinates,bendLines,warnings,bends,steps};
 }
 
 export function inspectFeatures(doc:CadDocument,f:Features,details:SheetDetail[],scale:number,b:BBox) {

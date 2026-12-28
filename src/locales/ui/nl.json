@@ -12649,5 +12649,13 @@
   "DONUT: Enter outside diameter or press Enter for {value}.": "DONUT: Voer de buitendiameter in of druk op Enter voor {value}.",
   "DONUT: Inside diameter must be 0 or greater.": "DONUT: De binnendiameter moet 0 of groter zijn.",
   "DONUT: Outside diameter must be greater than 0.": "DONUT: De buitendiameter moet groter zijn dan 0.",
-  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: De buitendiameter moet minstens gelijk zijn aan de binnendiameter ({value})."
+  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: De buitendiameter moet minstens gelijk zijn aan de binnendiameter ({value}).",
+  "One row per bend line: distance from the reference edge, extent and length. Bend allowance is not calculated.": "Eén rij per buiglijn: afstand tot de referentierand, bereik en lengte. De buigtoeslag wordt niet berekend.",
+  "A bend line that is not parallel to X or Y shows ? for its position. Check it on the drawing.": "Een buiglijn die niet evenwijdig is aan X of Y toont ? als positie. Controleer deze op de tekening.",
+  "Bend direction, angle or inside radius not entered. The sheet shows ? for each missing value.": "Buigrichting, hoek of binnenradius niet ingevuld. Het blad toont ? voor elke ontbrekende waarde.",
+  "Enter the bend data as direction, angle and inside radius.": "Vul de buiggegevens in als richting, hoek en binnenradius.",
+  "Choose up or down as the bend direction.": "Kies omhoog of omlaag als buigrichting.",
+  "A bend angle must be more than 0 and at most 180 degrees.": "Een buighoek moet groter zijn dan 0 en ten hoogste 180 graden.",
+  "A bend inside radius must be 0 or more.": "Een binnenradius van een buiging moet 0 of meer zijn.",
+  "Enter direction, angle and inside radius for each bend. Empty values print as ? on the sheet. Nothing is guessed.": "Vul voor elke buiging richting, hoek en binnenradius in. Lege waarden staan als ? op het blad. Er wordt niets geschat."
 }

@@ -12649,5 +12649,13 @@
   "DONUT: Enter outside diameter or press Enter for {value}.": "DONUT: Wpisz średnicę zewnętrzną lub naciśnij Enter dla {value}.",
   "DONUT: Inside diameter must be 0 or greater.": "DONUT: Średnica wewnętrzna musi być większa lub równa 0.",
   "DONUT: Outside diameter must be greater than 0.": "DONUT: Średnica zewnętrzna musi być większa od 0.",
-  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Średnica zewnętrzna musi być co najmniej równa średnicy wewnętrznej ({value})."
+  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Średnica zewnętrzna musi być co najmniej równa średnicy wewnętrznej ({value}).",
+  "One row per bend line: distance from the reference edge, extent and length. Bend allowance is not calculated.": "Jeden wiersz na linię gięcia: odległość od krawędzi odniesienia, zakres i długość. Naddatek na gięcie nie jest obliczany.",
+  "A bend line that is not parallel to X or Y shows ? for its position. Check it on the drawing.": "Linia gięcia nierównoległa do X lub Y ma ? jako położenie. Sprawdź ją na rysunku.",
+  "Bend direction, angle or inside radius not entered. The sheet shows ? for each missing value.": "Nie podano kierunku, kąta lub promienia wewnętrznego gięcia. Arkusz pokazuje ? dla każdej brakującej wartości.",
+  "Enter the bend data as direction, angle and inside radius.": "Podaj dane gięcia jako kierunek, kąt i promień wewnętrzny.",
+  "Choose up or down as the bend direction.": "Wybierz w górę lub w dół jako kierunek gięcia.",
+  "A bend angle must be more than 0 and at most 180 degrees.": "Kąt gięcia musi być większy od 0 i wynosić najwyżej 180 stopni.",
+  "A bend inside radius must be 0 or more.": "Promień wewnętrzny gięcia musi wynosić 0 lub więcej.",
+  "Enter direction, angle and inside radius for each bend. Empty values print as ? on the sheet. Nothing is guessed.": "Podaj kierunek, kąt i promień wewnętrzny dla każdego gięcia. Puste wartości są na arkuszu oznaczone jako ?. Nic nie jest zgadywane."
 }

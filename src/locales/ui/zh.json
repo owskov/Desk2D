@@ -12717,5 +12717,13 @@
   "DONUT: Enter outside diameter or press Enter for {value}.": "DONUT：输入外径，或按 Enter 使用 {value}。",
   "DONUT: Inside diameter must be 0 or greater.": "DONUT：内径必须大于或等于 0。",
   "DONUT: Outside diameter must be greater than 0.": "DONUT：外径必须大于 0。",
-  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT：外径不能小于内径（{value}）。"
+  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT：外径不能小于内径（{value}）。",
+  "One row per bend line: distance from the reference edge, extent and length. Bend allowance is not calculated.": "每条折弯线一行：到基准边的距离、范围和长度。不计算折弯余量。",
+  "A bend line that is not parallel to X or Y shows ? for its position. Check it on the drawing.": "与 X 或 Y 不平行的折弯线，其位置显示为 ?。请在图纸上检查。",
+  "Bend direction, angle or inside radius not entered. The sheet shows ? for each missing value.": "未输入折弯方向、角度或内半径。图纸上每个缺失值显示为 ?。",
+  "Enter the bend data as direction, angle and inside radius.": "请按方向、角度和内半径输入折弯数据。",
+  "Choose up or down as the bend direction.": "请选择向上或向下作为折弯方向。",
+  "A bend angle must be more than 0 and at most 180 degrees.": "折弯角度必须大于 0 且不超过 180 度。",
+  "A bend inside radius must be 0 or more.": "折弯内半径必须为 0 或更大。",
+  "Enter direction, angle and inside radius for each bend. Empty values print as ? on the sheet. Nothing is guessed.": "请为每个折弯输入方向、角度和内半径。空值在图纸上显示为 ?。不做任何猜测。"
 }

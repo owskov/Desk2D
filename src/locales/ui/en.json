@@ -12649,5 +12649,13 @@
   "DONUT: Enter outside diameter or press Enter for {value}.": "DONUT: Enter outside diameter or press Enter for {value}.",
   "DONUT: Inside diameter must be 0 or greater.": "DONUT: Inside diameter must be 0 or greater.",
   "DONUT: Outside diameter must be greater than 0.": "DONUT: Outside diameter must be greater than 0.",
-  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Outside diameter must be at least the inside diameter ({value})."
+  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Outside diameter must be at least the inside diameter ({value}).",
+  "One row per bend line: distance from the reference edge, extent and length. Bend allowance is not calculated.": "One row per bend line: distance from the reference edge, extent and length. Bend allowance is not calculated.",
+  "A bend line that is not parallel to X or Y shows ? for its position. Check it on the drawing.": "A bend line that is not parallel to X or Y shows ? for its position. Check it on the drawing.",
+  "Bend direction, angle or inside radius not entered. The sheet shows ? for each missing value.": "Bend direction, angle or inside radius not entered. The sheet shows ? for each missing value.",
+  "Enter the bend data as direction, angle and inside radius.": "Enter the bend data as direction, angle and inside radius.",
+  "Choose up or down as the bend direction.": "Choose up or down as the bend direction.",
+  "A bend angle must be more than 0 and at most 180 degrees.": "A bend angle must be more than 0 and at most 180 degrees.",
+  "A bend inside radius must be 0 or more.": "A bend inside radius must be 0 or more.",
+  "Enter direction, angle and inside radius for each bend. Empty values print as ? on the sheet. Nothing is guessed.": "Enter direction, angle and inside radius for each bend. Empty values print as ? on the sheet. Nothing is guessed."
 }

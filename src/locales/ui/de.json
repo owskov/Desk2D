@@ -12649,5 +12649,13 @@
   "DONUT: Enter outside diameter or press Enter for {value}.": "DONUT: Geben Sie den Außendurchmesser ein oder drücken Sie Enter für {value}.",
   "DONUT: Inside diameter must be 0 or greater.": "DONUT: Der Innendurchmesser muss 0 oder größer sein.",
   "DONUT: Outside diameter must be greater than 0.": "DONUT: Der Außendurchmesser muss größer als 0 sein.",
-  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Der Außendurchmesser muss mindestens so groß wie der Innendurchmesser ({value}) sein."
+  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Der Außendurchmesser muss mindestens so groß wie der Innendurchmesser ({value}) sein.",
+  "One row per bend line: distance from the reference edge, extent and length. Bend allowance is not calculated.": "Eine Zeile pro Biegelinie: Abstand von der Bezugskante, Ausdehnung und Länge. Die Biegezugabe wird nicht berechnet.",
+  "A bend line that is not parallel to X or Y shows ? for its position. Check it on the drawing.": "Eine Biegelinie, die nicht parallel zu X oder Y verläuft, zeigt ? als Position. Prüfen Sie sie in der Zeichnung.",
+  "Bend direction, angle or inside radius not entered. The sheet shows ? for each missing value.": "Biegerichtung, Winkel oder Innenradius nicht eingegeben. Das Blatt zeigt ? für jeden fehlenden Wert.",
+  "Enter the bend data as direction, angle and inside radius.": "Geben Sie die Biegedaten als Richtung, Winkel und Innenradius ein.",
+  "Choose up or down as the bend direction.": "Wählen Sie nach oben oder nach unten als Biegerichtung.",
+  "A bend angle must be more than 0 and at most 180 degrees.": "Ein Biegewinkel muss größer als 0 und höchstens 180 Grad sein.",
+  "A bend inside radius must be 0 or more.": "Ein Innenradius der Biegung muss 0 oder größer sein.",
+  "Enter direction, angle and inside radius for each bend. Empty values print as ? on the sheet. Nothing is guessed.": "Geben Sie für jede Biegung Richtung, Winkel und Innenradius ein. Leere Werte erscheinen als ? auf dem Blatt. Nichts wird geschätzt."
 }

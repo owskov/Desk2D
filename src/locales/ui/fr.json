@@ -12649,5 +12649,13 @@
   "DONUT: Enter outside diameter or press Enter for {value}.": "DONUT : Saisissez le diamètre extérieur ou appuyez sur Enter pour {value}.",
   "DONUT: Inside diameter must be 0 or greater.": "DONUT : Le diamètre intérieur doit être supérieur ou égal à 0.",
   "DONUT: Outside diameter must be greater than 0.": "DONUT : Le diamètre extérieur doit être supérieur à 0.",
-  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT : Le diamètre extérieur doit être au moins égal au diamètre intérieur ({value})."
+  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT : Le diamètre extérieur doit être au moins égal au diamètre intérieur ({value}).",
+  "One row per bend line: distance from the reference edge, extent and length. Bend allowance is not calculated.": "Une ligne par ligne de pliage : distance au bord de référence, étendue et longueur. La perte au pli n’est pas calculée.",
+  "A bend line that is not parallel to X or Y shows ? for its position. Check it on the drawing.": "Une ligne de pliage non parallèle à X ou Y affiche ? comme position. Vérifiez-la sur le dessin.",
+  "Bend direction, angle or inside radius not entered. The sheet shows ? for each missing value.": "Sens, angle ou rayon intérieur du pli non saisi. La feuille affiche ? pour chaque valeur manquante.",
+  "Enter the bend data as direction, angle and inside radius.": "Saisissez les données de pliage : sens, angle et rayon intérieur.",
+  "Choose up or down as the bend direction.": "Choisissez vers le haut ou vers le bas comme sens de pliage.",
+  "A bend angle must be more than 0 and at most 180 degrees.": "Un angle de pliage doit être supérieur à 0 et au plus de 180 degrés.",
+  "A bend inside radius must be 0 or more.": "Un rayon intérieur de pliage doit être supérieur ou égal à 0.",
+  "Enter direction, angle and inside radius for each bend. Empty values print as ? on the sheet. Nothing is guessed.": "Saisissez le sens, l’angle et le rayon intérieur de chaque pli. Les valeurs vides apparaissent comme ? sur la feuille. Rien n’est deviné."
 }
