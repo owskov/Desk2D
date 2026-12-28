@@ -751,7 +751,9 @@ function inlinePageSize(style: string) {
     const [, axis, value, priority] = match;
     if (important.has(axis) && !priority) continue;
     const number = parseFloat(value);
-    if (value !== 'auto' && (!Number.isFinite(number) || (number !== 0 && /\d$/.test(value)))) continue;
+    // On the SVG root, unitless width and height follow the same pixel scale
+    // as presentation attributes. pageLength already applies the chosen dpi.
+    if (value !== 'auto' && !Number.isFinite(number)) continue;
     if (priority) important.add(axis);
     size[axis as 'width' | 'height'] = value.endsWith('q') ? String(number / 4) + 'mm' : value;
   }
@@ -774,7 +776,7 @@ function svgViewport(svgAttrs: Record<string, string> | null, dpi: number, expli
   const style = parseInlineStyle(svgAttrs.style);
   const rawFontSize = style['font-size'] ?? svgAttrs['font-size'];
   const vb = viewBox(svgAttrs);
-  const page = vb && svgAttrs.style ? inlinePageSize(svgAttrs.style) : undefined;
+  const page = svgAttrs.style ? inlinePageSize(svgAttrs.style) : undefined;
   let physW, physH;
   try {
     const pageFs = computedFontSize(rawFontSize, undefined, !pageDpiCoupled, pageDpiCoupled, dpi);

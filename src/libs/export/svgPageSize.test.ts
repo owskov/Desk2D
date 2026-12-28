@@ -57,7 +57,7 @@ describe('SVG root page size', () => {
     'style="WIDTH: 1mm; width: 2e2MM ! Important; width:10mm; height:100mm"',
     'style="width:1mm!important; width:200mm!important; height:100mm; height:-1mm"',
     'style="width:200mm; width:bad; /* height:1px; */ height:100mm"',
-    attrs + ' style="width:1 mm; height:2; width:1e999mm; height:broken!important"',
+    attrs + ' style="width:1 mm; height:2 broken; width:1e999mm; height:broken!important"',
     attrs + ' style="font-family:\'a; width:1mm; b\'; --x:url(a;height:2mm;)"',
   ])('resolves each dimension separately for %s', size => {
     const svg = page(size);
@@ -66,6 +66,64 @@ describe('SVG root page size', () => {
     expect(info.widthMm).toBeCloseTo(200, 8);
     expect(info.heightMm).toBeCloseTo(100, 8);
     expect(endpoints(importSvgToCadDocument(svg).doc)).toEqual([20, 80, 180, 80].map(n => expect.closeTo(n, 8)));
+  });
+
+  it.each([
+    ['width:3; height:3 broken', 3 * 25.4 / 96, 100],
+    ['width:3', 3 * 25.4 / 96, 100],
+    ['height:2; width:1 mm; height:broken!important', 200, 2 * 25.4 / 96],
+    ['width:3 broken; height:3', 200, 3 * 25.4 / 96],
+    ['width:3mm; height:3px', 3, 3 * 25.4 / 96],
+    ['width:3!important; width:4mm; height:80mm', 3 * 25.4 / 96, 80],
+    ['width:3; width:4mm; height:3; height:-5!important', 4, 3 * 25.4 / 96],
+    ['width/**/: +9.6e1; /*height:1;*/ height:48; height:1e999', 25.4, 12.7],
+  ] as const)('uses SVG pixel lengths and per-axis priority for %s', (style, w, h) => {
+    const svg = page(`${attrs} style="${style}"`);
+    const info = inspectSvgSize(svg);
+    expect(info.widthMm).toBeCloseTo(w, 9);
+    expect(info.heightMm).toBeCloseTo(h, 9);
+    expect(info.physical).toBe(false);
+    const scale = Math.min(w / 100, h / 50);
+    const y = h / 2 + 15 * scale;
+    expect(endpoints(importSvgToCadDocument(svg).doc)).toEqual(
+      [w / 2 - 40 * scale, y, w / 2 + 40 * scale, y].map(n => expect.closeTo(n, 9)),
+    );
+  });
+
+  it.each([72, 96, 300])('matches px and attribute dimensions at %i dpi', dpi => {
+    const pixels = page('width="96" height="48"');
+    for (const style of ['width:96; height:48', 'width:96px; height:48px']) {
+      const svg = page(`${attrs} style="${style}"`);
+      expect(inspectSvgSize(svg, dpi)).toEqual(inspectSvgSize(pixels, dpi));
+      expect(endpoints(importSvgToCadDocument(svg, 'page', { dpi }).doc))
+        .toEqual(endpoints(importSvgToCadDocument(pixels, 'pixels', { dpi }).doc));
+    }
+  });
+
+  it('keeps the scaled hole and centred plate through F2D and DXF with a three-pixel page', () => {
+    const svg = page(`${attrs} style="width:3; height:3 broken"`).replace(line,
+      '<g fill="none" stroke="black"><rect x="10" y="5" width="80" height="40"/>' +
+      '<g transform="scale(2)" style="transform:scale(0.5) broken()"><circle cx="30" cy="10" r="3"/></g></g>');
+    const doc = importSvgToCadDocument(svg).doc;
+    for (const drawing of [doc, deserializeProject(serializeProject(doc)), parseDxf(writeDxf(doc))]) {
+      const plate = drawing.entities.find(e => e.type === 'polyline');
+      const hole = drawing.entities.find(e => e.type === 'circle');
+      expect(plate?.closed).toBe(true);
+      expect(plate?.vertices.map(({ x, y }) => [x, y])).toEqual([
+        [0.079375, 50.15875], [0.714375, 50.15875], [0.714375, 49.84125], [0.079375, 49.84125],
+      ].map(point => point.map(n => expect.closeTo(n, 8))));
+      expect(hole?.center.x).toBeCloseTo(0.47625, 8);
+      expect(hole?.center.y).toBeCloseTo(50.0396875, 8);
+      expect(hole?.radius).toBeCloseTo(0.09525 / 2, 8);
+    }
+  });
+
+  it('uses the outer SVG size without scaling absolute coordinates when there is no viewBox', () => {
+    const svg = `<svg ${attrs} style="width:96; height:48">${line}</svg>`;
+    expect(inspectSvgSize(svg)).toEqual(inspectSvgSize(`<svg width="96" height="48">${line}</svg>`));
+    expect(endpoints(importSvgToCadDocument(svg).doc)).toEqual(
+      [10, 38, 90, 38].map(n => expect.closeTo(n * 25.4 / 96, 9)),
+    );
   });
 
   it.each([72, 96, 300])('uses physical lengths independently of %i dpi', dpi => {
