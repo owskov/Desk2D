@@ -13,6 +13,7 @@
  * Every rule can be switched on/off individually, stored in a profile, and overridden per file.
  */
 import { editConflict, transferJoinedEdges } from '../../engine/contourTransfer';
+import { withoutSurfaceMarks } from '@core/cutAnnotations';
 import {
   aciToHex,
   createBlankDocument,
@@ -2853,7 +2854,7 @@ export function cleanDocumentForLaser(
   const notes: string[] = [];
   const flat: FlatItem[] = [];
   const unresolved = new Set<string>();
-  flattenEntities(doc, options.scopeIds ?? null, flat, unresolved);
+  flattenEntities(withoutSurfaceMarks(doc), options.scopeIds ?? null, flat, unresolved);
   const layerChoices = options.layerChoices;
   if (layerChoices?.size) {
     for (const it of flat) {
@@ -3385,8 +3386,9 @@ export function writeLaserDxfR12(
   linetypes?: LaserLinetypeSource,
 ): { text: string; approximated: number } {
   const ltSettings = linetypeSettings(linetypes, units);
-  // Every linetype the mark layers and their objects use, under the name the file had (DASHED, HIDDEN2 …).
-  const ltName = (lt: string, name?: string) => (lt === 'CONTINUOUS' ? 'CONTINUOUS' : exchangeLinetypeName(ltSettings, lt, name).replace(/[^A-Za-z0-9_$-]/g, '_').slice(0, 31));
+  // Every linetype the mark layers and their objects use, under the name the file had (DASHED, HIDDEN2 …). R12 has
+  // no linetypes with text or shapes, so one of those is written as before.
+  const ltName = (lt: string, name?: string) => (lt === 'CONTINUOUS' ? 'CONTINUOUS' : exchangeLinetypeName(ltSettings, lt, name, { complex: false }).replace(/[^A-Za-z0-9_$-]/g, '_').slice(0, 31));
   const usedLinetypes = new Map<string, number[]>();
   for (const m of marks) {
     for (const lt of [{ linetype: m.linetype, linetypeName: m.linetypeName }, ...m.entityLinetypes]) {

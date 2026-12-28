@@ -19,6 +19,8 @@ import {
   mixedMonochromeText,
   nothingToPrintText,
   openLayersLabel,
+  pdfFileBase,
+  safeFileBase,
   untouchedSheetsLeftOutText,
   sheetPrintsNothing,
   formatSheetLabelWithPaper,
@@ -35,11 +37,14 @@ import {
   drawingBaseName,
   isPristineDefaultLayout,
   newPaperSheet,
+  isStoredUserSheetTitle,
+  typedSheetTitle,
   paperLayoutsForPublishing,
   resolveSheetTitle,
   sheetNameTaken,
   viewportFrameCornersInModel,
   viewportsOffPaper,
+  isNonPrintingLayerName,
 } from '@core/paperSheet';
 import { getRasterImageReadyRev, renderCadScene, screenToWorld, subscribeRasterImageReady, viewportFitBox, worldToScreen } from '@renderer/canvasRenderer';
 import { refreshDocumentFields } from '@scripting/index';
@@ -55,6 +60,7 @@ import { OwnTitleBlockHint } from './OwnTitleBlockHint';
 import { findOwnTitleBlock } from '@core/titleBlockDetect';
 import type { PlotMemoryHandle } from '@core/plotChoices';
 import { historyCount, historyLine, historyLineCount, historyPart, renderHistoryText } from '@core/historyMessage';
+import { MAX_PRINTED_DIM_TEXT_MM, MIN_PRINTED_DIM_TEXT_MM, publishDimChecks, type SheetDimCheck } from '@core/dimLegibility';
 
 /**
  * Sheets & Viewports dialog (LAYOUT / PAGESETUP / PUBLISH) for preview group `sheets_publish_packaging`.
@@ -197,9 +203,8 @@ export interface SheetsDialogProps {
   plotMemory?: PlotMemoryHandle;
 }
 
-function sanitizeFileBase(name: string): string {
-  return name.replace(/[\\/<>:"|?*\x00-\x1f]/g, '_').trim() || 'Drawing';
-}
+/** Sheets named in full in Publish's dimension check; the rest fold under "+N more sheets". */
+const PUBLISH_DIM_LINES = 3;
 
 export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   initialTab,
@@ -424,13 +429,20 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   const selectedSheets = publishDoc.layouts.filter((l) => publishIds.has(l.id));
   // The suggestion follows a single sheet through Undo/Redo. Never rewrite a name the user typed.
   const sheetName = !modelOnly && selectedSheets.length === 1 ? selectedSheets[0].name.trim() : '';
-  const publishName = customPublishName ?? sanitizeFileBase(drawingBaseName(publishDoc.name) + (sheetName ? '_' + sheetName : ''));
+  // The same rule as PLOT (pdf-ark-filnavn-01): one sheet is named, and black and white pages add _mono.
+  const publishMono = selectedSheets.length > 0 && selectedSheets.every((l) => l.monochrome);
+  const publishName = customPublishName ?? pdfFileBase({ drawing: publishDoc.name, sheet: sheetName, monochrome: publishMono });
   // Every chosen sheet would be empty: its objects are all on Plot-off (DEFPOINTS), hidden or frozen layers.
   const publishSheetsOnly = nestInfo.ask && nestSheetsOnly;
   const publishPrintsNothing = useMemo(() => {
     const d = publishSheetsOnly ? nestSheetsOnlyDoc(publishDoc, '', { forPlot: true }) : publishDoc;
     const chosen = d.layouts.filter((l) => publishIds.has(l.id));
     return chosen.length > 0 && chosen.every((l) => sheetPrintsNothing(d, l));
+  }, [publishDoc, publishIds, publishSheetsOnly]);
+  // The same dimension check as Plot, for every chosen sheet. It warns and never blocks the export.
+  const publishDims = useMemo(() => {
+    const d = publishSheetsOnly ? nestSheetsOnlyDoc(publishDoc, '', { forPlot: true }) : publishDoc;
+    return publishDimChecks(d, d.layouts.filter((l) => publishIds.has(l.id)));
   }, [publishDoc, publishIds, publishSheetsOnly]);
   const titleBlockCount = selectedSheets.filter(titleBlockOn).length;
   // Said before the export, the same as Export All as PDF: untouched default sheets not ticked, and mixed colour.
@@ -469,15 +481,14 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
     const sheetsOnly = nestInfo.ask && nestSheetsOnly;
     // Sheets only: the viewports show the packed parts only (no originals, sheet frames or labels).
     const plotDoc = sheetsOnly ? nestSheetsOnlyDoc(publishDoc, '', { forPlot: true }) : publishDoc;
-    // Same title rule as Sheet Set: never print the "UNTITLED DRAWING" placeholder in the title block.
     const titledDoc: CadDocument = {
       ...plotDoc,
-      layouts: plotDoc.layouts.map((l) => ({ ...l, title: resolveSheetTitle(l, publishDoc.name), showTitleBlock: titleBlockOn(l) })),
+      layouts: plotDoc.layouts.map((l) => ({ ...l, showTitleBlock: titleBlockOn(l) })),
     };
-    const fileName = `${sanitizeFileBase(publishName)}${sheetsOnly ? '_sheets' : ''}.pdf`;
+    const fileName = `${safeFileBase(`${publishName}${sheetsOnly ? '_sheets' : ''}`)}.pdf`;
     try {
       // Same PDF engine as Sheet Set → identical result incl. toggleable PDF layers (OCG).
-      const bytes = exportMultiLayoutPdf(titledDoc, ids, { includeLayers: publishLayers, title: drawingBaseName(publishDoc.name), lang: uiLang });
+      const bytes = exportMultiLayoutPdf(titledDoc, ids, { includeLayers: publishLayers, lang: uiLang });
       const notices = summarizePdfExportSimplifications(publishDoc);
       const download = onDownloadBlob(new Blob([bytes as unknown as BlobPart], { type: 'application/pdf' }), fileName);
       if (modelOnly && download) void download.then(({ saved }) => {
@@ -502,6 +513,38 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
       onLog([historyLine('PUBLISH failed: {error}', { error: m })]);
       notePdfExportOutcome('failed');
     }
+  };
+
+  const mmText = (v: number) => new Intl.NumberFormat(uiLang, { maximumFractionDigits: v < 1 ? 2 : 1 }).format(v);
+  const publishDimLine = (c: SheetDimCheck) => {
+    const r = c.result;
+    const scale = `${r.estimated ? '≈' : ''}${formatDrawingScale(r.scale)}`;
+    const sheet = formatSheetLabelWithPaper(modelOnly ? t('Whole model', 'Hele modellen') : c.name, c.paperSize);
+    const line = r.status === 'tooLarge'
+      ? trFmt('{sheet}, {scale}: text {text} mm (maximum {max} mm)', { sheet, scale, text: mmText(r.textMm), max: mmText(MAX_PRINTED_DIM_TEXT_MM) }, uiLang)
+      : r.fixKind === 'arrows'
+        ? trFmt('{sheet}, {scale}: arrows {arrow} mm (minimum {min} mm)', { sheet, scale, arrow: mmText(r.arrowMm), min: mmText(MIN_PRINTED_DIM_TEXT_MM) }, uiLang)
+        : trFmt('{sheet}, {scale}: text {text} mm (minimum {min} mm)', { sheet, scale, text: mmText(r.textMm), min: mmText(MIN_PRINTED_DIM_TEXT_MM) }, uiLang);
+    return (
+      <li key={c.layoutId} data-testid="sheets-publish-dim-item">
+        {line}{' '}
+        {onRunCommand && !modelOnly && (
+          <button
+            type="button"
+            className="mini-btn"
+            data-testid="sheets-publish-dim-plot"
+            onClick={() => {
+              // Plot opens on the active sheet: show that sheet and its fix.
+              if (doc.activeSpace !== c.layoutId) onCommitDoc((d) => ({ ...d, activeSpace: c.layoutId }), false);
+              onClose();
+              onRunCommand('PLOT');
+            }}
+          >
+            {tr('Fix in Plot →')}
+          </button>
+        )}
+      </li>
+    );
   };
 
   const sectionBtn = (id: SheetsSection, label: string) => (
@@ -620,7 +663,10 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                     <div className="sheet-overview-pills">
                       <span className="sheet-meta-pill">{l.paperSize}</span>
                       <span className="sheet-meta-pill">{isLandscape ? t('Landscape', 'Liggende') : t('Portrait', 'Stående')}</span>
-                      {l.scale > 0 && <span className="sheet-meta-pill">{formatDrawingScale(l.scale)}</span>}
+                      {/* With viewports, each viewport's own scale is what prints (as in Plot); the page scale only without. */}
+                      {(vps.length > 0 ? [...new Set(vps.map((v) => v.scale).filter((s) => s > 0))] : l.scale > 0 ? [l.scale] : []).map((s) => (
+                        <span key={s} className="sheet-meta-pill" data-testid="sheet-overview-scale">{formatDrawingScale(s)}</span>
+                      ))}
                     </div>
                   </div>
                 </button>
@@ -750,6 +796,26 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                             <input type="checkbox" checked={vp.locked} onChange={(e) => updateViewport(vp.id, (v) => ({ ...v, locked: e.target.checked }))} />
                             {t('Lock', 'Lås')}
                           </label>
+                          {(() => {
+                            // »Print border«: the frame around the view in PDF and print. The view itself always prints.
+                            const offLayer = vp.layer && isNonPrintingLayerName(doc, vp.layer) ? vp.layer : '';
+                            const tip = offLayer
+                              ? trFmt('The frame is on layer {layer}, which does not print, so it stays off the paper.', { layer: offLayer }, uiLang)
+                              : t('Show the frame around this view in PDF and print. Turn it off for a clean sheet without a box around the drawing.', 'Vis rammen om visningen i PDF og udskrift. Slå den fra for et rent ark uden kasse om tegningen.');
+                            return (
+                              <label style={{ display: 'inline-flex', flexDirection: 'row', alignItems: 'center', gap: 3 }} title={tip}>
+                                <input
+                                  type="checkbox"
+                                  data-testid="sheets-vp-print-border"
+                                  aria-label={trFmt('Viewport {v0}: print border', { v0: idx + 1 }, uiLang)}
+                                  checked={!offLayer && vp.plotBorder !== false}
+                                  disabled={Boolean(offLayer)}
+                                  onChange={(e) => updateViewport(vp.id, (v) => ({ ...v, plotBorder: e.target.checked }))}
+                                />
+                                {t('Print border', 'Udskriv ramme')}
+                              </label>
+                            );
+                          })()}
                           <button
                             type="button"
                             className="mini-btn"
@@ -943,8 +1009,8 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                 testId="sheets-title"
                 focusOnOpen={initialTab === 'page:title'}
                 placeholder={resolveSheetTitle(activeLayout, doc.name)}
-                value={isPristineDefaultLayout(activeLayout) || activeLayout.title === 'UNTITLED DRAWING' ? '' : activeLayout.title}
-                onCommit={(v) => updateLayout(activeLayout.id, (l) => ({ ...l, title: v, autoTitle: undefined }))}
+                value={isStoredUserSheetTitle(activeLayout.title, activeLayout.autoTitle) ? activeLayout.title : ''}
+                onCommit={(v) => updateLayout(activeLayout.id, (l) => ({ ...l, ...typedSheetTitle(v) }))}
               />
             </label>
             <label>
@@ -1046,6 +1112,23 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
               </span>
             )}
             <NestExportChoice info={nestInfo} uiLang={uiLang} sheetsOnly={nestSheetsOnly} onChange={setNestSheetsOnly} name="publish-nest" />
+            {publishDims.length > 0 && (
+              <div className="prop-hint publish-dim-check" role="status" data-testid="sheets-publish-dim-check" style={{ margin: 0 }}>
+                <span style={{ color: 'var(--amber)' }}>
+                  {'⚠ ' + trFmt('Dimensions are hard to read on {count} of {total} sheets:', { count: publishDims.length, total: selectedSheets.length }, uiLang)}
+                </span>
+                <ul style={{ margin: '2px 0', paddingLeft: 18 }}>
+                  {publishDims.slice(0, PUBLISH_DIM_LINES).map((c) => publishDimLine(c))}
+                </ul>
+                {publishDims.length > PUBLISH_DIM_LINES && (
+                  <details data-testid="sheets-publish-dim-more">
+                    <summary>{trFmt('+{count} more sheets', { count: publishDims.length - PUBLISH_DIM_LINES }, uiLang)}</summary>
+                    <ul style={{ margin: '2px 0', paddingLeft: 18 }}>{publishDims.slice(PUBLISH_DIM_LINES).map((c) => publishDimLine(c))}</ul>
+                  </details>
+                )}
+                <span>{tr('The PDF can still be saved. Plot shows what can be fixed on each sheet.')}</span>
+              </div>
+            )}
             {publishPrintsNothing && (
               <p className="prop-hint" role="alert" data-testid="sheets-publish-nothing" style={{ color: 'var(--amber)', margin: 0 }}>
                 {'⚠ ' + nothingToPrintText(uiLang)}{' '}

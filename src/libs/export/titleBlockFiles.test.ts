@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createBlankDocument, loadAppLanguage, makeBaseProps, type CadDocument, type CadEntity, type InsertEntity, type LayoutConfig } from '@core/index';
-import { applyOwnTitleBlockDefault, resolveSheetTitle, sheetHasOwnTitleArea } from '@core/paperSheet';
+import { applyOwnTitleBlockDefault, resolveSheetTitle, sheetHasOwnTitleArea, typedSheetTitle } from '@core/paperSheet';
 import { isUserSheetTitle, restoreFileTitleBlocks, titleFieldIssues, withFileTitleBlocks } from '@core/titleBlockFile';
 import { parseDwg } from '@dwg/index';
 import { refreshDocumentFields } from '../scripting/fieldsAndFormulas';
@@ -415,7 +415,7 @@ describe('what cannot be kept is named before saving', () => {
     expect(viaDxf(doc).layouts[0].title).toBe('Plan\nstueetage');
   }, 30000);
 
-  it('opened DWG/DXF uses the opened file name (never Imported_DXF or a prior auto-title) on the sheet and PDF suggestion', async () => {
+  it('opened DWG/DXF prefers the named sheet to the opened file name (never Imported_DXF or a prior auto-title) on the sheet and PDF suggestion', async () => {
     // Reproduces K4: a DXF parsed without a filename (default "Imported_DXF") whose sheet has a print setting / showTitleBlock=false,
     // saved to DWG or DXF, then opened under a real filename (and saved/reopened under another name).
     const rawDxf = writeDxf(createBlankDocument('Tmp', 'mm')).replace(/^999\r?\nDESK2D_LAYOUTS_B64:.*\r?\n/m, '');
@@ -428,22 +428,22 @@ describe('what cannot be kept is named before saving', () => {
     const dwgBytes = serializeDrawingDwg(imported).bytes;
     const openedDwg = (await parseDwg(dwgBytes, 'hal-drejet-visningsfelt-no.dwg')).doc;
     expect(openedDwg.layouts[0].title).toBe('hal-drejet-visningsfelt-no');
-    expect(resolveSheetTitle(openedDwg.layouts[0], openedDwg.name)).toBe('hal-drejet-visningsfelt-no');
+    expect(resolveSheetTitle(openedDwg.layouts[0], openedDwg.name)).toBe('Plan A3 (1_50)');
 
     // Saving again and reopening under a new name updates the automatic title to the new filename.
     const reopenedDwg = (await parseDwg(serializeDrawingDwg(openedDwg).bytes, 'hal-rev2.dwg')).doc;
     expect(reopenedDwg.layouts[0].title).toBe('hal-rev2');
-    expect(resolveSheetTitle(reopenedDwg.layouts[0], reopenedDwg.name)).toBe('hal-rev2');
+    expect(resolveSheetTitle(reopenedDwg.layouts[0], reopenedDwg.name)).toBe('Plan A3 (1_50)');
 
     // 2) Same for DXF
     const dxfText = writeDxf(imported);
     const openedDxf = parseDxf(dxfText, 'hal-drejet-visningsfelt-no.dxf');
     expect(openedDxf.layouts[0].title).toBe('hal-drejet-visningsfelt-no');
-    expect(resolveSheetTitle(openedDxf.layouts[0], openedDxf.name)).toBe('hal-drejet-visningsfelt-no');
+    expect(resolveSheetTitle(openedDxf.layouts[0], openedDxf.name)).toBe('Plan A3 (1_50)');
 
     const reopenedDxf = parseDxf(writeDxf(openedDxf), 'hal-rev2.dxf');
     expect(reopenedDxf.layouts[0].title).toBe('hal-rev2');
-    expect(resolveSheetTitle(reopenedDxf.layouts[0], reopenedDxf.name)).toBe('hal-rev2');
+    expect(resolveSheetTitle(reopenedDxf.layouts[0], reopenedDxf.name)).toBe('Plan A3 (1_50)');
 
     // 3) A user-typed title still wins over the filename across save & reopen.
     reopenedDwg.layouts[0].title = 'Hovedhal Syd';
@@ -477,6 +477,14 @@ describe('what cannot be kept is named before saving', () => {
       const field = layout.paperEntities?.find((e) => e.type === 'text');
       expect(field).toMatchObject({ text: layout.name });
       if (ext === 'f2d') expect(field?.fieldExpr).toBe('%<\\AcVar Layout>%');
+    }
+  });
+
+  it.each(['UNTITLED DRAWING', 'Imported_DXF'])('keeps an explicitly typed legacy placeholder %s', async title => {
+    const doc = drawing();
+    Object.assign(doc.layouts[0], { name: 'Plan', ...typedSheetTitle(title) });
+    for (const result of [doc, deserializeProject(serializeProject(doc), 'New.f2d'), viaDxf(doc), await viaDwg(doc)]) {
+      expect(resolveSheetTitle(result.layouts[0], result.name)).toBe(title);
     }
   });
 

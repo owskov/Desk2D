@@ -52,7 +52,7 @@ import {
 import type { CadDocument, CadEntity, LayoutConfig, PaperSizeName, PaperViewport } from './types';
 
 /** Quick-select plot scale denominators in the Plot dialog (`0` = Fit to paper). */
-export const PLOT_SCALE_PRESETS = [0, 1, 10, 20, 50, 100] as const;
+export const PLOT_SCALE_PRESETS = [0, 1, 2, 5, 10, 20, 50, 100] as const;
 
 export type ViewportIssueReason = 'tiny' | 'outside' | 'empty';
 
@@ -85,7 +85,7 @@ function polygonArea(poly: readonly Point2D[]): number {
 }
 
 /** Sutherland-Hodgman clip of a 2D polygon against an axis-aligned rectangle `[minX..maxX] × [minY..maxY]`. */
-function clipPolygonToRect(
+export function clipPolygonToRect(
   poly: readonly Point2D[],
   minX: number,
   minY: number,
@@ -146,7 +146,7 @@ function hasValidClipPolygon(vp: Pick<PaperViewport, 'clipPolygon'>): vp is { cl
 /**
  * Visible sheet-mm polygon(s) of a viewport, matching PDF export (`rect` intersected with `clipPolygon` when set).
  */
-function effectiveViewportPaperPolys(vp: Pick<PaperViewport, 'x' | 'y' | 'width' | 'height' | 'clipPolygon'>): Point2D[][] {
+export function effectiveViewportPaperPolys(vp: Pick<PaperViewport, 'x' | 'y' | 'width' | 'height' | 'clipPolygon'>): Point2D[][] {
   const vpW = Number.isFinite(vp.width) ? vp.width : 0;
   const vpH = Number.isFinite(vp.height) ? vp.height : 0;
   if (!(vpW > 0) || !(vpH > 0) || !Number.isFinite(vp.x) || !Number.isFinite(vp.y)) return [];

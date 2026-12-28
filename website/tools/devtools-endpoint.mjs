@@ -43,6 +43,7 @@ export function waitForDevToolsEndpoint({ profile, child, timeoutMs = 30000, int
       settled = true;
       clearInterval(timer);
       child.off?.('exit', onExit);
+      child.off?.('error', onError);
       fn(value);
     };
     const describe = (why) => new Error([
@@ -65,9 +66,24 @@ export function waitForDevToolsEndpoint({ profile, child, timeoutMs = 30000, int
       exited = { code, signal, after: ((Date.now() - started) / 1000).toFixed(1) };
       poll();
     };
+    const onError = () => finish(reject, new Error('Browser launch failed'));
+    child.once?.('error', onError);
     child.once?.('exit', onExit);
     timer = setInterval(poll, intervalMs);
     poll();
+  });
+}
+
+export function waitForSocketOpen(socket, timeoutMs = 10000) {
+  return new Promise((resolve, reject) => {
+    const finish = (event) => {
+      clearTimeout(timer);
+      for (const name of ['open', 'error', 'close']) socket.removeEventListener(name, finish);
+      if (event?.type === 'open') resolve();
+      else reject(new Error('DevTools connection failed'));
+    };
+    const timer = setTimeout(finish, timeoutMs);
+    for (const name of ['open', 'error', 'close']) socket.addEventListener(name, finish);
   });
 }
 
@@ -77,15 +93,22 @@ export function processesUsingProfile(profile) {
   // The directory's own name (e.g. desk2d-privacy-Ab12Cd) is random and unique; matching on it also covers
   // child processes that quote or normalise the full path differently.
   const needle = path.basename(profile);
-  if (needle.length < 8) return null;
+  if (!/^desk2d-(privacy|devtools-test)-[a-zA-Z0-9]{6}$/.test(needle)) return null;
   try {
+    let out;
+    const options = { encoding: 'utf8', windowsHide: true, timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'] };
     if (process.platform === 'win32') {
-      const ps = `Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine.Contains('${needle.replace(/'/g, "''")}') } | ForEach-Object { $_.ProcessId }`;
-      const out = execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', ps], { encoding: 'utf8', windowsHide: true });
-      return out.split(/\r?\n/).map(Number).filter((n) => n > 0);
+      const ps = "Get-CimInstance Win32_Process -ErrorAction Stop -Filter \"CommandLine LIKE '%" + needle +
+        "%' AND ProcessId <> $PID\" -Property ProcessId | ForEach-Object { $_.ProcessId }";
+      out = execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', ps], options);
+    } else {
+      try { out = execFileSync('pgrep', ['-f', needle], options); }
+      catch (err) {
+        if (err.status === 1) return [];
+        throw err;
+      }
     }
-    const out = execFileSync('ps', ['-eo', 'pid=,args='], { encoding: 'utf8' });
-    return out.split('\n').filter((l) => l.includes(needle)).map((l) => Number(l.trim().split(/\s+/)[0])).filter((n) => n > 0 && n !== process.pid);
+    return out.split(/\r?\n/).map(Number).filter((n) => n > 0 && n !== process.pid);
   } catch {
     return null;
   }

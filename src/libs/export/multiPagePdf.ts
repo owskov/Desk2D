@@ -132,17 +132,19 @@ const SYMBOL_RUN_SCALE = HELVETICA_CAP_EM / SYMBOL_CAP_EM;
 const CJK_RUN_SCALE = HELVETICA_CAP_EM / CJK_PDF_FACE_EM;
 import {
   autoLayoutNameForPaper,
+  drawingBaseName,
   clearDemoTitleFields,
   computeViewportModelTransform,
   fitPlotViewport,
   normalizeViewportTwistRad,
   resolveSheetTitle,
   sheetHasOwnTitleArea,
-  sheetScaleLabel,
+  docUnitToMm,
   titleBlockLabels,
   titleBlockTexts,
   titleBlockColumns,
   viewportModelCullBounds,
+  viewportPrintsBorder,
 } from '@core/paperSheet';
 import { trUi, type AppLanguage } from '@core/i18n';
 import { formatDrawingScale } from '@core/drawingScale';
@@ -2637,7 +2639,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         }
       }
       for (const item of cached) {
-        renderEntity(t, item.entity, style.color, depth + 1);
+        renderEntity(t, item.entity, objectColor, depth + 1, objectIsColor7);
       }
       if (entity.showFrame && pageSize.width > 1e-6 && pageSize.height > 1e-6) {
         stroke(getPdfUnderlayFrameCorners(entity), true);
@@ -2719,6 +2721,24 @@ function pointMarkPadPt(doc: CadDocument, frozen: ReadonlySet<string>, windowHei
   return Math.max(sizeMm * pointMarkerReach(shape), shape.dot ? POINT_DOT_MM / 2 : 0) * MM_TO_PT;
 }
 
+/** What prints inside a picked plot window: each printed object's box cut to the window. Null when nothing prints there. */
+export function windowPlotExtents(doc: CadDocument, box: ReturnType<typeof emptyBBox>): ReturnType<typeof emptyBBox> | null {
+  let out: ReturnType<typeof emptyBBox> | null = null;
+  for (const e of doc.entities) {
+    const b = plotExtents(doc, [e], { bounds: (x) => pointMarkBBox(x, doc) });
+    if (!b) continue;
+    const minX = Math.max(b.minX, box.minX);
+    const maxX = Math.min(b.maxX, box.maxX);
+    const minY = Math.max(b.minY, box.minY);
+    const maxY = Math.min(b.maxY, box.maxY);
+    if (minX > maxX || minY > maxY) continue;
+    out = out
+      ? { minX: Math.min(out.minX, minX), minY: Math.min(out.minY, minY), maxX: Math.max(out.maxX, maxX), maxY: Math.max(out.maxY, maxY) }
+      : { minX, minY, maxX, maxY };
+  }
+  return out;
+}
+
 /** The model window of a sheet without viewports, in PDF points: inside the border, above the title block (or edge-to-edge in Full page mode). */
 export function layoutModelWindowPt(
   layout: Pick<LayoutConfig, 'paperSize' | 'orientation' | 'showTitleBlock' | 'pageMargin'>,
@@ -2767,7 +2787,7 @@ function renderModelWindow(
   /** Explicit world-space crop box when plotting a mouse-picked Window area. */
   windowBox?: BBox,
   viewTwistAngle = 0,
-): void {
+): number {
   let { doc } = ctx;
   const frozen = lowerLayerSet(frozenLayers);
   const twistRad = normalizeViewportTwistRad(viewTwistAngle);
@@ -2899,6 +2919,7 @@ function renderModelWindow(
     }
   }
   ops.push('Q');
+  return docUnitToMm(doc.settings.units) * MM_TO_PT / ptPerUnit;
 }
 
 function viewportRect(vp: PaperViewport): Rect {
@@ -2979,6 +3000,7 @@ function renderTitleBlock(
   sheetCount: number,
   lang: AppLanguage = 'en',
   achromatic = false,
+  sheetName = printedSheetName(layout),
 ): void {
   const L = titleBlockLabels(lang);
   const marginPt = layout.pageMargin === 'full' ? 0 : MARGIN_PT;
@@ -2996,7 +3018,7 @@ function renderTitleBlock(
   }
   for (const [a, b] of cols.middle) ops.push(`${n(at(a))} ${n(y + h * 0.5)} m ${n(at(b))} ${n(y + h * 0.5)} l S`);
 
-  const footer = L.footer(printedSheetName(layout), sheet, sheetCount);
+  const footer = L.footer(sheetName, sheet, sheetCount);
   for (const item of titleBlockTexts(doc, layout, pageW, footer, lang)) ops.push(textOp(item.text, item.x, item.y, item.sizePt, item.bold));
 }
 
@@ -3009,6 +3031,7 @@ function renderLayoutPage(
   ocgByLayer?: Map<string, string>,
   lang?: AppLanguage,
   plotArea?: PlotAreaChoice,
+  sheetName = printedSheetName(layout),
 ): RenderedPdfPage {
   const paper = PAPER_SIZES_MM[layout.paperSize] ?? PAPER_SIZES_MM.A3;
   const long = Math.max(paper.width, paper.height);
@@ -3019,6 +3042,7 @@ function renderLayoutPage(
   const ctx = plotContext(doc, layout);
   const achromatic = ctx.monochrome || ctx.grayscale;
   const ops: string[] = ['1 J 1 j'];
+  let plottedScale = layout.scale;
 
   if (layout.viewports && layout.viewports.length > 0) {
     for (const source of layout.viewports) {
@@ -3032,18 +3056,21 @@ function renderLayoutPage(
       const vpCtx = vpDoc === doc ? ctx : { ...ctx, doc: vpDoc };
       renderModelWindow(vpCtx, ops, rect, vp.scale, vp.camera, vp.frozenLayers ?? [], clip, imageRegistry, ocgByLayer, 'viewport', undefined, vp.viewTwistAngle ?? 0);
 
-      ops.push(achromatic ? '0.58 0.58 0.58 RG [] 0 d 0.35 w' : '0.55 0.58 0.62 RG [] 0 d 0.35 w');
-      ops.push(
-        clip && clip.length >= 3
-          ? `${pathOps(clip)} h S`
-          : `${n(rect.x)} ${n(rect.y)} ${n(rect.width)} ${n(rect.height)} re S`,
-      );
+      // The frame only with Print border on and on a printing layer (never DEFPOINTS); the view itself always prints.
+      if (viewportPrintsBorder(doc, vp)) {
+        ops.push(achromatic ? '0.58 0.58 0.58 RG [] 0 d 0.35 w' : '0.55 0.58 0.62 RG [] 0 d 0.35 w');
+        ops.push(
+          clip && clip.length >= 3
+            ? `${pathOps(clip)} h S`
+            : `${n(rect.x)} ${n(rect.y)} ${n(rect.width)} ${n(rect.height)} re S`,
+        );
+      }
     }
   } else {
     const rect = layoutModelWindowPt(layout);
     const { doc: areaDoc, windowBox } = resolvePlotArea(doc, plotArea);
     const areaCtx = areaDoc === doc ? ctx : { ...ctx, doc: areaDoc };
-    renderModelWindow(areaCtx, ops, rect, layout.scale, null, [], undefined, imageRegistry, ocgByLayer, 'plot', windowBox);
+    plottedScale = renderModelWindow(areaCtx, ops, rect, layout.scale, null, [], undefined, imageRegistry, ocgByLayer, 'plot', windowBox);
   }
 
   // Page border & Title Block (a sheet with its own title block or Full page mode keeps no Desk2D outer frame)
@@ -3052,7 +3079,8 @@ function renderLayoutPage(
     ops.push(`${n(MARGIN_PT)} ${n(MARGIN_PT)} ${n(pageW - 2 * MARGIN_PT)} ${n(pageH - 2 * MARGIN_PT)} re S`);
   }
   if (layout.showTitleBlock) {
-    renderTitleBlock(ops, doc, layout, pageW, sheet, sheetCount, lang, achromatic);
+    const titleLayout = layout.scale === 0 && plottedScale > 0 && plottedScale < 1 ? { ...layout, scale: 1 / Number((1 / plottedScale).toFixed(2)) } : layout;
+    renderTitleBlock(ops, doc, titleLayout, pageW, sheet, sheetCount, lang, achromatic, sheetName);
     renderNestSheetSummaryLine(ops, doc, pageW, lang, achromatic, layout.viewports?.length ? undefined : plotArea);
   }
 
@@ -3077,7 +3105,7 @@ function renderLayoutPage(
     ops.push('Q');
   }
 
-  return { width: pageW, height: pageH, content: ops.join('\n') + '\n', bookmark: printedSheetName(layout) };
+  return { width: pageW, height: pageH, content: ops.join('\n') + '\n', bookmark: sheetName };
 }
 
 // ---------- DOCUMENT ASSEMBLY ----------
@@ -3106,7 +3134,7 @@ export interface PdfExportOptions {
   includeLayers?: boolean;
   /** Emit archival XMP metadata, embedded sRGB ICC OutputIntent, deterministic /ID, and suppress transparency (GAP-05) */
   pdfA?: boolean;
-  /** Optional document title override for archival XMP metadata */
+  /** Optional document title for PDF properties and archival XMP */
   title?: string;
   /** Language of Desk2D's title block labels (default English) */
   lang?: AppLanguage;
@@ -3508,6 +3536,9 @@ function assemblePdfBinary(
     `<< /Type /Pages /Kids [${pageObjNums.map((num) => `${num} 0 R`).join(' ')}] /Count ${renderedPages.length} >>`,
   );
 
+  // The document property is independent of page bookmarks. Append it after the numbered page objects.
+  const info = pdfObjects.push(asciiBytes(`<< /Title ${encodePdfNameString(options.title || 'Desk2D Drawing')} >>`));
+
   // Byte-accurate PDF binary assembly (handles arbitrary raw binary Image XObject streams!)
   const chunks: Uint8Array[] = [];
   let totalLen = 0;
@@ -3536,7 +3567,7 @@ function assemblePdfBinary(
         return ` /ID [<${hex}> <${hex}>]`;
       })()
     : '';
-  trailer += `trailer\n<< /Size ${pdfObjects.length + 1} /Root 1 0 R${idPart} >>\nstartxref\n${xrefStart}\n%%EOF\n`;
+  trailer += `trailer\n<< /Size ${pdfObjects.length + 1} /Root 1 0 R /Info ${info} 0 R${idPart} >>\nstartxref\n${xrefStart}\n%%EOF\n`;
   emit(asciiBytes(trailer));
 
   const out = new Uint8Array(totalLen);
@@ -3584,12 +3615,12 @@ function exportMultiLayoutPdfPages(
 
   const imageRegistry = createPdfImageRegistry();
   const renderedPages = layouts.map((layout, i) =>
-    renderLayoutPage(doc, options?.sheetName ? { ...layout, name: options.sheetName } : layout, i + 1, layouts.length, imageRegistry, ocgByLayer, options?.lang, options?.plotArea),
+    renderLayoutPage(doc, layout, i + 1, layouts.length, imageRegistry, ocgByLayer, options?.lang, options?.plotArea, options?.sheetName),
   );
   return assemblePdfBinary(renderedPages, imageRegistry, ocgEntries, {
     includeLayers,
     pdfA,
-    title: options?.title ?? doc.name,
+    title: options?.title ?? (layouts.length === 1 ? resolveSheetTitle(layouts[0], doc.name) : drawingBaseName(doc.name)),
   });
 }
 
@@ -3620,7 +3651,11 @@ function exportMultiDocumentPdfPages(
   return assemblePdfBinary(renderedPages, imageRegistry, ocgEntries, {
     includeLayers,
     pdfA,
-    title: options?.title ?? 'Desk2D Sheet Set',
+    title: sheets.length === 1
+      ? resolveSheetTitle(sheets[0].layout, sheets[0].doc.name)
+      : sheets.every(s => s.doc === sheets[0].doc)
+        ? drawingBaseName(sheets[0].doc.name)
+        : options?.title ?? 'Desk2D Sheet Set',
   });
 }
 

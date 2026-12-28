@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "ad51626f9b401d37ac776dbdd51d61d342c84048c7199fb9e8af042d00c35801",
-    "featureRegistry.ts": "4581812fb1da1e580fc31abf47968ebb64cb1e3bd8a5b9e1c9f78dd350a0e515"
+    "commands.ts": "1f362d88c21bcbdbfbc137ac2c34e19b28b3f090ea785dd22faaa07edaea1879",
+    "featureRegistry.ts": "b245862ed3f4e7ccfc19c21c2dc43fdb649594d3d9f97b54a3abbd7753688220"
   },
   "cleanGroups": [
     {
@@ -176,11 +176,11 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-27T15:36:46.209Z",
+  "generatedAt": "2026-12-28T02:27:46.703Z",
   "totals": {
-    "declared": 314,
-    "v1Active": 311,
-    "v2Active": 314,
+    "declared": 315,
+    "v1Active": 312,
+    "v2Active": 315,
     "families": 11,
     "byFamily": {
       "draw": 29,
@@ -190,14 +190,14 @@
       "inquiry": 15,
       "view": 24,
       "settings": 33,
-      "layers": 16,
+      "layers": 17,
       "file": 34,
       "parametric": 25,
       "express": 26
     },
     "byMaturity": {
       "L0": 3,
-      "L1": 252,
+      "L1": 253,
       "L2": 33,
       "L3": 26
     }
@@ -5503,6 +5503,34 @@
         "LAS"
       ],
       "label": "Layer States",
+      "category": "layers",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "layers",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "LINETYPE",
+      "aliases": [
+        "LT",
+        "LTYPE"
+      ],
+      "label": "Linetype",
       "category": "layers",
       "v1Active": true,
       "v2Active": true,
