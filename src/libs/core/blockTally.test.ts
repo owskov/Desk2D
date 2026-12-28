@@ -246,7 +246,7 @@ describe('Parts list, its table and CSV use the same count as COUNT', () => {
     expect(rows).toEqual([['S-1', 3, 2], ['S-2', 1, 1]]);
     // Filtering to STOOL still finds the stools inside the island (the island itself is filtered away).
     const only = buildBom(d, { groupBy: 'block', blockNames: new Set(['STOOL']) });
-    expect(only.rows.map((r) => [r.values.name, r.values.qty])).toEqual([['STOOL', 4]]);
+    expect(only.rows.map((r) => [r.values['attr:ITEMNO'], r.values.qty, r.values.nested])).toEqual(rows);
     expect(only.blockNames).toEqual(['ISLAND', 'STOOL']);
   });
 

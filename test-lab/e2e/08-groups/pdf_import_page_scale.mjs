@@ -57,7 +57,7 @@ export default {
     const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 800 }, enablePreview: false });
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'desk2d-8g-pdf-import-'));
     const write = (name, bytes) => { const f = path.join(tmp, name); fs.writeFileSync(f, bytes); return f; };
-    const plan = write('plan-2pages.pdf', buildPdf([planPage(['SCALE 1:50', 'DRAWN 2026-12-26 11:50']), detailPage()]));
+    const plan = write('plan-2pages.pdf', buildPdf([planPage(['SCALE 1:50 100% PRINT SIZE', 'DRAWN 2026-12-26 11:50']), detailPage()]));
     const mixed = write('plan-mixed.pdf', buildPdf([planPage(['SCALE 1:50', 'SCALE 1:20'])]));
     const bare = write('plan-bare.pdf', buildPdf([planPage(['1:50'])]));
     const clock = write('plan-clock.pdf', buildPdf([planPage(['PRINTED 11:50', 'kl. 1:50'])]));
@@ -298,6 +298,10 @@ export default {
         const chooser = page.waitForEvent('filechooser', { timeout: 8000 });
         await clickRibbonTool(page, /^PDF Attach$/);
         await (await chooser).setFiles(plan);
+        await page.waitForFunction((cmd) => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === cmd, 'PDFATTACH', { timeout: 15000 });
+        await submitCli(page, '');
+        assert(!(await page.getByTestId('file-notice-calibrate').isVisible()), 'Calibration must wait until the width is confirmed');
+        await submitCli(page, '');
         await page.waitForFunction(() => /as an underlay at paper size \(1:1\)/.test(document.querySelector('[data-testid="file-notice"]')?.textContent ?? ''), null, { timeout: 15000 });
         // UT R1: other notices hide after 7 s; this one keeps its Calibrate Scale button until the user closes it.
         await page.waitForTimeout(7600);
@@ -320,6 +324,10 @@ export default {
         const chooser2 = page.waitForEvent('filechooser', { timeout: 8000 });
         await clickRibbonTool(page, /^Image$/);
         await (await chooser2).setFiles(pic);
+        await page.waitForFunction((cmd) => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === cmd, 'IMAGEATTACH', { timeout: 15000 });
+        await submitCli(page, '');
+        assert(!(await page.getByTestId('file-notice-calibrate').isVisible()), 'Calibration must wait until the width is confirmed');
+        await submitCli(page, '');
         await page.waitForFunction(() => /Placed the picture scan\.png/.test(document.querySelector('[data-testid="file-notice"]')?.textContent ?? ''), null, { timeout: 10000 });
         await page.getByTestId('file-notice-calibrate').click();
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'CALIBRATE', null, { timeout: 5000 });

@@ -1,3 +1,4 @@
+import { pdfCircleSteps } from './pdfSampling';
 import { fillCounts, sampledCircle, solid, type FillCounts } from './solidImport';
 import { CJK_PDF_FACE_EM, CJK_TEXT_RE, HELVETICA_CAP_EM, SYMBOL_CAP_EM } from '@core/textMetrics';
 import {
@@ -1464,9 +1465,16 @@ export function convertSubPathToCadEntity(
       isClosed = true;
     }
     if (pts.length < 2) return null;
-    if (recognize && isClosed && pts.length === 64) {
-      const fitted = sampledCircle(pts);
-      if (fitted) return { ...base, type: 'circle', ...fitted };
+    if (recognize && isClosed && pts.length >= 64 && pts.length <= 512 && pts.length % 4 === 0) {
+      // Older PDFs always used 64 vertices. For denser rings require the writer's
+      // count at the printed radius, allowing for rounding to 0.001 pt at a step boundary.
+      const roundingMm = 0.0004;
+      const fitted = sampledCircle(pts, roundingMm);
+      if (fitted && (pts.length === 64 ||
+        (pts.length >= pdfCircleSteps(fitted.radius - roundingMm, 1 / PT_TO_MM) &&
+         pts.length <= pdfCircleSteps(fitted.radius + roundingMm, 1 / PT_TO_MM)))) {
+        return { ...base, type: 'circle', ...fitted };
+      }
     }
     if (pts.length === 2 && !isClosed) {
       return { ...base, type: 'line', p1: pts[0], p2: pts[1] };
@@ -4069,7 +4077,10 @@ export function detectDrawingScale(lines: readonly string[], page?: PageSize): P
   const matching = new Set<number>();
   let hasUnqualifiedScale = false;
   let hasScaleLabel = false;
-  const text = lines.map((s) => s.replaceAll('″', '"').normalize('NFKC').trim());
+  // Remove a separate print percentage before reading digit groups:
+  // "1:2 500 100%" means 1:2500, and "1:50 100 %" means 1:50.
+  const text = lines.map((s) => s.replaceAll('″', '"').normalize('NFKC')
+    .replace(/(?<=\d)\s+\d+(?:[.,]\d+)?\s*%/gu, ' ').trim());
   for (const [i, line] of text.entries()) {
     let end = 0;
     let inScaleList = false;

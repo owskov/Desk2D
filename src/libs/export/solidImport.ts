@@ -12,7 +12,7 @@ export interface FillCounts {
 export const fillCounts = (): FillCounts => ({ imported: 0, backgrounds: 0, glyphs: 0, gradients: 0, skipped: 0 });
 
 /**
- * The PDF writer uses 64 equally spaced points and rounds to 0.001 pt. Check the
+ * The PDF writer uses equally spaced points and rounds to 0.001 pt. Check the
  * entire ordered ring, including phase, against that sampling (not just a bbox).
  * The mean removes the translation; the first Fourier coefficient removes the
  * phase without using any single rounded vertex as the radius.

@@ -4,6 +4,7 @@ import { resolveTableNameCase } from '@core/tableNames';
 import { isMutantActive } from '@core/testHooks';
 import { filledTitleFields, isDesk2dTitleBlock, sheetFieldsForFile, titleFieldIssues, withFileTitleBlocks, type TitleFieldIssue } from '@core/titleBlockFile';
 import { originalFont } from '@core/cadExchange';
+import { arcExtentXdataStrings } from '@core/radialArcExtent';
 import { freeFieldDef } from '@core/blockFieldEntry';
 import { groupsToWrite, orderGroupHandles } from '@core/drawingGroups';
 import { isAssociativeDim, planDimensionAssociations, writtenAsFileDimension } from '@core/dimensionAssociation';
@@ -60,6 +61,7 @@ import {
   computeDimensionGeometry,
   ordinateMeasurement,
   computeDimensionTicks,
+  dimensionInspectionLayout,
   createDefaultDimStyle,
   DimensionEntity,
   dimDecimalSeparatorCode,
@@ -82,6 +84,7 @@ import {
   exchangeLinetypeName,
   exchangeLinetypePattern,
   extraLinetypeNames,
+  linetypeDefinitionOf,
   exchangeLtscale,
   PAPER_SIZES_MM,
   insertAttributeSlots,
@@ -499,6 +502,8 @@ const LWEIGHT_MM: readonly number[] = [
   0.0, 0.05, 0.09, 0.13, 0.15, 0.18, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.53, 0.6, 0.7, 0.8, 0.9, 1.0, 1.06, 1.2, 1.4,
   1.58, 2.0, 2.11,
 ];
+/** DWG keeps a file's simple linetypes; one with text or shapes is written as before (linjetyper-bevares-01). */
+const DWG_LINETYPES = { complex: false } as const;
 const LW_BYLAYER = 29;
 const LW_BYBLOCK = 30;
 const LW_DEFAULT = 31;
@@ -1204,10 +1209,12 @@ class R2000Builder {
     this.ltypeByKey.set('BYBLOCK', this.H_LT_BYBLOCK);
     this.ltypeByKey.set('BYLAYER', this.H_LT_BYLAYER);
     // linjetype-skala-03: built-in linetypes with the drawing's own lengths, then the file's other dashed linetypes.
-    for (const name of [...Object.keys(LINETYPE_DASHES), ...extraLinetypeNames(doc.settings)]) {
+    // linjetyper-bevares-01: with the file's spelling and description; one with text or shapes DWG does not keep.
+    for (const name of [...Object.keys(LINETYPE_DASHES), ...extraLinetypeNames(doc.settings, DWG_LINETYPES)]) {
       if (name === 'CONTINUOUS') continue;
       const h = this.alloc();
-      this.ltypes.push({ handle: h, name, desc: name, dashes: exchangeLinetypePattern(doc.settings, name) });
+      const def = linetypeDefinitionOf(doc.settings, name);
+      this.ltypes.push({ handle: h, name: def?.name ?? name, desc: def?.description ?? name, dashes: exchangeLinetypePattern(doc.settings, name) });
       this.ltypeByKey.set(name.toUpperCase(), h);
     }
 
@@ -1633,7 +1640,7 @@ class R2000Builder {
     if (lt === 'BYBLOCK') ltFlag = 1;
     else if (lt !== 'BYLAYER') {
       ltFlag = 3;
-      ltype = this.ltypeByKey.get(exchangeLinetypeName(this.doc.settings, lt, e.linetypeName)) ?? this.ltypeByKey.get(lt) ?? this.H_LT_CONTINUOUS;
+      ltype = this.ltypeByKey.get(exchangeLinetypeName(this.doc.settings, lt, e.linetypeName, DWG_LINETYPES)) ?? this.ltypeByKey.get(lt) ?? this.H_LT_CONTINUOUS;
     }
     return {
       layer,
@@ -1815,9 +1822,15 @@ class R2000Builder {
     for (const { position, text } of labels) {
       parts.push({ ...style, type: 'text', position, height, text, rotation: g.textAngle, align: 'center' });
     }
+    // DIMINSPECT: the frame, its label and its rate, as on screen (maal-hjaelpebue-02 r2 N1).
+    const insp = dimensionInspectionLayout(e, g, height);
+    for (const stroke of insp?.strokes ?? []) parts.push({ ...style, type: 'polyline', vertices: stroke.map(p => ({ x: p.x, y: p.y })), closed: false });
+    for (const t of insp?.texts ?? []) {
+      parts.push({ ...style, type: 'text', position: t.pos, height: insp!.fontHeight, text: t.text, rotation: insp!.angle, align: 'center' });
+    }
     for (const part of clip ? clipEntitiesToPolygon(parts, clip, this.doc) : parts) {
       if (part.type === 'text') {
-        this.pushText(out, this.styOf(part), part.position, height, evaluateFieldText(part.text, this.doc, part, this.fieldContext()),
+        this.pushText(out, this.styOf(part), part.position, part.height, evaluateFieldText(part.text, this.doc, part, this.fieldContext()),
           part.rotation, part.align, part.styleName, part.widthFactor, part.obliqueDeg);
       } else if (part.type === 'hatch' && part.pattern === 'SOLID') {
         // Generated arrowheads and dots belong to the dimension. Only source
@@ -2166,9 +2179,12 @@ class R2000Builder {
     block.prims = geometry;
     this.anonBlocks.push(block);
     const eeds: EedBlock[] = [];
-    const dstyle = dstyleEed(this.H_APPID_ACAD, dimensionDstyleEntries(e));
+    const dstyle = dstyleEed(this.H_APPID_ACAD, dimensionDstyleEntries(e, doc));
     if (dstyle) eeds.push(dstyle);
     if (e.dimType === 'ordinate' && !e.ordinatePlain) eeds.push(eedStrings(this.H_APPID_DESK2D, ['ORD_PREFIX']));
+    // The arc a radius or diameter measures, so Desk2D draws its extension arc again after opening (maal-hjaelpebue-01).
+    const arcExt = arcExtentXdataStrings(e);
+    if (arcExt) eeds.push(eedStrings(this.H_APPID_DESK2D, arcExt));
     // A moved value keeps its place (maal-tekst-udenfor-01).
     const userPlaced = !!e.userTextPos && (e.dimType === 'linear' || e.dimType === 'aligned' || e.dimType === 'angular');
     out.push({
@@ -2627,7 +2643,7 @@ class R2000Builder {
       this.tableHandles(w, sizePos, this.H_LAYER_CONTROL);
       w.H(5, this.H_PLACEHOLDER); // plot style
       const layerLt = String(layer.linetype || 'CONTINUOUS').toUpperCase();
-      w.H(5, this.ltypeByKey.get(exchangeLinetypeName(this.doc.settings, layerLt, layer.linetypeName)) ?? this.ltypeByKey.get(layerLt) ?? this.H_LT_CONTINUOUS);
+      w.H(5, this.ltypeByKey.get(exchangeLinetypeName(this.doc.settings, layerLt, layer.linetypeName, DWG_LINETYPES)) ?? this.ltypeByKey.get(layerLt) ?? this.H_LT_CONTINUOUS);
       this.finish(handle, w);
     }
 
@@ -2762,8 +2778,8 @@ class R2000Builder {
     w.B(tolMode === 'limits' ? 1 : 0); // DIMLIM
     w.B(0); // DIMTIH
     w.B(0); // DIMTOH
-    w.B(0); // DIMSE1
-    w.B(0); // DIMSE2
+    w.B(ds.suppressExt1 ? 1 : 0); // DIMSE1
+    w.B(ds.suppressExt2 ? 1 : 0); // DIMSE2
     w.BS(1); // DIMTAD
     // DIMZIN as Desk2D shows it (unset = 0: "100.00"), so the dimensions read the same in every program and after reopening.
     w.BS(ds.zeroSuppression ?? 0); // DIMZIN

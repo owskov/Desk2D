@@ -563,6 +563,7 @@ const CATALOG_HISTORY_LINES: ReadonlySet<string> = new Set([
   'JOIN: No touching endpoints found among selected objects.',
   'No touching endpoints found among selected objects.',
   'EXPLODE: Selected object(s) cannot be exploded further.',
+  'EXPLODE: Arc text cannot be exploded. Use Text to Lines (TXTEXP) to turn it into lines.',
   'UNGROUP: Selected objects are not in a group.',
   'UNISOLATEOBJECTS: All hidden objects restored.',
   'DRAWORDER: Select objects first.',
@@ -851,8 +852,12 @@ const UNDO_LABEL_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: RegExp
   [/^Point size$/, 'Point size', []],
   // Linked Iso View (ISOLINK): placing a view, Break link and Switch projection.
   [/^(Linked iso view|Break iso link|Switch iso projection|Add iso originals|Remove iso originals)$/, (m) => m[1], ['']],
+  // skitsemaal-eksport-01: sketch dimensions made into drawing dimensions (Save question, Parameters).
+  [/^Show sketch dimensions as dimensions$/, 'Show sketch dimensions as dimensions', []],
   // maal-paa-valgt-lag-01: the layer for new dimensions (Dim Styles) and the one-click move in the result banner.
-  [/^(Layer for new dimensions|Move to current layer|Link dimensions)$/, (m) => m[1], ['']],
+  [/^(Layer for new dimensions|Move to current layer|Link dimensions|Include next room)$/, (m) => m[1], ['']],
+  // stregtype-indgang-01: Home › Linetype on the selected objects.
+  [/^Linetype$/, 'Linetype', []],
   [/^(Section Style|Text Style|Apply Text Style|Dim Style|Active Dim Style|Apply Dim Style): (.*)$/s, (m) => `${m[1]}: {name}`, ['', 'name']],
   [/^Spell: (".*") → (".*")$/s, 'Spell: {from} → {to}', ['from', 'to']],
   [/^Overkill \((\d+)\)$/, 'Overkill ({count})', ['count']],
@@ -866,6 +871,7 @@ const UNDO_LABEL_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: RegExp
   [/^Find Blocks "(.*)" \((\d+)\)$/s, 'Find Blocks "{name}" ({count})', ['name', 'count']],
   [/^Find & Replace \((".*") → (".*")\)$/s, 'Find & Replace ({from} → {to})', ['from', 'to']],
   [/^Replace All \((\d+) × (".*")\)$/s, 'Replace All ({count} × {text})', ['count', 'text']],
+  [/^Add Ø([^ ]+) hole dimension$/, 'Add Ø{dia} hole dimension', ['dia']],
 ];
 
 function fillCatalogTemplate(

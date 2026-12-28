@@ -1,5 +1,16 @@
 export { exportDocumentToSvg, type SvgExportOptions } from './svgExporter';
 export {
+  readSvgPurpose,
+  readSvgTextToLines,
+  svgCutTextNotice,
+  svgDocWithTextAsLines,
+  svgExportOptions,
+  svgTextInDrawing,
+  writeSvgPurpose,
+  writeSvgTextToLines,
+  type SvgPurpose,
+} from './svgCutFile';
+export {
   countConstructionLines,
   svgConstructionLinesLeftOutText,
   svgConstructionLinesNotice,
@@ -45,7 +56,7 @@ export {
   type TiledPdfGrid,
 } from './multiPagePdf';
 export { loadCjkPdfFont, setCjkPdfFontBytes } from './cjkPdfFont';
-export { checkSheetFit, sheetFreeAreaMm, type SheetFitIssue } from './sheetFit';
+export { checkSheetFit, sheetFreeAreaMm, suggestInchPaper, windowSheetViewport, type SheetFitIssue } from './sheetFit';
 export { modelPlotExtents } from './multiPagePdf';
 export { createZipArchive, createETransmitPackage, createETransmitPackageWithListing, crc32, type ETransmitOptions } from './zipPackager';
 export {
@@ -127,6 +138,8 @@ export {
   deduplicateBatchFileNames,
   serializeDrawingBlobForFormat,
   serializeDrawingForFormat,
+  buildSvgFile,
+  type SvgFileOptions,
   buildSaveAllArtifacts,
   buildSaveAllZip,
   saveAllDwgLossFiles,

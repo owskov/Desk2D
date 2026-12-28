@@ -285,8 +285,9 @@ export function refilletPolylineVertices(
   vertices: readonly PolylineVertex[],
   closed: boolean,
   radius: number,
-): { vertices: PolylineVertex[]; replaced: number } {
+): { vertices: PolylineVertex[]; replaced: number; rounded: number } {
   const n = vertices.length;
+  const arcCount = (vs: readonly PolylineVertex[]) => vs.filter(isArcVertex).length;
   const corners = new Map(findPolylineFilletCorners(vertices, closed));
   // Dropping an old fillet that does not fit shortens the straight sides next to it, so check again until stable.
   for (let pass = 0; pass <= n; pass++) {
@@ -296,11 +297,13 @@ export function refilletPolylineVertices(
       !polylineCornerFillet(sharp.vertices[(k - 1 + m) % m], sharp.vertices[k], sharp.vertices[(k + 1) % m], radius),
     );
     if (misfits.length === 0) {
-      return { vertices: filletPolylineVertices(sharp.vertices, closed, radius), replaced: corners.size };
+      const out = filletPolylineVertices(sharp.vertices, closed, radius);
+      return { vertices: out, replaced: corners.size, rounded: arcCount(out) - arcCount(sharp.vertices) };
     }
     for (const [i] of misfits) corners.delete(i);
   }
-  return { vertices: filletPolylineVertices(vertices, closed, radius), replaced: 0 };
+  const out = filletPolylineVertices(vertices, closed, radius);
+  return { vertices: out, replaced: 0, rounded: arcCount(out) - arcCount(vertices) };
 }
 
 // ---------- ONE POLYLINE CORNER (FILLET / CHAMFER by two picked edges) ----------

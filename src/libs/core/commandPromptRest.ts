@@ -41,6 +41,9 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.xclip.clickBlockXrefImage", "Click the block, Xref or image to clip:"],
   // IMAGECLIP
   ["prompt.imageclip.clickImageXref", "Click the image (or Xref) to clip:"],
+  // IMAGEATTACH / PDFATTACH on the cursor (billede-placering-01, engine/underlayPlacement.ts)
+  ["prompt.underlay.corner", "Click the corner of \"{t0}\" (OSNAP on), or type x,y · Enter = middle of the view · Esc cancels:"],
+  ["prompt.underlay.width", "Drag or type the width of \"{t0}\" <{v0}> · Enter keeps it · Esc cancels:"],
   // XBIND
   ["prompt.xbind.clickXrefBind", "Click the Xref to bind into this drawing:"],
   // WBLOCK
@@ -352,6 +355,9 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.calibrate.scaleBy", "Scale {w0} by ×{t0}? {o0}:"],
   // ISOPROJECT
   ["prompt.isoproject.cylinderCylinderRadius", "(Cylinder): Cylinder radius <{v0}>:"],
+  // SIMPLIFYCURVES (simplify-tolerance-01)
+  ["prompt.simplifycurves.pointsWithin", "{v0} → {v1} points within {t0} {t1}. Type another tolerance, or press Enter to apply:"],
+  ["prompt.simplifycurves.nothingWithin", "Nothing to remove within {t0} {t1}. Type a larger tolerance, or press Enter to finish:"],
   // NCOPY
   ["prompt.ncopy.clickObjectsInside", "Click objects inside {t0} ({v0} chosen), Enter when done:"],
   // ISOPROJECT
@@ -370,6 +376,8 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.wireconnect.noNewAutomatic", "No new automatic connection found. Click a pin on a selected symbol · Enter/Esc = done:"],
   ["prompt.wireconnect.clickFirstPin3", "Click the FIRST pin, or Enter = closest pins ({t0}:{t1} → {t2}:{t3}) · Esc = cancel:"],
   ["prompt.wireconnect.fromClickSecond", "(from {t0}:{t1}): Click the SECOND pin · Enter/Esc = stop (this wire is not drawn):"],
+  // AUTOWIRENUM
+  ["prompt.autowirenum.ownNumbersKept", "Wire numbers you set yourself: {v0} (kept). Enter = renumber the others ({v1}), or choose {o0}:"],
   // WIREREPORT
   ["prompt.wirereport.clickWhereWire", "Click where the wire list table goes (its top-left corner) · Esc = cancel:"],
   // REGION

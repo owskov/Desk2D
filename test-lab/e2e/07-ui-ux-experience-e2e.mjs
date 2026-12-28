@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  withAcademyPage,
   attachDesk2dPageGuards,
   launchEdgeBrowser,
   submitCli,
@@ -507,6 +508,16 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
       const testedModals = [];
       for (const cmd of SUITE07_MODAL_CLI_COMMANDS) {
         await submitCliAllowPreview(page, cmd);
+        if (cmd === 'MTEXT') {
+          // mtext-placering-01: MTEXT asks for placement point first; Esc cancels with no modal, then a point opens the modal.
+          const earlyModal = await page.locator('.modal-card').count();
+          assert(earlyModal === 0, 'MTEXT must ask for a placement point before opening .modal-card');
+          await page.keyboard.press('Escape');
+          await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+          assert((await page.locator('.modal-card').count()) === 0, 'Escape at MTEXT point prompt must cancel cleanly');
+          await submitCliAllowPreview(page, 'MTEXT');
+          await submitCli(page, '10,10');
+        }
         await page.waitForSelector('.modal-card', { timeout: 4000 });
         await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
         const box = await page.evaluate(() => {
@@ -2397,8 +2408,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
     await runner.test('7.29 Academy Mode panel: WCAG AA contrast (Dark/Light), names, aria-expanded, 24px targets, focus ring, Esc & fit at 1280x720', async () => {
       const failures = [];
       for (const theme of ['dark', 'light']) {
-        const { context, page, guards } = await openUiPage(browser, srv.baseUrl, { width: 1280, height: 720 });
-        try {
+        await withAcademyPage(browser, srv.baseUrl, { viewport: { width: 1280, height: 720 } }, async ({ page, guards, network }) => {
           await page.evaluate(() => {
             localStorage.setItem('desk2d_show_preview_features_v1', '1');
             localStorage.setItem('desk2d_academy_mode_v1', '1');
@@ -2425,7 +2435,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           if (await page.getByTestId('academy-expand').count()) await page.getByTestId('academy-expand').click();
           if (!(await page.getByTestId('academy-collapse').waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false))) {
             failures.push(`${theme}: the panel did not open from its strip, so the Esc below cannot be judged`);
-            continue;
+            return;
           }
           await page.keyboard.press('Escape');
           // The Esc, with nothing to cancel, must take the open panel out of the way. Either it closes the panel and
@@ -2446,7 +2456,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
             }));
             failures.push(`${theme}: Esc with nothing to cancel neither closed the panel (mode off) nor folded it (mode on): ${JSON.stringify(seen)}`);
             // Reopening below would only time out; the failure above is the finding.
-            continue;
+            return;
           }
           if (theme === 'light') {
             await page.locator('.cad-topbar-right .qat-btn', { hasText: /Light|Dark/ }).first().click();
@@ -2536,11 +2546,14 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           if (!grip.focused || !grip.ring) failures.push(`${theme}: width grip has no visible keyboard focus ring`);
           await page.locator('[data-testid="cli-input"]').focus();
 
+          await network.start();
           await submitCli(page, 'LINE');
           await page.getByTestId('academy-play').waitFor({ state: 'visible', timeout: 5000 });
           const focusInPanel = await page.evaluate(() => Boolean(document.activeElement?.closest('[data-testid="academy-panel"]')));
           if (focusInPanel) failures.push(`${theme}: the panel took focus from the command`);
           failures.push(...(await runAudit(theme, ['.academy-kicker', '.academy-cmd-chip', '.academy-film-title', '.academy-note', '.academy-duration', '.academy-icon-btn'])));
+
+          await network.checkLine();
 
           // Keyboard: focus ring on Tab, Esc closes the panel only and returns focus to the command line.
           await page.getByTestId('academy-collapse').focus();
@@ -2568,7 +2581,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
             .then(() => true, () => false);
           if (!modeOffAgain) {
             failures.push(`${theme}: Esc in the panel did not turn Academy Mode off`);
-            continue;
+            return;
           }
           await submitCli(page, 'ACADEMY');
           await panel.waitFor({ state: 'visible', timeout: 5000 });
@@ -2580,9 +2593,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           if (guards.telemetry.pageErrors.length || guards.telemetry.consoleErrors.length) {
             failures.push(`${theme}: console/page errors ${[...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors].join(' | ')}`);
           }
-        } finally {
-          await context.close();
-        }
+        });
       }
       assert(failures.length === 0, `Academy panel accessibility: ${failures.join(' | ')}`);
       return 'Dark + Light: AA contrast, labelled 24px targets, aria-expanded, focus ring, Esc closes and keeps LINE, fits 1280x720';

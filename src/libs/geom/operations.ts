@@ -18,7 +18,7 @@ import {
   signedDistPointToLine,
   sub,
 } from './vec';
-import { intersectCircleCircle, intersectInfiniteLineCircle, intersectInfiniteLines } from './intersections';
+import { arcAngleTol, intersectCircleCircle, intersectInfiniteLineCircle, intersectInfiniteLines } from './intersections';
 import { arcToBulge, bulgeToArc, closestPointOnArc, polygonSignedArea, samplePolyline } from './curves';
 import { bboxFromPoints } from './bbox';
 
@@ -752,9 +752,14 @@ export function trimCircleByAngles(
   };
 }
 
-/**
- * Trim an Arc (CCW) using intersection angles along its sweep.
- */
+// normalizeAngle snaps angles just below 2π to zero. On a large radius that
+// can discard a distinct cut before we apply the distance-based tolerance.
+function wrapEditAngle(angle: number): number {
+  const remainder = angle % TWO_PI;
+  return remainder < 0 ? remainder + TWO_PI : remainder;
+}
+
+/** Trim an arc using intersection angles along its CCW sweep. */
 export function trimArcByAngles(
   arc: Arc2D,
   cutAngles: readonly number[],
@@ -762,25 +767,28 @@ export function trimArcByAngles(
   removedOnly = false,
 ): Arc2D[] | null {
   // Normalize to CCW representation
-  const start = arc.clockwise ? normalizeAngle(arc.endAngle) : normalizeAngle(arc.startAngle);
-  const end = arc.clockwise ? normalizeAngle(arc.startAngle) : normalizeAngle(arc.endAngle);
-  const totalSweep = arcSweepCCW(start, end);
+  const start = wrapEditAngle(arc.clockwise ? arc.endAngle : arc.startAngle);
+  const end = wrapEditAngle(arc.clockwise ? arc.startAngle : arc.endAngle);
+  const totalSweep = wrapEditAngle(end - start) || TWO_PI;
+  // Use the same distance tolerance as arc intersections, even near either endpoint.
+  const cutTol = arcAngleTol(arc.radius);
+  const pickTol = arcAngleTol(arc.radius, 1e-6);
 
   const cutOffsets = cutAngles
-    .map((a) => normalizeAngle(normalizeAngle(a) - start))
-    .filter((o) => o > 1e-5 && o < totalSweep - 1e-5)
+    .map((a) => wrapEditAngle(a - start))
+    .filter((o) => o > cutTol && o < totalSweep - cutTol)
     .sort((a, b) => a - b);
 
   const uniq: number[] = [];
   for (const o of cutOffsets) {
-    if (uniq.length === 0 || o - uniq[uniq.length - 1] > 1e-5) {
+    if (uniq.length === 0 || o - uniq[uniq.length - 1] > cutTol) {
       uniq.push(o);
     }
   }
   if (uniq.length === 0) return null;
 
   const stops = [0, ...uniq, totalSweep];
-  let clickOff = normalizeAngle(normalizeAngle(clickAngle) - start);
+  let clickOff = wrapEditAngle(clickAngle - start);
   if (clickOff > totalSweep) {
     // Clamp to nearest end
     clickOff = clickOff - totalSweep < TWO_PI - clickOff ? totalSweep : 0;
@@ -788,24 +796,29 @@ export function trimArcByAngles(
 
   let removeIdx = stops.length - 2;
   for (let i = 0; i < stops.length - 1; i++) {
-    if (clickOff >= stops[i] - 1e-6 && clickOff <= stops[i + 1] + 1e-6) {
+    if (clickOff >= stops[i] - pickTol && clickOff <= stops[i + 1] + pickTol) {
       removeIdx = i;
       break;
     }
   }
 
+  const left = removeIdx === 0 ? start : wrapEditAngle(start + stops[removeIdx]);
+  const right = removeIdx === stops.length - 2 ? end : wrapEditAngle(start + stops[removeIdx + 1]);
+  // Equal normalized endpoints mean a full circle to the rest of the kernel.
+  if ((removeIdx > 0 && normalizeAngle(start) === normalizeAngle(left)) ||
+      (removeIdx < stops.length - 2 && normalizeAngle(right) === normalizeAngle(end))) return null;
+  if (removedOnly && normalizeAngle(left) === normalizeAngle(right)) return null;
   if (removedOnly) return [{
     center: arc.center, radius: arc.radius, clockwise: false,
-    startAngle: normalizeAngle(start + stops[removeIdx]),
-    endAngle: normalizeAngle(start + stops[removeIdx + 1]),
+    startAngle: left, endAngle: right,
   }];
   const out: Arc2D[] = [];
   if (removeIdx > 0) {
     out.push({
       center: { ...arc.center },
       radius: arc.radius,
-      startAngle: normalizeAngle(start),
-      endAngle: normalizeAngle(start + stops[removeIdx]),
+      startAngle: start,
+      endAngle: left,
       clockwise: false,
     });
   }
@@ -813,8 +826,8 @@ export function trimArcByAngles(
     out.push({
       center: { ...arc.center },
       radius: arc.radius,
-      startAngle: normalizeAngle(start + stops[removeIdx + 1]),
-      endAngle: normalizeAngle(start + totalSweep),
+      startAngle: right,
+      endAngle: end,
       clockwise: false,
     });
   }
@@ -857,40 +870,36 @@ export function extendArcByAngles(
   extendStart: boolean,
   candidateAngles: readonly number[],
 ): Arc2D | null {
-  const ccwStart = arc.clockwise ? normalizeAngle(arc.endAngle) : normalizeAngle(arc.startAngle);
-  const ccwEnd = arc.clockwise ? normalizeAngle(arc.startAngle) : normalizeAngle(arc.endAngle);
-  const sweep = arcSweepCCW(ccwStart, ccwEnd);
-  const gap = TWO_PI - sweep;
-  if (gap < 1e-4) return null;
+  const start = wrapEditAngle(arc.startAngle);
+  const end = wrapEditAngle(arc.endAngle);
+  const ccwStart = arc.clockwise ? end : start;
+  const ccwEnd = arc.clockwise ? start : end;
+  const gap = wrapEditAngle(ccwStart - ccwEnd);
+  const endTol = arcAngleTol(arc.radius);
+  const gapTol = arcAngleTol(arc.radius, 1e-4);
+  if (gap <= endTol + gapTol) return null;
 
   // For clockwise arcs, physical startAngle is ccwEnd and physical endAngle is ccwStart.
   const extendCcwStart = arc.clockwise ? !extendStart : extendStart;
 
-  let newCcwStart = ccwStart;
-  let newCcwEnd = ccwEnd;
-  if (!extendCcwStart) {
-    // Extend ccwEnd forward CCW into the gap
-    const offsets = candidateAngles
-      .map((a) => normalizeAngle(normalizeAngle(a) - ccwEnd))
-      .filter((o) => o > 1e-5 && o < gap - 1e-4)
-      .sort((a, b) => a - b);
-    if (offsets.length === 0) return null;
-    newCcwEnd = normalizeAngle(ccwEnd + offsets[0]);
-  } else {
-    // Extend ccwStart backward CW into the gap
-    const offsets = candidateAngles
-      .map((a) => normalizeAngle(ccwStart - normalizeAngle(a)))
-      .filter((o) => o > 1e-5 && o < gap - 1e-4)
-      .sort((a, b) => a - b);
-    if (offsets.length === 0) return null;
-    newCcwStart = normalizeAngle(ccwStart - offsets[0]);
+  // Measure along the extension direction and leave the opposite end open.
+  let bestOffset = gap - gapTol;
+  let stop: number | undefined;
+  for (const candidate of candidateAngles) {
+    const angle = wrapEditAngle(candidate);
+    const offset = wrapEditAngle(extendCcwStart ? ccwStart - angle : angle - ccwEnd);
+    if (offset > endTol && offset < bestOffset) {
+      bestOffset = offset;
+      stop = angle;
+    }
   }
+  if (stop === undefined || normalizeAngle(stop) === normalizeAngle(extendStart ? end : start)) return null;
 
   return {
     center: { ...arc.center },
     radius: arc.radius,
-    startAngle: arc.clockwise ? newCcwEnd : newCcwStart,
-    endAngle: arc.clockwise ? newCcwStart : newCcwEnd,
+    startAngle: extendStart ? stop : start,
+    endAngle: extendStart ? end : stop,
     clockwise: Boolean(arc.clockwise),
   };
 }
@@ -962,22 +971,182 @@ export const HATCH_DEFINITIONS: Record<Exclude<HatchPatternName, 'SOLID'>, Hatch
 };
 
 export const HATCH_PATTERNS: HatchPatternName[] = ['SOLID', ...Object.keys(HATCH_DEFINITIONS) as HatchPatternName[]];
+/** Default maximum scanlines per pattern family before uniform thinning kicks in (~2.5 px pitch at 600 px / ~1.1 mm on A3). */
+export const HATCH_DEFAULT_MAX_LINES = 240;
+/** Default maximum total segments across all families before uniform thinning kicks in (keeps large PDFs < ~250 KB). */
+export const HATCH_DEFAULT_MAX_SEGMENTS = 6000;
+/** Default maximum dash periods along a single scanline span so long thin strips never truncate mid-line. */
+export const HATCH_MAX_PERIODS_PER_SPAN = 400;
+/** Smallest supported positive hatch scale (supports inch drawings such as 1/25.4 ≈ 0.0394 without silent clamping). */
+export const HATCH_MIN_SCALE = 1e-4;
+
+export interface HatchDensityInfo {
+  /** Sanitized user scale (>= HATCH_MIN_SCALE). */
+  userScale: number;
+  /** Uniform thinning multiplier (>= 1) applied identically to spacing, dashes, and family offsets. */
+  thinFactor: number;
+  /** Effective display/export scale (`userScale * thinFactor`); `userScale` on the entity itself is never modified. */
+  effectiveScale: number;
+  /** True when the requested scale exceeded the density budget and uniform thinning is active. */
+  isThinned: boolean;
+  /** Next clean CAD scale (1–2–2.5–5–10 ladder) at or above `effectiveScale` that fits the area without thinning. */
+  suggestedScale: number;
+}
+
+/** Round `value` up to a clean CAD scale on the 1–2–2.5–5–10 decade ladder. */
+export function ceilNiceHatchScale(value: number): number {
+  if (!Number.isFinite(value) || value <= 0) return 1;
+  const exp = Math.floor(Math.log10(value));
+  const base = Math.pow(10, exp);
+  const norm = value / base;
+  const steps = [1, 2, 2.5, 5, 10];
+  const step = steps.find((st) => norm <= st * (1 + 1e-9)) ?? 10;
+  return Number((step * base).toPrecision(6));
+}
+
+/** Format a hatch scale cleanly for user-facing messages (no floating-point noise). */
+export function formatHatchScale(scale: number): string {
+  if (!Number.isFinite(scale) || scale <= 0) return '1';
+  const rounded = Number(scale.toPrecision(4));
+  return String(rounded);
+}
+
+/**
+ * Compute uniform thinning parameters for a built-in hatch pattern over `loops`.
+ * Zero-allocation fast path used by both `generateHatchSegments`, `canvasRenderer`, and `HATCH` creation hints.
+ */
+export function analyzeHatchDensity(
+  loops: readonly (readonly Point2D[])[],
+  pattern: HatchPatternName,
+  userAngleDeg = 0,
+  userScale = 1,
+  maxLinesPerFamily = HATCH_DEFAULT_MAX_LINES,
+  maxSegments?: number,
+): HatchDensityInfo {
+  const s = Math.max(HATCH_MIN_SCALE, Number.isFinite(userScale) && userScale > 0 ? userScale : 1);
+  if (pattern === 'SOLID' || isMaterial(pattern) || loops.length === 0) {
+    return { userScale: s, thinFactor: 1, effectiveScale: s, isThinned: false, suggestedScale: s };
+  }
+  const defs = Object.prototype.hasOwnProperty.call(HATCH_DEFINITIONS, pattern)
+    ? HATCH_DEFINITIONS[pattern]
+    : HATCH_DEFINITIONS.ANSI31;
+
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  let ptCount = 0;
+  let absAreaSum = 0;
+  for (let li = 0; li < loops.length; li++) {
+    const loop = loops[li];
+    const len = loop.length;
+    ptCount += len;
+    if (len >= 3) absAreaSum += Math.abs(polygonSignedArea(loop));
+    for (let pi = 0; pi < len; pi++) {
+      const p = loop[pi];
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+    }
+  }
+  if (ptCount < 3 || !Number.isFinite(minX)) {
+    return { userScale: s, thinFactor: 1, effectiveScale: s, isThinned: false, suggestedScale: s };
+  }
+  const cx = (minX + maxX) * 0.5;
+  const cy = (minY + maxY) * 0.5;
+  const diag = Math.hypot(maxX - minX, maxY - minY);
+  if (diag < EPS) {
+    return { userScale: s, thinFactor: 1, effectiveScale: s, isThinned: false, suggestedScale: s };
+  }
+
+  const maxLines = Math.max(1, maxLinesPerFamily);
+  const maxSegs =
+    maxSegments ??
+    (maxLines >= HATCH_DEFAULT_MAX_LINES
+      ? HATCH_DEFAULT_MAX_SEGMENTS
+      : Math.max(400, Math.round(HATCH_DEFAULT_MAX_SEGMENTS * (maxLines / HATCH_DEFAULT_MAX_LINES))));
+  const maxPeriods = Math.max(HATCH_MAX_PERIODS_PER_SPAN, maxLines);
+
+  let m = 1;
+  let solidAt1 = 0;
+  let dashedAt1 = 0;
+
+  for (let fi = 0; fi < defs.length; fi++) {
+    const fam = defs[fi];
+    const baseSpacing = fam.spacing * s;
+    if (baseSpacing < EPS) continue;
+
+    const theta = (fam.angleDeg + userAngleDeg) * DEG2RAD;
+    const cos = Math.cos(-theta);
+    const sin = Math.sin(-theta);
+    let rMinX = Infinity, rMaxX = -Infinity, rMinY = Infinity, rMaxY = -Infinity;
+    for (let li = 0; li < loops.length; li++) {
+      const loop = loops[li];
+      for (let pi = 0; pi < loop.length; pi++) {
+        const dx = loop[pi].x - cx;
+        const dy = loop[pi].y - cy;
+        const rx = dx * cos - dy * sin;
+        const ry = dx * sin + dy * cos;
+        if (rx < rMinX) rMinX = rx;
+        if (rx > rMaxX) rMaxX = rx;
+        if (ry < rMinY) rMinY = ry;
+        if (ry > rMaxY) rMaxY = ry;
+      }
+    }
+    const spanX = rMaxX - rMinX;
+    const spanY = rMaxY - rMinY;
+    const linesAt1 = spanY / baseSpacing;
+    const mLines = linesAt1 / maxLines;
+    if (mLines > m) m = mLines;
+
+    if (!fam.dash || fam.dash.length < 2) {
+      solidAt1 += linesAt1;
+    } else {
+      let basePeriod = 0;
+      for (let di = 0; di < fam.dash.length; di++) basePeriod += Math.abs(fam.dash[di]) * s;
+      if (basePeriod < EPS) continue;
+      const mSpan = spanX / (basePeriod * maxPeriods);
+      if (mSpan > m) m = mSpan;
+      const dashesPerPeriod = Math.ceil(fam.dash.length / 2);
+      const areaEff = Math.min(spanX * spanY, Math.max(absAreaSum, spanX * baseSpacing));
+      dashedAt1 += (areaEff / (baseSpacing * basePeriod)) * dashesPerPeriod;
+    }
+  }
+
+  if (solidAt1 + dashedAt1 > maxSegs) {
+    let mBudget = 1;
+    if (dashedAt1 <= 0) {
+      mBudget = solidAt1 / maxSegs;
+    } else {
+      const disc = solidAt1 * solidAt1 + 4 * dashedAt1 * maxSegs;
+      const u = (-solidAt1 + Math.sqrt(disc)) / (2 * dashedAt1);
+      if (u > 0) mBudget = 1 / u;
+    }
+    if (mBudget > m) m = mBudget;
+  }
+
+  const isThinned = m > 1 + 1e-6;
+  const thinFactor = isThinned ? m : 1;
+  const effectiveScale = isThinned ? s * thinFactor : s;
+  const suggestedScale = isThinned ? ceilNiceHatchScale(effectiveScale) : s;
+  return { userScale: s, thinFactor, effectiveScale, isThinned, suggestedScale };
+}
 
 /**
  * Clip hatch pattern lines inside an arbitrary set of closed polygons (even-odd rule supports islands/holes!).
+ * When the requested scale is too dense for the area, all families, spacings, dashes, and offsets are
+ * thinned uniformly by a single factor so the pattern stays recognizable and covers 100% of the area.
  */
 export function generateHatchSegments(
   loops: readonly (readonly Point2D[])[],
   pattern: HatchPatternName,
   userAngleDeg = 0,
   userScale = 1,
-  maxLinesPerFamily = 600,
+  maxLinesPerFamily = isMaterial(pattern) ? 600 : HATCH_DEFAULT_MAX_LINES,
+  maxSegments?: number,
 ): Segment2D[] {
   if (pattern === 'SOLID' || loops.length === 0) return [];
   const defs = Object.prototype.hasOwnProperty.call(HATCH_DEFINITIONS, pattern)
     ? HATCH_DEFINITIONS[pattern]
     : HATCH_DEFINITIONS.ANSI31;
-
 
   const allPts: Point2D[] = [];
   for (const loop of loops) {
@@ -991,12 +1160,13 @@ export function generateHatchSegments(
 
   const s = isMaterial(pattern)
     ? materialRenderScale(pattern, bb.maxX - bb.minX, bb.maxY - bb.minY, userScale, maxLinesPerFamily)
-    : Math.max(0.05, userScale);
+    : analyzeHatchDensity(loops, pattern, userAngleDeg, userScale, maxLinesPerFamily, maxSegments).effectiveScale;
   const out: Segment2D[] = [];
 
   for (const fam of defs) {
     const theta = (fam.angleDeg + userAngleDeg) * DEG2RAD;
-    const spacing = Math.max(diag / maxLinesPerFamily, fam.spacing * s);
+    const spacing = fam.spacing * s;
+    if (spacing < EPS) continue;
     const ox = (fam.offsetX ?? 0) * s;
     const oy = (fam.offsetY ?? 0) * s;
 
@@ -1053,10 +1223,11 @@ export function generateHatchSegments(
           out.push({ p1: w1, p2: w2 });
         } else {
           const phase = k * shift;
-          if (period < EPS) continue;
+          if (!Number.isFinite(period) || period < EPS) continue;
           let cur = Math.floor((x1 - phase) / period) * period + phase;
-          let safety = 0;
-          while (cur < x2 && safety++ < 2000) {
+          const maxIters = Math.ceil((x2 - x1) / period) + 4;
+          let iter = 0;
+          while (cur < x2 && iter++ < maxIters) {
             let subX = cur;
             for (let dIdx = 0; dIdx < dash.length; dIdx += 2) {
               const segStart = Math.max(x1, subX);
@@ -1070,7 +1241,9 @@ export function generateHatchSegments(
               }
               subX += dash[dIdx] + (dash[dIdx + 1] ?? 0);
             }
-            cur += period;
+            const nextCur = cur + period;
+            if (nextCur <= cur) break;
+            cur = nextCur;
           }
         }
       }

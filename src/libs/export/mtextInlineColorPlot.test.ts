@@ -202,6 +202,19 @@ describe('mtext-farver-udskrift-01 · 1) a coloured MTEXT run prints like an ord
     expect(own.texts).toContain('#00aa00');
   });
 
+  it('prints inline ACI 7 black on white paper while respecting an explicit CTB pen', () => {
+    const doc = drawing('aci');
+    const text = doc.entities[0];
+    if (text.type !== 'mtext') throw new Error('Expected the MTEXT fixture');
+    text.text = '{\\C7;RUN} BASE';
+    const pen = withCtb(doc, { outputColor: '#111827', lineweightMm: 0.35, screening: 100 }, aciToHex(7));
+    for (const autoDarkenLightColors of [true, false]) {
+      const layout = sheet({ autoDarkenLightColors });
+      expect(pdfInk(printed('plot', doc, layout)).texts).toContain('#000000');
+      expect(pdfInk(printed('plot', pen, layout)).texts).toContain('#111827');
+    }
+  });
+
   it('with no plot style and no grayscale the run prints exactly as before: its own colour', () => {
     for (const path of PATHS) {
       for (const v of VARIANTS) {

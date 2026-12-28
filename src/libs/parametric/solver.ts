@@ -805,6 +805,7 @@ export function restoreFixedEntityGeometry(prev: CadEntity, next: CadEntity): Ca
     layer: next.layer,
     color: next.color,
     linetype: next.linetype,
+    linetypeName: next.linetypeName,
     lineweight: next.lineweight,
     ltscale: next.ltscale,
     visible: next.visible,

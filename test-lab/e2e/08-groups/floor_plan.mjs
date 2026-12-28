@@ -156,6 +156,114 @@ export default {
         return `Room tagged: ${name.text} ${area.text}`;
       });
 
+      await recordStep('Room Area Tag across open doorway', 'Single-line partition with 900 mm door', 'Closes doorway in area, offers one-click Include next room', async () => {
+        await startBlankViaRibbon(page);
+        await submitCli(page, 'RECTANG');
+        await submitCli(page, '0,0');
+        await submitCli(page, '8000,5000');
+        await submitCli(page, 'LINE');
+        await submitCli(page, '4800,0');
+        await submitCli(page, '4800,1200');
+        await esc();
+        await submitCli(page, 'LINE');
+        await submitCli(page, '4800,2100');
+        await submitCli(page, '4800,5000');
+        await esc();
+        await zoomWindow(-500, -500, 8500, 5500);
+        await tool('Room Area Tag').click();
+        await waitRaf(page);
+        await submitCli(page, 'Room B');
+        await clickWorld(6400, 2500);
+        await page.waitForSelector('[data-testid="outcome-roomtag-include-neighbor-btn"]', { timeout: 4000 });
+        const docB = await getActiveDoc(page);
+        const areaB = docB.entities.find((e) => e.type === 'text' && /m²/.test(e.text));
+        assert(areaB && /16[.,]00 m²/.test(areaB.text), `Expected 16.00 m² for Room B across 900 mm doorway, got ${areaB?.text}`);
+        assert(docB.entities.filter((e) => e.type === 'line').length === 2, 'ROOMTAG must not add extra lines to the drawing');
+        const outcomeText = await page.getByTestId('command-outcome-bar').innerText();
+        assert(/900\s*mm/.test(outcomeText), `Outcome bar did not name the 900 mm opening: ${outcomeText}`);
+        await page.getByTestId('outcome-roomtag-include-neighbor-btn').click();
+        await waitRaf(page);
+        const docMerged = await getActiveDoc(page);
+        const areaMerged = docMerged.entities.find((e) => e.type === 'text' && /m²/.test(e.text));
+        assert(areaMerged && /40[.,]00 m²/.test(areaMerged.text), `Include next room did not update area to 40.00 m², got ${areaMerged?.text}`);
+        await esc();
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        const docUndone = await getActiveDoc(page);
+        const areaUndone = docUndone.entities.find((e) => e.type === 'text' && /m²/.test(e.text));
+        assert(areaUndone && /16[.,]00 m²/.test(areaUndone.text), `Undo after Include next room did not restore 16.00 m², got ${areaUndone?.text}`);
+
+        // User Test R1 regression: tagging BOTH rooms then clicking Include next room replaces both tags cleanly with 1 combined tag, and toast Undo restores both + "(2 tagged)"
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        await tool('Room Area Tag').click();
+        await waitRaf(page);
+        await submitCli(page, 'Room A');
+        await clickWorld(2400, 2500);
+        await waitRaf(page);
+        await submitCli(page, 'Room B');
+        await clickWorld(6400, 2500);
+        await page.waitForSelector('[data-testid="outcome-roomtag-include-neighbor-btn"]', { timeout: 4000 });
+        await page.getByTestId('outcome-roomtag-include-neighbor-btn').click();
+        await waitRaf(page);
+        const docBothMerged = await getActiveDoc(page);
+        const mergedAreas = docBothMerged.entities.filter((e) => e.type === 'text' && /m²/.test(e.text));
+        assert(mergedAreas.length === 1 && /40[.,]00 m²/.test(mergedAreas[0].text), `Expected 1 combined 40.00 m² tag without overlap, got ${mergedAreas.map((t) => t.text).join(', ')}`);
+        assert((await summary()).activeCommand?.prompt?.includes('(1 tagged)'), `Expected "(1 tagged)" after absorbing neighbor tag, got ${(await summary()).activeCommand?.prompt}`);
+        await page.getByTestId('outcome-undo-btn').click();
+        await waitRaf(page);
+        const docRestored = await getActiveDoc(page);
+        const restoredAreas = docRestored.entities.filter((e) => e.type === 'text' && /m²/.test(e.text));
+        assert(restoredAreas.length === 2, `Toast Undo should restore both room tags, got ${restoredAreas.length}`);
+        assert((await summary()).activeCommand?.prompt?.includes('(2 tagged)'), `Toast Undo should restore "(2 tagged)", got ${(await summary()).activeCommand?.prompt}`);
+        await esc();
+        return 'Room B = 16.00 m² (900 mm opening closed) -> one-click Include next room = 40.00 m² (no overlap when both tagged) -> Undo restores 2 tags and count';
+      });
+
+      for (const [width, height, gap, name, total] of [
+        [1400, 3000, 900, 'Hall / Kontor', '18.60 m²'],
+        [850, 1700, 700, 'Teknisk rum', '9.61 m²'],
+      ]) {
+        for (const both of [false, true]) {
+          await recordStep('Room label ' + width + (both ? ' twice' : ' once'), 'Include next room', 'Replace complete labels and undo/redo', async () => {
+            await startBlankViaRibbon(page);
+            await submitCli(page, 'RECTANG');
+            await submitCli(page, '0,0');
+            await submitCli(page, (4800 + width) + ',' + height);
+            for (const [a, b] of [[0, (height - gap) / 2], [(height + gap) / 2, height]]) {
+              await submitCli(page, 'LINE');
+              await submitCli(page, '4800,' + a);
+              await submitCli(page, '4800,' + b);
+              await esc();
+            }
+            await zoomWindow(-500, -500, 8500, height + 500);
+            await tool('Room Area Tag').click();
+            await waitRaf(page);
+            await submitCli(page, name);
+            await clickWorld(4800 + width / 2, height / 2);
+            const labels = async () => (await getActiveDoc(page)).entities.filter(e => e.layer === 'A-ROOM');
+            const first = await labels();
+            assert(first.filter(e => e.type === 'text').length >= 3, 'Expected a wrapped name');
+            assert(first.some(e => e.type === 'leader') === (width === 850), 'Wrong outside label placement');
+            if (both) await clickWorld(2200, height / 2);
+            const before = await labels();
+            assert(before.filter(e => e.type === 'text' && /m²/.test(e.text)).length === (both ? 2 : 1), 'Wrong initial label count');
+            await page.getByTestId('outcome-roomtag-include-neighbor-btn').click();
+            await waitRaf(page);
+            const after = await labels();
+            assert(after.length === 2 && after[0].text === name && after[1].text.replace(',', '.') === total, 'Stale label part or wrong area');
+            await esc();
+            for (const [key, expected] of [['Control+z', before], ['Control+y', after]]) {
+              await page.keyboard.press(key);
+              await waitRaf(page);
+              const restored = await labels();
+              assert(restored.length === expected.length && restored.every((e, i) => e.id === expected[i].id && e.text === expected[i].text), 'Wrong label after ' + key);
+            }
+            return name + ' ' + total;
+          });
+        }
+      }
+
       assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length, 'Console/page errors');
     } finally {
       await context.close();

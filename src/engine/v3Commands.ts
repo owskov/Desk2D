@@ -90,9 +90,8 @@ import {
   type CadUnit,
   DimensionalConstraintKind,
   entityDistanceToPoint,
-  explodeTextToPolylines,
-  missingStrokeGlyphs,
-  shownEngravingLines,
+  isEngravableText,
+  textToEngravingStrokes,
   flattenDocument2D,
   flattenDocument2DWithStats,
   GeometricConstraintKind,
@@ -157,6 +156,8 @@ import {
   addRuleKeepingCorners,
   updateRuleKeepingCorners,
   polylineSegmentArc,
+  pickCurveTarget,
+  polylineSegmentRefs,
   redundantRuleFeedback,
 } from '@parametric/index';
 import type { ActiveCommandState, CommandActionResult, CommandPointMeta, CommandPreview } from './commandRunner';
@@ -2857,35 +2858,33 @@ export function tryStartV3Command(
     }
     case 'TXTEXP': {
       const targets = doc.entities.filter(
-        (e) => selectedIds.has(e.id) && (e.type === 'text' || e.type === 'mtext') && !isEntityLocked(e, doc),
+        (e) => selectedIds.has(e.id) && isEngravableText(e) && !isEntityLocked(e, doc),
       );
-      if (targets.length === 0) return { nextState: null, logs: ['TXTEXP: Select TEXT or MTEXT objects first.'] };
+      if (targets.length === 0) return { nextState: null, logs: ['TXTEXP: Select text objects first.'] };
       const strokes: CadEntity[] = [];
       const rm = new Set<string>();
       const missing = new Set<string>();
       let blank = 0;
       let stacked = 0;
       for (const t of targets) {
-        if (t.type !== 'text' && t.type !== 'mtext') continue;
+        if (!isEngravableText(t)) continue;
         // Engrave what the drawing shows: field values and MTEXT formatting resolved.
-        const shownText = t.fieldExpr ? { ...t, text: evaluateFieldText(t.fieldExpr, doc, t, { space: 'model' }) } : t;
-        const { lines, stackedFractions } = shownEngravingLines(shownText);
-        if (stackedFractions) {
+        const shown = evaluateFieldText(t.type === 'arctext' ? t.text : t.fieldExpr || t.text, doc, t, { space: 'model' });
+        const res = textToEngravingStrokes(t, shown, doc);
+        if (res.stacked) {
           stacked++;
           continue;
         }
-        const unsupported = missingStrokeGlyphs(lines.map((l) => l.spans.map((s) => s.text).join('')).join('\n'));
-        if (unsupported.length > 0) {
-          for (const ch of unsupported) missing.add(ch);
+        if (res.missing.length > 0) {
+          for (const ch of res.missing) missing.add(ch);
           continue;
         }
-        const converted = explodeTextToPolylines(shownText, doc);
-        if (converted.length === 0) {
+        if (res.strokes.length === 0) {
           blank++;
           continue;
         }
         rm.add(t.id);
-        strokes.push(...converted);
+        strokes.push(...res.strokes);
       }
       const logs = [];
       if (missing.size > 0) {
@@ -3702,22 +3701,49 @@ export function tryHandleV3CommandPoint(
     case 'DIMJOGGED': {
       if (state.step === 0) {
         const preId = state.entityIds?.[0];
-        const hit = doc.entities
-          .filter((e) => isEntityVisible(e, doc) && (e.type === 'circle' || e.type === 'arc') && (!preId || e.id === preId))
-          .map((e) => ({ e, d: entityDistanceToPoint(e, pt, doc) }))
-          .sort((a, b) => a.d - b.d)[0];
-        if (!hit || hit.d > pickTol * 2.5 || (hit.e.type !== 'circle' && hit.e.type !== 'arc')) {
+        if (preId) {
+          const hit = doc.entities
+            .filter((e) => isEntityVisible(e, doc) && (e.type === 'circle' || e.type === 'arc') && e.id === preId)
+            .map((e) => ({ e, d: entityDistanceToPoint(e, pt, doc) }))
+            .sort((a, b) => a.d - b.d)[0];
+          if (!hit || hit.d > pickTol * 2.5 || (hit.e.type !== 'circle' && hit.e.type !== 'arc')) {
+            return {
+              nextState: state,
+              logs: ['DIMJOGGED: Click on the rim of the selected circle/arc (Esc to start over and pick another).'],
+            };
+          }
+          const rimAng = angleBetweenPoints(hit.e.center, pt);
+          const rimPt = {
+            x: hit.e.center.x + hit.e.radius * Math.cos(rimAng),
+            y: hit.e.center.y + hit.e.radius * Math.sin(rimAng),
+          };
           return {
-            nextState: state,
-            logs: [preId ? 'DIMJOGGED: Click on the rim of the selected circle/arc (Esc to start over and pick another).' : 'DIMJOGGED: Pick a Circle or Arc.'],
+            nextState: {
+              ...state,
+              step: 1,
+              entityIds: [hit.e.id],
+              points: [hit.e.center, rimPt],
+              prompt: 'DIMJOGGED: Specify jogged override center location:',
+            },
           };
         }
+        const pick = pickCurveTarget(doc, pt, pickTol * 2.5);
+        if (pick.kind !== 'curve') {
+          return {
+            nextState: state,
+            logs: ['DIMJOGGED: Pick a Circle or Arc.'],
+          };
+        }
+        const t = pick.target;
+        const rimAng = angleBetweenPoints(t.center, pt);
+        const rimPt = { x: t.center.x + t.radius * Math.cos(rimAng), y: t.center.y + t.radius * Math.sin(rimAng) };
         return {
           nextState: {
             ...state,
             step: 1,
-            entityIds: [hit.e.id],
-            points: [hit.e.center, pt],
+            entityIds: t.entityId ? [t.entityId] : [],
+            numbers: t.segment !== undefined ? [t.segment] : undefined,
+            points: [t.center, rimPt],
             prompt: 'DIMJOGGED: Specify jogged override center location:',
           },
         };
@@ -3734,12 +3760,18 @@ export function tryHandleV3CommandPoint(
       }
       const [center, rim, jogCenter] = state.points;
       const rawDim = createJoggedRadiusDim(doc, center, rim, jogCenter, pt);
-      const dim = bindDimensionAssociations(
-        { ...rawDim, layer: annotationLayerFor(doc, 'dim'), ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}) },
-        doc,
-        1e-2,
-        state.entityIds?.[0],
-      );
+      const styled: DimensionEntity = {
+        ...rawDim,
+        layer: annotationLayerFor(doc, 'dim'),
+        ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}),
+      };
+      const entityId = state.entityIds?.[0];
+      const seg = state.numbers?.[0];
+      const dim = entityId && seg !== undefined
+        ? { ...styled, ...polylineSegmentRefs(entityId, seg, 'radial', angleBetweenPoints(styled.p1, styled.p2)) }
+        : entityId
+          ? bindDimensionAssociations(styled, doc, 1e-2, entityId)
+          : styled;
       const blocked = unusableLayerMessage(doc, [dim.layer], 'DIMJOGGED');
       if (blocked) return { nextState: state, logs: [blocked] };
       return {
@@ -4465,6 +4497,7 @@ export function tryHandleV3CommandInput(
         endAngle: arc.endAngle,
         text,
         height: doc.settings.textHeight || defaultTextHeightForUnits(doc.settings.units),
+        standardHeight: doc.settings.textHeight,
         side: 'convex',
         offsetFromArc: 4,
       });

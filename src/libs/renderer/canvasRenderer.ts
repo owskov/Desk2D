@@ -1,5 +1,6 @@
 import { paperBlockChild, forPaper } from '@core/paperHeight';
 import {
+  analyzeHatchDensity,
   angleBetweenPoints,
   type BBox,
   bboxCenter,
@@ -112,7 +113,7 @@ import {
   ARC_LENGTH_SYMBOL,
   ARC_SYMBOL_ADVANCE_EM,
   ARC_SYMBOL_ASCENT_EM,
-  ARC_SYMBOL_CURVE_EM,
+  ARC_SYMBOL_ARC_EM,
   ARC_SYMBOL_STROKE_EM,
   splitArcSymbolRuns,
   mtextLinePitch,
@@ -128,6 +129,7 @@ import {
   tableCellInset,
   tableTextBaseline,
   leaderTextPlacement,
+  underlayVisibleOutline,
 } from '@core/index';
 import { CAD_MONO, CAD_SANS, CAD_SERIF, cadFontMetrics, cadFontPx, fillCadText, hasCjk, measureCadText, setCadFont } from './cadText';
 /** Desk2D's title block is printed in Helvetica; on screen the same metrics family. */
@@ -165,6 +167,7 @@ import {
   titleBlockTexts,
   titleBlockColumns,
   viewportModelCullBounds,
+  viewportPrintsBorder,
 } from '@core/paperSheet';
 import { formatDrawingScale } from '@core/drawingScale';
 import { trUi, type AppLanguage } from '@core/i18n';
@@ -531,9 +534,10 @@ function getCachedImage(dataUrl: string): HTMLImageElement | null {
 }
 
 // WeakMap-backed hatch segment cache (no cliff eviction at 400 entries, auto-GC'd when entities change)
-const hatchCache = new WeakMap<HatchEntity, { key: string; segs: Segment2D[] }>();
+const hatchCache = new WeakMap<HatchEntity, { key: string; effectiveScale: number; segs: Segment2D[] | null }>();
+const customHatchCache = new WeakMap<HatchEntity, { key: string; segs: Array<[Point2D, Point2D]> }>();
 
-function getCachedHatchSegments(entity: HatchEntity): Segment2D[] {
+function hatchGeomKey(entity: HatchEntity): string {
   let geomHash = entity.loops.length * 1315423911;
   let totalPts = 0;
   for (let li = 0; li < entity.loops.length; li++) {
@@ -548,12 +552,24 @@ function getCachedHatchSegments(entity: HatchEntity): Segment2D[] {
       geomHash = Math.imul(geomHash ^ qy, 3266489917);
     }
   }
-  const key = `${entity.pattern}:${entity.scale}:${entity.angle}:${entity.loops.length}:${totalPts}:${geomHash >>> 0}`;
+  return `${entity.pattern}:${entity.customPatternName ?? ''}:${entity.scale}:${entity.angle}:${entity.loops.length}:${totalPts}:${geomHash >>> 0}`;
+}
+
+function getCachedHatchEntry(entity: HatchEntity): { key: string; effectiveScale: number; segs: Segment2D[] | null } {
+  const key = hatchGeomKey(entity);
   const cached = hatchCache.get(entity);
-  if (cached && cached.key === key) return cached.segs;
-  const segs = generateHatchSegments(entity.loops, entity.pattern, entity.angle, entity.scale);
-  hatchCache.set(entity, { key, segs });
-  return segs;
+  if (cached && cached.key === key) return cached;
+  const effectiveScale = analyzeHatchDensity(entity.loops, entity.pattern, entity.angle, entity.scale).effectiveScale;
+  const entry = { key, effectiveScale, segs: null };
+  hatchCache.set(entity, entry);
+  return entry;
+}
+
+function getCachedHatchSegments(entity: HatchEntity, entry?: { key: string; effectiveScale: number; segs: Segment2D[] | null }): Segment2D[] {
+  const target = entry ?? getCachedHatchEntry(entity);
+  if (target.segs) return target.segs;
+  target.segs = generateHatchSegments(entity.loops, entity.pattern, entity.angle, entity.scale);
+  return target.segs;
 }
 
 // ---------- HIGH-SPEED STYLE-BATCHED CANVAS2D STROKE PIPELINE ----------
@@ -719,7 +735,13 @@ class StrokeBatcher {
     this.dashesFor = linetypeDashesLookup(doc);
   }
 
-  private getBucket(entity: CadEntity, parentColor?: string, overrideColor?: string, widthBoost = 0): StrokeBucket {
+  private getBucket(
+    entity: CadEntity,
+    parentColor?: string,
+    overrideColor?: string,
+    widthBoost = 0,
+    parentIsColor7?: boolean,
+  ): StrokeBucket {
     const isSimpleByLayer =
       !this.plotCtx &&
       !parentColor &&
@@ -744,7 +766,7 @@ class StrokeBatcher {
       color = overrideColor;
     } else if (this.plotCtx) {
       const rawObjCol = resolveEntityColor(entity, this.doc, 'dark', parentColor);
-      const resolved = resolvePlotEntityColorAndWeight(entity, this.doc, this.plotCtx, rawObjCol, rawLw, parentColor);
+      const resolved = resolvePlotEntityColorAndWeight(entity, this.doc, this.plotCtx, rawObjCol, rawLw, parentColor, parentIsColor7);
       color = resolved.color;
       lwMm = resolved.lineweight;
     } else {
@@ -950,6 +972,7 @@ class StrokeBatcher {
     bboxMaxY?: number,
     overrideColor?: string,
     widthBoost = 0,
+    parentIsColor7?: boolean,
   ): boolean {
     const z = this.zoom;
     const cx = this.camX;
@@ -981,7 +1004,7 @@ class StrokeBatcher {
         const x2 = scx + (entity.p2.x - cx) * z;
         const y2 = scy - (entity.p2.y - cy) * z;
         if (Math.abs(x2 - x1) < 0.35 && Math.abs(y2 - y1) < 0.35) return true;
-        const b = this.getBucket(entity, parentColor, overrideColor, widthBoost);
+        const b = this.getBucket(entity, parentColor, overrideColor, widthBoost, parentIsColor7);
         b.segs.push(x1, y1, x2, y2);
         b.ops++;
         if (b.ops >= BATCH_FLUSH_THRESHOLD) this.flushBucket(ctx, b);
@@ -991,7 +1014,7 @@ class StrokeBatcher {
       case 'circle': {
         const r = entity.radius * z;
         if (r < 0.3) return true;
-        const b = this.getBucket(entity, parentColor, overrideColor, widthBoost);
+        const b = this.getBucket(entity, parentColor, overrideColor, widthBoost, parentIsColor7);
         b.arcs.push(scx + (entity.center.x - cx) * z, scy - (entity.center.y - cy) * z, r, 0, Math.PI * 2, 0);
         b.ops++;
         if (b.ops >= BATCH_FLUSH_THRESHOLD) this.flushBucket(ctx, b);
@@ -1001,7 +1024,7 @@ class StrokeBatcher {
       case 'arc': {
         const r = entity.radius * z;
         if (r < 0.3) return true;
-        const b = this.getBucket(entity, parentColor, overrideColor, widthBoost);
+        const b = this.getBucket(entity, parentColor, overrideColor, widthBoost, parentIsColor7);
         b.arcs.push(
           scx + (entity.center.x - cx) * z,
           scy - (entity.center.y - cy) * z,
@@ -1019,7 +1042,7 @@ class StrokeBatcher {
         if (entity.width && entity.width > 0) return false;
         const pieces = getCachedPolylinePieces(entity);
         if (pieces.length === 0) return true;
-        const b = this.getBucket(entity, parentColor, overrideColor, widthBoost);
+        const b = this.getBucket(entity, parentColor, overrideColor, widthBoost, parentIsColor7);
         if (spanPx < 1.8 && bboxMinX !== undefined && bboxMinY !== undefined && bboxMaxX !== undefined && bboxMaxY !== undefined) {
           b.segs.push(
             scx + (bboxMinX - cx) * z,
@@ -1081,7 +1104,7 @@ class StrokeBatcher {
       }
 
       case 'ellipse': {
-        const b = this.getBucket(entity, parentColor, overrideColor, widthBoost);
+        const b = this.getBucket(entity, parentColor, overrideColor, widthBoost, parentIsColor7);
         const effSpan = Number.isFinite(spanPx) ? spanPx : Math.max(entity.rx, entity.ry) * 2 * z;
         if (effSpan < 0.35) return true;
         if (effSpan < 1.8 && bboxMinX !== undefined && bboxMinY !== undefined && bboxMaxX !== undefined && bboxMaxY !== undefined) {
@@ -1128,7 +1151,7 @@ class StrokeBatcher {
       }
 
       case 'spline': {
-        const b = this.getBucket(entity, parentColor, overrideColor, widthBoost);
+        const b = this.getBucket(entity, parentColor, overrideColor, widthBoost, parentIsColor7);
         if (spanPx < 1.8 && bboxMinX !== undefined && bboxMinY !== undefined && bboxMaxX !== undefined && bboxMaxY !== undefined) {
           b.segs.push(
             scx + (bboxMinX - cx) * z,
@@ -1239,6 +1262,9 @@ function drawCompiledInsertCulled(
           hasBb ? lb[i4 + 1] : undefined,
           hasBb ? lb[i4 + 2] : undefined,
           hasBb ? lb[i4 + 3] : undefined,
+          undefined,
+          0,
+          ownIsColor7,
         )
       ) {
         return;
@@ -1256,6 +1282,7 @@ function drawCompiledInsertCulled(
           hasBb ? lb[i4 + 3] : undefined,
           SELECTED_STROKE_COLOR,
           SELECTED_WIDTH_BOOST,
+          ownIsColor7,
         )
       ) {
         return;
@@ -1273,6 +1300,7 @@ function drawCompiledInsertCulled(
           hasBb ? lb[i4 + 3] : undefined,
           undefined,
           0.9,
+          ownIsColor7,
         )
       ) {
         return;
@@ -2205,9 +2233,10 @@ function renderModelPaneOverlay(
       hovered: false,
       ghost: true,
       referenceDirection: overlay.referenceDirection,
+      // Simplify Curves: the new line must stand out from the jagged old line it lies on.
       solidGhost: (ghost.type === 'line' && overlay.activeGrip?.entityId === ghost.id &&
         (overlay.activeGrip.gripId === 'p1' || overlay.activeGrip.gripId === 'p2')) ||
-        controlPoints !== null || (overlay.activeCommand === 'ELLIPSEARC' && ghost.type === 'ellipse' && ghost.startAngle !== undefined && ghost.endAngle !== undefined),
+        controlPoints !== null || overlay.activeCommand === 'SIMPLIFYCURVES' || (overlay.activeCommand === 'ELLIPSEARC' && ghost.type === 'ellipse' && ghost.startAngle !== undefined && ghost.endAngle !== undefined),
       viewDiagWorld,
       modelHeightPx: height,
     });
@@ -2776,13 +2805,13 @@ function fillTextWithArcSymbol(
     ({ run, advance: run.kind === 'arcSymbol' ? ARC_SYMBOL_ADVANCE_EM * fontSize : ctx.measureText(run.text).width }));
   const total = runs.reduce((sum, r) => sum + r.advance, 0);
   let x = x0 - (align === 'center' ? total / 2 : align === 'right' ? total : 0);
-  const { start, control, end } = ARC_SYMBOL_CURVE_EM;
+  const { cx, cy, radius } = ARC_SYMBOL_ARC_EM;
   for (const { run, advance } of runs) {
     if (run.kind === 'text') ctx.fillText(run.text, x, y);
     else {
       ctx.beginPath();
-      ctx.moveTo(x + start.x * fontSize, y - start.y * fontSize);
-      ctx.quadraticCurveTo(x + control.x * fontSize, y - control.y * fontSize, x + end.x * fontSize, y - end.y * fontSize);
+      // Upper semicircle in y-down canvas coordinates: angle PI (left) clockwise through -PI/2 (top) to 0 (right).
+      ctx.arc(x + cx * fontSize, y - cy * fontSize, radius * fontSize, Math.PI, 0, false);
       ctx.strokeStyle = ctx.fillStyle;
       ctx.lineWidth = Math.max(1, ARC_SYMBOL_STROKE_EM * fontSize);
       ctx.lineCap = 'round';
@@ -3361,9 +3390,9 @@ function drawEntity(
     }
     case 'hatch': {
       ctx.setLineDash([]);
-      // Plot Preview / Paper Space always renders real pattern strokes (never a 0.22 solid box)
-      // and keeps the PDF entity opacity while Model Space keeps its soft fill.
-      const densePatternFallback = !dc.plotCtx && entity.pattern !== 'SOLID' && entity.scale * zoom * 6 < 1.2;
+      const hatchEntry = entity.pattern !== 'SOLID' && !entity.customPatternName ? getCachedHatchEntry(entity) : null;
+      const effectiveScale = hatchEntry ? hatchEntry.effectiveScale : entity.scale;
+      const densePatternFallback = !dc.plotCtx && entity.pattern !== 'SOLID' && effectiveScale * zoom * 6 < 1.2;
       if (entity.pattern === 'SOLID' || densePatternFallback) {
         ctx.save();
         ctx.globalAlpha = dc.ghost
@@ -3391,12 +3420,21 @@ function drawEntity(
           (p) => p.name.toLowerCase() === entity.customPatternName!.toLowerCase(),
         );
         if (customDef) {
-          const patSegs = generateCustomPatSegments(
-            entity.loops,
-            { name: customDef.name, description: customDef.description ?? '', lines: customDef.lines },
-            entity.scale,
-            entity.angle,
-          );
+          const cKey = `${hatchGeomKey(entity)}:${customDef.lines.length}`;
+          let cachedCustom = customHatchCache.get(entity);
+          if (!cachedCustom || cachedCustom.key !== cKey) {
+            cachedCustom = {
+              key: cKey,
+              segs: generateCustomPatSegments(
+                entity.loops,
+                { name: customDef.name, description: customDef.description ?? '', lines: customDef.lines },
+                entity.scale,
+                entity.angle,
+              ),
+            };
+            customHatchCache.set(entity, cachedCustom);
+          }
+          const patSegs = cachedCustom.segs;
           ctx.lineWidth = Math.max(0.8, strokeWidth * 0.72);
           ctx.beginPath();
           for (const [p1, p2] of patSegs) {
@@ -3408,7 +3446,7 @@ function drawEntity(
           ctx.stroke();
         }
       } else {
-        const segs = getCachedHatchSegments(entity);
+        const segs = getCachedHatchSegments(entity, hatchEntry ?? undefined);
         ctx.lineWidth = Math.max(0.8, strokeWidth * 0.72);
         ctx.beginPath();
         for (const s of segs) {
@@ -3464,6 +3502,15 @@ function drawEntity(
         ctx.moveTo(a.x, a.y);
         ctx.lineTo(b.x, b.y);
         ctx.stroke();
+      }
+      // The extension arc of a radius or diameter beyond its arc, drawn as an extension line (maal-hjaelpebue-01).
+      if (!hasBreaks && g.arcExtensions) {
+        for (const arc of g.arcExtensions) {
+          const c = toScreen(arc.center);
+          ctx.beginPath();
+          ctx.arc(c.x, c.y, arc.radius * zoom, -arc.startAngle, -arc.endAngle, true);
+          ctx.stroke();
+        }
       }
 
       const drawResolvedTicks = () => {
@@ -3637,10 +3684,10 @@ function drawEntity(
       if (entity.text && entity.points.length > 0) {
         const rs = resolveLeaderTextStyle(doc, entity);
         const effH = effectiveLeaderTextHeight(doc, entity, dc.paperSpaceEntity);
-        const { position: origin, rotation } = leaderTextPlacement(entity, effH)!;
+        const { position: origin, rotation, align } = leaderTextPlacement(entity, effH)!;
         const textStr = evaluateFieldText(entity.text, doc, entity, { space: dc.fieldSpace ?? 'model' });
         if (rs.strokeFont) {
-          const strokes = layoutStrokeTextSegments(textStr, origin, effH, rotation, rs.strokeFont, rs.widthFactor, 'left');
+          const strokes = layoutStrokeTextSegments(textStr, origin, effH, rotation, rs.strokeFont, rs.widthFactor, align);
           ctx.save();
           ctx.setLineDash([]);
           ctx.beginPath();
@@ -3671,7 +3718,7 @@ function drawEntity(
         if (rotation) ctx.rotate(-rotation);
         if (hasTx) ctx.transform(rs.widthFactor, 0, -Math.tan(obl), 1, 0, 0);
         ctx.textBaseline = 'alphabetic';
-        fillCadText(ctx, textStr, 0, 0, Math.max(minCap, capPx), fam, weight, italic, 'left');
+        fillCadText(ctx, textStr, 0, 0, Math.max(minCap, capPx), fam, weight, italic, align);
         ctx.restore();
       }
       break;
@@ -3951,13 +3998,28 @@ function drawEntity(
         ctx.font = '11px Inter, sans-serif';
         ctx.fillText(entity.name || 'Image', 6, -hPx + 16);
       }
-      if (dc.selected || dc.hovered) {
+      const clippedImage = Boolean(entity.clipPolygon && entity.clipPolygon.length >= 3);
+      if ((dc.selected || dc.hovered) && !clippedImage) {
         ctx.globalAlpha = 1;
         ctx.strokeStyle = '#38bdf8';
         ctx.lineWidth = 1.5;
         ctx.strokeRect(0, -hPx, wPx, hPx);
       }
       ctx.restore();
+      if ((dc.selected || dc.hovered) && clippedImage) {
+        // The frame of a clipped picture is its visible edge, where its grips are (billede-placering-01).
+        const outline = underlayVisibleOutline(entity).map(toScreen);
+        ctx.save();
+        ctx.globalAlpha = 1;
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        outline.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
+        ctx.closePath();
+        ctx.stroke();
+        ctx.restore();
+      }
       break;
     }
 
@@ -4557,6 +4619,8 @@ export function renderPaperSpaceLayout(
   layout: LayoutConfig,
   paperView?: PaperViewTransform,
   plotArea?: PlotAreaChoice,
+  /** The PDF dialog's preview: viewport frames as the PDF prints them (none when Print border is off), no labels. */
+  forPlot = false,
 ): void {
   // Desk backdrop
   ctx.fillStyle = '#242933';
@@ -4682,18 +4746,29 @@ export function renderPaperSpaceLayout(
         true,
       );
       ctx.restore();
+      const prints = viewportPrintsBorder(doc, vp);
       ctx.save();
-      ctx.strokeStyle = vp.locked ? '#0284c7' : '#64748b';
-      ctx.lineWidth = 1;
-      ctx.setLineDash([4, 2]);
-      ctx.strokeRect(vx, vy, vw, vh);
-      ctx.setLineDash([]);
-      ctx.fillStyle = '#0284c7';
-      ctx.font = '600 9px Inter, sans-serif';
-      // A label helps pick the frame on the sheet. It is not printed.
-      if (paperView) {
-        const scale = vp.scale > 0 ? formatDrawingScale(vp.scale) : trUi('Fit (auto)', canvasLabelLang);
-        ctx.fillText(`${trUi('Viewport', canvasLabelLang)} ${index + 1} · ${scale}`, vx + 4, vy + 11, Math.max(1, vw - 8));
+      if (forPlot) {
+        // Exactly the PDF: a 0.35 pt grey frame when it prints, nothing otherwise.
+        if (prints) {
+          ctx.strokeStyle = '#8c949e';
+          ctx.lineWidth = Math.max(0.5, (0.35 / 72) * 25.4 * pxPerMm);
+          ctx.strokeRect(vx, vy, vw, vh);
+        }
+      } else {
+        // On the sheet the frame always shows so the viewport can be seen and picked: solid when it prints, a faint
+        // dashed line when it does not (Print border off, or a layer such as DEFPOINTS that does not print).
+        ctx.strokeStyle = vp.locked ? '#0284c7' : prints ? '#64748b' : '#a3adbb';
+        ctx.lineWidth = 1;
+        ctx.setLineDash(prints ? [] : [4, 3]);
+        ctx.strokeRect(vx, vy, vw, vh);
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#0284c7';
+        ctx.font = '600 9px Inter, sans-serif';
+        if (paperView) {
+          const scale = vp.scale > 0 ? formatDrawingScale(vp.scale) : trUi('Fit (auto)', canvasLabelLang);
+          ctx.fillText(`${trUi('Viewport', canvasLabelLang)} ${index + 1} · ${scale}`, vx + 4, vy + 11, Math.max(1, vw - 8));
+        }
       }
       ctx.restore();
     }
@@ -5201,7 +5276,7 @@ export function renderPlotPreview(
   plotArea?: PlotAreaChoice,
 ): void {
   if (!layout.tiledPrint || !tileGrid) {
-    renderPaperSpaceLayout(ctx, width, height, doc, layout, undefined, plotArea);
+    renderPaperSpaceLayout(ctx, width, height, doc, layout, undefined, plotArea, true);
     return;
   }
   const resolvedArea = resolvePlotArea(doc, plotArea);

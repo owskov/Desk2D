@@ -15,6 +15,31 @@ export type LinetypeName =
   | 'BORDER'
   | 'DIVIDE';
 
+/** A DXF group as the file wrote it: code and text value. */
+export type DxfRawPair = [number, string];
+
+/** A text or shape style a complex linetype element points to (DXF group 340), as the file wrote its STYLE record. */
+export interface LinetypeStyleRecord {
+  /** The style name (empty for a shape file, STYLE 70 bit 1). */
+  name: string;
+  /** The record's groups after the name (70, 40, 41, 50, 71, 42, 3, 4 …). */
+  pairs: DxfRawPair[];
+}
+
+/** See `DrawingSettings.linetypeDefinitions`. */
+export interface LinetypeDefinition {
+  /** The name as the file spelled it, when not upper case. */
+  name?: string;
+  /** LTYPE group 3. */
+  description?: string;
+  /**
+   * The linetype has text or shapes (LTYPE group 74 not 0). Desk2D draws its dashes only. `pairs` (72, 73, 40 and
+   * the elements 49/74/75/340/46/50/44/45/9) are the file's definition, written back as they are; a 340 value is
+   * `@n`, the index in `styles`. Without `pairs` the reader could not keep it, and a save writes the built-in.
+   */
+  complex?: { pairs?: DxfRawPair[]; styles?: LinetypeStyleRecord[] };
+}
+
 export type EntityColor = 'BYLAYER' | 'BYBLOCK' | string;
 
 export type CadUnit = 'mm' | 'cm' | 'm' | 'in' | 'ft';
@@ -131,6 +156,11 @@ export interface WireNet {
   gauge?: string;
   /** TEXT entity that shows the wire number on the drawing (kept at the wire midpoint on reroute) */
   labelEntityId?: string;
+  /**
+   * True when the user typed the number (wire list or the label on the drawing), false when Desk2D gave it.
+   * Missing in older drawings: then a number other than W001, W002 … counts as the user's own.
+   */
+  numberSetByUser?: boolean;
 }
 
 export interface DimStyle {
@@ -201,6 +231,12 @@ export interface DimStyle {
   textInside?: boolean;
   /** Draw the dimension line between the extension lines also when the arrows are outside (DIMTOFL / group 172). Missing = yes. */
   lineInside?: boolean;
+  /**
+   * First / second extension line off (DIMSE1 / DIMSE2, groups 75 / 76). Missing = drawn. Desk2D uses them for the
+   * extension arc of a radius or diameter (first arrow / second arrow) and writes them back unchanged.
+   */
+  suppressExt1?: boolean;
+  suppressExt2?: boolean;
 }
 
 /** DimStyle fields a single dimension may override (`ACAD`/`DSTYLE` XDATA). */
@@ -220,6 +256,8 @@ export type DimStyleOverrides = Partial<
     | 'fit'
     | 'textInside'
     | 'lineInside'
+    | 'suppressExt1'
+    | 'suppressExt2'
     | 'decimalSeparator'
     | 'toleranceMode'
     | 'toleranceUpper'
@@ -298,6 +336,11 @@ export interface DrawingSettings {
    * file's upper-case name. Objects and layers drawn with a name Desk2D has no built-in for carry it as `linetypeName`.
    */
   linetypePatterns?: Record<string, number[]>;
+  /**
+   * linjetyper-bevares-01: what else a DXF/DWG drawing's LTYPE table says about a linetype, by the same upper-case
+   * name: its spelling and description, and for a linetype with text or shapes its definition as the file wrote it.
+   */
+  linetypeDefinitions?: Record<string, LinetypeDefinition>;
   pdmode: number; // 0=dot, 1=none, 2=plus, 3=X, 4=tick, +32 circle, +64 square (see pointMarker.ts)
   /** > 0: size in drawing units; 0 and < 0: relative, see plotPointMarkSizeMm in pointMarker.ts */
   pdsize: number;
@@ -326,6 +369,11 @@ export interface DrawingSettings {
   annotativeScale?: number;
   /** Default transparency for newly created objects (0..0.9) */
   defaultTransparency?: number;
+  /**
+   * Linetype of newly drawn objects (CELTYPE), chosen on the Ribbon with nothing selected. Missing: ByLayer, the
+   * usual choice: new objects follow their layer (stregtype-indgang-01).
+   */
+  currentLinetype?: Exclude<LinetypeName, 'BYLAYER'>;
   /** Show parametric constraint icon badges on canvas */
   showConstraints?: boolean;
   /** Live dynamic constraint inference while drawing (CONSTRAINTINFER) */
@@ -489,6 +537,8 @@ export interface BaseEntity {
   ltscale: number;
   visible?: boolean;
   groupId?: string;
+  /** ROOMTAG ownership, independent of user groups. Only intact sets can be replaced. */
+  roomTagPart?: { areaId: string; count: number; signature: string };
   /** Per-object transparency 0..0.9 (undefined = BYLAYER) */
   transparency?: number;
   /** Attached hyperlink (GOTOURL) */
@@ -497,6 +547,8 @@ export interface BaseEntity {
   paperHeightMm?: number;
   /** Annotative flag — scales automatically with annotativeScale */
   annotative?: boolean;
+  /** Last automatic model height. A missing or changed height requires explicit plot consent. */
+  standardHeight?: number;
   /** Associative array membership metadata */
   arrayMeta?: AssociativeArrayMeta;
   /** ISOLINK: id of the linked iso view this generated object belongs to (never exported to DXF/DWG/PDF). */
@@ -875,6 +927,12 @@ export interface DimensionEntity extends BaseEntity {
   dstyleUnmapped?: Array<[number, number, string]>;
   /** Draw the diameter's radial extension to its external label. */
   diameterLeader?: boolean;
+  /**
+   * Radius and diameter: the arc it measures, as counter-clockwise start and end angles in radians around `p1`.
+   * An arrow outside this arc gets a thin extension arc from the arc's nearer end (maal-hjaelpebue-01). Missing for a
+   * whole circle and for dimensions whose arc is not known (received files).
+   */
+  arcExtent?: { start: number; end: number };
   styleName?: string;
   /** Jog center / bend point for DIMJOGGED / DIMJOGLINE */
   jogPoint?: Point2D;
@@ -890,6 +948,17 @@ export interface DimensionEntity extends BaseEntity {
   assocRef1?: DimensionAssocRef;
   assocRef2?: DimensionAssocRef;
   assocRef3?: DimensionAssocRef;
+  /**
+   * Hole-count link managed by Desk2D (e.g. SMARTDIM's "2x Ø12" / "4x Ø10"): entity IDs of the holes
+   * counted by this callout. Unset on user-edited overrides and imported/legacy files so Desk2D never
+   * silently changes manual or received hole counts.
+   */
+  holeCountRefs?: string[];
+  /**
+   * Optional IDs of the part outline entities surrounding the counted holes (set when SMARTDIM ran on a
+   * complete part). Used to drop holes moved off the part and safely count new identical holes inside it.
+   */
+  holePartIds?: string[];
 }
 
 export type GdtSymbol =
@@ -1077,6 +1146,15 @@ export interface TableEntity extends BaseEntity {
   mergedCells?: Array<{ row: number; col: number; rowSpan: number; colSpan: number }>;
   /** Optional raw formula expressions matching cells[r][c] */
   formulas?: Record<string, string>;
+  /** Source of a grouped parts list. Omitted on ordinary tables and static per-object reports. */
+  bomBinding?: {
+    ids?: string[];
+    blockNames?: string[];
+    includeHidden: boolean;
+    blocksOnly: boolean;
+    nested: boolean;
+    columns: string[];
+  };
   /** Optional bidirectional live worksheet binding (FR-022) */
   worksheetBinding?: {
     filterTypes?: EntityType[];
@@ -1296,6 +1374,11 @@ export interface BlockConnectionPin {
   name: string;
   position: Point2D; // relative to block basePoint
   direction?: 'left' | 'right' | 'up' | 'down';
+  /**
+   * Tag of the block field that shows this pin's terminal number on the drawing (e.g. 13, changed to 23). The wire
+   * list names the pin by that value, so drawing and list always agree. Without it the pin id is used.
+   */
+  labelTag?: string;
 }
 
 export interface BlockDefinition {
@@ -1403,6 +1486,16 @@ export interface PaperViewport {
   clipPolygon?: Point2D[];
   /** Per-viewport layer symbology overrides (MicroStation-style, FR-029) */
   layerOverrides?: Record<string, LayerSymbologyOverride>;
+  /**
+   * The layer of the viewport object (DXF group 8, the DWG viewport's layer). A frame on DEFPOINTS or on a layer set
+   * not to print is left out of PDF and print; what the viewport shows always prints. Missing = layer 0.
+   */
+  layer?: string;
+  /**
+   * Print border: draw the viewport frame in PDF and print. New Desk2D viewports start with false; missing (older
+   * sheets, received DXF/DWG) keeps the frame unless its layer does not print (`viewportPrintsBorder`).
+   */
+  plotBorder?: boolean;
 }
 
 export interface PlotStyleEntry {
@@ -1468,7 +1561,7 @@ export interface LayoutConfig {
   revision: string;
   /** The material of a workshop drawing ("S235JR, 3 mm"), shown in the title block. Only on the sheet: never in Model. */
   material?: string;
-  /** The title a reader or dialog filled in by itself (the file or drawing name). A title equal to it is not one the user typed. */
+  /** The title a reader or dialog filled in by itself (the file or drawing name). A match is automatic. An empty marker means the user typed a legacy placeholder. */
   autoTitle?: string;
   /** Multiple custom Paper Space viewports (MVIEW) */
   viewports?: PaperViewport[];
