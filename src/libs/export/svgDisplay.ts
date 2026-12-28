@@ -1,3 +1,5 @@
+import { parseOpacity } from './svgOpacity';
+
 // Split declarations at top-level semicolons and sheets also at rule ends. Keep strings intact
 // and separate tokens across comments so "trans/**/form" cannot become a key.
 export function* cssStatements(style: string, stylesheet = false): Generator<string> {
@@ -38,7 +40,7 @@ export function* cssStatements(style: string, stylesheet = false): Generator<str
   yield prefix + style.slice(start);
 }
 
-// An unsupported display rule must never turn a partial import into a cut file.
+// An unsupported visibility or paint rule must never turn a partial import into a cut file.
 export const UNRESOLVED_DISPLAY = Symbol('unresolved SVG display');
 export const DISPLAY_WARNING = 'Desk2D cannot tell which shapes the CSS shows. Save a copy with only the visible shapes and import it again.';
 
@@ -59,14 +61,14 @@ interface Compound {
 interface Rule {
   parts: Compound[];
   priority: number;
-  display: string;
+  declarations: Declaration[];
   order: number;
 }
 
 // Each selector has at most 64 components. Reserve a separate base-100
 // digit for types, classes, IDs, inline style and importance.
 const CLASS = 100, ID = 10_000, INLINE = 1_000_000, IMPORTANT = 100_000_000;
-const DISPLAY_VALUE = /^(none|inline|block|inline-block|list-item|contents|flex|inline-flex|grid|inline-grid|table|inline-table|flow-root|inherit|initial|unset|revert)(\s*!\s*important)?$/i;
+const DISPLAY_VALUE = /^(none|inline|block|inline-block|list-item|contents|flex|inline-flex|grid|inline-grid|table|inline-table|flow-root|inherit|initial|unset|revert)$/i;
 
 // Decode only after splitting statements. Escaped punctuation belongs to
 // the identifier and must never turn into a selector or declaration separator.
@@ -81,21 +83,54 @@ function decodeName(text: string): string {
   });
 }
 
-function displayDeclaration(style: string) {
-  let rule: { display: string; priority: number } | undefined;
+interface Declaration {
+  property: string;
+  value: string;
+  important: boolean;
+}
+
+export const CASCADED = /^(display|visibility|opacity|fill-opacity|stroke-opacity|fill|stroke|color|stroke-width)$/;
+const AFFECTS_PAINT = /(?:display|visibility|opacity|fill|stroke(?:-width)?|color|\ball)\s*(?:\/\*\*\/\s*)*:|\\/i;
+
+export function visibilityValue(value: string): string {
+  const decoded = decodeName(value.trim()).toLowerCase();
+  if (/[\\(]/.test(decoded) || decoded === 'revert-layer') throw UNRESOLVED_DISPLAY;
+  return decoded;
+}
+
+// Validate before comparing priorities. Invalid declarations never displace a
+// valid earlier one. Keep computed opacity expressions for exact evaluation
+// only if they win, including the existing error for an unresolved expression.
+function declarations(style: string): Declaration[] {
+  const values = new Map<string, Declaration>();
   for (const decl of cssStatements(style)) {
     const colon = decl.indexOf(':');
-    if (colon < 0 || decodeName(decl.slice(0, colon).trim()).toLowerCase() !== 'display') continue;
-    const raw = decodeName(decl.slice(colon + 1).trim());
-    const value = DISPLAY_VALUE.exec(raw);
-    if (!value) {
-      // Ignore plain invalid keywords, but never guess at computed values.
-      if (/[\s(\\]/.test(raw) || /^(table-|ruby|math|revert-layer)/i.test(raw)) throw UNRESOLVED_DISPLAY;
-      continue;
+    if (colon <= 0) continue;
+    const property = decodeName(decl.slice(0, colon).trim()).toLowerCase();
+    if (property === 'all') throw UNRESOLVED_DISPLAY;
+    if (!CASCADED.test(property)) continue;
+    const source = decl.slice(colon + 1).trim();
+    const raw = decodeName(source);
+    const value = raw.replace(/!\s*important$/i, '').trimEnd();
+    const important = value !== raw;
+    if (!value || (!important && values.get(property)?.important)) continue;
+    const keyword = /^(inherit|initial|unset|revert)$/i.test(value);
+    if (/^revert-layer$/i.test(value)) throw UNRESOLVED_DISPLAY;
+    if (property === 'display' || property === 'visibility') {
+      if (!keyword && !(property === 'display' ? DISPLAY_VALUE : /^(visible|hidden|collapse)$/i).test(value)) {
+        if (/[\s(\\]/.test(value) || /^(table-|ruby|math)/i.test(value)) throw UNRESOLVED_DISPLAY;
+        continue;
+      }
+    } else if (property.endsWith('opacity')) {
+      // An escaped digit starts an identifier, not a CSS numeric token.
+      if (/\\0{0,4}3[0-9]/i.test(source)) throw UNRESOLVED_DISPLAY;
+      if (!keyword && parseOpacity(value) === undefined) continue;
+    } else if (/\b(?:var|env|attr)\(/i.test(value)) {
+      throw UNRESOLVED_DISPLAY;
     }
-    if (!rule?.priority || value[2]) rule = { display: value[1].toLowerCase(), priority: value[2] ? IMPORTANT : 0 };
+    values.set(property, { property, value: keyword ? value.toLowerCase() : value, important });
   }
-  return rule;
+  return [...values.values()];
 }
 
 function selector(text: string) {
@@ -131,7 +166,7 @@ function selector(text: string) {
   return { key, parts, priority };
 }
 
-export class DisplayRules {
+export class SvgStyleRules {
   private rules = new Map<string, Rule[]>();
   private classes = new WeakMap<Element, Set<string>>();
   private order = 0;
@@ -140,7 +175,7 @@ export class DisplayRules {
   add(css: string, media = '', depth = 0) {
     if (/^print$/i.test(media)) return;
     if (depth > 8 || (media && !/^(?:all|screen)$/i.test(media))) {
-      if (/display|\\/i.test(css)) throw UNRESOLVED_DISPLAY;
+      if (AFFECTS_PAINT.test(css)) throw UNRESOLVED_DISPLAY;
       return;
     }
     for (const block of cssStatements(css, true)) {
@@ -158,17 +193,17 @@ export class DisplayRules {
         continue;
       }
       if (/^@/.test(head) || !block.endsWith('}') || body.includes('{')) {
-        if (/display\s*:|\\/i.test(block)) throw UNRESOLVED_DISPLAY;
+        if (AFFECTS_PAINT.test(block)) throw UNRESOLVED_DISPLAY;
         continue;
       }
-      const display = displayDeclaration(body);
-      if (!display) continue;
+      const values = declarations(body);
+      if (!values.length) continue;
       if (head.length > 100_000) throw UNRESOLVED_DISPLAY;
       for (const item of head.split(',')) {
         if (this.order >= 50_000) throw UNRESOLVED_DISPLAY;
         const { key, parts, priority } = selector(decodeName(item));
         const rules = this.rules.get(key) ?? [];
-        rules.push({ parts, priority: display.priority + priority, display: display.display, order: ++this.order });
+        rules.push({ parts, priority, declarations: values, order: ++this.order });
         this.rules.set(key, rules);
       }
     }
@@ -200,16 +235,27 @@ export class DisplayRules {
     return false;
   }
 
-  hidden(node: Element): boolean {
+  // The importer falls back to presentation attributes for each property
+  // with no CSS winner. Inline specificity cannot beat a sheet !important.
+  resolve(node: Element, base: Record<string, string>): Record<string, string> {
     const { attrs } = node;
-    let best: Rule | undefined;
+    if (!this.rules.size && !attrs.style) return base;
+    let best: Map<string, { priority: number; order: number; value: string }> | undefined;
+    const apply = (values: Declaration[], specificity: number, order: number) => {
+      for (const { property, value, important } of values) {
+        const priority = specificity + (important ? IMPORTANT : 0);
+        const old = best?.get(property);
+        if (!old || priority > old.priority || (priority === old.priority && order > old.order)) {
+          (best ??= new Map()).set(property, { priority, order, value });
+        }
+      }
+    };
     if (this.rules.size) {
       const match = (key: string) => {
         const candidates = this.rules.get(key);
         if (!candidates) return;
         for (const rule of candidates) {
-          if (this.matches(rule.parts, node) && (!best || rule.priority > best.priority ||
-              (rule.priority === best.priority && rule.order > best.order))) best = rule;
+          if (this.matches(rule.parts, node)) apply(rule.declarations, rule.priority, rule.order);
         }
       };
       match('*');
@@ -217,12 +263,15 @@ export class DisplayRules {
       if (attrs.id) match('#' + attrs.id);
       if (attrs.class) for (const name of this.classNames(node)) match('.' + name);
     }
-    let display = best?.display;
-    if (attrs.style && /display|\\/i.test(attrs.style)) {
-      const inline = displayDeclaration(attrs.style);
-      if (inline && (!best || inline.priority + INLINE > best.priority)) display = inline.display;
-    }
-    display ??= attrs.display && decodeName(attrs.display.trim()).toLowerCase();
+    if (attrs.style) apply(declarations(attrs.style), INLINE, this.order + 1);
+    if (!best) return base;
+    const style = Object.assign(Object.create(null), base);
+    for (const [property, winner] of best) style[property] = winner.value;
+    return style;
+  }
+
+  hidden(node: Element, style: Record<string, string>): boolean {
+    const display = visibilityValue(style.display ?? node.attrs.display ?? '');
     // SVG shapes have no children to draw in their place. Containers
     // still contribute their children, including instances expanded by use.
     if (display === 'contents') return !CONTENTS_CONTAINERS.has(node.selectorTag ?? node.tag);
