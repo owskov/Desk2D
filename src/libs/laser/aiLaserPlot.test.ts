@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseDxf } from '@dxf/index';
+import { parseDxf, writeDxf } from '@dxf/index';
 import { buildDxf, makePlotPlateDxf } from '../../../test-lab/fixtures/synthetic-laser-dxf.mjs';
 import { getAiLaserPreset, prepareAiForLaser, writeAiLaserOutput, type AiLaserLayerOverride } from './aiToLaser';
 import { applyAiLaserKeepingLeftOut, prepareAiForLaserWithText } from './aiLaserText';
@@ -37,6 +37,45 @@ describe('Laser Studio respects the DXF layer plot flag', () => {
       if (!included) expect(applyAiLaserKeepingLeftOut(doc, r).entities).toContainEqual(doc.entities[1]);
     });
   }
+
+  it.each(['auto', 'score', 'ignore'] as const)('keeps printable paths after Apply, reopen and a second export (%s)', choice => {
+    const doc = plate();
+    const original = doc.layers.find(l => l.name === 'SCORE')!;
+    const opts = getAiLaserPreset();
+    const result = prepareAiForLaserWithText(doc, { ...opts, layerRoles: { SCORE: choice } });
+    const applied = applyAiLaserKeepingLeftOut(doc, result);
+    expect(applied.layers.find(l => l.name === 'SCORE')).toEqual(original);
+    expect(original.printable).toBe(false);
+    const expected = choice === 'score' ? ['M12 12L148 88', 'M12 70L148 70'] : ['M12 70L148 70'];
+    for (const part of [applied, parseDxf(writeDxf(applied), 'applied.dxf')]) {
+      const again = prepareAiForLaserWithText(part, opts);
+      expect(again.preview.after.filter(p => p.role === 'score').map(p => p.d)).toEqual(expected);
+      expect(again.cutEntities).toHaveLength(1);
+      expect(again.layers.some(l => l.unknown)).toBe(false);
+      expect(part.entities.filter(e => e.layer === 'SCORE')).toHaveLength(choice === 'score' ? 0 : 1);
+      const next = parseDxf(new TextDecoder().decode(writeAiLaserOutput(again, 'again', 'dxf-r12').bytes), 'again.dxf');
+      expect(next.entities.filter(e => e.layer === 'SCORE')).toHaveLength(expected.length);
+    }
+    expect(applyAiLaserKeepingLeftOut(applied, prepareAiForLaserWithText(applied, opts)).layers).toEqual(applied.layers);
+  });
+
+  it('avoids non-printable destinations for appended CUT and ENGRAVE, including case-insensitive collisions', () => {
+    const dest = parseDxf(buildDxf({
+      layers: [{ name: 'cut', printable: false }, { name: 'CUT_1', printable: false }, { name: 'ENGRAVE', printable: false }],
+      entities: [{ t: 'LINE', layer: 'cut', a: [5, 6], b: [8, 7] }],
+    }), 'drawing.dxf');
+    const result = prepareAiForLaserWithText(plate(), { ...getAiLaserPreset(), layerRoles: { FOLD: 'engrave' } });
+    const applied = applyAiLaserKeepingLeftOut(dest, result, { append: true });
+    expect(applied.entities[0]).toEqual(dest.entities[0]);
+    expect(applied.currentLayer).not.toBe('CUT');
+    expect(applied.entities.find(e => e.type === 'polyline')?.layer).toBe(applied.currentLayer);
+    for (const original of dest.layers.filter(l => l.printable === false)) {
+      expect(applied.layers.find(l => l.name === original.name)).toEqual(original);
+    }
+    const again = prepareAiForLaserWithText(applied, getAiLaserPreset());
+    expect(again.cutEntities).toHaveLength(1);
+    expect(again.engraveEntities).toHaveLength(1);
+  });
 
   it('does not make a non-plotting layer printable when hidden layers are included', () => {
     const doc = plate();

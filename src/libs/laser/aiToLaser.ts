@@ -9087,14 +9087,37 @@ export function applyAiLaserToDocument(
   }
   const built = buildAiLaserDocument(result, doc.name);
   const existing = new Map(doc.layers.map((l) => [l.name, l]));
+  // Keep the original Plot setting and any geometry left behind on that layer.
+  // Only Apply needs alternate names. Laser files keep their standard role names.
+  const destinations = new Map<string, string>();
+  const layerByName = new Map(doc.layers.map(l => [l.name.toLowerCase(), l]));
   for (const l of built.layers) {
-    const prev = existing.get(l.name);
+    const prev = layerByName.get(l.name.toLowerCase());
+    if (prev?.printable === false) {
+      if (!built.entities.some(e => e.layer === l.name)) continue;
+      for (let i = 1; ; i++) {
+        const name = `${l.name}_${i}`;
+        const candidate = layerByName.get(name.toLowerCase());
+        if (candidate && (candidate.description !== l.description || candidate.printable === false ||
+          !candidate.visible || candidate.frozen || candidate.locked)) continue;
+        if (!candidate) existing.set(name, { ...l, name });
+        destinations.set(l.name, candidate?.name ?? name);
+        break;
+      }
+      continue;
+    }
     if (!prev) {
       existing.set(l.name, l);
-    } else if (!prev.visible || prev.frozen) {
-      // Never place laser output onto an invisible/frozen pre-existing CUT/SCORE/ENGRAVE layer
-      existing.set(l.name, { ...prev, visible: true, frozen: false });
+    } else {
+      if (prev.name !== l.name) destinations.set(l.name, prev.name);
+      if (!prev.visible || prev.frozen) {
+        existing.set(prev.name, { ...prev, visible: true, frozen: false });
+      }
     }
+  }
+  if (destinations.size) {
+    for (const e of built.entities) e.layer = destinations.get(e.layer) ?? e.layer;
+    built.currentLayer = destinations.get(built.currentLayer) ?? built.currentLayer;
   }
   // The drawing always keeps its own unit, so its sizes, dimension style, texts, grid and hatch scale still fit: the
   // laser output (built in mm) is scaled into that unit — also when Apply replaces everything (laserclean-rester-01).
