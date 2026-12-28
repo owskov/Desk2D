@@ -487,11 +487,13 @@ export async function academyNetwork(page, baseUrl) {
   async function change(online) {
     const type = online ? 'online' : 'offline';
     expected.push(type);
+    // Zero latency and unlimited throughput clear the override on an isolated host.
     await session.send('Network.overrideNetworkState', {
-      offline: !online, latency: 0, downloadThroughput: -1, uploadThroughput: -1,
+      offline: !online, connectionType: online ? 'wifi' : 'none',
+      latency: 1, downloadThroughput: 10_000_000, uploadThroughput: 10_000_000,
     });
-    await page.waitForFunction(({ log, count }) => log.length >= count,
-      { log: events, count: expected.length }, { timeout: 5000 });
+    await waitForPageCondition(page, ({ log, count }) => log.length >= count,
+      { log: events, count: expected.length }, { timeout: 5000, label: `Academy browser event: ${type}` });
     const actual = await events.evaluate((log) => ({ log, online: navigator.onLine }));
     if (actual.online !== online || actual.log.join() !== expected.join()) {
       throw new Error(`Academy expected ${expected}, observed ${JSON.stringify(actual)}`);
