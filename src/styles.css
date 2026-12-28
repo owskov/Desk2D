@@ -14503,16 +14503,25 @@ div.ribbon-smart-wide {
 }
 /* Use the space between Home columns before reserving room for scroll buttons.
    Keep the full-height rows when everything fits. */
-@media (min-width: 1280px) and (max-width: 1530px) {
+@media (min-width: 1024px) and (max-width: 1599px) {
   .ribbon-row:lang(en):has(.ribbon-welcome) {
     & .cad-ribbon-strip { padding-inline: 3px; gap: 1px; }
     & .ribbon-group { padding-inline: 1px; }
     & .ribbon-group-body { gap: 1px; }
     & .ribbon-group-body .cad-tool-btn.compact { padding-inline: 2px; gap: 2px; }
-    @media (max-width: 1410px) {
+    @media (max-width: 1460px) {
+      & .layer-quick-col { max-width: 100px; }
       & .ribbon-group-body { gap: 0; }
       & .ribbon-group-body:has(> [data-ribbon-cmd="LINE"]) { column-gap: 1px; }
-      & .ribbon-group-body .cad-tool-btn.compact { padding-inline: 1px; gap: 1px; }
+      & .ribbon-group-body .cad-tool-btn.compact { min-width: 40px; padding-inline: 1px; gap: 1px; }
+      & .cad-tool-btn.large { padding-inline: 2px; }
+    }
+    /* Keep Draw and Modify together in the first view, including Measure and Draw Order. */
+    @media (max-width: 1349px) {
+      & .ribbon-welcome { padding-inline: 3px; margin-inline: 2px; }
+      & .ribbon-group-body .cad-tool-btn.compact { padding-inline: 0; gap: 0; }
+      & .cad-tool-btn.compact svg { width: 13px; }
+      & .cad-tool-btn.large { padding-inline: 1px; }
     }
   }
 }
