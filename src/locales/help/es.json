@@ -1291,7 +1291,7 @@
         "Recorre la lista con ↑/↓ (o Anterior/Siguiente) y compara Antes/Después en paralelo o con el deslizador; los objetos eliminados se muestran en trazos discontinuos con un color por categoría, y los puntos rojos marcan contornos abiertos.",
         "Escribe una nota en la columna Nota, desmarca Guardar en los archivos que quieras omitir y usa Excepciones para activar o desactivar una regla en un solo archivo.",
         "En Reglas y salida elige un perfil, activa o desactiva reglas, configura Capas a conservar / Eliminar también capas / colores, unión de contornos y salida (DXF R12 o R2000, una capa y un color); guarda tu propio perfil.",
-        "Pulsa Save (Guardar) para descargar un ZIP con los DXF limpios con el sufijo _laser. Extráelo en tu carpeta de salida. El informe opcional CSV/JSON detalla qué se eliminó en cada archivo.",
+        "Guarde un DXF directamente con el sufijo _laser. Varios archivos o un informe CSV/JSON se guardan en ZIP. Encima de la lista, cambie de la selección al dibujo completo. Tras aplicar al dibujo, guarde un DXF láser sin bloques ni capas sin usar desde la barra de resultados.",
         "Si un archivo tiene mal declaradas las unidades y sus coordenadas ya representan milímetros, elige Corregir unidades de origen a mm en Excepciones para ese archivo.",
         "Haga clic en Aplicar al dibujo sobre el dibujo abierto para eliminar los objetos limpiados en un paso de Deshacer (Ctrl+Z), o sobre un archivo del lote para añadir su geometría limpia al dibujo abierto en un solo paso de Deshacer. Los archivos marcados que no se puedan guardar se listan con su motivo antes y después de Guardar."
       ],

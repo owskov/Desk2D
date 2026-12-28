@@ -1303,7 +1303,7 @@
         "Browse the list with ↑/↓ (or Prev/Next) and compare Before/After side by side or with the slider; removed objects are shown dashed in colour per category, red dots mark open contours.",
         "Type a note in the Note column, untick Save for files you want to skip, and use Exceptions to switch a rule off or on for one file only.",
         "Under Rules & Output choose a profile, switch rules on/off, set Keep layers / Also remove layers / colours, contour joining and output (DXF R12 or R2000, one layer and colour); save your own profile.",
-        "Press Save to download a ZIP containing the cleaned DXFs with the _laser suffix. Extract it to your output folder. The optional CSV/JSON report lists what was removed from each file.",
+        "Save one DXF directly with the _laser suffix. Multiple files or a CSV/JSON report use ZIP. Switch from Selection to Whole drawing above the list. After Apply to Drawing, save a laser DXF without unused blocks and layers from the result bar.",
         "If a file has the wrong unit declaration and its coordinates already represent millimetres, choose Correct source units to mm in Exceptions for that file.",
         "Click Apply to Drawing on the open drawing to remove the cleaned objects in one Undo step (Ctrl+Z), or on an uploaded batch file to add its cleaned geometry to the open drawing in one Undo step. Any ticked files that cannot be saved are listed with their reason both before and after Save."
       ],

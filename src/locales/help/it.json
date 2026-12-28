@@ -1280,7 +1280,7 @@
         "Scorri l'elenco con ↑/↓ (o Prec./Succ.) e confronta Prima/Dopo affiancati o con lo slider; gli oggetti rimossi sono mostrati tratteggiati a colori per categoria, mentre i punti rossi segnalano i contorni aperti.",
         "Scrivi un'annotazione nella colonna Nota, deseleziona Salva per i file da saltare e usa Eccezioni per disattivare o attivare una regola solo per un singolo file.",
         "In Regole e output scegli un profilo, attiva/disattiva le regole, imposta Mantieni layer / Rimuovi anche layer / colori, unione contorni e output (DXF R12 o R2000, un solo layer e colore); puoi salvare il tuo profilo personale.",
-        "Premi Save (Salva) per scaricare un archivio ZIP contenente i DXF ripuliti con suffisso _laser. Estrailo nella cartella di destinazione. Il report CSV/JSON opzionale elenca cosa è stato rimosso da ciascun file.",
+        "Salva un DXF direttamente con il suffisso _laser. Più file o un rapporto CSV/JSON generano uno ZIP. Sopra l’elenco, passa dalla selezione al disegno intero. Dopo l’applicazione al disegno, salva un DXF laser senza blocchi e layer inutilizzati dalla barra dei risultati.",
         "Se un file ha una dichiarazione di unità errata ma le sue coordinate sono già espresse in millimetri, scegli Correggi unità sorgente in mm in Eccezioni per quel file.",
         "Fai clic su Applica al disegno sul disegno aperto per rimuovere gli oggetti puliti in un passo di Annulla (Ctrl+Z), oppure su un file caricato del lotto per aggiungere la sua geometria pulita al disegno aperto in un solo passo di Annulla. I file spuntati che non possono essere salvati sono elencati con il motivo prima e dopo Salva."
       ],

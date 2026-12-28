@@ -230,6 +230,8 @@ export function laserCleanMessage(text: string, lang: AppLanguage): string {
 
 /** Errors and hints the studio itself writes. */
 export const LC_STUDIO = {
+  scope: key('Cleaning {picked} of {total} objects'),
+  laserCopy: key('Laser DXF without unused blocks and layers'),
   title: key('DXF Laser Cleanup'),
   readError: key('Could not read file: {error}'),
   noDrawable: key('no drawable objects found — is this a valid ASCII/binary DXF or DWG? Re-export it from your CAD program, or remove it from the list.'),

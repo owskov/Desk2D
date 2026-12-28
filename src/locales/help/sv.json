@@ -1323,7 +1323,7 @@
         "Bläddra i listan med ↑/↓ (eller Föreg./Nästa) och jämför Före/Efter sida vid sida eller med reglaget; borttagna objekt visas streckade i färg per kategori och röda punkter markerar öppna konturer.",
         "Skriv en anteckning i kolumnen Anteckning, avmarkera Spara för filer du vill hoppa över och använd Undantag för att slå av eller på en regel för enbart en fil.",
         "Under Regler och utdata väljer du profil, slår regler på/av, anger Behåll lager / Ta även bort lager / färger, kontursammanfogning och utdata (DXF R12 eller R2000, ett lager och en färg); spara din egen profil.",
-        "Klicka på Spara för att ladda ned en ZIP med de rensade DXF-filerna och suffixet _laser. Packa upp den i din utdatamapp. Den valfria CSV-/JSON-rapporten listar vad som togs bort ur varje fil.",
+        "Spara en DXF direkt med suffixet _laser. Flera filer eller en CSV/JSON-rapport ger en ZIP. Byt från markering till hela ritningen ovanför listan. Efter tillämpning på ritningen kan du spara en laser-DXF utan oanvända block och lager från resultatraden.",
         "Om en fil har fel enhetsangivelse och koordinaterna redan avser millimeter väljer du Korrigera källenheter till mm under Undantag för den filen.",
         "Klicka på Använd på ritning på den öppna ritningen för att ta bort de rensade objekten i ett Ångra-steg (Ctrl+Z), eller på en uppladdad batchfil för att lägga till dess rensade geometri i den öppna ritningen i ett Ångra-steg. Ikryssade filer som inte kan sparas visas med orsak före och efter Spara."
       ],

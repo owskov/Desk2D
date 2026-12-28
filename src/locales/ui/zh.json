@@ -2484,6 +2484,8 @@
   "laserClean::Geometry rules are off in this profile — only layer/block names, types and linetypes were used.": "此配置文件中的几何规则已关闭 — 只使用了图层/块名称、类型和线型。",
   "laserClean::No units in file — assumed millimetres.": "文件中没有单位 — 假定为毫米。",
   "laserClean::Unit declaration corrected to millimetres for this file. Coordinates were used at their original values.": "已将此文件的单位声明更正为毫米。坐标按原始值使用。",
+  "laserClean::Cleaning {picked} of {total} objects": "正在清理 {total} 个对象中的 {picked} 个",
+  "laserClean::Laser DXF without unused blocks and layers": "激光 DXF（不含未使用的块和图层）",
   "laserClean::DXF Laser Cleanup": "DXF 激光清理",
   "laserClean::Could not read file: {error}": "无法读取文件：{error}",
   "laserClean::no drawable objects found — is this a valid ASCII/binary DXF or DWG? Re-export it from your CAD program, or remove it from the list.": "未找到可绘制的对象 — 这是有效的 ASCII/二进制 DXF 或 DWG 吗？请从 CAD 程序重新导出，或将其从列表中删除。",

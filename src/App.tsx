@@ -735,8 +735,8 @@ import { DesktopAppNudge } from './components/DesktopAppNudge';
 import { ResultFeedbackPrompt, type ResultFeedbackCloseReason } from './components/ResultFeedbackPrompt';
 import { FloatingCardSlot } from './components/FloatingCardSlot';
 import { guessedSheetPapers } from '@dxf/sheetPaper';
-import { hasLaserFileExtras, laserFileExtras, laserFileDocument, type LaserFileExtras } from '@dxf/laserFile';
-import { laserSelection, retainLaserBlocks, type LaserSelection } from '@dxf/laserSelection';
+import { hasLaserFileExtras, laserFileExtras, laserDxfDocument, type LaserFileExtras } from '@dxf/laserFile';
+import { laserSelection, type LaserSelection } from '@dxf/laserSelection';
 import { laserQuestion } from '@dxf/laserQuestion';
 import { ActiveDialog, type BlockCreateDraft, Dialogs, type ModalDialog, type MTextDraft } from './components/Dialogs';
 import { bindPlotMemory, PlotChoiceMemory } from '@core/plotChoices';
@@ -758,6 +758,7 @@ import { EngraveDialog, type EngravePreferences } from './components/EngraveDial
 import { createEngravePlaceState, ENGRAVE_PLACE_COMMAND } from './engine/engraveCommands';
 import { SplitPartsDialog } from './components/SplitPartsDialog';
 import { LaserCleanupDialog } from './components/LaserCleanupDialog';
+import { LC_STUDIO, lcText } from './libs/laser/laserCleanText';
 import { AiToLaserDialog } from './components/AiToLaserDialog';
 import {
   externalPasteDoneMessage,
@@ -6426,7 +6427,7 @@ export const App: React.FC = () => {
       });
     }), [uiLang]);
   const publishOutcomeRef = useRef<((raw: Omit<CommandOutcomeBanner, 'id'>) => void) | null>(null);
-  const exportDxfRef = useRef<((overrideDoc?: CadDocument, interactive?: boolean, extras?: 'keep' | 'ask' | 'leave-out') => Promise<boolean>) | null>(null);
+  const saveLaserCopyRef = useRef<(ask: boolean) => void>(() => {});
   const askDxfLoss = useCallback((tabId: string, doc: CadDocument, offerSketch = true) => {
     const sketch = sketchDimSaveOffer(tabId, offerSketch ? doc : undefined);
     if (askedDxfLoss.current.has(tabId) && !sketch.askAgain(askedDxfSketch.current)) return Promise.resolve('dxf' as const);
@@ -6849,8 +6850,7 @@ export const App: React.FC = () => {
         }
         leftOut = !answer.keep && hasLaserFileExtras(found);
       }
-      if (extras !== 'keep') targetDoc = laserFileDocument(targetDoc, !leftOut);
-      if (scope?.selected && count === scope.selected) targetDoc = retainLaserBlocks(targetDoc);
+      if (extras !== 'keep') targetDoc = laserDxfDocument(targetDoc, !leftOut);
       const inspected = inspectDxfExport(targetDoc, uiLang);
       let simplifications = inspected.notes;
       let dxfInfo = inspected.info;
@@ -6902,14 +6902,19 @@ export const App: React.FC = () => {
           : trFmt('Saved {v0} without dimensions and sheets.', { v0: `${targetDoc.name}.dxf` }, uiLang);
         appendLogs([saved]);
         publishOutcomeRef.current?.({ cmd: 'DXFOUT', tone: 'success', tabId: snapshotTab.tabId, summary: saved });
-      } else if (interactive && extras === 'keep' && hasLaserFileExtras(found)) {
-        const label = (lang: AppLanguage) => trUi('Save without them', lang);
+      } else if (interactive && extras === 'keep') {
+        const hasExtras = hasLaserFileExtras(found);
+        const copy = laserDxfDocument(targetDoc, false);
+        const unused = copy.layers.length < targetDoc.layers.length || Object.keys(copy.blocks).length < Object.keys(targetDoc.blocks).length;
+        if (!hasExtras && !unused) return true;
+        const label = (lang: AppLanguage) => unused ? lcText(LC_STUDIO.laserCopy, lang) : trUi('Save without them', lang);
         publishOutcomeRef.current?.({
           cmd: 'DXFOUT', tone: 'info', tabId: snapshotTab.tabId,
-          summary: `${laserExtrasText(found, uiLang)} ${trUi('A laser or cutting program may cut them as lines. Leave them out for a laser file.', uiLang)}`,
+          summary: hasExtras ? `${laserExtrasText(found, uiLang)} ${trUi('A laser or cutting program may cut them as lines. Leave them out for a laser file.', uiLang)}`
+            : trFmt('Saved {v0}.', { v0: `${targetDoc.name}.dxf` }, uiLang),
           extraAction: {
             label: label(uiLang), labelForLang: label, tone: 'primary', testId: 'outcome-dxf-without-extras-btn',
-            onClick: () => { setCommandOutcome(null); void exportDxfRef.current?.(undefined, false, 'leave-out'); },
+            onClick: () => { setCommandOutcome(null); saveLaserCopyRef.current(false); },
           },
         });
       }
@@ -6917,7 +6922,6 @@ export const App: React.FC = () => {
     },
     [exportableDoc, currentTab, appendLogs, uiLang, confirmArrayCopy, downloadBlobWithUsage, askDxfLoss, saveF2dAfter, askLaserFile, laserExtrasText, showSketchDimsForSave],
   );
-  exportDxfRef.current = handleExportDxf;
 
   // billede-i-dxf-01: a picture file whose name a placeholder links to (a file's IMAGE) shows it in every such
   // placeholder of the drawing instead of being placed as a new picture. When the drawing links the same filename on
@@ -7105,6 +7109,11 @@ export const App: React.FC = () => {
     },
     [currentTab, chooseNestExport, appendLogs, uiLang, blockStaleSheetKerf, checkedSheetFile],
   );
+
+  // Read the live drawing after Apply has committed. Retain the usual nesting and laser-file choices.
+  saveLaserCopyRef.current = (ask) => {
+    void exportWithNestChoice('dxf', (sheets) => handleExportDxf(sheets, ask && !sheets, ask && !sheets ? 'ask' : 'leave-out'));
+  };
 
   // Export SVG (Ribbon, File menu, typed SVGOUT): first what the file is for (svg-folie-uden-ark-01), then as before.
   // After NEST the file is a cutting file already and the Sheets-only question follows at once.
@@ -16025,7 +16034,7 @@ export const App: React.FC = () => {
         }}
         onExportLaserDxf={() => {
           // A nest's packed sheets are already a cutting file; otherwise ask about dimensions and sheets.
-          void exportWithNestChoice('dxf', (sheets) => (sheets ? handleExportDxf(laserFileDocument(sheets, false), false) : handleExportDxf(undefined, true, 'ask')));
+          saveLaserCopyRef.current(true);
         }}
         onExportSvg={() => askSvgExport()}
         onExportPng={handleExportPng}
@@ -18542,6 +18551,12 @@ export const App: React.FC = () => {
                       changedIds: leftIds.length > 0 ? leftIds : undefined,
                       gapPoints: leftovers.openEnds.length > 0 ? leftovers.openEnds : undefined,
                       persistent: leftIds.length > 0,
+                      extraAction: {
+                        label: lcText(LC_STUDIO.laserCopy, uiLang),
+                        labelForLang: lang => lcText(LC_STUDIO.laserCopy, lang),
+                        testId: 'outcome-laser-compact-btn', tone: 'primary',
+                        onClick: () => saveLaserCopyRef.current(true),
+                      },
                       undoDepth: activeTabNow ? activeTabNow.undoStack.length : undefined,
                     },
                     finalDoc ?? doc,
