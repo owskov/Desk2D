@@ -9200,6 +9200,31 @@ body {
   outline-offset: -3px;
 }
 
+/* A newer copy and a download can ask for different decisions at the same time.
+   Give each message a full line above its actions, regardless of filename length. */
+.cad-cli[data-expanded="false"]:not(:has(> .drawing-open-notice)) .cli-tools:has([data-testid="recent-newer"]):has([data-testid="file-notice"]) {
+  align-items: flex-end;
+  & :is([data-testid="recent-newer"], [data-testid="file-notice"]) {
+    flex: 1 1 0;
+    align-self: flex-end;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    height: auto;
+    gap: 5px 8px;
+    padding: 6px 8px;
+  }
+  & .sw-update-banner__text {
+    flex: 1 0 100%;
+    min-width: 0;
+    max-height: min(32vh, 240px);
+  }
+  & .sw-update-banner__btn {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
 .dxf-open-dialog.modal-card { margin: auto; padding: 0; color: var(--text-main); overflow-wrap: anywhere; }
 .dxf-open-dialog::backdrop { background: rgba(0, 0, 0, .55); }
 /* svg-import-kurver-02: the SVG size question stands in the middle of the window like the DXF open question. */

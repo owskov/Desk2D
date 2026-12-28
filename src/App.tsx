@@ -14,7 +14,7 @@ import { hasComplexDxf, preserveComplexDxf, rememberComplexDxf } from '@dxf/pres
 import { QuickSetup } from './components/QuickSetup';
 import { QuickBand } from './components/QuickBand';
 import { QUICK_BAND_COMMAND, clearQuickBandHistory, getQuickBandPrefs, noteQuickBandCommand, setQuickBandSuggestions, setQuickBandVisible, subscribeQuickBand } from '@core/quickBand';
-import { MyTemplatesList, RecentDrawingsList, recentTimeText } from './components/RecentDrawings';
+import { MyTemplatesList, RecentDrawingsList, recentComparisonTimes, recentTimeText } from './components/RecentDrawings';
 import { clearRecentDrawings, copyFileOf, readRecent, recentDrawingsAvailable, recentKindOf, rememberRecentDrawing,
   removeRecentDrawing, subscribeRecentDrawings, COPY_MAX_BYTES, type RecentEntry } from '@core/recentDrawings';
 import { RecoveryCard, RecoveryPanel, type RecoveryStatus } from './components/RecoveryPanel';
@@ -797,6 +797,7 @@ const ORIGINAL_PROTECTED = 'The original file is protected, so it is not overwri
  * callback would keep its whole render, and with it drawings closed meanwhile, in memory.
  */
 interface PendingDownload {
+  id: number;
   notice: string;
   saves: DrawingSave[];
   /** The drawing each save wrote, by tab id: a confirmation still counts when later edits are undone. */
@@ -809,6 +810,8 @@ interface PendingDownload {
 const OPEN_FILE_EXTENSIONS = ['.dwg', '.dxf', '.pdf', '.ai', '.svg', '.dwt', '.f2dt', '.f2d', '.json', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'];
 
 interface DownloadToVerify {
+  tabId?: string;
+  detail?: string;
   /** seneste-filer-web: a file of this name was downloaded before, so the browser may number this one. */
   numbered?: string;
   saves: DrawingSave[];
@@ -1316,6 +1319,7 @@ function makeFreshTab(
   openedSourceFile: CapturedSourceFile | null = null,
   saveOrigin?: SaveOrigin,
   openedContentHash?: string | null,
+  tabId = createId('tab'),
 ): DocTabState {
   // LISP files the user chose to "load in every drawing" (definitions only; the drawing is never changed).
   // Preview group: only active while Scripts & Macros is enabled, so it can always be managed in the UI.
@@ -1323,7 +1327,7 @@ function makeFreshTab(
   const startup = scriptingOn ? loadStartupLisp(doc) : { env: new Map<string, unknown>(), commands: {}, errors: [] as string[] };
   for (const e of startup.errors) if (!pendingStartupLispErrors.includes(e)) pendingStartupLispErrors.push(e);
   return {
-    tabId: createId('tab'),
+    tabId,
     doc,
     sourceFileName,
     saveOrigin: saveOrigin ?? {},
@@ -1351,8 +1355,8 @@ function makeFreshTab(
 }
 
 /** A tab for a new drawing (see `newDrawing`): an opened file may take its place while nobody has worked in it. */
-function makeNewDrawingTab(doc: CadDocument, fileName?: string): DocTabState {
-  return { ...makeFreshTab(doc, fileName), newDrawing: true };
+function makeNewDrawingTab(doc: CadDocument, fileName?: string, tabId?: string): DocTabState {
+  return { ...makeFreshTab(doc, fileName, null, undefined, undefined, tabId), newDrawing: true };
 }
 
 function makeStartupTab(prefs: StartupPreferences, format: DefaultDrawingFormat): DocTabState {
@@ -2641,8 +2645,8 @@ export const App: React.FC = () => {
   /** File names already downloaded in this browser: the browser numbers the next one. */
   const downloadedNamesRef = useRef(new Set<string>());
   const [recentProblem, setRecentProblem] = useState<{ entry: RecentEntry; kind: 'missing' | 'denied' } | null>(null);
-  const [recentNewer, setRecentNewer] = useState<{ entry: RecentEntry; name: string; fileTime: number } | null>(null);
-  const rememberOpenedRef = useRef<(file: File, origin: SaveOrigin | undefined, hash: string | null) => void>(() => {});
+  const [newerCopy, setRecentNewer] = useState<{ tabId: string; entry: RecentEntry; name: string; fileTime: number } | null>(null);
+  const rememberOpenedRef = useRef<(file: File, origin: SaveOrigin | undefined, hash: string | null, tabId: string) => void>(() => {});
   const openFilesDialogRef = useRef<(onCancel?: () => void) => void>(() => fileInputRef.current?.click());
   const imageInputRef = useRef<HTMLInputElement>(null);
   const pdfImportInputRef = useRef<HTMLInputElement>(null);
@@ -2776,6 +2780,10 @@ export const App: React.FC = () => {
 
   const safeIdx = Math.min(activeTabIdx, tabs.length - 1);
   const currentTab = tabs[safeIdx];
+  const recentNewer = newerCopy?.tabId === currentTab.tabId ? newerCopy : null;
+  useEffect(() => {
+    if (newerCopy && !tabs.some(t => t.tabId === newerCopy.tabId)) setRecentNewer(null);
+  }, [newerCopy, tabs]);
   // DWG Compare's "Open drawing to compare →": stays on this drawing and compares with the opened one.
   const { startCompareOpen, compareOpened } = useCompareOpen({
     dialog, activeTabId: currentTab.tabId, tabIds: tabs.map((t) => t.tabId), fileInputRef, setActiveTabIdx,
@@ -6081,11 +6089,22 @@ export const App: React.FC = () => {
   // The download event is not a disk-write receipt. Only the user can verify a plain browser download.
   // A plain Save asks in a notice that stays until the user answers; `verify` is settled if the user confirms.
   // The question's drawings live in a ref, never in state: React keeps the previous render's state until the next
-  // render, which would keep a closed drawing in memory. State holds only the notice text.
-  const pendingDownloadRef = useRef<PendingDownload | null>(null);
+  // render, which would keep a closed drawing in memory. A late download belongs to its source tab even
+  // if the user has switched tabs while we were fingerprinting it.
+  const pendingDownloads = useRef(new Map<string, PendingDownload>());
+  const nextDownloadId = useRef(0);
+  const [, refreshDownloads] = React.useReducer((revision: number) => revision + 1, 0);
+  // A new write supersedes the earlier question, including a Save All that covered this tab.
+  const supersedeDownloads = useCallback((tabIds: string[]) => {
+    for (const [owner, pending] of pendingDownloads.current) {
+      if (pending.saves.some(s => tabIds.includes(s.snapshot.tabId))) {
+        pendingDownloads.current.delete(owner);
+        refreshDownloads();
+      }
+    }
+  }, []);
   // "Save again" after a confirmation: goes away once Undo or Redo brings those tabs back to the downloaded file.
   const outdatedDownloadRef = useRef<{ notice: string; tabIds: string[] } | null>(null);
-  const [verifyNotice, setVerifyNotice] = useState<string | null>(null);
   const checkDownload = useCallback((name: string, closing: boolean, rename = false, verify?: DownloadToVerify) => {
     const message = downloadText('Check that “{name}” finished downloading and is in your folder before closing.', name, uiLang);
     if (!closing && !rename) {
@@ -6096,11 +6115,16 @@ export const App: React.FC = () => {
       const notice = verify?.notice ?? (verify
         ? where + downloadText('Has “{name}” finished downloading? Click Download verified to remove the * from the tab.', name, uiLang)
         : message + (trBi(" Recovery is retained.", " Gendannelseskopien bevares.", uiLang)));
-      pendingDownloadRef.current = verify ? {
-        notice, saves: verify.saves.map(lightDrawingSave), docs: new Map(verify.docs), writeSeq: fileWriteSeq(), progress: verify.progress,
-      } : null;
-      setVerifyNotice(verify ? notice : null);
-      setFileNotice(notice);
+      if (verify) {
+        const owner = verify.tabId ?? activeTabIdRef.current;
+        if (!tabsRef.current.some(t => t.tabId === owner)) return Promise.resolve(false);
+        pendingDownloads.current.set(owner, {
+          id: ++nextDownloadId.current, notice: verify.detail ? notice + ' ' + verify.detail : notice,
+          saves: verify.saves.map(lightDrawingSave), docs: new Map(verify.docs), writeSeq: fileWriteSeq(), progress: verify.progress,
+        });
+        if (owner === activeTabIdRef.current) setFileNotice(null);
+        refreshDownloads();
+      } else setFileNotice(notice);
       return Promise.resolve(false);
     }
     return new Promise<boolean>(resolve => setDownloadQuestion({
@@ -6664,6 +6688,7 @@ export const App: React.FC = () => {
         appendLogs([msg]);
         return false;
       }
+      supersedeDownloads([target.tabId]);
       recordUsageFileExport(saveFormat);
       notifyDesktopNudgeSaveOrExport();
 
@@ -6683,8 +6708,9 @@ export const App: React.FC = () => {
         downloadedNamesRef.current.add(savedName);
         if (wholeTab) downloadedRef.current.set(target.tabId, { name: savedName, rev: target.editRevision });
       }
+      const foreignLine = interactive && saveFormat === 'dwg' ? foreignDwgLine(target) : '';
       const confirmed = saveRes.via !== 'browser' || (lossless && await checkDownload(savedName, closing, false, {
-        numbered,
+        numbered, detail: foreignLine, tabId: target.tabId,
         saves: [{ snapshot: target, fileName: confirmedName, confirmed: true, lossless, contentHash }],
         docs: [[target.tabId, targetDoc]],
         progress: target.dirty ? (target.example ? 'exercise' : 'result') : undefined,
@@ -6715,7 +6741,6 @@ export const App: React.FC = () => {
       const colorsLine = !told && info.some(isExactPaletteNote) ? othersNearestNote(confirmedName, uiLang) : '';
       if (warning && notes.some(isPalette)) paletteTold.current.add(target.tabId);
       // Opened from another program's DWG: once per drawing, what the new DWG lacks (unless the question said it).
-      const foreignLine = interactive && saveFormat === 'dwg' ? foreignDwgLine(target) : '';
       if (foreignLine) foreignDwgTold.current.add(target.tabId);
       const logged = lossless ? '' : copyWarning(copy, uiLang, { snapshot: keepDirty, closing, log: true });
       appendLogs([...saveLogs, ...[...notes, ...info].map(n => saveDetail(n, uiLang)), ...(logged ? [logged] : [])]);
@@ -6741,14 +6766,14 @@ export const App: React.FC = () => {
         paletteTold.current.add(target.tabId);
         setFileNotice(colorsLine);
       }
-      else if (foreignLine) setFileNotice(prev => (prev ? prev + ' ' : '') + foreignLine);
+      else if (foreignLine && (closing || saveRes.via !== 'browser')) setFileNotice(foreignLine);
       if (alsoF2d) saveF2dAfter(target.tabId);
       // A drawing file keeps the whole drawing; never .f2d: there the packed copies are only kept, not cut.
       if (saveFormat !== 'f2d' && !snapshotBedit) noteNestSavedWhole(target.tabId, targetDoc, !warning);
       return settled;
     });
     },
-    [runSave, currentTab, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves, renewActivation, copyRequiredNotice, openSaveAsFor, requestSaveAs, askDwgLoss, askDxfLoss, saveF2dAfter, foreignDwgLine, noteNestSavedWhole, showSketchDimsForSave],
+    [runSave, currentTab, defaultDrawingFormat, appendLogs, uiLang, checkDownload, supersedeDownloads, settleDrawingSaves, renewActivation, copyRequiredNotice, openSaveAsFor, requestSaveAs, askDwgLoss, askDxfLoss, saveF2dAfter, foreignDwgLine, noteNestSavedWhole, showSketchDimsForSave],
   );
   saveProjectRef.current = handleSaveProject;
 
@@ -7441,6 +7466,7 @@ export const App: React.FC = () => {
           appendLogs([msg]);
           return;
         }
+        if (associate) supersedeDownloads([savedTabId]);
         const isNativeEditable = format === 'dwg' || format === 'dxf' || format === 'f2d';
         // The name picked in the desktop Save dialog wins over the one typed here, as for Ctrl+S.
         const pickedBase = res.path ? basenameFromPath(res.path) : '';
@@ -7530,7 +7556,7 @@ export const App: React.FC = () => {
         if (started && !isOwnDialogOpen()) settleSaveAsPrompt(openSeq, settledTarget);
       }
     },
-    [runSave, saveAsTabId, settleSaveAsPrompt, checkDownload, downloadBlobWithUsage, reconcileInstanceAutosaveForTabs, appendLogs, uiLang, confirmArrayCopy, defaultDrawingFormat, askDwgLoss, askDxfLoss, saveF2dAfter, foreignDwgLine, noteNestSavedWhole, showSketchDimsForSave],
+    [runSave, saveAsTabId, settleSaveAsPrompt, checkDownload, supersedeDownloads, downloadBlobWithUsage, reconcileInstanceAutosaveForTabs, appendLogs, uiLang, confirmArrayCopy, defaultDrawingFormat, askDwgLoss, askDxfLoss, saveF2dAfter, foreignDwgLine, noteNestSavedWhole, showSketchDimsForSave],
   );
 
   const handleSaveAll = useCallback(async (options?: {
@@ -7593,6 +7619,7 @@ export const App: React.FC = () => {
           return false;
         }
         await writeArtifactsToDirectory(dir, written);
+        supersedeDownloads(artifacts.map(a => snapshots[a.tabIndex].tabId));
         destination = dir.name ?? 'folder';
         confirmed = true;
         for (const a of written) recordUsageFileExport(a.fileName);
@@ -7618,6 +7645,7 @@ export const App: React.FC = () => {
           : await downloadBlob(blob, output.fileName, origin);
         if (result.cancelled) { progress('export_cancel'); setFileNotice(interruptedSave(uiLang, !getTauriInvoke())); appendLogs(['SAVEALL cancelled.']); return false; }
         if (!result.saved) throw new Error(result.error ?? 'Could not write file.');
+        supersedeDownloads(artifacts.map(a => snapshots[a.tabIndex].tabId));
         recordUsageFileExport(output.fileName);
         if (alsoF2d && artifacts.length === 1) saveF2dAfter(snapshots[artifacts[0].tabIndex].tabId);
         const pickedBase = result.path ? basenameFromPath(result.path) : '';
@@ -7689,7 +7717,7 @@ export const App: React.FC = () => {
       appendLogs([message]);
       return false;
     }
-  }), [runSave, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves, confirmArrayCopy, askDwgLossFiles, saveF2dAfter, renewActivation]);
+  }), [runSave, defaultDrawingFormat, appendLogs, uiLang, checkDownload, supersedeDownloads, settleDrawingSaves, confirmArrayCopy, askDwgLossFiles, saveF2dAfter, renewActivation]);
   handleSaveAllRef.current = handleSaveAll;
 
   const handleSaveAllToFolder = useCallback(() => handleSaveAll({ folder: true }), [handleSaveAll]);
@@ -7897,7 +7925,9 @@ export const App: React.FC = () => {
     [safeIdx, liveTabIdsKey, defaultDrawingFormat, clearAllCommands, appendLogs, uiLang],
   );
 
-  const [fileNotice, setFileNotice] = useState<string | null>(null);
+  const [ordinaryNotice, setFileNotice] = useState<string | null>(null);
+  const download = ordinaryNotice ? undefined : pendingDownloads.current.get(currentTab.tabId);
+  const fileNotice = ordinaryNotice ?? download?.notice ?? null;
   // Retire only the warning for this layer. Its history entry stays available after visibility is restored.
   useEffect(() => {
     const shown = hiddenLayerNotice.current;
@@ -8133,13 +8163,15 @@ export const App: React.FC = () => {
     }),
     [appMessages, messageDay, appUpdate.currentVersion, appUpdate.runtime, appUpdate.bundleKind, dismissedAppMessages, hiddenAppMessages],
   );
-  // A download that waits for the user's answer keeps its notice until the user answers it. The question goes
-  // away with its notice or when all its drawings are closed, so it never keeps a closed drawing in memory.
-  const verifyingDownload = verifyNotice !== null && fileNotice === verifyNotice;
-  const dropPendingDownload = useCallback(() => {
-    pendingDownloadRef.current = null;
-    setVerifyNotice(null);
-  }, []);
+  // Never apply an event from a replaced button to a later download, even for an identical filename.
+  const verifyingDownload = !!download;
+  const answerDownload = (verified: boolean) => {
+    const owner = currentTab.tabId;
+    if (!download || activeTabIdRef.current !== owner || pendingDownloads.current.get(owner) !== download) return;
+    pendingDownloads.current.delete(owner);
+    refreshDownloads();
+    if (verified) confirmDownload(download);
+  };
   const floatingQueueBusy = verifyingDownload || !!errorReportOffer || !!importProgress || drawingFailures.length > 0 ||
     unsupportedOpens.length > 0 || recoveryCardShown || !!downloadQuestion || !!confirmRequest || !!commaQuestion;
   // The drawing, recovery and actionable notices take priority over a general message.
@@ -8158,9 +8190,11 @@ export const App: React.FC = () => {
     else if (!floatingQueueBusy && dialog === null) setDesktopNudgeShown(true);
   }, [desktopNudgeVisible, floatingQueueBusy, dialog]);
   useEffect(() => {
-    const pending = pendingDownloadRef.current;
-    if (pending && (fileNotice !== pending.notice || !pending.saves.some(r => tabs.some(t => t.tabId === r.snapshot.tabId)))) {
-      dropPendingDownload();
+    for (const [owner, pending] of pendingDownloads.current) {
+      if (!tabs.some(t => t.tabId === owner)) pendingDownloads.current.delete(owner);
+      else if (pending.saves.length > 1) {
+        for (const id of pending.docs.keys()) if (!tabs.some(t => t.tabId === id)) pending.docs.delete(id);
+      }
     }
     const outdated = outdatedDownloadRef.current;
     if (outdated && fileNotice !== outdated.notice) outdatedDownloadRef.current = null;
@@ -8168,7 +8202,7 @@ export const App: React.FC = () => {
       outdatedDownloadRef.current = null;
       setFileNotice(null);
     }
-  }, [fileNotice, tabs, dropPendingDownload]);
+  }, [fileNotice, tabs]);
   useEffect(() => {
     // The one-click "Export sheets only" after NEST, the out-of-date kerf notice with its one-click fix, and
     // Calibrate Scale after a PDF import or an underlay (pdf-import-side-01) stay until OK, Esc, another notice
@@ -13283,7 +13317,7 @@ export const App: React.FC = () => {
         const flattenOnOpen = (asDxf || lower.endsWith('.dwg')) && readPure2DImports();
         const flat = flattenOnOpen && countDocumentZ(opened).zValues ? flattenDocument2D(opened) : opened;
         const flatNote = flat !== opened ? tUi('pure2d.opened', uiLang) : '';
-        let createdTabId: string | undefined;
+        const createdTabId = createId('tab');
         setTabs((prev) => {
           let nextTab: DocTabState;
           if (isTemplateFile) {
@@ -13291,9 +13325,9 @@ export const App: React.FC = () => {
             const untitledName = untitledTabName(prev, uiLang);
             const namedDoc: CadDocument = { ...opened, name: untitledName };
             const fileName = formatDrawingFileName(untitledName, defaultDrawingFormat);
-            nextTab = { ...makeNewDrawingTab(namedDoc, fileName), fromTemplate: file.name };
+            nextTab = { ...makeNewDrawingTab(namedDoc, fileName, createdTabId), fromTemplate: file.name };
           } else {
-            nextTab = makeFreshTab(opened, file.name, openedSource, origin, openedHash);
+            nextTab = makeFreshTab(opened, file.name, openedSource, origin, openedHash, createdTabId);
             if (flat !== opened) {
               const snapshot = historySnapshot(opened);
               nameUndoStep(snapshot, 'PURE2D');
@@ -13303,7 +13337,6 @@ export const App: React.FC = () => {
               };
             }
           }
-          createdTabId = nextTab.tabId;
           const next = placeImportedTab(prev, nextTab);
           setActiveTabIdx(next.length - 1);
           return next;
@@ -13315,7 +13348,7 @@ export const App: React.FC = () => {
           publishOutcome({ cmd: 'NEW', summary: tplNotice, tone: 'info', tabId: createdTabId }, opened);
         }
         recordUsageFileOpen(lower);
-        if (!nativeDxf) rememberOpenedRef.current(file as File, origin, openedHash);
+        if (!nativeDxf) rememberOpenedRef.current(file as File, origin, openedHash, createdTabId);
         // Wire connections the other program broke are released, never redrawn (ledning-dwg-forbindelse-01).
         const releasedWires = releasedWireConnections(opened);
         const releasedNote = releasedWires
@@ -14130,7 +14163,7 @@ export const App: React.FC = () => {
   // ---- seneste-filer-web: Recent Drawings (browser edition) --------------------------------------------------------
   const recentDrawingsOnly = useMemo(() => recentEntries.filter((e) => e.kind === 'drawing'), [recentEntries]);
   const recentTemplates = useMemo(() => recentEntries.filter((e) => e.kind === 'template'), [recentEntries]);
-  rememberOpenedRef.current = (file, origin, hash) => {
+  rememberOpenedRef.current = (file, origin, hash, tabId) => {
     if (!recentDrawingsAvailable() || !recentKindOf(file.name)) return;
     const via = recentOpenRef.current.get(file);
     void (async () => {
@@ -14151,7 +14184,7 @@ export const App: React.FC = () => {
         fileTime: file.lastModified,
         fromEntry: via?.copy ? via.entry?.id : undefined,
       });
-      if (result.newer) setRecentNewer({ entry: result.newer, name: file.name, fileTime: file.lastModified });
+      if (result.newer) setRecentNewer({ tabId, entry: result.newer, name: file.name, fileTime: file.lastModified });
     })().catch(() => undefined);
   };
 
@@ -17113,7 +17146,7 @@ export const App: React.FC = () => {
         aiEnabled={aiEnabled}
         inputRef={cliInputRef}
         historyExpanded={cliHistoryExpanded}
-        multipleNotices={!!((errorReportOffer && dialog !== 'feedback') || (importProgress && fileNotice))}
+        multipleNotices={!!((errorReportOffer && dialog !== 'feedback') || ((importProgress || recentNewer) && fileNotice))}
         drawingNotice={showAppMessage && appMessage ? (
             <AppMessageNotice
               key={appMessage.id}
@@ -17247,8 +17280,7 @@ export const App: React.FC = () => {
                     <span className="sw-update-banner__text">
                       {trFmt('A newer “{name}” was saved in Desk2D ({time}). The file you opened is older ({fileTime}).', {
                         name: recentNewer.name,
-                        time: recentTimeText(recentNewer.entry.copyAt ?? recentNewer.entry.at, uiLang, Date.now(), true),
-                        fileTime: recentTimeText(recentNewer.fileTime, uiLang, Date.now(), true),
+                        ...recentComparisonTimes(recentNewer.entry.copyAt ?? recentNewer.entry.at, recentNewer.fileTime, uiLang),
                       }, uiLang)}
                     </span>
                     <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="recent-newer-open"
@@ -17262,11 +17294,12 @@ export const App: React.FC = () => {
                 )}
                 {fileNotice && (
                   <div className="sw-update-banner" role="status" aria-live="polite" data-testid="file-notice"
-                    ref={fileNoticeRef}
+                    ref={fileNoticeRef} key={download?.id}
                     onKeyDown={e => {
                       if (e.key === 'Escape') {
                         e.stopPropagation();
-                        setFileNotice(null);
+                        if (download) answerDownload(false);
+                        else setFileNotice(null);
                       }
                     }}>
                     <span className="sw-update-banner__text">{fileNotice}</span>
@@ -17398,14 +17431,9 @@ export const App: React.FC = () => {
                     )}
                     {verifyingDownload && (
                       <button type="button" className="sw-update-banner__btn" data-testid="file-notice-download-verified"
-                        onClick={() => {
-                          const pending = pendingDownloadRef.current;
-                          dropPendingDownload();
-                          setFileNotice(null);
-                          if (pending) confirmDownload(pending);
-                        }}>{trBi("Download verified", "Filen er hentet", uiLang)}</button>
+                        onClick={() => answerDownload(true)}>{trBi("Download verified", "Filen er hentet", uiLang)}</button>
                     )}
-                    <button type="button" className="sw-update-banner__btn" onClick={() => { setFileNotice(null); dropPendingDownload(); }}>
+                    <button type="button" className="sw-update-banner__btn" onClick={() => download ? answerDownload(false) : setFileNotice(null)}>
                       {verifyingDownload ? trUi('Not yet', uiLang, 'download') : 'OK'}
                     </button>
                   </div>
