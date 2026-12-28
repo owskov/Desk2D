@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -125,12 +126,56 @@ export default {
         while (!(await test(doc)) && Date.now() - t0 < ms) { await p.waitForTimeout(150); doc = await getActiveDoc(p); }
         return doc;
       };
+      // Chromium on Linux with the C locale can silently omit non-ASCII paths
+      // from a selection, even when setFiles resolves. Send those batches as
+      // named bytes from disk. Never retry a cancelled or partial selection.
+      const selectFiles = async (input, files, setFiles) => {
+        const locale = process.env.LC_ALL || process.env.LC_CTYPE || process.env.LANG;
+        const byValue = process.platform === 'linux' && locale === 'C' && files.some(f => /[^\x00-\x7f]/.test(f));
+        const types = { '.png': 'image/png', '.jpg': 'image/jpeg', '.dxf': 'application/dxf', '.dwg': 'image/vnd.dwg' };
+        const payloads = files.map(f => ({
+          name: path.basename(f),
+          mimeType: types[path.extname(f).toLowerCase()] ?? 'application/octet-stream',
+          buffer: fs.readFileSync(f),
+        }));
+        const expected = payloads.map(({ name, buffer }) => [name, buffer.length, createHash('sha256').update(buffer).digest('hex')]);
+        // Keep the File objects at capture time. The app clears the input on change.
+        const trace = await input.evaluateHandle(el => {
+          const events = [];
+          const controller = new AbortController();
+          for (const type of ['input', 'change', 'cancel']) {
+            el.addEventListener(type, () => events.push({ type, files: Array.from(el.files) }),
+              { capture: true, signal: controller.signal });
+          }
+          return { events, controller };
+        });
+        try {
+          await setFiles(byValue ? payloads : files);
+          const actual = await trace.evaluate(async ({ events }) => Promise.all(events.map(async ({ type, files }) => ({
+            type,
+            files: await Promise.all(files.map(async file => {
+              if (!(file instanceof File)) throw new Error('Expected a browser File');
+              const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+              return [file.name, file.size, Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('')];
+            })),
+          }))));
+          assert(expected.length > 0 && actual.map(e => e.type).join(',') === 'input,change' &&
+            actual.every(e => JSON.stringify(e.files) === JSON.stringify(expected)),
+            'File selection must deliver all files in order with unchanged bytes. Expected ' +
+              JSON.stringify(expected) + ', got ' + JSON.stringify(actual));
+        } finally {
+          await trace.evaluate(({ controller }) => controller.abort());
+          await trace.dispose();
+        }
+      };
       const openWithDialog = async (files) => {
         const [chooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), page.getByTestId('ribbon-open').click()]);
         assert(chooser.isMultiple(), 'File > Open must take several files at once');
         const accept = await page.getByTestId('file-open-input').getAttribute('accept');
         assert(/\.png/.test(accept) && /\.jpe?g/.test(accept) && /\.dxf/.test(accept), `File > Open must list drawings and picture files, got "${accept}"`);
-        await chooser.setFiles(files);
+        assert(await chooser.element().evaluate(el => el === document.querySelector('[data-testid="file-open-input"]')),
+          'Open must use the drawing file input');
+        await selectFiles(chooser.element(), files, selection => chooser.setFiles(selection));
       };
       const drop = async (files) => {
         await page.evaluate(() => {
@@ -141,7 +186,8 @@ export default {
           input.hidden = true;
           document.body.append(input);
         });
-        await page.locator('#drop-source').setInputFiles(files);
+        const source = page.locator('#drop-source');
+        await selectFiles(source, files, selection => source.setInputFiles(selection));
         await page.evaluate(() => {
           const source = document.querySelector('#drop-source');
           const dataTransfer = new DataTransfer();
@@ -432,6 +478,9 @@ export default {
           const dxfBtn = page.locator('.cad-ribbon-strip [data-ribbon-cmd="DXFOUT"]').first();
           await dxfBtn.scrollIntoViewIfNeeded();
           const downloadOrder = [];
+          const transfers = [];
+          const trackTransfer = download => transfers.push(download);
+          page.on('download', trackTransfer);
           const recordDownload = () => downloadOrder.push('download');
           await page.exposeFunction('recordImageLinkConsent', () => { downloadOrder.push('choice'); });
           page.on('download', recordDownload);
@@ -452,6 +501,7 @@ export default {
           } finally {
             page.off('download', recordDownload);
           }
+          assert(/\.dxf$/i.test(dxfDl.suggestedFilename()), 'Consent must download a DXF');
           const exportedDxfPath = write('kollega/Køkken plan øst.dxf', fs.readFileSync(await dxfDl.path()));
           const exportedDxfText = fs.readFileSync(exportedDxfPath, 'utf8');
           assert(!/[^\x09\x0a\x0d\x20-\x7e]/.test(exportedDxfText), 'Exported AC1015 DXF must be pure 7-bit ASCII (no raw UTF-8 mojibake)');
@@ -569,6 +619,9 @@ export default {
             }
           }
           assert(checkedHost, 'Could not locate clean-host tab to verify D2 isolation');
+          page.off('download', trackTransfer);
+          assert(transfers.length === 2 && transfers[0] === dxfDl && transfers[1] === zipDl && /\.zip$/i.test(zipDl.suggestedFilename()),
+            'Expected exactly the consented DXF and the requested eTransmit ZIP through reopen');
           return `D1 round-trip OK (${rtFiles.join(', ')}, px=${JSON.stringify(dkPx)}); D2 clean-host untouched & notice="${d2Notice.slice(0, 120)}"`;
         });
 
