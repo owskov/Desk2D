@@ -242,7 +242,14 @@ export default {
             if (choice) await role.selectOption(choice);
             const include = choice === 'score';
             await after.locator('path[d="M12 12L148 88"]').waitFor({ state: include ? 'visible' : 'detached', timeout: 8000 });
-            assert(await after.locator('path[d="M12 70L148 70"]').isVisible(), 'Printable fold remains visible');
+            // A horizontal SVG path has a zero-height bounding box even when its stroke is painted.
+            const fold = after.locator('path[data-role="score"][d="M12 70L148 70"]');
+            const painted = await fold.evaluate(p => {
+              const style = getComputedStyle(p);
+              return p.getBoundingClientRect().width > 0 && style.visibility === 'visible' &&
+                style.stroke === 'rgb(56, 189, 248)' && Number(style.strokeOpacity) > 0;
+            });
+            assert(painted, 'Printable fold retains its blue score stroke');
             const ents = dxfEntities((await save('dxf-r2000')).text);
             const scores = ents.filter(e => e.layer === 'SCORE');
             assert(scores.length === (include ? 2 : 1) && scores.some(e => e.x === 12 && e.y === 70), `DXF fold after ${choice}`);
