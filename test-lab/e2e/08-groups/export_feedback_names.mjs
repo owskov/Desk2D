@@ -112,7 +112,7 @@ export default {
               await page.locator('.cad-ribbon-strip [data-ribbon-cmd="PLOT"]').first().click();
               await waitRaf(page);
             };
-            const downloadPdf = async (marker) => {
+            const downloadPdf = async (pages) => {
               const [dl] = await Promise.all([
                 page.waitForEvent('download', { timeout: 12000 }),
                 page.getByRole('button', { name: /Download (Tiled|Vector) PDF/ }).click(),
@@ -120,15 +120,19 @@ export default {
               const name = dl.suggestedFilename();
               const pdf = fs.readFileSync(await dl.path(), 'latin1');
               assert.ok(/^%PDF-/.test(pdf) && /%%EOF\s*$/.test(pdf), 'Missing PDF header or trailer');
-              assert.equal(pdf.match(/\/Type\s*\/Page\b/g)?.length, marker ? 1 : 9, 'Wrong PDF page count');
-              if (marker) {
-                const strokes = [...pdf.matchAll(/(-?[\d.]+) (-?[\d.]+) m (-?[\d.]+) (-?[\d.]+) l S/g)];
-                assert.ok(strokes.some(([, x, y, x2, y2]) => y === y2 && Math.abs((x2 - x) * 25.4 / 72 - marker) < 0.01),
-                  `Missing ${marker} mm model line from ${name}`);
+              assert.equal(pdf.match(/\/Type\s*\/Page\b/g)?.length, pages, 'Wrong PDF page count');
+              if (pages === 1) {
                 const last = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().lastLogs.at(-1));
                 assert.ok(last.includes(name) && last.includes('A4 landscape, 1:1, window'), `Unexpected final log: ${last}`);
               }
-              return name;
+              return { name, pdf };
+            };
+            const checkWindow = ({ name, pdf }, marker, other) => {
+              const strokes = [...pdf.matchAll(/(-?[\d.]+)\s+(-?[\d.]+)\s+m\s+(-?[\d.]+)\s+(-?[\d.]+)\s+l\s+S\b/g)];
+              const hasLine = mm => strokes.some(([, x, y, x2, y2]) =>
+                Number(y) === Number(y2) && Math.abs((x2 - x) * 25.4 / 72 - mm) < 0.01);
+              assert.ok(hasLine(marker), `Missing ${marker} mm model line from ${name}`);
+              assert.ok(!hasLine(other) && !hasLine(-other), `Found the other window's ${other} mm model line in ${name}`);
             };
 
             // 1) Tiled 1:1 A4 (620x420 mm -> 3x3 = 9 sheets)
@@ -138,7 +142,7 @@ export default {
             const tiledLabel = page.locator('label', { hasText: /1:1 Tiled|Poster Print/i }).locator('input[type="checkbox"]').first();
             if (!(await tiledLabel.isChecked())) await tiledLabel.check();
             await waitRaf(page);
-            const tiledName = await downloadPdf();
+            const { name: tiledName } = await downloadPdf(9);
             assert.ok(tiledName.includes('tiled') && tiledName.includes('3x3') && tiledName.includes('1-1'), `Tiled PDF name unexpected: ${tiledName}`);
 
             const tiledBar = await page.getByTestId('command-outcome-bar').innerText();
@@ -166,8 +170,8 @@ export default {
               assert.ok(await download.isEnabled(), 'Crop consent must enable download');
             };
             await approveCrop();
-            const win1Name = await downloadPdf(37);
-            assert.match(win1Name, /^customer-plan_area_1-1_A4(?:_mono)?\.pdf$/);
+            const first = await downloadPdf(1);
+            assert.match(first.name, /^customer-plan_area_1-1_A4(?:_mono)?\.pdf$/);
 
             // 3) Window print #2 (different window box -> distinct _2 suffix)
             await openPlot();
@@ -180,10 +184,13 @@ export default {
             await page.mouse.click(p4.x, p4.y);
             await waitRaf(page);
             await approveCrop();
-            const win2Name = await downloadPdf(53);
-            assert.equal(win2Name, win1Name.replace(/\.pdf$/, '_2.pdf'), 'Second window needs its own numbered PDF');
+            const second = await downloadPdf(1);
+            assert.equal(second.name, first.name.replace(/\.pdf$/, '_2.pdf'), 'Second window needs its own numbered PDF');
+            assert.ok(first.pdf !== second.pdf, 'Different plot windows produced identical PDF bytes');
+            checkWindow(first, 37, 53);
+            checkWindow(second, 53, 37);
 
-            return `Tiled=${tiledName}, Win1=${win1Name}, Win2=${win2Name}`;
+            return `Tiled=${tiledName}, Win1=${first.name}, Win2=${second.name}`;
           },
         );
 

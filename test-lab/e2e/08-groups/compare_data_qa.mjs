@@ -753,29 +753,39 @@ export default {
             return data.some((value, i) => i % 4 === 3 && value > 100);
           });
           assert(hasInk, 'Review page did not render the client stroke');
-          const committedDownload = viewer.waitForEvent('download');
-          await viewer.getByRole('button', { name: 'Save my comments' }).click();
-          const committed = JSON.parse(await readDownload(await committedDownload));
-          assert(committed.notes.length === 1 && committed.notes[0].text === 'Flyt bordet' &&
-            Math.abs(committed.notes[0].x - 3100) < 10 && Math.abs(committed.notes[0].y - 3150) < 10,
-            'Add must save exactly one note at the clicked position');
+          const saveComments = async (text) => {
+            const [download] = await Promise.all([
+              viewer.waitForEvent('download'),
+              viewer.getByRole('button', { name: 'Save my comments' }).click(),
+            ]);
+            const name = download.suggestedFilename();
+            assert(/^MeetingRoom_revB_redlines_Test_Client_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}-\d{3}Z\.json$/.test(name),
+              `Expected drawing, reviewer and timestamp in ${name}`);
+            const reply = JSON.parse(await readDownload(download));
+            assert(reply.author === 'Test Client', `Wrong reviewer in ${name}`);
+            assert(reply.notes.length === 1 && reply.notes[0].text === text &&
+              Math.abs(reply.notes[0].x - 3100) < 10 && Math.abs(reply.notes[0].y - 3150) < 10,
+              `Expected one "${text}" note at the clicked position in ${name}`);
+            const points = reply.strokes[0]?.points;
+            assert(reply.strokes.length === 1 && points?.length === 11 &&
+              points.every((p, i) => Math.abs(p.x - (2500 + i * 110)) < 10 && Math.abs(p.y - 3300) < 10),
+              `Missing or shifted review stroke in ${name}`);
+            return { name, reply };
+          };
+          const committed = await saveComments('Flyt bordet');
           // Keep the stroke, undo just the note and save a different draft without clicking Add.
           await viewer.getByRole('button', { name: 'Undo', exact: true }).click();
           await viewer.getByRole('button', { name: 'Add note', exact: true }).click();
           await viewer.mouse.click(note.x, note.y);
           await noteInput.fill('Flyt bordet nu');
           assert(await noteInput.isVisible(), 'The draft editor closed before Save');
-          const markupDlP = viewer.waitForEvent('download');
-          await viewer.getByRole('button', { name: 'Save my comments' }).click();
-          const markupDl = await markupDlP;
-          assert(/_redlines_Test_Client_.*\.json$/.test(markupDl.suggestedFilename()), 'Saved name should identify drawing, reviewer and time');
-          exportedMarkup = JSON.parse(await readDownload(markupDl));
-          assert(exportedMarkup.author === 'Test Client' && exportedMarkup.notes.length === 1 &&
-            exportedMarkup.notes[0].text === 'Flyt bordet nu' && exportedMarkup.notes[0].x === committed.notes[0].x &&
-            exportedMarkup.notes[0].y === committed.notes[0].y &&
-            exportedMarkup.strokes.length === 1 && exportedMarkup.strokes[0].points.length === 11,
-            'The saved file is missing the reviewer, note or stroke');
-          markupFile = path.join(tmpDir, markupDl.suggestedFilename());
+          const draft = await saveComments('Flyt bordet nu');
+          exportedMarkup = draft.reply;
+          assert(exportedMarkup.notes[0].x === committed.reply.notes[0].x &&
+            exportedMarkup.notes[0].y === committed.reply.notes[0].y, 'Saving the draft moved the note');
+          assert(JSON.stringify(exportedMarkup.strokes) === JSON.stringify(committed.reply.strokes),
+            'Saving the draft changed the stroke');
+          markupFile = path.join(tmpDir, draft.name);
           await capture('07-shareviewer', viewer);
           await viewer.getByRole('button', { name: 'Move / zoom', exact: true }).click();
           const beforePan = await viewer.locator('#wrap').evaluate(el => el.style.transform);

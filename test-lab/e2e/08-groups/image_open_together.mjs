@@ -431,18 +431,27 @@ export default {
           await clickRibbonTab(page, 'Output');
           const dxfBtn = page.locator('.cad-ribbon-strip [data-ribbon-cmd="DXFOUT"]').first();
           await dxfBtn.scrollIntoViewIfNeeded();
-          let prematureDownload = false;
-          const beforeChoice = () => { prematureDownload = true; };
-          page.on('download', beforeChoice);
+          const downloadOrder = [];
+          const recordDownload = () => downloadOrder.push('download');
+          await page.exposeFunction('recordImageLinkConsent', () => { downloadOrder.push('choice'); });
+          page.on('download', recordDownload);
           const confirmBtn = page.locator('.modal-card').getByRole('button', { name: /Save DXF anyway/i });
+          let dxfDl;
           try {
             await dxfBtn.click();
             await confirmBtn.waitFor({ state: 'visible', timeout: 4000 });
-            assert(!prematureDownload, 'DXF downloaded before consent to both image links');
+            assert(downloadOrder.length === 0, 'DXF downloaded before consent to both image links');
+            // Playwright may still be waiting for the button to become actionable. Record the
+            // actual click in the capture phase, before the app can start the download.
+            await confirmBtn.evaluate(button => button.addEventListener('click', event => {
+              if (event.isTrusted) void window.recordImageLinkConsent();
+            }, { once: true, capture: true }));
+            [dxfDl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), confirmBtn.click()]);
+            assert(downloadOrder.join(',') === 'choice,download',
+              `Expected consent followed by one DXF download, got ${downloadOrder.join(',')}`);
           } finally {
-            page.off('download', beforeChoice);
+            page.off('download', recordDownload);
           }
-          const [dxfDl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), confirmBtn.click()]);
           const exportedDxfPath = write('kollega/Køkken plan øst.dxf', fs.readFileSync(await dxfDl.path()));
           const exportedDxfText = fs.readFileSync(exportedDxfPath, 'utf8');
           assert(!/[^\x09\x0a\x0d\x20-\x7e]/.test(exportedDxfText), 'Exported AC1015 DXF must be pure 7-bit ASCII (no raw UTF-8 mojibake)');
