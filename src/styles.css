@@ -14660,6 +14660,11 @@ div.ribbon-smart-wide {
       --home-large: 66px;
       --home-small: 22px;
       --home-more: 26px;
+      /* With these taller rows, allow long labels to use a narrower fit.
+         Portuguese needs 0.74 at 1280px with Linux font metrics. */
+      @media (min-width: 1280px) {
+        --home-min-fit: .73;
+      }
       & .cad-ribbon-strip { padding: 0 2px; gap: 1px; }
       & .ribbon-group {
         padding-inline: 1px;

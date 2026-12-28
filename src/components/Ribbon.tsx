@@ -456,8 +456,7 @@ interface RibbonProps {
   onRibbonUpdateClick?: () => void;
 }
 
-/** Home and Output may narrow their tool rows to this share of their width before they overflow (Home then shows scroll buttons).
- *  0.78: the Home button carries the full name QuickCalc, so Portuguese Home needs just under 0.8 with Linux font metrics. */
+/** Keep the standard tool rows at least this wide before falling back to scrolling. */
 const HOME_MIN_FIT = 0.78;
 // With the full Illustrator name, Insert needs up to 24% narrowing at 1280 px (French, Italian, Dutch).
 const ILLUSTRATOR_MIN_FIT = 0.76;
@@ -596,9 +595,10 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
       failedAt = -1;
       if (spare() >= 0) return;
       const groups = Array.from(strip.children).filter(el => el.classList.contains('ribbon-group'));
+      const style = getComputedStyle(row);
       const minFit = activeTab === 'insert' && strip.querySelector('[data-ribbon-cmd="AIIMPORT"]')
-        ? ILLUSTRATOR_MIN_FIT : HOME_MIN_FIT;
-      let scale = parseFloat(getComputedStyle(row).getPropertyValue('--home-width')) || 1;
+        ? ILLUSTRATOR_MIN_FIT : parseFloat(style.getPropertyValue('--home-min-fit')) || HOME_MIN_FIT;
+      let scale = parseFloat(style.getPropertyValue('--home-width')) || 1;
       for (let pass = 0; pass < 3; pass++) {
         const missing = -spare();
         if (missing <= 0) break;
@@ -673,7 +673,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
     const end = strip.scrollWidth - strip.clientWidth;
     const start = strip.getBoundingClientRect().left - strip.scrollLeft;
     // Jump only if the two end views together expose every complete group.
-    const covered = uiLang !== 'en' && groups.every(group => {
+    const covered = groups.every(group => {
       const box = group.getBoundingClientRect();
       return box.right - start <= strip.clientWidth + 0.5 || box.left - start >= end - 0.5;
     });
