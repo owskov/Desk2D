@@ -1,4 +1,5 @@
 import { readCustomPattern, hideMaskFrames, restoreHatchLinks } from '@core/cadExchangeGeometry';
+import { solidAlpha } from './solidAlpha';
 import { HATCH_PATTERNS } from '@geom/index';
 import { acceptsPaperHeight, PAPER_HEIGHT_APP, readPaperHeight } from '@core/paperHeight';
 import { DESK2D_TEXT_CAP_APPID, dxfFactorToLineSpacing, estimateTextWidth, mtextLinePitch, restoreLegacyDesk2dMTextSpacing, TEXT_CHAR_WIDTH } from '@core/textMetrics';
@@ -1831,6 +1832,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
   let ltscale = 1;
   let visible = true;
   let transparency: number | undefined;
+  let nativeAlpha = 255;
   let importedZ = 0;
 
   for (const p of pairs) {
@@ -1858,6 +1860,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       const rawT = parseInt(p.value, 10);
       if (Number.isFinite(rawT) && (rawT & 0x02000000) !== 0) {
         const alpha = rawT & 0xff;
+        nativeAlpha = alpha;
         const frac = Number(Math.max(0, Math.min(0.95, 1 - alpha / 255)).toFixed(3));
         if (frac > 0) transparency = frac;
       }
@@ -2255,7 +2258,9 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
         type: 'hatch',
         loops: [pts],
         pattern: 'SOLID',
-        solidOpacity: 1,
+        solidOpacity: nativeAlpha / 255,
+        visible: visible && nativeAlpha !== 0,
+        transparency: undefined,
         scale: 1,
         angle: 0,
       };
@@ -2451,6 +2456,22 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
         custom = readCustomPattern(ctx.patterns, patRaw, angle, scale, lines);
       }
       if (!custom) noteHatchPattern(ctx?.replaced, patRaw, pattern);
+      // SOLID paint has its own alpha on the canvas. Do not apply 440
+      // twice or use the generic entity transparency cap for these fills.
+      // Honor external edits to the native byte over stale application data.
+      let solidOpacity = nativeAlpha / 255;
+      if (pattern === 'SOLID') {
+        base.transparency = undefined;
+        if (!nativeAlpha) base.visible = false;
+        else if (xd?.tag === 'SOLID_ALPHA') {
+          const [opacity, objectTransparency] = xd.reals;
+          if (opacity > 0 && opacity <= 1 && objectTransparency >= 0 && objectTransparency < 1 &&
+              solidAlpha(opacity, objectTransparency) === nativeAlpha) {
+            solidOpacity = opacity;
+            base.transparency = objectTransparency || undefined;
+          }
+        }
+      }
       if (dxfHandle && ctx?.hatchLinks && num(71, 0) === 1) {
         const groups: string[][] = [];
         for (let i = 0; i < pairs.length; i++) {
@@ -2468,7 +2489,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
         ...(custom ? { customPatternName: custom } : {}),
         ...(num(75, 0) === 1 ? { islandMode: 'outer' as const } : num(75, 0) === 2 ? { islandMode: 'ignore' as const } : {}),
         pattern,
-        ...(pattern === 'SOLID' ? { solidOpacity: 1 } : {}),
+        ...(pattern === 'SOLID' ? { solidOpacity } : {}),
         scale,
         angle,
         ...exact,
