@@ -2484,6 +2484,8 @@
   "laserClean::Geometry rules are off in this profile — only layer/block names, types and linetypes were used.": "Bu profilde geometri kuralları kapalı — yalnızca katman/blok adları, türler ve çizgi tipleri kullanıldı.",
   "laserClean::No units in file — assumed millimetres.": "Dosyada birim yok — milimetre varsayıldı.",
   "laserClean::Unit declaration corrected to millimetres for this file. Coordinates were used at their original values.": "Bu dosya için birim bildirimi milimetre olarak düzeltildi. Koordinatlar özgün değerleriyle kullanıldı.",
+  "laserClean::Cleaning {picked} of {total} objects": "{total} nesneden {picked} tanesi temizleniyor",
+  "laserClean::Laser DXF without unused blocks and layers": "Kullanılmayan blok ve katmanlar olmadan lazer DXF",
   "laserClean::DXF Laser Cleanup": "DXF lazer temizliği",
   "laserClean::Could not read file: {error}": "Dosya okunamadı: {error}",
   "laserClean::no drawable objects found — is this a valid ASCII/binary DXF or DWG? Re-export it from your CAD program, or remove it from the list.": "çizilebilir nesne bulunamadı — bu geçerli bir ASCII/ikili DXF veya DWG mi? CAD programınızdan yeniden dışa aktarın veya listeden kaldırın.",

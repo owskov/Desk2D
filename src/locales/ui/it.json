@@ -2520,6 +2520,8 @@
   "laserClean::Geometry rules are off in this profile — only layer/block names, types and linetypes were used.": "Le regole geometriche sono disattivate in questo profilo — sono stati usati solo nomi di layer/blocco, tipi e tipi di linea.",
   "laserClean::No units in file — assumed millimetres.": "Nessuna unità nel file — si assumono millimetri.",
   "laserClean::Unit declaration corrected to millimetres for this file. Coordinates were used at their original values.": "Dichiarazione delle unità corretta in millimetri per questo file. Le coordinate sono state usate con i valori originali.",
+  "laserClean::Cleaning {picked} of {total} objects": "Pulizia di {picked} oggetti su {total}",
+  "laserClean::Laser DXF without unused blocks and layers": "DXF laser senza blocchi e layer inutilizzati",
   "laserClean::DXF Laser Cleanup": "Pulizia DXF per laser",
   "laserClean::Could not read file: {error}": "Impossibile leggere il file: {error}",
   "laserClean::no drawable objects found — is this a valid ASCII/binary DXF or DWG? Re-export it from your CAD program, or remove it from the list.": "nessun oggetto disegnabile trovato — è un DXF ASCII/binario o un DWG valido? Riesportalo dal tuo programma CAD o rimuovilo dall’elenco.",
