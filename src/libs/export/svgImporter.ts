@@ -215,12 +215,20 @@ function parseInlineStyle(styleStr: string | undefined): Record<string, string> 
   const out: Record<string, string> = Object.create(null) as Record<string, string>;
   if (!styleStr) return out;
   let fontImportant = false;
+  let visibilityImportant = false;
   for (const decl of inlineDeclarations(styleStr)) {
     const colon = decl.indexOf(':');
     if (colon <= 0) continue;
     const k = decl.slice(0, colon).trim().toLowerCase();
     const v = decl.slice(colon + 1).trim();
-    if (k === 'font-size') {
+    if (k === 'visibility') {
+      const value = v.replace(/!\s*important$/i, '').trimEnd();
+      const important = value !== v;
+      if (visibilityImportant && !important) continue;
+      if (!/^(visible|hidden|collapse|inherit|initial|unset|revert|revert-layer)$/i.test(value)) continue;
+      out[k] = value;
+      visibilityImportant = important;
+    } else if (k === 'font-size') {
       // Relative translations use the winning size on this element or its
       // ancestors. Ignore invalid overrides before applying CSS priority.
       const plain = v.replace(/!\s*important$/i, '').trimEnd();
@@ -1177,7 +1185,23 @@ function unionClipRegions(regions: Point2D[][][]): Point2D[][] | null {
   return [];
 }
 
+function displayNone(attrs: SvgNode['attrs'], style: SvgNode['attrs']): boolean {
+  const display = (style.display ?? attrs.display)?.trim().toLowerCase();
+  return display === 'none' || (!!style.display && /^none\s*!\s*important$/i.test(style.display));
+}
+
+function visibilityHidden(value: string | undefined, inherited: boolean): boolean {
+  switch (value?.trim().toLowerCase()) {
+    case 'visible':
+    case 'initial': return false;
+    case 'hidden':
+    case 'collapse': return true;
+    default: return inherited;
+  }
+}
+
 interface WalkCtx extends Paint {
+  hidden: boolean;
   /** Intersection of explicit hidden SVG viewports in final CAD coordinates. */
   viewport?: Point2D[];
   clip?: Point2D[][];
@@ -1751,8 +1775,11 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
       ? groupTransform(attrs, parent, dpi, style['font-size'] ?? attrs['font-size'])
       : attrs.transform ? parseSvgTransform(attrs.transform) : undefined;
     let mat = localMat ? matMultiply(parent.matrix, localMat) : parent.matrix;
-    const display = (style.display ?? attrs.display)?.trim().toLowerCase();
-    if (display === 'none') return;
+    if (displayNone(attrs, style)) return;
+    // Unlike display:none, visibility is inherited and a descendant can override it.
+    // Filter hidden leaves before the fast path for solid rectangles.
+    const hidden = visibilityHidden(style.visibility ?? attrs.visibility, parent.hidden);
+    if (hidden && tag !== 'g' && tag !== 'a' && tag !== 'svg' && tag !== 'switch' && tag !== 'use') return;
 
     // Many plotted files consist of tens of thousands of simple paint cells.
     // Avoid constructing an intermediate stroke and re-sampling it as a fill.
@@ -1776,7 +1803,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
       }
     }
     const paint = paints(parent, attrs, style);
-    if (!paint.opacity || (style.visibility ?? attrs.visibility) === 'hidden') return;
+    if (!paint.opacity) return;
     // Skip only explicitly identified glyph outlines. Unmarked artwork may
     // be a part, regardless of how small it is or how much it resembles text.
     if (!options.outlinesOnly && (tag === 'path' || tag === 'use') && !isNone(paint.fill) &&
@@ -1795,6 +1822,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
     const font = computedFontSize(rawFontSize, parent.fontSize, parent.fontSizePhysical, parent.dpiCoupled, dpi);
     const ctx: WalkCtx = {
       ...parent,
+      hidden,
       hasDpiTransform: parent.hasDpiTransform || (parent.dpiCoupled && !!localMat && (localMat.e !== 0 || localMat.f !== 0)),
       matrix: mat,
       layer,
@@ -1835,7 +1863,8 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
       const target = ref && ids.get(ref[1]);
       if (target && target.tag === 'clippath' && target.attrs.clipPathUnits !== 'objectBoundingBox') {
         const clipTarget: ClipTarget = { regions: [], loopCount: 0 };
-        walk(target, { ...ctx, clipTarget, matrix: matMultiply(mat, parseSvgTransform(target.attrs.transform)),
+        // The clip definition does not inherit visibility from its consumer.
+        walk(target, { ...ctx, hidden: false, clipTarget, matrix: matMultiply(mat, parseSvgTransform(target.attrs.transform)),
           rule: target.attrs['clip-rule'] === 'evenodd' ? 'evenodd' : 'nonzero' });
         const loops = clipTarget.loopCount <= 256 ? unionClipRegions(clipTarget.regions) : null;
         if (!loops) { skipped.clipPaths++; return; }
@@ -1964,6 +1993,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
           const overrideH = attrs.height !== undefined && attrs.height !== 'auto' ? yLength(attrs.height) : undefined;
           const targetStyle = ctx.unitless && target.attrs.style ? parseInlineStyle(target.attrs.style) : emptyStyle;
           if (ctx.unitless && !hidesOverflow(target.attrs, targetStyle)) {
+            if (displayNone(target.attrs, targetStyle)) return;
             // Unitless instances historically applied the referenced transform inside the viewBox.
             const box = viewBox(target.attrs);
             const w = overrideW ?? xLength(target.attrs.width);
@@ -1972,6 +2002,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
             const tMat = parseSvgTransform(target.attrs.transform);
             walk(target, {
               ...inner,
+              hidden: visibilityHidden(targetStyle.visibility ?? target.attrs.visibility, inner.hidden),
               dpiCoupled: box && w.value > 0 && h.value > 0 ? (inner.dpiCoupled && !(w.physical && h.physical)) : inner.dpiCoupled,
               hasDpiTransform: inner.hasDpiTransform || (inner.dpiCoupled && (tMat.e !== 0 || tMat.f !== 0)),
               matrix: matMultiply(viewport, tMat),
@@ -2217,6 +2248,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
   };
 
   const rootCtx: WalkCtx = {
+    hidden: false,
     unitless,
     dpiCoupled: vp.dpiCoupled,
     hasDpiTransform: false,
@@ -2242,8 +2274,9 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
       rootCtx.fontSize = vp.fontSize;
       const rootMat = parseSvgTransform(svgAttrs?.transform);
       const rootSw = resolveStrokeWidth(rootStyle['stroke-width'] ?? svgAttrs?.['stroke-width'], rootCtx, dpi);
-      walk(svgNode, {
+      if (!displayNone(svgNode.attrs, rootStyle)) walk(svgNode, {
         ...rootCtx,
+        hidden: visibilityHidden(rootStyle.visibility ?? svgNode.attrs.visibility, false),
         hasDpiTransform: vp.dpiCoupled && (rootMat.e !== 0 || rootMat.f !== 0),
         matrix: rootMat,
         color: sanitizeColor(rootStyle.stroke) ?? sanitizeColor(svgAttrs?.stroke) ?? 'BYLAYER',

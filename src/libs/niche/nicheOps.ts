@@ -1339,7 +1339,12 @@ export function openingPlacement(doc: CadDocument, raw: InsertEntity, block: Blo
   const aligned = { ...centred, position: pt(centred.position.x+fu.x*slide, centred.position.y+fu.y*slide) };
   if (wall) {
     const span = computeOpeningSpan(aligned,ctx,face.a,face.b);
-    if (span && wall.joints?.length) {
+    if (!span) return { ins, failed:true };
+    if (wall.openings?.some(o => o.segmentIndex === face!.index &&
+        Math.abs(o.offsetAlong-span.center) < (o.width+span.width)/2-1e-7)) {
+      return { ins: aligned, overlap: true };
+    }
+    if (wall.joints?.length) {
       const { outlines, cuts } = jointOutlines(wall,doc);
       const clear = mlineClearRange(wall,outlines,face.index);
       const start = span.center - span.width/2, end = span.center + span.width/2;
@@ -1351,8 +1356,6 @@ export function openingPlacement(doc: CadDocument, raw: InsertEntity, block: Blo
         if (Math.max(along(u),along(v)) > start && Math.min(along(u),along(v)) < end) return { ins, failed:true };
       }
     }
-    if (!span || wall.openings?.some(o => o.segmentIndex === face!.index &&
-        Math.abs(o.offsetAlong-span.center) < (o.width+span.width)/2-1e-7)) return { ins, failed:true };
   }
   return { ins: aligned, wall, face };
 }

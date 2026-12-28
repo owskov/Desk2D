@@ -457,6 +457,7 @@ import {
   clearLastUnlinkedDimEdit,
   clearUnlinkedDimBannerSuppression,
   getLastUnlinkedDimEdit,
+  trackUnlinkedDimensionsInPatch,
   linkDimensionsActionLabel,
   markUnlinkedDimBannerSuppressed,
   shouldShowUnlinkedDimBanner,
@@ -1926,7 +1927,9 @@ export const App: React.FC = () => {
     if (drawingFailures.length === 0) drawingFailureSources.current.clear();
   }, [drawingFailures]);
   // Files of a type Desk2D cannot open: a plain explanation, never an error report (#252).
-  const [unsupportedOpens, setUnsupportedOpens] = useState<UnsupportedOpen[]>([]);
+  const [refusedFiles, setRefusedFiles] = useState<UnsupportedOpen[]>([]);
+  // A ZIP without drawings has its own notice only when no other problem needs the file card.
+  const unsupportedOpens = drawingFailures.length || refusedFiles.some(f => !f.noDrawingsNotice) ? refusedFiles : [];
   // The file card shows the files from the latest open (bank-f-047 S2). A new open by the user closes the earlier
   // card and says so on the command line, so no line disappears unannounced (S1, N3). Kept in a ref because the
   // OS launch and drop handlers are registered once.
@@ -7910,6 +7913,13 @@ export const App: React.FC = () => {
   );
 
   const [fileNotice, setFileNotice] = useState<string | null>(null);
+  // Files can finish in either order. Once the card covers the ZIP, retire only its standalone
+  // notice, before paint. Closing the card must not reveal it again or dismiss another message.
+  useLayoutEffect(() => {
+    if (fileCardShown && fileNotice && refusedFiles.some(f => f.noDrawingsNotice === fileNotice)) {
+      setFileNotice(current => current === fileNotice ? null : current);
+    }
+  }, [fileCardShown, fileNotice, refusedFiles]);
   // Retire only the warning for this layer. Its history entry stays available after visibility is restored.
   useEffect(() => {
     const shown = hiddenLayerNotice.current;
@@ -7972,11 +7982,11 @@ export const App: React.FC = () => {
   // Said when a new open closes the file card. It is about the card, not a tab, so the new tab does not clear it.
   const closedCardNotice = useRef<string | null>(null);
   startNewOpenRef.current = () => {
+    if (refusedFiles.length) setRefusedFiles([]);
     const names = openProblemsRef.current;
     if (names.length === 0) return;
     openProblemsRef.current = [];
     setOpenBatch(n => n + 1); // a new card, not the old one rewritten (it takes the focus again, R2 N-02)
-    setUnsupportedOpens([]);
     setDrawingFailures([]);
     const said = closedOpenNoticeText(names, uiLang);
     appendLogs([said]);
@@ -9803,6 +9813,26 @@ export const App: React.FC = () => {
     [uiLang, commitDocChange, appendLogs, publishOutcome, doc],
   );
 
+  const showUnlinkedDimensions = useCallback((finalDoc: CadDocument, undoable: boolean) => {
+    const analysis = getLastUnlinkedDimEdit(finalDoc);
+    const key = finalDoc.id ?? currentTab.tabId;
+    if (!analysis || !shouldShowUnlinkedDimBanner(unlinkedDimNoticeSuppressedRef.current, key)) return false;
+    markUnlinkedDimBannerSuppressed(unlinkedDimNoticeSuppressedRef.current, key);
+    const tab = tabsRef.current.find(t => t.tabId === currentTab.tabId);
+    publishOutcome({
+      cmd: analysis.cmd,
+      summary: unlinkedDimsBannerText(analysis.dimIds.length, 'en'),
+      summaryForLang: l => unlinkedDimsBannerText(analysis.dimIds.length, l),
+      tone: 'warn',
+      persistent: true,
+      changedIds: analysis.dimIds,
+      undoDepth: undoable && tab ? (tab.beditSession ?? tab).undoStack.length : undefined,
+      extraAction: unlinkedDimLinkAction(analysis, key, currentTab.tabId),
+      tabId: currentTab.tabId,
+    }, finalDoc);
+    return true;
+  }, [currentTab.tabId, publishOutcome, unlinkedDimLinkAction]);
+
   // ROOMTAG closed a narrow door opening to keep the next room out.
   // One click replaces the tag with the combined area across that opening (undoable with Ctrl+Z).
   const roomTagIncludeNeighborAction = useCallback(
@@ -10541,42 +10571,13 @@ export const App: React.FC = () => {
                 setUxOverlay(withoutGapMarks);
               }
               const unlinkedEdit = finalDoc ? getLastUnlinkedDimEdit(finalDoc) : undefined;
-              if (unlinkedEdit) {
-                const suppressKey = finalDoc?.id ?? currentTab.tabId;
-                if (shouldShowUnlinkedDimBanner(unlinkedDimNoticeSuppressedRef.current, suppressKey)) {
-                  markUnlinkedDimBannerSuppressed(unlinkedDimNoticeSuppressedRef.current, suppressKey);
-                  const activeTabNow = tabsRef.current.find((t) => t.tabId === currentTab.tabId);
-                  const depthNow = activeTabNow
-                    ? (activeTabNow.beditSession ? activeTabNow.beditSession.undoStack.length : activeTabNow.undoStack.length)
-                    : undefined;
-                  publishOutcome(
-                    {
-                      cmd: unlinkedEdit.cmd,
-                      summary: unlinkedDimsBannerText(unlinkedEdit.dimIds.length, 'en'),
-                      summaryForLang: (l) => unlinkedDimsBannerText(unlinkedEdit.dimIds.length, l),
-                      tone: 'warn',
-                      persistent: true,
-                      changedIds: unlinkedEdit.dimIds,
-                      undoDepth: res.pushUndo ? depthNow : undefined,
-                      extraAction: unlinkedDimLinkAction(unlinkedEdit, suppressKey, currentTab.tabId),
-                      tabId: currentTab.tabId,
-                    },
-                    finalDoc ?? doc,
-                  );
-                } else {
-                  setCommandOutcome((prev) =>
-                    (prev?.cmd === 'ROOMTAG' && restoredPrevCmd?.name === 'ROOMTAG') || prev?.extraAction?.testId === 'outcome-link-dims-btn'
-                      ? null
-                      : outcomeAfterCommandSuccess(prev, restoredPrevCmd?.name),
-                  );
-                }
-              } else {
+              if (!finalDoc || !showUnlinkedDimensions(finalDoc, !!res.pushUndo)) {
                 setCommandOutcome((prev) =>
                   (prev?.cmd === 'ROOMTAG' && restoredPrevCmd?.name === 'ROOMTAG') || prev?.extraAction?.testId === 'outcome-link-dims-btn'
                     ? null
                     : outcomeAfterCommandSuccess(prev, restoredPrevCmd?.name),
                 );
-                if (finalDoc && !res.zoomAction) offerWholePart(doc, finalDoc, restoredPrevCmd?.name ?? res.nextState?.name ?? '');
+                if (!unlinkedEdit && finalDoc && !res.zoomAction) offerWholePart(doc, finalDoc, restoredPrevCmd?.name ?? res.nextState?.name ?? '');
               }
             }
             if (applied && placementView && windowZoom) {
@@ -10971,7 +10972,7 @@ export const App: React.FC = () => {
       roomTagIncludeNeighborAction,
       hatchGapAction,
       offerWholePart,
-      unlinkedDimLinkAction,
+      showUnlinkedDimensions,
       currentTab.undoStack,
       currentTab.beditSession,
       showPreviewFeatures,
@@ -12444,7 +12445,7 @@ export const App: React.FC = () => {
   }, [windowClosePrompt, closeConfirmState, dialog, activeCommand, suspendedStack, doc, applyActionResult, toolPanel?.id, closeToolPanel, selectedIds, cliHistoryExpanded, setSelectedIds, appendLogs, symbolPaletteOpen, openModal, endUxPick, commitDocChange, toggleAcademyCollapsed]);
 
   // Esc (key, also from the command line): after the first FILLET/CHAMFER pick it only undoes that pick, and the
-  // next Esc leaves the tool (bank-f-049 #5). The ✕ on the instruction still ends the command at once.
+  // next Esc leaves the tool (bank-f-049 #5). The ✕ still ends the command at once.
   const handleEscapeKey = useCallback(() => {
     spaceWholeRef.current = null;
     const dialogFirst = windowClosePrompt || closeConfirmState || (dialog && !((dialog === 'parameters' || dialog === 'constraints') && activeCommand));
@@ -12961,6 +12962,9 @@ export const App: React.FC = () => {
             contents = readDrawingZip(new Uint8Array(await file.arrayBuffer()));
           } catch (err) {
             const refusal = drawingZipRefusal(file.name, err, uiLang);
+            if (err instanceof DrawingZipError && err.problem === 'no-drawings') {
+              setRefusedFiles(prev => withOpenProblem(prev, { name: file.name, zip: true, noDrawingsNotice: refusal }));
+            }
             recordUsageFriction('import_failed_other');
             setFileNotice(refusal);
             appendLogs([refusal]);
@@ -12985,7 +12989,7 @@ export const App: React.FC = () => {
           // Not a malfunction: say which types work instead of a parser error and an error-report offer.
           const refused = { name: file.name, zip: openKind === 'zip' };
           recordUsageFriction('import_unsupported_type');
-          setUnsupportedOpens(prev => withOpenProblem(prev, refused));
+          setRefusedFiles(prev => withOpenProblem(prev, refused));
           appendLogs([unsupportedOpenLog(refused, uiLang)]);
           return;
         }
@@ -16601,7 +16605,8 @@ export const App: React.FC = () => {
                 if (moved === entity) return d;
                 const entities = d.entities.slice();
                 entities[index] = moved;
-                return { ...d, entities };
+                const changed = { ...d, entities };
+                return entity.type === 'insert' ? trackUnlinkedDimensionsInPatch(d, changed, 'MOVE') : changed;
               },
               true,
               {
@@ -16615,7 +16620,10 @@ export const App: React.FC = () => {
                   const sameEntity = () =>
                     JSON.stringify(doc.entities.find((e) => e.id === entityId)) === JSON.stringify(finalDoc?.entities.find((e) => e.id === entityId));
                   if (finalDoc && largestShift(doc, finalDoc) <= 1e-9 && sameEntity()) appendLogs([paramMsg('gripNoChange', undefined, uiLang)]);
-                  else logApplied();
+                  else {
+                    logApplied();
+                    if (gripTarget?.type === 'insert' && finalDoc) showUnlinkedDimensions(finalDoc, true);
+                  }
                 },
               },
             );
@@ -16626,14 +16634,16 @@ export const App: React.FC = () => {
               return;
             }
             commitDocChange(
-              (d) => ({
+              (d) => trackUnlinkedDimensionsInPatch(d, {
                 ...d,
                 entities: d.entities.map((e) =>
                   e.id === entityId && e.type === 'insert' ? applyDynamicGripAction(e, gripId, newPos, d) : e,
                 ),
-              }),
+              }, 'STRETCH'),
               true,
-              { undoLabel: 'Grip edit' },
+              { undoLabel: 'Grip edit', onOutcome: (applied, rejected, finalDoc) => {
+                if (applied && !rejected && finalDoc) showUnlinkedDimensions(finalDoc, true);
+              } },
             );
             appendLogs([`Dynamic Block grip updated on ${entityId}.`]);
           }}
@@ -17173,7 +17183,7 @@ export const App: React.FC = () => {
             close={() => {
               // Closing from the keyboard hands the focus to the command line, not to the page (User Test R1 F-01).
               const fromCard = !!document.activeElement?.closest('[data-testid="file-open-notice"]');
-              setUnsupportedOpens([]);
+              setRefusedFiles([]);
               setDrawingFailures([]);
               // The note that an earlier card was closed has done its job once this card is closed too (User Test R1).
               const closedNote = closedCardNotice.current;
@@ -17438,7 +17448,8 @@ export const App: React.FC = () => {
         onSubmit={handleTypedCliSubmit}
         commaMode={commandComma}
         onOptionClick={(kw) => { spaceWholeRef.current = null; handleCliSubmit(kw); }}
-        onCancel={handleEscapeKey}
+        onEscape={handleEscapeKey}
+        onCancelCommand={handleCancel}
       />
 
       {/* Status Bar */}

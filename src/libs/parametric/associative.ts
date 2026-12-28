@@ -1,4 +1,5 @@
 import type { ArcEntity, CadDocument, CadEntity, DimensionEntity, ParametricConstraint, RegionCurveSpan, RegionEntity } from '../core/types';
+import { jambVisitor, resolveJamb } from '../core/jambDimensions';
 import { isEntityLocked, isEntityVisible } from '../core/colors';
 import { LOST_DIMENSION_VALUE, withLostDimensionValue } from '../core/dimensionLostValue';
 import { syncHoleCountScope, type HoleCountNotice } from '../core/holeCountSync';
@@ -350,6 +351,23 @@ export function bindDimensionAssociations(
     }
   }
 
+  if ((dim.dimType === 'linear' || dim.dimType === 'aligned') && candidates.some(e => e.type === 'insert')) {
+    const visit = jambVisitor(doc, allCandidates);
+    for (const entity of candidates) {
+      if (entity.type !== 'insert' || !isEntityVisible(entity, doc)) continue;
+      visit(entity, (point, ref) => {
+        positions.forEach((p, i) => {
+          if (explicit[i]) return;
+          const d = dist(p, point);
+          if (d > tol) return;
+          const anchor = { entity, point, ref };
+          if (pickedSnaps?.[i]?.entityId === entity.id) explicit[i] = anchor;
+          perPos[i].push({ anchor, dist: d, rank: 1 });
+          minDist[i] = Math.min(minDist[i], d);
+        });
+      });
+    }
+  }
   const best: (Anchor | undefined)[] = explicit.slice();
   const tieTol = 1e-6;
   for (let i = 0; i < positions.length; i++) {
@@ -1207,6 +1225,11 @@ export function syncAssociativeDimensions(
     if (isEntityLocked(entity, doc)) return entity;
     if (isSketchAngleDimension(entity)) return syncSketchAngleDimension(entity as DimensionEntity, get, doc.constraints);
     const dim = entity;
+    const lost = (ref?: Ref) => ref?.pointRole === 'jamb' && get(ref.entityId)?.type !== 'insert';
+    if (lost(dim.assocRef1) || lost(dim.assocRef2)) {
+      return withLostDimensionValue({ ...dim, assocRef1: lost(dim.assocRef1) ? undefined : dim.assocRef1,
+        assocRef2: lost(dim.assocRef2) ? undefined : dim.assocRef2 });
+    }
     // The curved polyline segment it measures is now straight: never show a radius or length that is gone.
     const segRefs = [dim.assocRef1, dim.assocRef2, dim.assocRef3].filter(isSegmentArcRef);
     if (segRefs.some((ref) => {
@@ -1216,6 +1239,7 @@ export function syncAssociativeDimensions(
     function follow(ref?: Ref, fallbackPoint?: Point2D): Point2D | undefined {
       const source = ref && get(ref.entityId);
       if (!source || !ref) return;
+      if (ref.pointRole === 'jamb') return resolveJamb(doc, source, ref);
       if (ref.wallFraction !== undefined && ref.vertexIndex !== undefined && source.type === 'polyline') {
         const p = source.vertices[ref.vertexIndex], q = source.vertices[(ref.vertexIndex + 1) % source.vertices.length];
         if (p && q) return add(p, scale(sub(q, p), ref.wallFraction));

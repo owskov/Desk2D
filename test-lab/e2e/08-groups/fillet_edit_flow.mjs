@@ -189,7 +189,18 @@ export default {
         s = await state();
         assert(!s.activeCommand, 'The second Esc did not end FILLET');
         assert(JSON.stringify((await getActiveDoc(page)).entities) === original, 'Esc changed the drawing');
-        return 'Esc 1: pick cleared, FILLET waits; Esc 2: FILLET ended; nothing changed';
+        await clickRibbonTool(page, /^Fillet$/i);
+        await click(75, 100);
+        assert(/second line/i.test((await state()).activeCommand?.prompt ?? ''), 'Missing first pick before closing');
+        const close = page.locator('.cmd-cancel-x:visible');
+        const box = await close.boundingBox();
+        const canvas = await page.getByTestId('cad-viewport').boundingBox();
+        assert(box && canvas && box.y >= canvas.y + canvas.height, 'FILLET close button overlaps the drawing');
+        await close.click();
+        await waitRaf(page);
+        assert(!(await state()).activeCommand, 'Close should end FILLET even with a pending pick');
+        assert(JSON.stringify((await getActiveDoc(page)).entities) === original, 'Closing FILLET changed the drawing');
+        return 'Esc clears the pick then exits; Close exits in one click with no change to the drawing';
       });
 
       await point('6 Instruction leaves a constraint badge visible before any click', async ({ page, state, shot }) => {

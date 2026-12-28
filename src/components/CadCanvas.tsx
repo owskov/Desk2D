@@ -4297,9 +4297,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                       : 'CONSTR ON · Ctrl: skip'}
                 </span>
               )}
-            <button type="button" className="cmd-cancel-x" onClick={onCancelCommand} title={__tr("Cancel (Esc)")}>
-              ✕
-            </button>
+            {activeCommand.name !== 'FILLET' && (
+              <button type="button" className="cmd-cancel-x" onClick={onCancelCommand} title={__tr("Cancel (Esc)")}>
+                ✕
+              </button>
+            )}
           </div>
         )}
 
