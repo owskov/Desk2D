@@ -2538,15 +2538,22 @@ export async function runCadWorkflowsSuite({
     for (const group of groups) {
       await runner.test(`8.G[${group.id}] ${group.title}`, async () => {
         evidence.begin(group.id);
-        let failed = true;
+        const errors = [];
+        let details;
         try {
-          const details = await group.run(groupCtx);
-          failed = false;
-          return details;
-        } finally {
-          const kept = await evidence.end(failed);
-          if (kept) console.log(`    8.G[${group.id}] failure evidence -> ${kept}`);
+          details = await group.run(groupCtx);
+        } catch (error) {
+          errors.push(error);
         }
+        try {
+          const kept = await evidence.end(errors.length > 0);
+          if (kept) console.log(`    8.G[${group.id}] failure evidence -> ${kept}`);
+        } catch (error) {
+          errors.push(error);
+        }
+        if (errors.length === 1) throw errors[0];
+        if (errors.length) throw new AggregateError(errors, errors.map(String).join(' | '), { cause: errors[0] });
+        return details;
       });
     }
   } finally {
