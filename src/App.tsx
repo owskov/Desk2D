@@ -12444,7 +12444,7 @@ export const App: React.FC = () => {
   }, [windowClosePrompt, closeConfirmState, dialog, activeCommand, suspendedStack, doc, applyActionResult, toolPanel?.id, closeToolPanel, selectedIds, cliHistoryExpanded, setSelectedIds, appendLogs, symbolPaletteOpen, openModal, endUxPick, commitDocChange, toggleAcademyCollapsed]);
 
   // Esc (key, also from the command line): after the first FILLET/CHAMFER pick it only undoes that pick, and the
-  // next Esc leaves the tool (bank-f-049 #5). The ✕ on the instruction still ends the command at once.
+  // next Esc leaves the tool (bank-f-049 #5). The ✕ still ends the command at once.
   const handleEscapeKey = useCallback(() => {
     spaceWholeRef.current = null;
     const dialogFirst = windowClosePrompt || closeConfirmState || (dialog && !((dialog === 'parameters' || dialog === 'constraints') && activeCommand));
@@ -17438,7 +17438,8 @@ export const App: React.FC = () => {
         onSubmit={handleTypedCliSubmit}
         commaMode={commandComma}
         onOptionClick={(kw) => { spaceWholeRef.current = null; handleCliSubmit(kw); }}
-        onCancel={handleEscapeKey}
+        onEscape={handleEscapeKey}
+        onCancelCommand={handleCancel}
       />
 
       {/* Status Bar */}

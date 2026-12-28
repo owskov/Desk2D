@@ -1589,6 +1589,13 @@ body {
 .cmd-cancel-x:hover {
   color: var(--red);
 }
+.cli-input-row > .cmd-cancel-x {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
 
 /* Context Menu */
 .cad-context-menu {
