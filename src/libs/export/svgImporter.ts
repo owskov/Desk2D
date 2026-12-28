@@ -215,7 +215,7 @@ function parseInlineStyle(styleStr: string | undefined): Record<string, string> 
   const out: Record<string, string> = Object.create(null) as Record<string, string>;
   if (!styleStr) return out;
   let fontImportant = false;
-  for (const decl of inlineDeclarations(styleStr)) {
+  for (const decl of cssStatements(styleStr)) {
     const colon = decl.indexOf(':');
     if (colon <= 0) continue;
     const k = decl.slice(0, colon).trim().toLowerCase();
@@ -382,6 +382,8 @@ function parseSvgTree(text: string, skipped: SvgSkippedCounts, warnings: string[
   const root: SvgNode = { tag: '#root', attrs: Object.create(null) as Record<string, string>, children: [] };
   const stack: SvgNode[] = [root];
   const ids = new Map<string, SvgNode>();
+  const displayRules = new DisplayRules();
+  let inertDepth = 0;
   const n = text.length;
   let cursor = 0;
   let count = 0;
@@ -423,6 +425,7 @@ function parseSvgTree(text: string, skipped: SvgSkippedCounts, warnings: string[
       for (let i = stack.length - 1; i > 0; i--) {
         if (stack[i].tag === tag) {
           stack.length = i;
+          if (i < inertDepth) inertDepth = 0;
           break;
         }
       }
@@ -443,6 +446,11 @@ function parseSvgTree(text: string, skipped: SvgSkippedCounts, warnings: string[
       const re = new RegExp(`</(?:svg:)?${tag}\\s*>`, 'gi');
       re.lastIndex = cursor;
       const m = re.exec(text);
+      if (tag === 'style' && m && !inertDepth && (!node.attrs.type || /^text\/css$/i.test(node.attrs.type.trim())) &&
+          (!node.attrs.media || /^(all|screen)$/i.test(node.attrs.media.trim()))) {
+        const raw = text.slice(cursor, m.index).trim();
+        displayRules.add(raw.startsWith('<![CDATA[') && raw.endsWith(']]>') ? raw.slice(9, -3) : decodeXmlEntities(raw));
+      }
       cursor = m ? m.index + m[0].length : n;
     } else if (tag === 'text') {
       const re = /<\/(?:svg:)?text\s*>/gi;
@@ -453,9 +461,10 @@ function parseSvgTree(text: string, skipped: SvgSkippedCounts, warnings: string[
       cursor = m ? m.index + m[0].length : n;
     } else {
       stack.push(node);
+      if (!inertDepth && (tag === 'metadata' || tag === 'foreignobject')) inertDepth = stack.length;
     }
   }
-  return { root, ids, unitless };
+  return { root, ids, unitless, displayRules };
 }
 
 // ---------------------------------------------------------------- path data
@@ -1262,9 +1271,9 @@ function cssGroupMatrix(value: string, ctx: WalkCtx, dpi: number): Matrix2D | un
   return matrix;
 }
 
-// A semicolon ends a declaration only at the top level. Keep strings intact
+// Split declarations at top-level semicolons and sheets also at rule ends. Keep strings intact
 // and separate tokens across comments so "trans/**/form" cannot become a key.
-function* inlineDeclarations(style: string): Generator<string> {
+function* cssStatements(style: string, stylesheet = false): Generator<string> {
   const closers: string[] = [];
   let quote = '', prefix = '', start = 0;
   for (let i = 0; i < style.length; i++) {
@@ -1286,6 +1295,11 @@ function* inlineDeclarations(style: string): Generator<string> {
       closers.push(c === '(' ? ')' : c === '[' ? ']' : '}');
     } else if (c === closers[closers.length - 1]) {
       closers.pop();
+      if (stylesheet && c === '}' && !closers.length) {
+        yield prefix + style.slice(start, i + 1);
+        prefix = '';
+        start = i + 1;
+      }
     } else if (c === ';' && !closers.length) {
       yield prefix + style.slice(start, i);
       prefix = '';
@@ -1295,6 +1309,82 @@ function* inlineDeclarations(style: string): Generator<string> {
   yield prefix + style.slice(start);
 }
 
+// Support simple selectors in embedded sheets, without a DOM, fetching
+// imports or running scripts. Index the winning display per selector so
+// large drawings never scan the whole stylesheet for each element.
+interface DisplayRule {
+  hidden: boolean;
+  priority: number;
+  order: number;
+}
+
+// Importance outranks inline style, ID, class and type, in that order.
+const IMPORTANT = 16, INLINE = 8, ID = 4, CLASS = 2, TYPE = 1;
+const DISPLAY_VALUE = /^(none|inline|block|inline-block|list-item|contents|flex|inline-flex|grid|inline-grid|table|inline-table|flow-root|inherit|initial|unset|revert)(\s*!\s*important)?$/i;
+
+function displayDeclaration(style: string): DisplayRule | undefined {
+  let rule: DisplayRule | undefined;
+  for (const decl of cssStatements(style)) {
+    const colon = decl.indexOf(':');
+    if (colon < 0 || decl.slice(0, colon).trim().toLowerCase() !== 'display') continue;
+    const value = DISPLAY_VALUE.exec(decl.slice(colon + 1).trim());
+    if (!value || (rule?.priority && !value[2])) continue;
+    rule = { hidden: value[1].toLowerCase() === 'none', priority: value[2] ? IMPORTANT : 0, order: 0 };
+  }
+  return rule;
+}
+
+class DisplayRules {
+  private rules = new Map<string, DisplayRule>();
+  private order = 0;
+
+  add(css: string) {
+    for (const block of cssStatements(css, true)) {
+      const brace = block.indexOf('{');
+      if (brace < 0 || !block.endsWith('}')) continue;
+      const selectors = block.slice(0, brace).split(',').map(s => s.trim());
+      // Never use just the tail of a complex selector or descend into @-rules.
+      if (!selectors.every(s => s && /^(?:\*|[a-zA-Z_][\w-]*)?(?:[.#]-?[a-zA-Z_][\w-]*)?$/.test(s))) continue;
+      const display = displayDeclaration(block.slice(brace + 1, -1));
+      if (!display) continue;
+      for (const selector of selectors) {
+        const key = selector.replace(/^\*(?=[.#])/, '');
+        const previous = this.rules.get(key);
+        const priority = display.priority + (key.includes('#') ? ID : key.includes('.') ? CLASS : 0)
+          + (/^[a-zA-Z_]/.test(key) ? TYPE : 0);
+        if (!previous || priority >= previous.priority) {
+          this.rules.set(key, { hidden: display.hidden, priority, order: ++this.order });
+        }
+      }
+    }
+  }
+
+  hidden({ tag, attrs }: SvgNode): boolean {
+    let best: DisplayRule | undefined;
+    if (this.rules.size) {
+      const match = (key: string) => {
+        const rule = this.rules.get(key);
+        if (rule && (!best || rule.priority > best.priority ||
+            (rule.priority === best.priority && rule.order > best.order))) best = rule;
+      };
+      match('*');
+      match(tag);
+      if (attrs.id) { match('#' + attrs.id); match(tag + '#' + attrs.id); }
+      if (attrs.class) {
+        for (const name of attrs.class.split(/\s+/)) {
+          match('.' + name);
+          match(tag + '.' + name);
+        }
+      }
+    }
+    if (attrs.style && /display/i.test(attrs.style)) {
+      const inline = displayDeclaration(attrs.style);
+      if (inline && (!best || inline.priority + INLINE > best.priority)) return inline.hidden;
+    }
+    return best?.hidden ?? attrs.display?.trim().toLowerCase() === 'none';
+  }
+}
+
 function inlineGroupTransform(style: string, ctx: WalkCtx, dpi: number, fontSize?: string): Matrix2D | undefined {
   let selected: Matrix2D | undefined;
   let important = false;
@@ -1302,7 +1392,7 @@ function inlineGroupTransform(style: string, ctx: WalkCtx, dpi: number, fontSize
     const font = computedFontSize(fontSize, ctx.fontSize, ctx.fontSizePhysical, ctx.dpiCoupled, dpi);
     ctx = { ...ctx, fontSize: font.value, fontSizePhysical: font.physical };
   }
-  for (const decl of inlineDeclarations(style)) {
+  for (const decl of cssStatements(style)) {
     const colon = decl.indexOf(':');
     if (colon < 0 || decl.slice(0, colon).trim().toLowerCase() !== 'transform') continue;
     const value = decl.slice(colon + 1).trim();
@@ -1383,7 +1473,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
     return clean;
   };
 
-  const { root, ids, unitless } = parseSvgTree(svgText, skipped, warnings);
+  const { root, ids, unitless, displayRules } = parseSvgTree(svgText, skipped, warnings);
   const svgNode = findRootSvg(root);
   const svgAttrs = svgNode?.attrs ?? null;
   const vp = svgViewport(svgAttrs, dpi, options.scale !== undefined);
@@ -1694,13 +1784,12 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
       skipped.foreignObjects++;
       return;
     }
+    if (displayRules.hidden(node)) return;
     const style = attrs.style ? parseInlineStyle(attrs.style) : emptyStyle;
     const groupMat = tag === 'g' && attrs.style && /transform/i.test(attrs.style)
       ? inlineGroupTransform(attrs.style, parent, dpi, style['font-size'] ?? attrs['font-size']) : undefined;
     const localMat = groupMat ?? (attrs.transform ? parseSvgTransform(attrs.transform) : undefined);
     let mat = localMat ? matMultiply(parent.matrix, localMat) : parent.matrix;
-    const display = (style.display ?? attrs.display)?.trim().toLowerCase();
-    if (display === 'none') return;
 
     // Many plotted files consist of tens of thousands of simple paint cells.
     // Avoid constructing an intermediate stroke and re-sampling it as a fill.
@@ -1912,6 +2001,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
           const overrideH = attrs.height !== undefined && attrs.height !== 'auto' ? yLength(attrs.height) : undefined;
           const targetStyle = ctx.unitless && target.attrs.style ? parseInlineStyle(target.attrs.style) : emptyStyle;
           if (ctx.unitless && !(target.tag === 'svg' && hidesOverflow(target.attrs, targetStyle))) {
+            if (displayRules.hidden(target)) return;
             // Unitless instances historically applied the referenced transform inside the viewBox.
             const box = viewBox(target.attrs);
             const w = overrideW ?? xLength(target.attrs.width);
@@ -2183,7 +2273,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
     useDepth: 0,
     useChain: [],
   };
-  if (svgNode) {
+  if (svgNode && !displayRules.hidden(svgNode)) {
     const rootStyle = parseInlineStyle(svgAttrs?.style);
     try {
       if (vp.invalid) throw INVALID_LENGTH;
