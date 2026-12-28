@@ -12812,5 +12812,13 @@
   "Choose up or down as the bend direction.": "Büküm yönü olarak yukarı veya aşağı seçin.",
   "A bend angle must be more than 0 and at most 180 degrees.": "Büküm açısı 0’dan büyük ve en fazla 180 derece olmalıdır.",
   "A bend inside radius must be 0 or more.": "Büküm iç yarıçapı 0 veya daha büyük olmalıdır.",
-  "Enter direction, angle and inside radius for each bend. Empty values print as ? on the sheet. Nothing is guessed.": "Her büküm için yön, açı ve iç yarıçap girin. Boş değerler paftada ? olarak görünür. Hiçbir şey tahmin edilmez."
+  "Enter direction, angle and inside radius for each bend. Empty values print as ? on the sheet. Nothing is guessed.": "Her büküm için yön, açı ve iç yarıçap girin. Boş değerler paftada ? olarak görünür. Hiçbir şey tahmin edilmez.",
+  "Sheet index →": "Pafta listesi →",
+  "Sheet number ({number}/{total})": "Pafta numarası ({number}/{total})",
+  "Place sheet index in": "Pafta listesinin konumu",
+  "Place a copy on the sheet at 1:1. Replace it after changing the set.": "Paftaya 1:1 ölçeğinde bir kopya yerleştirin. Seti değiştirirseniz kopyayı yenileyin.",
+  "Place index on {sheet} →": "Listeyi {sheet} üzerine yerleştir →",
+  "app.history::Click to place the top-left corner. Esc cancels.": "Sol üst köşeyi yerleştirmek için tıklayın. Esc ile iptal edin.",
+  "Exit Trace before placing the index.": "Listeyi yerleştirmeden önce İz modundan çıkın.",
+  "Select a sheet.": "Bir pafta seçin."
 }

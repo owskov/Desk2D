@@ -15763,12 +15763,36 @@ div.ribbon-smart-wide {
 .view-controls select { max-width: 100%; flex: 0 1 auto; width: auto; }
 .view-controls .mini-btn { flex: 0 0 auto; }
 
-.space-add {
-  flex: none; position: sticky; right: 0; z-index: 1;
+.space-navigation {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 3px;
+}
+.space-picker, .space-add {
+  flex: none;
   background: var(--bg-panel); color: var(--text); border: 1px solid var(--border);
   border-radius: 3px; height: 20px; width: 24px; padding: 0; cursor: pointer;
 }
-.space-add:hover { border-color: var(--accent); color: var(--accent); }
+.space-picker { display: grid; place-items: center; font-size: 15px; }
+.space-picker:hover, .space-add:hover { border-color: var(--accent); color: var(--accent); }
+.space-picker, .modal-body .sheet-file-button {
+  position: relative;
+  text-align: center;
+  color: var(--text-main);
+}
+.space-picker select, .sheet-file-button input[type="file"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.space-picker:focus-within, .sheet-file-button:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
 
 .modal-body [data-view-selected] {
   outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 3px; scroll-margin: 8px;

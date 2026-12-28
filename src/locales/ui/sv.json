@@ -12745,5 +12745,13 @@
   "Choose up or down as the bend direction.": "Välj upp eller ned som bockningsriktning.",
   "A bend angle must be more than 0 and at most 180 degrees.": "En bockningsvinkel måste vara över 0 och högst 180 grader.",
   "A bend inside radius must be 0 or more.": "En innerradie för bockning måste vara 0 eller mer.",
-  "Enter direction, angle and inside radius for each bend. Empty values print as ? on the sheet. Nothing is guessed.": "Ange riktning, vinkel och innerradie för varje bockning. Tomma värden visas som ? på arket. Inget gissas."
+  "Enter direction, angle and inside radius for each bend. Empty values print as ? on the sheet. Nothing is guessed.": "Ange riktning, vinkel och innerradie för varje bockning. Tomma värden visas som ? på arket. Inget gissas.",
+  "Sheet index →": "Ritningslista →",
+  "Sheet number ({number}/{total})": "Bladnummer ({number}/{total})",
+  "Place sheet index in": "Placera ritningslistan i",
+  "Place a copy on the sheet at 1:1. Replace it after changing the set.": "Placera en kopia på bladet i 1:1. Ersätt den om du ändrar uppsättningen.",
+  "Place index on {sheet} →": "Placera listan på {sheet} →",
+  "app.history::Click to place the top-left corner. Esc cancels.": "Klicka för att placera det övre vänstra hörnet. Esc avbryter.",
+  "Exit Trace before placing the index.": "Avsluta spårning innan du placerar ritningslistan.",
+  "Select a sheet.": "Välj ett blad."
 }

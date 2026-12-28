@@ -12745,5 +12745,13 @@
   "Choose up or down as the bend direction.": "Choisissez vers le haut ou vers le bas comme sens de pliage.",
   "A bend angle must be more than 0 and at most 180 degrees.": "Un angle de pliage doit être supérieur à 0 et au plus de 180 degrés.",
   "A bend inside radius must be 0 or more.": "Un rayon intérieur de pliage doit être supérieur ou égal à 0.",
-  "Enter direction, angle and inside radius for each bend. Empty values print as ? on the sheet. Nothing is guessed.": "Saisissez le sens, l’angle et le rayon intérieur de chaque pli. Les valeurs vides apparaissent comme ? sur la feuille. Rien n’est deviné."
+  "Enter direction, angle and inside radius for each bend. Empty values print as ? on the sheet. Nothing is guessed.": "Saisissez le sens, l’angle et le rayon intérieur de chaque pli. Les valeurs vides apparaissent comme ? sur la feuille. Rien n’est deviné.",
+  "Sheet index →": "Liste des feuilles →",
+  "Sheet number ({number}/{total})": "Numéro de feuille ({number}/{total})",
+  "Place sheet index in": "Placer la liste dans",
+  "Place a copy on the sheet at 1:1. Replace it after changing the set.": "Placez une copie à 1:1 sur la feuille. Remplacez-la après toute modification du jeu.",
+  "Place index on {sheet} →": "Placer la liste sur {sheet} →",
+  "app.history::Click to place the top-left corner. Esc cancels.": "Cliquez pour placer le coin supérieur gauche. Esc pour annuler.",
+  "Exit Trace before placing the index.": "Quittez le mode Trace avant de placer la liste.",
+  "Select a sheet.": "Sélectionnez une feuille."
 }

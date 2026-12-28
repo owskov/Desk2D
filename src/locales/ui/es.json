@@ -12745,5 +12745,13 @@
   "Choose up or down as the bend direction.": "Elija hacia arriba o hacia abajo como sentido del pliegue.",
   "A bend angle must be more than 0 and at most 180 degrees.": "El ángulo de pliegue debe ser mayor que 0 y como máximo de 180 grados.",
   "A bend inside radius must be 0 or more.": "El radio interior del pliegue debe ser 0 o mayor.",
-  "Enter direction, angle and inside radius for each bend. Empty values print as ? on the sheet. Nothing is guessed.": "Indique el sentido, el ángulo y el radio interior de cada pliegue. Los valores vacíos aparecen como ? en la hoja. No se supone nada."
+  "Enter direction, angle and inside radius for each bend. Empty values print as ? on the sheet. Nothing is guessed.": "Indique el sentido, el ángulo y el radio interior de cada pliegue. Los valores vacíos aparecen como ? en la hoja. No se supone nada.",
+  "Sheet index →": "Índice de planos →",
+  "Sheet number ({number}/{total})": "Número de plano ({number}/{total})",
+  "Place sheet index in": "Colocar el índice en",
+  "Place a copy on the sheet at 1:1. Replace it after changing the set.": "Coloque una copia a escala 1:1 en el plano. Sustitúyala si cambia el conjunto.",
+  "Place index on {sheet} →": "Colocar índice en {sheet} →",
+  "app.history::Click to place the top-left corner. Esc cancels.": "Haga clic para colocar la esquina superior izquierda. Esc para cancelar.",
+  "Exit Trace before placing the index.": "Salga de Trazo antes de colocar el índice.",
+  "Select a sheet.": "Seleccione un plano."
 }

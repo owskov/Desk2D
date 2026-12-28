@@ -12745,5 +12745,13 @@
   "Choose up or down as the bend direction.": "Escolha para cima ou para baixo como direção da dobra.",
   "A bend angle must be more than 0 and at most 180 degrees.": "O ângulo de dobra deve ser maior que 0 e no máximo 180 graus.",
   "A bend inside radius must be 0 or more.": "O raio interno da dobra deve ser 0 ou maior.",
-  "Enter direction, angle and inside radius for each bend. Empty values print as ? on the sheet. Nothing is guessed.": "Informe direção, ângulo e raio interno de cada dobra. Valores vazios aparecem como ? na folha. Nada é estimado."
+  "Enter direction, angle and inside radius for each bend. Empty values print as ? on the sheet. Nothing is guessed.": "Informe direção, ângulo e raio interno de cada dobra. Valores vazios aparecem como ? na folha. Nada é estimado.",
+  "Sheet index →": "Lista de folhas →",
+  "Sheet number ({number}/{total})": "Número da folha ({number}/{total})",
+  "Place sheet index in": "Inserir lista em",
+  "Place a copy on the sheet at 1:1. Replace it after changing the set.": "Insira uma cópia na folha na escala 1:1. Substitua-a após alterar o conjunto.",
+  "Place index on {sheet} →": "Inserir lista em {sheet} →",
+  "app.history::Click to place the top-left corner. Esc cancels.": "Clique para posicionar o canto superior esquerdo. Esc para cancelar.",
+  "Exit Trace before placing the index.": "Saia do modo Traço antes de inserir a lista.",
+  "Select a sheet.": "Selecione uma folha."
 }

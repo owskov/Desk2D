@@ -12813,5 +12813,13 @@
   "Choose up or down as the bend direction.": "请选择向上或向下作为折弯方向。",
   "A bend angle must be more than 0 and at most 180 degrees.": "折弯角度必须大于 0 且不超过 180 度。",
   "A bend inside radius must be 0 or more.": "折弯内半径必须为 0 或更大。",
-  "Enter direction, angle and inside radius for each bend. Empty values print as ? on the sheet. Nothing is guessed.": "请为每个折弯输入方向、角度和内半径。空值在图纸上显示为 ?。不做任何猜测。"
+  "Enter direction, angle and inside radius for each bend. Empty values print as ? on the sheet. Nothing is guessed.": "请为每个折弯输入方向、角度和内半径。空值在图纸上显示为 ?。不做任何猜测。",
+  "Sheet index →": "图纸目录 →",
+  "Sheet number ({number}/{total})": "图纸编号 ({number}/{total})",
+  "Place sheet index in": "图纸目录放置位置",
+  "Place a copy on the sheet at 1:1. Replace it after changing the set.": "在图纸上按 1:1 放置副本。更改图纸集后请替换副本。",
+  "Place index on {sheet} →": "将目录放在 {sheet} 上 →",
+  "app.history::Click to place the top-left corner. Esc cancels.": "单击以放置左上角。按 Esc 取消。",
+  "Exit Trace before placing the index.": "请先退出跟踪模式，再放置目录。",
+  "Select a sheet.": "请选择图纸。"
 }

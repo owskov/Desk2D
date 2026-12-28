@@ -27,6 +27,7 @@ import {
   setLayerHiddenInViewport,
 } from '@core/paperSheet';
 import type { ActiveCommandState, CommandActionResult } from './commandRunner';
+import { paperViewLayoutId } from '@core/paperSpaceView';
 import { trBi } from '@core/i18n';
 import { formatDrawingScale, parseDrawingScale } from '@core/drawingScale';
 import { parseCadInput } from '@core/coords';
@@ -272,9 +273,11 @@ export function createPlaceEntitiesState(
   anchor: Point2D,
   logTemplate: string,
   uiLang: AppLanguage = 'en',
+  placementSpace = 'model',
 ): ActiveCommandState {
   return {
     name: 'PLACEENTS',
+    placementSpace,
     step: 0,
     mode: 'PLACE',
     prompt: `${label}: ${trBi("Click to place the top-left corner (OSNAP)", "Klik, hvor det øverste venstre hjørne skal stå (OSNAP)", uiLang)}:`,
@@ -298,8 +301,9 @@ export function tryHandleSheetCommandPoint(
   doc: CadDocument,
 ): CommandActionResult | null {
   if (state.name === 'PLACEENTS') {
-    if (doc.activeSpace !== 'model') {
-      return { nextState: null, logs: ['Switch to Model Space before placing this object.'] };
+    const paperId = paperViewLayoutId(doc);
+    if (doc.activeSpace !== 'model' || (paperId ?? 'model') !== state.placementSpace) {
+      return { nextState: null, logs: ['Placement cancelled.'] };
     }
     const ents = placedEntities(state, pt).map((e) => ({ ...e, id: createId() }));
     if (ents.length === 0) return { nextState: null };
@@ -311,7 +315,7 @@ export function tryHandleSheetCommandPoint(
       docPatch: (d) => ({ ...d, entities: [...d.entities, ...ents] }),
       pushUndo: true,
       selection: ids,
-      ...(isBBoxValid(bounds) ? {
+      ...(!paperId && isBBoxValid(bounds) ? {
         zoomAction: {
           window: [{ x: bounds.minX, y: bounds.minY }, { x: bounds.maxX, y: bounds.maxY }],
           restoreViewOnUndo: true,

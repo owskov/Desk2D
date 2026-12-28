@@ -12745,5 +12745,13 @@
   "Choose up or down as the bend direction.": "Choose up or down as the bend direction.",
   "A bend angle must be more than 0 and at most 180 degrees.": "A bend angle must be more than 0 and at most 180 degrees.",
   "A bend inside radius must be 0 or more.": "A bend inside radius must be 0 or more.",
-  "Enter direction, angle and inside radius for each bend. Empty values print as ? on the sheet. Nothing is guessed.": "Enter direction, angle and inside radius for each bend. Empty values print as ? on the sheet. Nothing is guessed."
+  "Enter direction, angle and inside radius for each bend. Empty values print as ? on the sheet. Nothing is guessed.": "Enter direction, angle and inside radius for each bend. Empty values print as ? on the sheet. Nothing is guessed.",
+  "Sheet index →": "Sheet index →",
+  "Sheet number ({number}/{total})": "Sheet number ({number}/{total})",
+  "Place sheet index in": "Place sheet index in",
+  "Place a copy on the sheet at 1:1. Replace it after changing the set.": "Place a copy on the sheet at 1:1. Replace it after changing the set.",
+  "Place index on {sheet} →": "Place index on {sheet} →",
+  "app.history::Click to place the top-left corner. Esc cancels.": "Click to place the top-left corner. Esc cancels.",
+  "Exit Trace before placing the index.": "Exit Trace before placing the index.",
+  "Select a sheet.": "Select a sheet."
 }

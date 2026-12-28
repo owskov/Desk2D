@@ -625,6 +625,7 @@ export function titleBlockTexts(
   footer: string,
   lang: AppLanguage = 'en',
   today = new Date().toISOString().slice(0, 10),
+  setPosition?: string,
 ): TitleBlockText[] {
   const L = titleBlockLabels(lang);
   const margin = layout.pageMargin === 'full' ? 0 : PAPER_SHEET_MARGIN_MM * PT_PER_MM;
@@ -646,10 +647,13 @@ export function titleBlockTexts(
   const revision = revisionValue(fields.revision, L.rev);
   // Sheet position belongs to the drawing, even when only a subset is printed.
   const index = doc.layouts?.findIndex(l => l.id === layout.id) ?? -1;
-  const sheetLabel = index >= 0 && doc.layouts && doc.layouts.length > 1
-    ? formatUi(trUi('{sheet} {number} of {total}', lang, 'titleBlock'),
-      { sheet: L.sheet, number: index + 1, total: doc.layouts.length })
-    : L.sheet;
+  const position = setPosition ?? (index >= 0 && doc.layouts ? `${index + 1}/${doc.layouts.length}` : '');
+  const sheetLabel = layout.sheetFraction && position
+    ? `${L.sheet} ${position}`
+    : index >= 0 && doc.layouts && doc.layouts.length > 1
+      ? formatUi(trUi('{sheet} {number} of {total}', lang, 'titleBlock'),
+        { sheet: L.sheet, number: index + 1, total: doc.layouts.length })
+      : L.sheet;
   const material = titleBlockMaterial(layout);
   const materialTexts: TitleBlockText[] = [];
   if (material && cols.material !== undefined) {
@@ -833,6 +837,7 @@ export function isPristineDefaultLayout(layout: LayoutConfig): boolean {
     layout.orientation === 'landscape' &&
     (layout.scale ?? 0) === 0 &&
     layout.showTitleBlock !== false &&
+    !layout.sheetFraction &&
     !layout.material &&
     (!layout.drawingNumber || layout.drawingNumber === defaultDrawingNumber(layout.id)) &&
     (!layout.revision || layout.revision === 'A') &&

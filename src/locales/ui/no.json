@@ -12745,5 +12745,13 @@
   "Choose up or down as the bend direction.": "Velg opp eller ned som bøyeretning.",
   "A bend angle must be more than 0 and at most 180 degrees.": "En bøyevinkel må være over 0 og høyst 180 grader.",
   "A bend inside radius must be 0 or more.": "En innvendig bøyeradius må være 0 eller mer.",
-  "Enter direction, angle and inside radius for each bend. Empty values print as ? on the sheet. Nothing is guessed.": "Angi retning, vinkel og innvendig radius for hver bøy. Tomme verdier vises som ? på arket. Ingenting gjettes."
+  "Enter direction, angle and inside radius for each bend. Empty values print as ? on the sheet. Nothing is guessed.": "Angi retning, vinkel og innvendig radius for hver bøy. Tomme verdier vises som ? på arket. Ingenting gjettes.",
+  "Sheet index →": "Tegningsliste →",
+  "Sheet number ({number}/{total})": "Arknummer ({number}/{total})",
+  "Place sheet index in": "Plasser tegningslisten i",
+  "Place a copy on the sheet at 1:1. Replace it after changing the set.": "Plasser en kopi på arket i 1:1. Bytt den ut når du endrer settet.",
+  "Place index on {sheet} →": "Plasser liste på {sheet} →",
+  "app.history::Click to place the top-left corner. Esc cancels.": "Klikk for å plassere øvre venstre hjørne. Esc avbryter.",
+  "Exit Trace before placing the index.": "Avslutt sporing før du plasserer tegningslisten.",
+  "Select a sheet.": "Velg et ark."
 }
