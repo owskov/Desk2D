@@ -293,6 +293,180 @@ export default {
         return `Value grip taken at ${Math.hypot(s1.x - s0.x, s1.y - s0.y).toFixed(1)} px from the arc grip; value moved to ${d1.userTextPos.x.toFixed(1)},${d1.userTextPos.y.toFixed(1)}, arc kept at ${(a0 * 180 / Math.PI).toFixed(0)}°`;
       });
 
+      await recordStep('One-drag mouse move on the dimension value grip works and one Ctrl+Z undoes it (maal-naboer-01)', 'DIMLINEAR 100 mm › click dimension › press and drag value grip › release › Ctrl+Z', 'Mouse drag + keyboard', async () => {
+        await key('Escape');
+        await ctx.startBlankViaRibbon(page);
+        for (const t of ['DIMLINEAR', '0,0', '100,0', '50,-25']) await submitCli(page, t);
+        await key('Escape');
+        for (const t of ['ZOOM', 'W', '-30,-70', '165,30']) await submitCli(page, t);
+        await key('Escape');
+        const th = await h();
+        const d0 = await main();
+        assert(d0 && !d0.userTextPos, 'Fresh dimension already has userTextPos');
+        await click(30, d0.textPos.y);
+        assert((await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds)).includes(d0.id), 'Did not select dimension before drag');
+        const fromPt = await worldToPagePoint(page, 50, d0.textPos.y + 0.7 * th);
+        const toPt = await worldToPagePoint(page, 125, -38);
+        await page.mouse.move(fromPt.x, fromPt.y, { steps: 3 });
+        await waitRaf(page);
+        await page.mouse.down();
+        await page.mouse.move(toPt.x, toPt.y, { steps: 10 });
+        await waitRaf(page);
+        await page.mouse.up();
+        await waitRaf(page);
+        const afterDrag = await main();
+        assert(afterDrag.userTextPos, 'Dragging the value grip in one drag did not move the value');
+        near(afterDrag.userTextPos.x, 125, 1.5, 'Dragged value x');
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        const afterUndo = await main();
+        assert(!afterUndo.userTextPos, 'One Ctrl+Z did not restore the dragged value');
+        await key('Escape');
+        return `Single-drag moved value to x=${afterDrag.userTextPos.x.toFixed(1)} and one Ctrl+Z restored it`;
+      });
+
+      // Measure the actual scene on both tabs. Layout 1 fits the drawing, so recover its scale
+      // from the four extension lines, independently of where the labels were placed.
+      const measureChain = async (paper, narrow) => {
+        await waitRaf(page);
+        return page.evaluate(({ paper, narrow }) => {
+          const api = window.__DESK2D_TEST__;
+          const canvas = document.querySelector('[data-testid="cad-scene-canvas"]');
+          const rect = canvas.getBoundingClientRect();
+          const px = ({ x, y }) => [Math.round(x * canvas.width / rect.width), Math.round(y * canvas.height / rect.height)];
+          const { width, height } = canvas;
+          const data = canvas.getContext('2d').getImageData(0, 0, width, height).data;
+          const index = (x, y) => {
+            if (x < 0 || y < 0 || x >= width || y >= height) throw Error(`Outside canvas: ${x},${y} of ${width}×${height}`);
+            return (y * width + x) * 4;
+          };
+          // Empty area above and left of the chain, or 10 mm inside the A3 frame.
+          const ref = px(paper ? api.paperToScreen(20, 277) : api.worldToScreen(-55, 65, 0));
+          const bg = index(...ref);
+          const [frameLeft, frameTop] = paper ? px(api.paperToScreen(13, 284)) : [0, 0];
+          const [frameRight, frameBottom] = paper ? px(api.paperToScreen(407, 35)) : [width - 1, height - 1];
+          const ink = (x, y) => {
+            // Fit can put a missing label's expected position off the sheet. Neither
+            // the frame nor the desktop outside the drawing window is dimension ink.
+            if (paper && (x < frameLeft || x > frameRight || y < frameTop || y > frameBottom)) return false;
+            const i = index(x, y);
+            return Math.abs(data[i] - data[bg]) + Math.abs(data[i + 1] - data[bg + 1]) + Math.abs(data[i + 2] - data[bg + 2]) > 90;
+          };
+          if (data[bg + 3] !== 255) throw Error('Transparent chain background');
+          for (let x = ref[0] - 3; x <= ref[0] + 3; x++) {
+            for (let y = ref[1] - 3; y <= ref[1] + 3; y++) {
+              if (ink(x, y)) throw Error('Chain reference is not empty');
+            }
+          }
+          let project = (x, y) => px(api.worldToScreen(x, y, 0));
+          if (paper) {
+            // Exclude the frame and title block. The dimension line is the longest horizontal row.
+            let row = frameTop, most = 0;
+            for (let y = frameTop; y <= frameBottom; y++) {
+              let count = 0;
+              for (let x = frameLeft; x <= frameRight; x++) if (ink(x, y)) count++;
+              if (count > most) { most = count; row = y; }
+            }
+            const stems = [];
+            for (let x = frameLeft; x <= frameRight; x++) {
+              if (ink(x, row + 20) && !ink(x - 1, row + 20)) stems.push(x);
+            }
+            if (stems.length !== 4) throw Error(`Layout 1: expected four extension lines below row ${row}, got ${stems}`);
+            const scale = (stems[3] - stems[0]) / 34;
+            project = (x, y) => [Math.round(stems[0] + x * scale), Math.round(row + (25 - y) * scale)];
+          }
+          const inkAt = (x, y) => {
+            const [cx, cy] = project(x, y);
+            for (let i = cx - 3; i <= cx + 3; i++) {
+              for (let j = cy - 3; j <= cy + 3; j++) if (ink(i, j)) return true;
+            }
+            return false;
+          };
+          const inkInRect = (x1, y1, x2, y2) => {
+            const [left, bottom] = project(x1, y1);
+            const [right, top] = project(x2, y2);
+            let count = 0;
+            for (let i = left; i <= right; i++) {
+              for (let j = top; j <= bottom; j++) if (ink(i, j)) count++;
+            }
+            return count;
+          };
+          if (narrow) return {
+            ref, leftLine: inkAt(-27.5, 25), leftText: inkInRect(-42, 28, -12, 39),
+            rightLine: inkAt(61.5, 25), rightText: inkInRect(47, 28, 77, 39),
+            // The horizontal leader at y=44 can exceed the text threshold on its own.
+            // Sample it past the elbow at x=15 and count the digits only above it.
+            leader: inkInRect(14, 28, 17, 39), shelf: inkInRect(18, 43, 46, 45),
+            lifted: inkInRect(15, 46, 46, 55),
+          };
+          // The top of each 2.5 mm label is clear of the 1.25 mm extension above the dimension line.
+          const labels = [5, 15, 27].map((x) => {
+            const [cx, top] = project(x, 28.5);
+            const [left, bottom] = project(x - 4.8, 26.5);
+            const [right] = project(x + 4.8, 26.5);
+            let lo = right, hi = left, count = 0;
+            for (let i = left; i <= right; i++) {
+              for (let j = top; j <= bottom; j++) {
+                if (ink(i, j)) { lo = Math.min(lo, i); hi = Math.max(hi, i); count++; }
+              }
+            }
+            return { x, count, offset: ((lo + hi) / 2 - cx) / ((right - left) / 9.6) };
+          });
+          return { ref, labels };
+        }, { paper, narrow });
+      };
+
+      for (const narrow of [false, true]) {
+        const name = narrow ? 'Narrow chain: free sides and lifted middle' : 'Default chain: three centered values';
+        await recordStep(name, 'DIMLINEAR 10 + 10 + 14 mm on Model and Layout 1', 'Ribbon + canvas pixels', async () => {
+          await ctx.startBlankViaRibbon(page);
+          if (narrow) {
+            await clickRibbonTab(page, 'Annotate');
+            await page.locator('.cad-ribbon-strip [data-ribbon-cmd="DIMSTYLE"]').first().click();
+            const panel = page.locator('[data-tool-panel="styles"]');
+            for (const [label, value] of [['Text Height', '10'], ['Arrow Size', '6']]) {
+              const input = panel.getByLabel(label, { exact: true });
+              await input.fill(value);
+              await input.press('Tab');
+            }
+            await panel.getByRole('button', { name: /Save & Set Current DimStyle/ }).click();
+            await waitRaf(page);
+            await key('Escape');
+          }
+          const ds = await style();
+          assert(ds.textHeight === (narrow ? 10 : 2.5) && ds.arrowSize === (narrow ? 6 : 2.5) && ds.scale === 1,
+            `${name}: unexpected text/arrow/scale ${ds.textHeight}/${ds.arrowSize}/${ds.scale}`);
+          for (const [x1, x2] of [[0, 10], [10, 20], [20, 34]]) {
+            for (const t of ['DIMLINEAR', `${x1},0`, `${x2},0`, `${(x1 + x2) / 2},25`]) await submitCli(page, t);
+            await key('Escape');
+          }
+          assert((await dims()).length === 3, 'Expected exactly three dimensions');
+          for (const t of ['ZOOM', 'W', '-65,-10', '105,85']) await submitCli(page, t);
+          await key('Escape');
+          const model = await measureChain(false, narrow);
+          await page.locator('.space-tab', { hasText: /Layout 1/ }).first().click();
+          await waitRaf(page);
+          const sheet = await measureChain(true, narrow);
+          await page.getByTestId('space-tab-model').click();
+          await waitRaf(page);
+          const evidence = JSON.stringify({ model, sheet });
+          for (const [tab, m] of [['Model', model], ['Layout 1', sheet]]) {
+            if (narrow) {
+              assert(m.leftLine && m.leftText > 40, `${tab}: missing left value on the free side. ${evidence}`);
+              assert(m.rightLine && m.rightText > 40, `${tab}: missing right value on the free side. ${evidence}`);
+              assert(m.leader > 10 && m.shelf > 10, `${tab}: missing middle leader. ${evidence}`);
+              assert(m.lifted > 40, `${tab}: missing lifted value. ${evidence}`);
+            } else {
+              for (const label of m.labels) {
+                assert(label.count > 40 && Math.abs(label.offset) < 0.75, `${tab}: value not centered at x=${label.x}. ${evidence}`);
+              }
+            }
+          }
+          return evidence;
+        });
+      }
+
+
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
         `Console/page errors: ${[...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors].join(' | ').slice(0, 400)}`);
     } finally {

@@ -93,7 +93,7 @@ export const POWER_EDIT_PICK_SPECS: Readonly<Record<string, PickSpec>> = {
   SELECTSIMILAR: { noun: 'example objects', one: 'one example object', filter: () => true, single: true },
   REVERSE: { noun: 'lines, arcs, polylines or splines', filter: ofTypes('line', 'arc', 'polyline', 'spline') },
   TCASE: { noun: 'text objects', filter: ofTypes('text', 'mtext', 'leader', 'arctext', 'table') },
-  TXTEXP: { noun: 'TEXT or MTEXT objects', filter: ofTypes('text', 'mtext') },
+  TXTEXP: { noun: 'text objects', filter: ofTypes('text', 'mtext', 'arctext') },
   BURST: { noun: 'block inserts', filter: ofTypes('insert') },
   // Copying out of a block never changes it, so locked underlays / xrefs are fine (only visible ones).
   NCOPY: {

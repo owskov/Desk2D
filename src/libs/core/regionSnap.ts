@@ -18,6 +18,7 @@ import {
   TWO_PI,
 } from '@geom/index';
 import type {
+  PolylineEntity,
   RegionArcSpan,
   RegionCircleSpan,
   RegionCurveSpan,
@@ -40,6 +41,7 @@ export type CompiledRegionCurve =
       loopIndex: number;
       center: Point2D;
       radius: number;
+      inferred?: boolean;
       minX: number;
       minY: number;
       maxX: number;
@@ -57,6 +59,7 @@ export type CompiledRegionCurve =
       endAngle: number;
       clockwise: boolean;
       mid: Point2D;
+      inferred?: boolean;
       minX: number;
       minY: number;
       maxX: number;
@@ -123,6 +126,283 @@ const regionSnapCache = new WeakMap<RegionEntity, CompiledRegionSnap>();
 const SMOOTH_TURN_MAX_RAD = 0.25;
 const SMOOTH_TURN_MIN_RAD = 5e-4;
 const SMOOTH_MIN_RUN = 6;
+/** Min segment count for recognizing an untagged closed loop as a tessellated circle (keeps 24-gons as polygons). */
+const TESSELLATED_CIRCLE_MIN_SEGMENTS = 26;
+/** Tight radial fit tolerances for recognizing tessellated circles/arcs without accepting ovals or deformed curves. */
+const TESSELLATED_RADIAL_REL_TOL = 5e-4;
+const TESSELLATED_RADIAL_ABS_TOL = 1e-5;
+const TESSELLATED_ARC_MIN_SWEEP = 0.15;
+
+/** Solve a 3x3 linear system A*x = b via Gaussian elimination with partial pivoting (returns null if singular). */
+function solve3x3(
+  a00: number, a01: number, a02: number, b0: number,
+  a10: number, a11: number, a12: number, b1: number,
+  a20: number, a21: number, a22: number, b2: number,
+): [number, number, number] | null {
+  const m0 = [a00, a01, a02, b0];
+  const m1 = [a10, a11, a12, b1];
+  const m2 = [a20, a21, a22, b2];
+  const rows = [m0, m1, m2];
+  for (let col = 0; col < 3; col++) {
+    let pivot = col;
+    let best = Math.abs(rows[col][col]);
+    for (let r = col + 1; r < 3; r++) {
+      const v = Math.abs(rows[r][col]);
+      if (v > best) {
+        best = v;
+        pivot = r;
+      }
+    }
+    if (best < 1e-18 || !Number.isFinite(best)) return null;
+    if (pivot !== col) {
+      const tmp = rows[col];
+      rows[col] = rows[pivot];
+      rows[pivot] = tmp;
+    }
+    const pr = rows[col];
+    const diag = pr[col];
+    for (let r = col + 1; r < 3; r++) {
+      const f = rows[r][col] / diag;
+      rows[r][col] = 0;
+      for (let c = col + 1; c < 4; c++) rows[r][c] -= f * pr[c];
+    }
+  }
+  const x2 = rows[2][3] / rows[2][2];
+  const x1 = (rows[1][3] - rows[1][2] * x2) / rows[1][1];
+  const x0 = (rows[0][3] - rows[0][2] * x2 - rows[0][1] * x1) / rows[0][0];
+  if (!Number.isFinite(x0) || !Number.isFinite(x1) || !Number.isFinite(x2)) return null;
+  return [x0, x1, x2];
+}
+
+/**
+ * Geometric least-squares circle refinement (4 Gauss-Newton steps) starting from `(cx, cy, r)`.
+ * Directly minimizes radial distance `|p_k - c| - r`, recovering the true circumcircle radius
+ * (never the inscribed polygon apothem) even under 6-digit DXF/DWG coordinate rounding.
+ */
+function refineCircleGaussNewton(
+  loop: readonly Point2D[],
+  n: number,
+  startVertex: number,
+  pointCount: number,
+  cx0: number,
+  cy0: number,
+  r0: number,
+): { cx: number; cy: number; r: number } | null {
+  let cx = cx0;
+  let cy = cy0;
+  let r = r0;
+  for (let iter = 0; iter < 4; iter++) {
+    let a00 = 0, a01 = 0, a02 = 0;
+    let a11 = 0, a12 = 0;
+    let b0 = 0, b1 = 0, b2 = 0;
+    for (let k = 0; k < pointCount; k++) {
+      const p = loop[(startVertex + k) % n];
+      const dx = cx - p.x;
+      const dy = cy - p.y;
+      const d = Math.hypot(dx, dy);
+      if (d <= 1e-12) return null;
+      const gx = dx / d;
+      const gy = dy / d;
+      const err = d - r;
+      a00 += gx * gx;
+      a01 += gx * gy;
+      a02 -= gx;
+      a11 += gy * gy;
+      a12 -= gy;
+      b0 -= err * gx;
+      b1 -= err * gy;
+      b2 += err;
+    }
+    const step = solve3x3(a00, a01, a02, b0, a01, a11, a12, b1, a02, a12, pointCount, b2);
+    if (!step) break;
+    cx += step[0];
+    cy += step[1];
+    r += step[2];
+    if (!Number.isFinite(cx) || !Number.isFinite(cy) || !Number.isFinite(r) || r <= EPS) return null;
+    if (Math.abs(step[0]) + Math.abs(step[1]) + Math.abs(step[2]) < 1e-12 * Math.max(1, r)) break;
+  }
+  return { cx, cy, r };
+}
+
+/**
+ * Recognize a full closed tessellated loop as an exact circle within a fixed small tolerance.
+ * Rejects regular polygons with <= 25 sides, ellipses, ovals, splines, and deformed holes.
+ */
+export function fitTessellatedCircle(loop: readonly Point2D[]): { center: Point2D; radius: number } | null {
+  const n = loop.length;
+  if (n < TESSELLATED_CIRCLE_MIN_SEGMENTS) return null;
+  let mx = 0;
+  let my = 0;
+  for (let i = 0; i < n; i++) {
+    const p = loop[i];
+    if (!finitePt(p)) return null;
+    mx += p.x;
+    my += p.y;
+  }
+  mx /= n;
+  my /= n;
+
+  // Shifted Kåsa algebraic fit for numerical stability at large coordinates
+  let suu = 0, suv = 0, svv = 0, suz = 0, svz = 0, sz = 0;
+  for (let i = 0; i < n; i++) {
+    const u = loop[i].x - mx;
+    const v = loop[i].y - my;
+    const z = u * u + v * v;
+    suu += u * u;
+    suv += u * v;
+    svv += v * v;
+    suz += u * z;
+    svz += v * z;
+    sz += z;
+  }
+  const det = 4 * (suu * svv - suv * suv);
+  let cx0 = mx;
+  let cy0 = my;
+  let r0 = Math.sqrt(Math.max(0, sz / n));
+  if (Math.abs(det) > 1e-18 && Number.isFinite(det)) {
+    const uc = (2 * svv * suz - 2 * suv * svz) / det;
+    const vc = (2 * suu * svz - 2 * suv * suz) / det;
+    if (Number.isFinite(uc) && Number.isFinite(vc)) {
+      cx0 = mx + uc;
+      cy0 = my + vc;
+      r0 = Math.sqrt(Math.max(0, uc * uc + vc * vc + sz / n));
+    }
+  }
+  if (!Number.isFinite(r0) || r0 <= EPS) return null;
+  const fitted = refineCircleGaussNewton(loop, n, 0, n, cx0, cy0, r0);
+  if (!fitted) return null;
+  const { cx, cy, r } = fitted;
+  const tol = Math.max(TESSELLATED_RADIAL_ABS_TOL, r * TESSELLATED_RADIAL_REL_TOL);
+
+  let dir = 0;
+  let totalSweep = 0;
+  for (let i = 0; i < n; i++) {
+    const a = loop[i];
+    const b = loop[(i + 1) % n];
+    const ux = a.x - cx;
+    const uy = a.y - cy;
+    const ra = Math.hypot(ux, uy);
+    if (Math.abs(ra - r) > tol) return null;
+    const vx = b.x - cx;
+    const vy = b.y - cy;
+    const da = Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+    const absDa = Math.abs(da);
+    if (absDa < 1e-6 || absDa > SMOOTH_TURN_MAX_RAD + 0.02) return null;
+    const s = da > 0 ? 1 : -1;
+    if (dir === 0) dir = s;
+    else if (s !== dir) return null;
+    totalSweep += da;
+  }
+  if (Math.abs(Math.abs(totalSweep) - TWO_PI) > 1e-3) return null;
+  return { center: { x: cx, y: cy }, radius: r };
+}
+
+/**
+ * Recognize a contiguous tessellated span (`startVertex .. startVertex + edgeCount`) as an exact circular arc
+ * within a fixed small tolerance. Rejects nearly-straight runs, ellipses, splines, and sharp corners.
+ */
+export function fitTessellatedArc(
+  loop: readonly Point2D[],
+  startVertex: number,
+  edgeCount: number,
+): {
+  center: Point2D;
+  radius: number;
+  startAngle: number;
+  endAngle: number;
+  clockwise: boolean;
+} | null {
+  const n = loop.length;
+  if (edgeCount < SMOOTH_MIN_RUN || edgeCount >= n || n < SMOOTH_MIN_RUN + 1) return null;
+  const pointCount = edgeCount + 1;
+  const p0 = loop[startVertex % n];
+  const pMid = loop[(startVertex + (edgeCount >> 1)) % n];
+  const pEnd = loop[(startVertex + edgeCount) % n];
+  if (!finitePt(p0) || !finitePt(pMid) || !finitePt(pEnd)) return null;
+
+  const ax = pMid.x - p0.x;
+  const ay = pMid.y - p0.y;
+  const bx = pEnd.x - p0.x;
+  const by = pEnd.y - p0.y;
+  const denom = 2 * (ax * by - ay * bx);
+  const scale2 = ax * ax + ay * ay + bx * bx + by * by;
+  if (Math.abs(denom) <= 1e-12 * Math.max(1, scale2)) return null;
+  const a2 = ax * ax + ay * ay;
+  const b2 = bx * bx + by * by;
+  const ux0 = (by * a2 - ay * b2) / denom;
+  const uy0 = (ax * b2 - bx * a2) / denom;
+  const r0 = Math.hypot(ux0, uy0);
+  if (!Number.isFinite(r0) || r0 <= EPS) return null;
+
+  const fitted = refineCircleGaussNewton(loop, n, startVertex, pointCount, p0.x + ux0, p0.y + uy0, r0);
+  if (!fitted) return null;
+  const { cx, cy, r } = fitted;
+  const tol = Math.max(TESSELLATED_RADIAL_ABS_TOL, r * TESSELLATED_RADIAL_REL_TOL);
+
+  let dir = 0;
+  let totalSweep = 0;
+  for (let k = 0; k < pointCount; k++) {
+    const a = loop[(startVertex + k) % n];
+    if (!finitePt(a)) return null;
+    const ux = a.x - cx;
+    const uy = a.y - cy;
+    const ra = Math.hypot(ux, uy);
+    if (Math.abs(ra - r) > tol) return null;
+    if (k < edgeCount) {
+      const b = loop[(startVertex + k + 1) % n];
+      const vx = b.x - cx;
+      const vy = b.y - cy;
+      const da = Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+      const absDa = Math.abs(da);
+      if (absDa < 1e-6 || absDa > SMOOTH_TURN_MAX_RAD + 0.02) return null;
+      const s = da > 0 ? 1 : -1;
+      if (dir === 0) dir = s;
+      else if (s !== dir) return null;
+      totalSweep += da;
+    }
+  }
+  const absSweep = Math.abs(totalSweep);
+  if (absSweep < TESSELLATED_ARC_MIN_SWEEP || absSweep >= TWO_PI - 1e-3) return null;
+  const sagitta = r * (1 - Math.cos(Math.min(Math.PI, absSweep) * 0.5));
+  if (sagitta < Math.max(1e-4, tol * 4)) return null;
+  const center = { x: cx, y: cy };
+  return {
+    center,
+    radius: r,
+    startAngle: normalizeAngle(angleBetweenPoints(center, p0)),
+    endAngle: normalizeAngle(angleBetweenPoints(center, pEnd)),
+    clockwise: totalSweep < 0,
+  };
+}
+
+/** Try fitting a smooth run `[sv, edgeCount]`, allowing a 1-vertex trim at either end if an adjacent edge intruded. */
+function fitTessellatedArcTrimmed(
+  loop: readonly Point2D[],
+  sv: number,
+  edgeCount: number,
+): {
+  startVertex: number;
+  edgeCount: number;
+  center: Point2D;
+  radius: number;
+  startAngle: number;
+  endAngle: number;
+  clockwise: boolean;
+} | null {
+  const n = loop.length;
+  const candidates: Array<[number, number]> = [
+    [sv, edgeCount],
+    [(sv + 1) % n, edgeCount - 1],
+    [sv, edgeCount - 1],
+    [(sv + 1) % n, edgeCount - 2],
+  ];
+  for (const [s, ec] of candidates) {
+    if (ec < SMOOTH_MIN_RUN || ec >= n) continue;
+    const fit = fitTessellatedArc(loop, s, ec);
+    if (fit) return { startVertex: s, edgeCount: ec, ...fit };
+  }
+  return null;
+}
 
 function finitePt(p: Point2D | undefined): p is Point2D {
   return Boolean(p && Number.isFinite(p.x) && Number.isFinite(p.y));
@@ -390,8 +670,11 @@ function buildCompiledRegionSnap(entity: RegionEntity): CompiledRegionSnap {
     }
   }
 
-  // Fallback for legacy / untagged polygon-only loops: detect long runs of uniform small-turn short chords
-  // so OSNAP never spams Endpoint on every tessellation segment, WITHOUT ever guessing a center.
+  // Fallback for legacy / untagged polygon-only loops:
+  // 1) Recognize true tessellated circles and circular arcs within a fixed tight tolerance (recovering exact
+  //    center & true radius, never polygon apothem, and rejecting <=24-gons, ellipses, splines, and deformed ovals).
+  // 2) For non-circular smooth runs, suppress interior tessellation corners without guessing a center.
+  let nextCurveIndex = rawCurves ? rawCurves.length : 0;
   for (let li = 0; li < loopsLen; li++) {
     const loop = loops[li];
     const n = loop.length;
@@ -437,11 +720,33 @@ function buildCompiledRegionSnap(entity: RegionEntity): CompiledRegionSnap {
       }
     }
 
-    // Check if entire loop is one uniform smooth closed curve (e.g. legacy 256-seg circle)
+    // Check if entire loop is one uniform smooth closed curve (e.g. untagged 32..256-seg circle or oval)
     const firstSign = smoothSign[0];
     if (firstSign !== 0 && n >= 24 && smoothSign.every((s) => s === firstSign)) {
-      eFlags.fill(2);
-      vFlags.fill(1);
+      const circleFit = fitTessellatedCircle(loop);
+      if (circleFit) {
+        eFlags.fill(1);
+        vFlags.fill(1);
+        const cx = circleFit.center.x;
+        const cy = circleFit.center.y;
+        const r = circleFit.radius;
+        expandBox(cx - r, cy - r, cx + r, cy + r);
+        compiledCurves.push({
+          kind: 'circle',
+          curveIndex: nextCurveIndex++,
+          loopIndex: li,
+          center: circleFit.center,
+          radius: r,
+          inferred: true,
+          minX: cx - r,
+          minY: cy - r,
+          maxX: cx + r,
+          maxY: cy + r,
+        });
+      } else {
+        eFlags.fill(2);
+        vFlags.fill(1);
+      }
       continue;
     }
 
@@ -468,12 +773,49 @@ function buildCompiledRegionSnap(entity: RegionEntity): CompiledRegionSnap {
         runLen++;
       }
       if (runLen >= SMOOTH_MIN_RUN) {
-        // Vertices idx .. idx + runLen - 1 are smooth interior vertices; their edges become smoothEdges
-        for (let k = 0; k < runLen; k++) {
-          const vi = (idx + k) % n;
-          vFlags[vi] = 1;
-          eFlags[(vi - 1 + n) % n] = 2;
-          eFlags[vi] = 2;
+        // Interior smooth vertices idx .. idx + runLen - 1 span edges (idx - 1) .. (idx + runLen - 1)
+        const spanStart = (idx - 1 + n) % n;
+        const spanEdges = runLen + 1;
+        const arcFit = fitTessellatedArcTrimmed(loop, spanStart, spanEdges);
+        if (arcFit) {
+          for (let k = 0; k < arcFit.edgeCount; k++) {
+            eFlags[(arcFit.startVertex + k) % n] = 1;
+            if (k > 0) vFlags[(arcFit.startVertex + k) % n] = 1;
+          }
+          const arcGeom = {
+            center: arcFit.center,
+            radius: arcFit.radius,
+            startAngle: arcFit.startAngle,
+            endAngle: arcFit.endAngle,
+            clockwise: arcFit.clockwise,
+          };
+          const bb = bboxFromArc(arcGeom);
+          expandBox(bb.minX, bb.minY, bb.maxX, bb.maxY);
+          compiledCurves.push({
+            kind: 'arc',
+            curveIndex: nextCurveIndex++,
+            loopIndex: li,
+            startVertex: arcFit.startVertex,
+            edgeCount: arcFit.edgeCount,
+            center: arcFit.center,
+            radius: arcFit.radius,
+            startAngle: arcFit.startAngle,
+            endAngle: arcFit.endAngle,
+            clockwise: arcFit.clockwise,
+            mid: arcMidpoint(arcGeom),
+            inferred: true,
+            minX: bb.minX,
+            minY: bb.minY,
+            maxX: bb.maxX,
+            maxY: bb.maxY,
+          });
+        } else {
+          for (let k = 0; k < runLen; k++) {
+            const vi = (idx + k) % n;
+            vFlags[vi] = 1;
+            eFlags[(vi - 1 + n) % n] = 2;
+            eFlags[vi] = 2;
+          }
         }
       }
       walked += runLen;
@@ -1509,4 +1851,305 @@ export function isAngleOnRegionEllipse(
 ): boolean {
   if (curve.startAngle === undefined || curve.endAngle === undefined) return true;
   return isAngleOnArc(angle, curve.startAngle, curve.endAngle, false);
+}
+
+/** Structural span identity match between two compiled region curves (explicit or inferred). */
+export function sameCompiledCurveSpan(a: CompiledRegionCurve, b: CompiledRegionCurve): boolean {
+  if (a.loopIndex !== b.loopIndex) return false;
+  const aStart = a.kind === 'circle' ? undefined : a.startVertex;
+  const bStart = b.kind === 'circle' ? undefined : b.startVertex;
+  const aCount = a.kind === 'circle' ? undefined : a.edgeCount;
+  const bCount = b.kind === 'circle' ? undefined : b.edgeCount;
+  return aStart === bStart && aCount === bCount;
+}
+
+// ---------- TESSELLATED POLYLINE CIRCLE/ARC RECOGNITION (DWG / IMPORTED POLYLINES) ----------
+
+export type PolylineTessellatedCurve =
+  | {
+      kind: 'circle';
+      curveIndex: number;
+      startVertex: number;
+      edgeCount: number;
+      center: Point2D;
+      radius: number;
+      minX: number;
+      minY: number;
+      maxX: number;
+      maxY: number;
+    }
+  | {
+      kind: 'arc';
+      curveIndex: number;
+      startVertex: number;
+      edgeCount: number;
+      center: Point2D;
+      radius: number;
+      startAngle: number;
+      endAngle: number;
+      clockwise: boolean;
+      mid: Point2D;
+      minX: number;
+      minY: number;
+      maxX: number;
+      maxY: number;
+    };
+
+interface CachedPolylineTess {
+  vertsRef: PolylineEntity['vertices'];
+  vertsLen: number;
+  closed: boolean;
+  firstX: number;
+  firstY: number;
+  lastX: number;
+  lastY: number;
+  curves: readonly PolylineTessellatedCurve[];
+  smoothEdges: readonly number[];
+}
+
+const EMPTY_POLY_TESS: readonly PolylineTessellatedCurve[] = Object.freeze([]);
+const polyTessCache = new WeakMap<PolylineEntity, CachedPolylineTess>();
+
+function buildPolylineTessellatedCurves(entity: PolylineEntity): {
+  curves: readonly PolylineTessellatedCurve[];
+  smoothEdges: readonly number[];
+} {
+  const verts = entity.vertices;
+  const rawLen = verts.length;
+  if (rawLen < SMOOTH_MIN_RUN + 1) return { curves: EMPTY_POLY_TESS, smoothEdges: [] };
+
+  // Treat an explicitly closed polyline, or an open polyline whose last vertex coincides with vertex 0, as closed.
+  const closedByCoords =
+    !entity.closed &&
+    rawLen >= SMOOTH_MIN_RUN + 2 &&
+    Math.hypot(verts[rawLen - 1].x - verts[0].x, verts[rawLen - 1].y - verts[0].y) <= 1e-6;
+  const isClosed = Boolean(entity.closed || closedByCoords);
+  const dupEnd =
+    isClosed &&
+    rawLen >= 4 &&
+    Math.hypot(verts[rawLen - 1].x - verts[0].x, verts[rawLen - 1].y - verts[0].y) <= 1e-6;
+  const n = dupEnd ? rawLen - 1 : rawLen;
+  if (n < SMOOTH_MIN_RUN + 1) return { curves: EMPTY_POLY_TESS, smoothEdges: [] };
+
+  const segCount = isClosed ? n : n - 1;
+  const edgeLens = new Float64Array(segCount);
+  const bulged = new Uint8Array(segCount);
+  let perim = 0;
+  for (let i = 0; i < segCount; i++) {
+    const a = verts[i];
+    const b = verts[(i + 1) % n];
+    const l = Math.hypot(b.x - a.x, b.y - a.y);
+    edgeLens[i] = l;
+    perim += l;
+    if (a.bulge && Math.abs(a.bulge) > 1e-9) bulged[i] = 1;
+  }
+  if (perim <= EPS) return { curves: EMPTY_POLY_TESS, smoothEdges: [] };
+  const maxSmoothLen = perim / 16;
+
+  const smoothSign = new Int8Array(n);
+  const iStart = isClosed ? 0 : 1;
+  const iEnd = isClosed ? n : n - 1;
+  for (let i = iStart; i < iEnd; i++) {
+    const prevEdge = (i - 1 + n) % n;
+    if (bulged[prevEdge] || bulged[i]) continue;
+    const l1 = edgeLens[prevEdge];
+    const l2 = edgeLens[i];
+    if (l1 <= EPS || l2 <= EPS || l1 > maxSmoothLen || l2 > maxSmoothLen) continue;
+    if (l1 > l2 * 2 || l2 > l1 * 2) continue;
+    const pPrev = verts[prevEdge];
+    const pCur = verts[i];
+    const pNext = verts[(i + 1) % n];
+    const dx1 = pCur.x - pPrev.x;
+    const dy1 = pCur.y - pPrev.y;
+    const dx2 = pNext.x - pCur.x;
+    const dy2 = pNext.y - pCur.y;
+    const ang = Math.atan2(dx1 * dy2 - dy1 * dx2, dx1 * dx2 + dy1 * dy2);
+    const absAng = Math.abs(ang);
+    if (absAng > SMOOTH_TURN_MIN_RAD && absAng < SMOOTH_TURN_MAX_RAD) {
+      smoothSign[i] = ang > 0 ? 1 : -1;
+    }
+  }
+
+  const loopPts: Point2D[] = dupEnd ? verts.slice(0, n) : verts;
+  const out: PolylineTessellatedCurve[] = [];
+  const smoothEdges: number[] = [];
+
+  if (isClosed && n >= 24 && smoothSign[0] !== 0 && smoothSign.every((s) => s === smoothSign[0])) {
+    const fit = fitTessellatedCircle(loopPts);
+    if (fit) {
+      const cx = fit.center.x;
+      const cy = fit.center.y;
+      const r = fit.radius;
+      out.push({
+        kind: 'circle',
+        curveIndex: 0,
+        startVertex: 0,
+        edgeCount: n,
+        center: fit.center,
+        radius: r,
+        minX: cx - r,
+        minY: cy - r,
+        maxX: cx + r,
+        maxY: cy + r,
+      });
+      return { curves: out, smoothEdges };
+    }
+    for (let i = 0; i < segCount; i++) smoothEdges.push(i);
+    return { curves: EMPTY_POLY_TESS, smoothEdges };
+  }
+
+  if (isClosed) {
+    let startAt = -1;
+    for (let i = 0; i < n; i++) {
+      if (smoothSign[i] === 0 || smoothSign[i] !== smoothSign[(i - 1 + n) % n]) {
+        startAt = i;
+        break;
+      }
+    }
+    if (startAt < 0) return { curves: EMPTY_POLY_TESS, smoothEdges };
+    let walked = 0;
+    while (walked < n) {
+      const idx = (startAt + walked) % n;
+      const sign = smoothSign[idx];
+      if (sign === 0) {
+        walked++;
+        continue;
+      }
+      let runLen = 1;
+      while (walked + runLen < n && smoothSign[(startAt + walked + runLen) % n] === sign) runLen++;
+      if (runLen >= SMOOTH_MIN_RUN) {
+        const spanStart = (idx - 1 + n) % n;
+        const spanEdges = runLen + 1;
+        const arcFit = fitTessellatedArcTrimmed(loopPts, spanStart, spanEdges);
+        if (arcFit) {
+          const arcGeom = {
+            center: arcFit.center,
+            radius: arcFit.radius,
+            startAngle: arcFit.startAngle,
+            endAngle: arcFit.endAngle,
+            clockwise: arcFit.clockwise,
+          };
+          const bb = bboxFromArc(arcGeom);
+          out.push({
+            kind: 'arc',
+            curveIndex: out.length,
+            startVertex: arcFit.startVertex,
+            edgeCount: arcFit.edgeCount,
+            center: arcFit.center,
+            radius: arcFit.radius,
+            startAngle: arcFit.startAngle,
+            endAngle: arcFit.endAngle,
+            clockwise: arcFit.clockwise,
+            mid: arcMidpoint(arcGeom),
+            minX: bb.minX,
+            minY: bb.minY,
+            maxX: bb.maxX,
+            maxY: bb.maxY,
+          });
+        } else {
+          for (let k = 0; k < runLen; k++) {
+            const vi = (idx + k) % n;
+            smoothEdges.push((vi - 1 + n) % n, vi);
+          }
+        }
+      }
+      walked += runLen;
+    }
+  } else {
+    let i = 1;
+    while (i < n - 1) {
+      const sign = smoothSign[i];
+      if (sign === 0) {
+        i++;
+        continue;
+      }
+      let runLen = 1;
+      while (i + runLen < n - 1 && smoothSign[i + runLen] === sign) runLen++;
+      if (runLen >= SMOOTH_MIN_RUN) {
+        const spanStart = i - 1;
+        const spanEdges = runLen + 1;
+        const arcFit = fitTessellatedArcTrimmed(loopPts, spanStart, spanEdges);
+        if (arcFit) {
+          const arcGeom = {
+            center: arcFit.center,
+            radius: arcFit.radius,
+            startAngle: arcFit.startAngle,
+            endAngle: arcFit.endAngle,
+            clockwise: arcFit.clockwise,
+          };
+          const bb = bboxFromArc(arcGeom);
+          out.push({
+            kind: 'arc',
+            curveIndex: out.length,
+            startVertex: arcFit.startVertex,
+            edgeCount: arcFit.edgeCount,
+            center: arcFit.center,
+            radius: arcFit.radius,
+            startAngle: arcFit.startAngle,
+            endAngle: arcFit.endAngle,
+            clockwise: arcFit.clockwise,
+            mid: arcMidpoint(arcGeom),
+            minX: bb.minX,
+            minY: bb.minY,
+            maxX: bb.maxX,
+            maxY: bb.maxY,
+          });
+        } else {
+          for (let k = 0; k < runLen; k++) smoothEdges.push(i + k - 1, i + k);
+        }
+      }
+      i += runLen;
+    }
+  }
+
+  return { curves: out.length > 0 ? out : EMPTY_POLY_TESS, smoothEdges };
+}
+
+function getCachedPolylineTessEntry(entity: PolylineEntity): CachedPolylineTess {
+  const verts = entity.vertices;
+  const vertsLen = verts.length;
+  const closed = Boolean(entity.closed);
+  const firstX = vertsLen > 0 ? verts[0].x : 0;
+  const firstY = vertsLen > 0 ? verts[0].y : 0;
+  const lastX = vertsLen > 0 ? verts[vertsLen - 1].x : 0;
+  const lastY = vertsLen > 0 ? verts[vertsLen - 1].y : 0;
+  const cached = polyTessCache.get(entity);
+  if (
+    cached &&
+    cached.vertsRef === verts &&
+    cached.vertsLen === vertsLen &&
+    cached.closed === closed &&
+    cached.firstX === firstX &&
+    cached.firstY === firstY &&
+    cached.lastX === lastX &&
+    cached.lastY === lastY
+  ) {
+    return cached;
+  }
+  const built = buildPolylineTessellatedCurves(entity);
+  const entry: CachedPolylineTess = {
+    vertsRef: verts,
+    vertsLen,
+    closed,
+    firstX,
+    firstY,
+    lastX,
+    lastY,
+    curves: built.curves,
+    smoothEdges: built.smoothEdges,
+  };
+  polyTessCache.set(entity, entry);
+  return entry;
+}
+
+/** Cached exact circular circles/arcs recognized from a tessellated straight-segment polyline (e.g. DWG region loop). */
+export function getCachedPolylineTessellatedCurves(entity: PolylineEntity): readonly PolylineTessellatedCurve[] {
+  if (entity.vertices.length < SMOOTH_MIN_RUN + 1) return EMPTY_POLY_TESS;
+  return getCachedPolylineTessEntry(entity).curves;
+}
+
+/** True when straight segment `segIndex` of a polyline belongs to a non-circular smooth tessellation (oval/spline). */
+export function isPolylineTessellatedSmoothEdge(entity: PolylineEntity, segIndex: number): boolean {
+  if (entity.vertices.length < SMOOTH_MIN_RUN + 1) return false;
+  return getCachedPolylineTessEntry(entity).smoothEdges.includes(segIndex);
 }

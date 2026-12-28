@@ -295,7 +295,12 @@ export default {
       });
 
       await recordStep('SVG of the inch drawing keeps inches: width in in and the 4 in edge 4 units long', 'Output › Export SVG', 'Ribbon → file', async () => {
-        const svg = await download(() => clickCmd('SVGOUT'));
+        // Export SVG first asks what the file is for (svg-folie-uden-ark-01): for viewing keeps the page as before.
+        const svg = await download(async () => {
+          await clickCmd('SVGOUT');
+          await page.getByTestId('svg-purpose-view').click();
+          await page.getByTestId('svg-export-confirm').click();
+        });
         const head = /<svg[^>]*>/.exec(svg.text)?.[0] ?? '';
         assert.match(head, /width="4\.4in"/, `${svg.name}: ${head}`);
         assert.match(svg.text, /M ?0[ ,]-?0 ?L ?4[ ,]-?0|d="M0 0L4 0"|x2="4"/, `${svg.name}: no 4 in edge found`);

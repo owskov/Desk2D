@@ -3,6 +3,7 @@ import {
   createDefaultLayouts,
   DefaultDrawingFormat,
   formatDrawingFileName,
+  isoCutNotice,
   LayoutConfig,
   nothingToPrintText,
   PaperSizeName,
@@ -22,6 +23,7 @@ import { exportMultiDocumentPdf, PdfExportOptions, summarizePdfExportSimplificat
 import { exportDocumentToPdf } from './pdfExporter';
 import { deserializeProject, isLargeProject, serializeProject, serializeProjectBlob } from './projectIO';
 import { exportDocumentToSvg, svgConstructionLinesNotice } from './svgExporter';
+import { svgCutTextNotice, svgDocWithTextAsLines, svgExportOptions, svgTextInDrawing, type SvgPurpose } from './svgCutFile';
 import { exportTemplateDwt } from './templateIO';
 import { createZipArchive } from './zipPackager';
 
@@ -135,14 +137,50 @@ export function deduplicateBatchFileNames(
   });
 }
 
+/** How an SVG file is written: for viewing (default) or for a cutter or plotter, its text as text or as lines. */
+export interface SvgFileOptions {
+  purpose?: SvgPurpose;
+  textToLines?: boolean;
+  /** Existing callers can override the automatic nesting mode when no purpose is specified. */
+  cutFile?: boolean;
+}
+
+/**
+ * The SVG file and its notices (Save As, Export SVG). After NEST a file for viewing is a cutting file as before: a
+ * white page rectangle and construction lines would be cut. A file for a cutter names the text left as text.
+ */
+export function buildSvgFile(
+  doc: CadDocument,
+  options: SvgFileOptions,
+  lang: AppLanguage,
+): { svg: string; notices: string[]; construction: string | null; text: string | null; omitIso: string | null } {
+  const purpose = options.purpose ?? 'view';
+  const lines = purpose === 'cut' && options.textToLines ? svgDocWithTextAsLines(doc) : null;
+  const fileDoc = lines?.doc ?? doc;
+  const svgOptions = svgExportOptions(purpose, doc, options.purpose === undefined ? options.cutFile : undefined);
+  const svg = exportDocumentToSvg(fileDoc, svgOptions);
+  const construction = svgConstructionLinesNotice(doc, Boolean(svgOptions.cutFile), lang);
+  let inFile = 0;
+  if (purpose === 'cut') {
+    const found = lines ? null : svgTextInDrawing(doc);
+    inFile = lines ? lines.kept : found!.lines + found!.kept;
+  }
+  const text = svgCutTextNotice(inFile, lang);
+  const omitIso = svgOptions.cutFile && doc.isoLinks?.length ? isoCutNotice(lang) : null;
+  return { svg, notices: [construction, text, omitIso].filter((n): n is string => Boolean(n)), construction, text, omitIso };
+}
+
 /** Serialize a single CAD document into any supported Desk2D save/export format. */
 export function serializeDrawingForFormat(
   doc: CadDocument,
   format: SaveAsFormat,
   customBaseName?: string,
   lang: AppLanguage = 'en',
-  /** SVG only: `cutFile` true means a file for a cutter (no page rectangle, no construction lines). */
-  options: { cutFile?: boolean } = {},
+  /**
+   * SVG only. `purpose` 'cut' writes the file for a cutter or plotter (see `svgExportOptions`); `textToLines` turns
+   * its text into strokes in the file only. Without a purpose the file is for viewing (after NEST a cutting file).
+   */
+  options: SvgFileOptions = {},
 ): SerializedDrawingFile {
   const baseName = sanitizeDrawingBaseName(customBaseName ?? doc.name, 'Drawing1');
   if (format === 'dwg') {
@@ -172,17 +210,13 @@ export function serializeDrawingForFormat(
     };
   }
   if (format === 'svg') {
-    // After NEST (packed parts tagged by nestCopy) the SVG is a cutting file: a white page rectangle would be cut too,
-    // and so would construction lines. Leave both out then.
-    const cutFile = options.cutFile ?? doc.entities.some((e) => e.nestCopy?.role === 'part');
-    const svg = exportDocumentToSvg(doc, { theme: 'light', background: !cutFile, constructionLines: !cutFile, cutFile });
-    const construction = svgConstructionLinesNotice(doc, cutFile, lang);
+    const { svg, notices } = buildSvgFile(doc, options, lang);
     return {
       fileName: `${baseName}.svg`,
       bytes: textEncoder.encode(svg),
       mimeType: 'image/svg+xml',
       format: 'svg',
-      notices: construction ? [construction] : [],
+      notices,
     };
   }
   if (format === 'dwt') {
@@ -235,7 +269,7 @@ export async function serializeDrawingBlobForFormat(
   doc: CadDocument,
   format: SaveAsFormat,
   customBaseName?: string,
-  opts: { isMemoryExhausted?: () => boolean; lang?: AppLanguage } = {},
+  opts: { isMemoryExhausted?: () => boolean; lang?: AppLanguage; svg?: SvgFileOptions } = {},
 ): Promise<SerializedDrawingBlob> {
   const baseName = sanitizeDrawingBaseName(customBaseName ?? doc.name, 'Drawing1');
   const named = baseName !== doc.name ? { ...doc, name: baseName } : doc;
@@ -259,7 +293,7 @@ export async function serializeDrawingBlobForFormat(
       notices: [],
     };
   }
-  const file = serializeDrawingForFormat(doc, format, customBaseName, opts.lang);
+  const file = serializeDrawingForFormat(doc, format, customBaseName, opts.lang, opts.svg);
   return {
     fileName: file.fileName,
     blob: new Blob([file.bytes as unknown as BlobPart], { type: file.mimeType }),
