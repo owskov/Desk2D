@@ -648,7 +648,7 @@ import {
   remapClipboardAttachments,
   type ClipboardLinks,
 } from './engine/copySelection';
-import { gapMarksStale, withoutGapMarks } from './engine/hatchGapMarks';
+import { gapMarksStale, joinOpenEndMarkers, withoutGapMarks } from './engine/hatchGapMarks';
 import { clearDialogDraft, stashDialogDraft } from './components/dialogDrafts';
 import { createXrefPlaceState, type WBlockRequest } from './engine/blockXrefCommands';
 import type { ScriptPlotRequest } from './engine/scriptDashPlot';
@@ -9340,6 +9340,19 @@ export const App: React.FC = () => {
         tabId: raw.tabId ?? currentTab.tabId,
       };
       setCommandOutcome(next);
+      // Keep the measured gap and repair action when JOIN already has one.
+      if (raw.cmd === 'JOIN' && raw.changedIds?.length && !raw.gapPoints?.length) {
+        const markers = joinOpenEndMarkers(sourceDoc.entities, raw.changedIds, uiLang);
+        if (markers.length) {
+          setUxOverlay({
+            gapFor: { command: 'JOIN', tabId: currentTab.tabId, whenIdle: true },
+            markers,
+            activeIndex: 0,
+          });
+        } else {
+          setUxOverlay(withoutGapMarks);
+        }
+      }
       const hasFlashGeom =
         (raw.removedEntities && raw.removedEntities.length > 0) ||
         (raw.changedIds && raw.changedIds.length > 0) ||
@@ -9363,7 +9376,7 @@ export const App: React.FC = () => {
         setUxOverlay((prev) => (prev?.flash ? { ...prev, flash: null } : prev));
       }
     },
-    [doc, currentTab.tabId],
+    [doc, currentTab.tabId, uiLang],
   );
   publishOutcomeRef.current = publishOutcome;
 
