@@ -14867,7 +14867,12 @@ div.ribbon-smart-wide {
     & .ribbon-group-title { margin-top: 0; }
     & .ribbon-group-body { column-gap: 0; }
     & .ribbon-col { gap: 0; }
-    & .linetype-quick-col { min-width: 100px; }
+    &:lang(de) .linetype-quick-col { min-width: 100px; }
+    & .linetype-picker-for {
+      white-space: normal;
+      line-height: 11px;
+      min-height: 20px;
+    }
     & .ribbon-group-body .cad-tool-btn.compact {
       height: 22px;
       & > span {
@@ -14881,10 +14886,10 @@ div.ribbon-smart-wide {
         content: "-\A";
         white-space: pre;
       }
-    }
-    /* Leave room for "de" on the first or second line. */
-    &:lang(pt) :is([data-ribbon-cmd="DRAWORDER"], [data-ribbon-cmd="WALLOPENING"]) > span {
-      max-width: 6em;
+      /* Leave room for "de" on the first or second line. */
+      &:lang(pt):is([data-ribbon-cmd="DRAWORDER"], [data-ribbon-cmd="WALLOPENING"]) > span {
+        max-width: 6em;
+      }
     }
   }
   .ribbon-row[data-home-fit] {
