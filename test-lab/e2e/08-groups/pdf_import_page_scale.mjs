@@ -298,11 +298,14 @@ export default {
         await page.getByTestId('pdf-import-scale').selectOption('1');
         await page.getByTestId('pdf-import-ok').click();
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeTabName.startsWith('cropped'), null, { timeout: 15000 });
-        const { entities } = await doc();
+        const { entities, settings } = await doc();
         const [line] = entities;
-        assert(entities.length === 1 && line.type === 'line' && Math.abs(line.p1.x) < 1e-6 && Math.abs(line.p2.x - 50.8) < 1e-6,
-          `Expected one line from 0 to 50.8 mm, got ${JSON.stringify(entities)}`);
-        return `Visible line from ${line.p1.x} to ${line.p2.x} mm`;
+        // The last UNITS step selected inches. Cropping precedes the unit conversion.
+        assert(settings.units === 'in', `Expected inches, got ${settings.units}`);
+        assert(entities.length === 1 && line.type === 'line' && Math.abs(line.p1.x) < 1e-6 && Math.abs(line.p2.x - 2) < 1e-6 &&
+          Math.abs(line.p1.y - 1.25) < 1e-6 && Math.abs(line.p2.y - 1.25) < 1e-6,
+          `Expected one line from 0 to 2 inches at y=1.25, got ${JSON.stringify(entities)}`);
+        return `Visible line from ${line.p1.x} to ${line.p2.x} in (50.8 mm)`;
       });
 
       await recordStep('Underlays point to the calibration', 'Insert > PDF Attach, Insert > Image > notice > Calibrate Scale', 'One click starts CALIBRATE on the underlay', async () => {
