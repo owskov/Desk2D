@@ -784,6 +784,7 @@ import {
 import { dxfTooLargeText, errorReportOfferText } from '@core/openErrorText';
 import { trBi } from '@core/i18n';
 import { isLaserPreparedDoc, LASER_STUDIO_LABEL } from './libs/laser/laserPrepared';
+import { groupInfoOf, pastedGroupInfo, tidyGroups } from '@core/drawingGroups';
 
 /** The download check banner (F4), from the app.history catalog keys. */
 const downloadText = (english: string, name: string, lang: AppLanguage) =>
@@ -838,6 +839,7 @@ const POINT_MODIFIER_WORDS = ['FROM', 'M2P', 'MTP'];
 
 interface BeditTabSession {
   historyId: symbol;
+  closeConfirm?: boolean;
   blockName: string;
   savedDoc: CadDocument;
   basePoint: Point2D;
@@ -1128,6 +1130,8 @@ interface ClipboardPayload {
   constraints?: ClipboardLinks['constraints'];
   wireNets?: ClipboardLinks['wireNets'];
   parameters?: ClipboardLinks['parameters'];
+  /** Names and details of the copied objects' groups, so a paste keeps them (gruppe-navn-01). */
+  groups?: CadDocument['groups'];
 }
 
 /** Name for a new blank tab in the user's language (Drawing1, Tegning1 …), skipping names already open. */
@@ -1928,7 +1932,9 @@ export const App: React.FC = () => {
     if (drawingFailures.length === 0) drawingFailureSources.current.clear();
   }, [drawingFailures]);
   // Files of a type Desk2D cannot open: a plain explanation, never an error report (#252).
-  const [unsupportedOpens, setUnsupportedOpens] = useState<UnsupportedOpen[]>([]);
+  const [refusedFiles, setRefusedFiles] = useState<UnsupportedOpen[]>([]);
+  // A ZIP without drawings has its own notice only when no other problem needs the file card.
+  const unsupportedOpens = drawingFailures.length || refusedFiles.some(f => !f.noDrawingsNotice) ? refusedFiles : [];
   // The file card shows the files from the latest open (bank-f-047 S2). A new open by the user closes the earlier
   // card and says so on the command line, so no line disappears unannounced (S1, N3). Kept in a ref because the
   // OS launch and drop handlers are registered once.
@@ -4183,6 +4189,14 @@ export const App: React.FC = () => {
         if (nextDoc === tab.doc) {
           recordOutcome(false, []);
           return prev;
+        }
+        // gruppe-navn-01: a group left with one object or none is removed, and a new or copied group gets a free name.
+        if (nextDoc.entities !== tab.doc.entities || nextDoc.layouts !== tab.doc.layouts || nextDoc.groups !== tab.doc.groups) {
+          const tidy = tidyGroups(tab.doc, nextDoc, trUi('Group', editLangRef.current, 'groupname'));
+          nextDoc = tidy.doc;
+          if (tidy.dissolved.length) {
+            warningSet.add(formatUi(tUi(tidy.dissolved.length === 1 ? 'group.dissolved.one' : 'group.dissolved.many', editLangRef.current), { names: tidy.dissolved.map((n) => `"${n}"`).join(', ') }));
+          }
         }
         if (pushUndo) {
           // 1. Active Trace non-destructive routing & base-drawing protection (no-op undo prevented on block!)
@@ -7930,6 +7944,13 @@ export const App: React.FC = () => {
   const [ordinaryNotice, setFileNotice] = useState<string | null>(null);
   const download = ordinaryNotice ? undefined : pendingDownloads.current.get(currentTab.tabId);
   const fileNotice = ordinaryNotice ?? download?.notice ?? null;
+  // Files can finish in either order. Once the card covers the ZIP, retire only its standalone
+  // notice, before paint. Closing the card must not reveal it again or dismiss another message.
+  useLayoutEffect(() => {
+    if (fileCardShown && ordinaryNotice && refusedFiles.some(f => f.noDrawingsNotice === ordinaryNotice)) {
+      setFileNotice(current => current === ordinaryNotice ? null : current);
+    }
+  }, [fileCardShown, ordinaryNotice, refusedFiles]);
   // Retire only the warning for this layer. Its history entry stays available after visibility is restored.
   useEffect(() => {
     const shown = hiddenLayerNotice.current;
@@ -7992,11 +8013,11 @@ export const App: React.FC = () => {
   // Said when a new open closes the file card. It is about the card, not a tab, so the new tab does not clear it.
   const closedCardNotice = useRef<string | null>(null);
   startNewOpenRef.current = () => {
+    if (refusedFiles.length) setRefusedFiles([]);
     const names = openProblemsRef.current;
     if (names.length === 0) return;
     openProblemsRef.current = [];
     setOpenBatch(n => n + 1); // a new card, not the old one rewritten (it takes the focus again, R2 N-02)
-    setUnsupportedOpens([]);
     setDrawingFailures([]);
     const said = closedOpenNoticeText(names, uiLang);
     appendLogs([said]);
@@ -8503,10 +8524,12 @@ export const App: React.FC = () => {
     appendLogs([`BSAVE: Saved ${describeBlockContents(savedBlock)} to "${sess.blockName}". All inserts updated.`]);
   }, [currentTab.beditSession, doc.activeTraceId, doc.blocks, doc.entities, doc.layers, mutateTab, clearAllCommands, appendLogs, uiLang]);
 
-  const [beditCloseConfirm, setBeditCloseConfirm] = useState(false);
-  useEffect(() => {
-    if (!currentTab.beditSession) setBeditCloseConfirm(false);
-  }, [currentTab.beditSession]);
+  // Two drawings can be editing identically named blocks at the same time.
+  const setBeditCloseConfirm = useCallback((closeConfirm: boolean) => {
+    mutateTab((tab) => tab.beditSession
+      ? { ...tab, beditSession: { ...tab.beditSession, closeConfirm } }
+      : tab);
+  }, [mutateTab]);
   const handleCloseBedit = useCallback((force = false) => {
     const sess = currentTab.beditSession;
     if (!sess) {
@@ -8519,7 +8542,6 @@ export const App: React.FC = () => {
       appendLogs([`BCLOSE: Block "${sess.blockName}" has unsaved changes — choose Discard, Keep Editing or Save Block in the green Block Editor bar.`]);
       return;
     }
-    setBeditCloseConfirm(false);
     mutateTab((tab) => ({
       ...tab,
       doc: sess.savedDoc,
@@ -8528,7 +8550,7 @@ export const App: React.FC = () => {
     }));
     clearAllCommands();
     appendLogs([`BCLOSE: Cancelled geometry edit for block "${sess.blockName}".`]);
-  }, [currentTab.beditSession, mutateTab, clearAllCommands, appendLogs]);
+  }, [currentTab.beditSession, mutateTab, clearAllCommands, appendLogs, setBeditCloseConfirm]);
 
   /** Returns false when the import failed (so the caller can keep the file for a bug report). */
   const pdfTargetUnits = doc.settings.units;
@@ -8871,6 +8893,7 @@ export const App: React.FC = () => {
       ...collectCopyTables(doc, ents),
       ...(!currentTab.beditSession ? collectClipboardLinks(doc, ents) : {}),
       cutFromBedit: includesField ? fields : undefined,
+      groups: groupInfoOf(doc, ents),
       units: clipboardUnitsOf(doc.settings, currentTab.tabId),
       linetypes: clipboardLinetypesOf(doc.settings),
     });
@@ -8885,7 +8908,7 @@ export const App: React.FC = () => {
         () => { /* no clipboard access: keep the in-app behaviour */ },
       );
     } catch { /* no clipboard API */ }
-  }, [doc.entities, doc.blocks, doc.layers, doc.textStyles, doc.dimStyles, doc.settings, doc.constraints, doc.wireNets, doc.parameters, currentTab.tabId, currentTab.beditSession, selectedIds, appendLogs, uiLang]);
+  }, [doc.entities, doc.blocks, doc.layers, doc.textStyles, doc.dimStyles, doc.settings, doc.constraints, doc.wireNets, doc.parameters, doc.groups, currentTab.tabId, currentTab.beditSession, selectedIds, appendLogs, uiLang]);
 
   const handleCutClip = useCallback(() => {
     if (activeCommand || doc.activeSpace !== 'model') return;
@@ -9017,6 +9040,7 @@ export const App: React.FC = () => {
       pastedIdMap,
     );
 
+    const pastedGroups = pastedGroupInfo(clipboard.entities, pasted, pastedIdMap, copied.groups);
     commitDocChange((d) => {
       if (d.activeTraceId) return { ...d, entities: [...d.entities, ...pasted] };
       // A name the drawing has, in any letter case, is the drawing's (lag-navne-store-smaa-02); new blocks get the
@@ -9038,6 +9062,7 @@ export const App: React.FC = () => {
         blocks,
         ...(ltPlan.patterns || ltPlan.definitions ? { settings: withPastedLinetypes(d.settings, ltPlan) } : {}),
         entities: [...d.entities, ...pasted],
+        ...(Object.keys(pastedGroups).length ? { groups: { ...(d.groups ?? {}), ...pastedGroups } } : {}),
         ...(links?.constraints.length ? { constraints: [...(d.constraints ?? []), ...links.constraints] } : {}),
         ...(links?.wireNets.length ? { wireNets: [...(d.wireNets ?? []), ...links.wireNets] } : {}),
         ...(links?.addedParameters.length ? { parameters: [...(d.parameters ?? []), ...links.addedParameters] } : {}),
@@ -11583,7 +11608,9 @@ export const App: React.FC = () => {
         }
       }
 
-      appendLogs([`> ${isTransparent ? "'" : ''}${resolved}`]);
+      // `GROUP Sofa`: the rest of the line is the group's name, as typed (gruppe-navn-01).
+      const typedGroupName = resolved === 'GROUP' ? rawCmd.trim().replace(/^\S+\s*/, '') : '';
+      appendLogs([`> ${isTransparent ? "'" : ''}${resolved}${typedGroupName ? ` ${typedGroupName}` : ''}`]);
       // A command started while stamping symbols must never act on the last stamp as a noun-first selection
       const replacesPlacement = !isTransparent && activeCommand?.name === 'PLACEBLOCK';
       if (replacesPlacement && selectedIds.size > 0) setSelectedIds(new Set());
@@ -11591,6 +11618,7 @@ export const App: React.FC = () => {
         closeToolPanel();
       }
       let res = startCommandInSpace(resolved, doc, replacesPlacement ? new Set<string>() : (selectionOverride ?? selectedIds), {
+        groupName: typedGroupName || undefined,
         keepIsometric: activeCommand?.name === 'ELLIPSE' && activeCommand.mode?.startsWith('ISO'),
       });
       if (resolved === 'SCALEBAR' || resolved === 'NORTHARROW') {
@@ -12461,7 +12489,7 @@ export const App: React.FC = () => {
   }, [windowClosePrompt, closeConfirmState, dialog, activeCommand, suspendedStack, doc, applyActionResult, toolPanel?.id, closeToolPanel, selectedIds, cliHistoryExpanded, setSelectedIds, appendLogs, symbolPaletteOpen, openModal, endUxPick, commitDocChange, toggleAcademyCollapsed]);
 
   // Esc (key, also from the command line): after the first FILLET/CHAMFER pick it only undoes that pick, and the
-  // next Esc leaves the tool (bank-f-049 #5). The ✕ on the instruction still ends the command at once.
+  // next Esc leaves the tool (bank-f-049 #5). The ✕ still ends the command at once.
   const handleEscapeKey = useCallback(() => {
     spaceWholeRef.current = null;
     const dialogFirst = windowClosePrompt || closeConfirmState || (dialog && !((dialog === 'parameters' || dialog === 'constraints') && activeCommand));
@@ -12978,6 +13006,9 @@ export const App: React.FC = () => {
             contents = readDrawingZip(new Uint8Array(await file.arrayBuffer()));
           } catch (err) {
             const refusal = drawingZipRefusal(file.name, err, uiLang);
+            if (err instanceof DrawingZipError && err.problem === 'no-drawings') {
+              setRefusedFiles(prev => withOpenProblem(prev, { name: file.name, zip: true, noDrawingsNotice: refusal }));
+            }
             recordUsageFriction('import_failed_other');
             setFileNotice(refusal);
             appendLogs([refusal]);
@@ -13002,7 +13033,7 @@ export const App: React.FC = () => {
           // Not a malfunction: say which types work instead of a parser error and an error-report offer.
           const refused = { name: file.name, zip: openKind === 'zip' };
           recordUsageFriction('import_unsupported_type');
-          setUnsupportedOpens(prev => withOpenProblem(prev, refused));
+          setRefusedFiles(prev => withOpenProblem(prev, refused));
           appendLogs([unsupportedOpenLog(refused, uiLang)]);
           return;
         }
@@ -16485,7 +16516,7 @@ export const App: React.FC = () => {
           onSaveBedit={handleSaveBedit}
           blockEditorFields={currentTab.beditSession?.fields}
           onCloseBedit={() => handleCloseBedit()}
-          beditCloseConfirm={beditCloseConfirm}
+          beditCloseConfirm={currentTab.beditSession?.closeConfirm}
           onConfirmCloseBedit={(discard) => {
             if (discard) handleCloseBedit(true);
             else {
@@ -17189,7 +17220,7 @@ export const App: React.FC = () => {
             close={() => {
               // Closing from the keyboard hands the focus to the command line, not to the page (User Test R1 F-01).
               const fromCard = !!document.activeElement?.closest('[data-testid="file-open-notice"]');
-              setUnsupportedOpens([]);
+              setRefusedFiles([]);
               setDrawingFailures([]);
               // The note that an earlier card was closed has done its job once this card is closed too (User Test R1).
               const closedNote = closedCardNotice.current;
@@ -17449,7 +17480,8 @@ export const App: React.FC = () => {
         onSubmit={handleTypedCliSubmit}
         commaMode={commandComma}
         onOptionClick={(kw) => { spaceWholeRef.current = null; handleCliSubmit(kw); }}
-        onCancel={handleEscapeKey}
+        onEscape={handleEscapeKey}
+        onCancelCommand={handleCancel}
       />
 
       {/* Status Bar */}

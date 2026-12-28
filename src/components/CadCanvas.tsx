@@ -2069,6 +2069,15 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       unit
         ? doc.entities.filter((ent) => selectionUnitKey(ent) === unit).map((ent) => ent.id)
         : [hitId];
+    // gruppe-navn-01: a group is picked whole; a second click on one of its objects, while the whole group is
+    // selected, picks only that object (it stays in the group); other selected objects stay selected. Shift and Ctrl
+    // clicks work as before.
+    if (!shift && idsToToggle.length > 1 && idsToToggle.every((id) => selectedIds.has(id))) {
+      const next = new Set(selectedIds);
+      for (const id of idsToToggle) if (id !== hitId) next.delete(id);
+      onSelectChange(next);
+      return;
+    }
     const next = new Set(selectedIds);
     if (shift) {
       const already = idsToToggle.every((id) => next.has(id));
@@ -3101,7 +3110,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         return;
       }
     }
-    if (e.detail >= 2 && selectedByLastPress) return;
+    if (e.detail >= 2 && selectedByLastPress) {
+      // A double-click on an object of a group: the first press picked the group, the second picks the object.
+      const inGroup = e.button === 0 && !e.shiftKey ? findEntityAtWorld(wp, paneCam.zoom) : null;
+      if (inGroup && getEntityById(doc, inGroup)?.groupId) selectHit(inGroup, false);
+      return;
+    }
 
     // Shift+click toggles the object under the cursor and never makes a grip live (shift-klik-fravaelg-01). On a grip
     // of a selected object that object is taken out, also where the grip lies off its outline (a circle's centre).
@@ -4283,9 +4297,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                       : 'CONSTR ON · Ctrl: skip'}
                 </span>
               )}
-            <button type="button" className="cmd-cancel-x" onClick={onCancelCommand} title={__tr("Cancel (Esc)")}>
-              ✕
-            </button>
+            {activeCommand.name !== 'FILLET' && (
+              <button type="button" className="cmd-cancel-x" onClick={onCancelCommand} title={__tr("Cancel (Esc)")}>
+                ✕
+              </button>
+            )}
           </div>
         )}
 
