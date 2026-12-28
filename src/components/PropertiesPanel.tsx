@@ -80,7 +80,7 @@ import {
 } from '@scripting/index';
 import { commandOptionLabel } from '@core/commandDisplay';
 import { isCamPartCandidate, isContourInsideAnother } from '@cam/index';
-import { cutListCsvFileName, cutListTableToExcelCsv, excelCsvFormatFor, otherExcelCsvFormat, isOpeningBlockInsert, selectedWireConnection, selectedWireNumbers } from '@niche/index';
+import { cutListCsvFileName, cutListTableToExcelCsv, excelCsvFormatFor, otherExcelCsvFormat, isOpeningBlockInsert, selectedWireConnection, selectedWireNumbers, setInsertFlip } from '@niche/index';
 import { AttributeValuesEditor } from './BlockXrefPanels';
 import { useUiI18n } from './UiLanguageContext';
 import { GroupProperties } from './GroupProperties';
@@ -1368,16 +1368,12 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                             id={`${checkUid}-2-${param.id}`}
                             type="checkbox"
                             checked={isY ? !!single.dynamicValues?.flipY : !!single.dynamicValues?.flipX}
-                            onChange={(e) =>
+                            onChange={(e) => {
+                              const checked = e.target.checked;
                               updateSingle((c) => {
-                                if (c.type === 'insert') {
-                                  c.dynamicValues = {
-                                    ...(c.dynamicValues ?? {}),
-                                    ...(isY ? { flipY: e.target.checked } : { flipX: e.target.checked }),
-                                  };
-                                }
-                              })
-                            }
+                                if (c.type === 'insert') setInsertFlip(doc, c, param, checked);
+                              });
+                            }}
                           />
                         </div>
                       );
