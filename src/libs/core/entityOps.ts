@@ -5094,13 +5094,30 @@ export function entityDistanceToPoint(entity: CadEntity, p: Point2D, doc: CadDoc
       return dist(p, entity.position);
     }
     case 'arctext': {
-      return closestPointOnArc(p, {
+      const onArc = closestPointOnArc(p, {
         center: entity.center,
         radius: entity.radius,
         startAngle: entity.startAngle,
         endAngle: entity.endAngle,
         clockwise: false,
       }).dist;
+      // The letters themselves pick the arc text too (svg-folie-uden-ark-01), in the boxes its extents use.
+      let best = onArc;
+      const hw = Math.max(entity.height * TEXT_CHAR_WIDTH * 0.5, 1e-4);
+      const down = -entity.height * TEXT_DESCENT;
+      const up = entity.height * TEXT_ASCENT;
+      for (const g of arctextGlyphs(entity)) {
+        const ux = Math.cos(g.rotation);
+        const uy = Math.sin(g.rotation);
+        const dx = p.x - g.pos.x;
+        const dy = p.y - g.pos.y;
+        const along = dx * ux + dy * uy;
+        const across = -dx * uy + dy * ux;
+        const ox = Math.max(0, Math.abs(along) - hw);
+        const oy = Math.max(0, down - across, across - up);
+        best = Math.min(best, Math.hypot(ox, oy));
+      }
+      return best;
     }
     case 'xref': {
       if (entity.loaded && entity.entities.length > 0) {

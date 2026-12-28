@@ -307,6 +307,9 @@ import {
   adaptBoundStretch,
 } from '@parametric/index';
 
+
+/** EXPLODE on arc text (svg-folie-uden-ark-01): it stays one object; Text to Lines turns it into strokes. */
+export const ARC_TEXT_EXPLODE_LINE = 'EXPLODE: Arc text cannot be exploded. Use Text to Lines (TXTEXP) to turn it into lines.';
 export {
   getConstraintEntityBounds,
   getRequiredConstraintEntityCount,
@@ -3283,7 +3286,8 @@ function startCommandInner(
         outcome: width ? { cmd: 'EXPLODE', summary: editConflict.width, tone: 'warn', persistent: true } : undefined,
         pushUndo: true,
         selection: new Set(added.filter((e) => isEntityVisible(e, doc)).map((e) => e.id)),
-        logs: [`EXPLODE: Exploded ${replacements.size} object(s) into ${added.length} entities.`, ...(width ? [editConflict.width] : []), ...nestedBlockNotes(nested)],
+        logs: [`EXPLODE: Exploded ${replacements.size} object(s) into ${added.length} entities.`, ...(width ? [editConflict.width] : []), ...nestedBlockNotes(nested),
+          ...(selEntities.some((e) => e.type === 'arctext') ? [ARC_TEXT_EXPLODE_LINE] : [])],
       };
     }
 
@@ -5078,7 +5082,7 @@ function polygonFromTypedRadius(center: Point2D, sides: number, radius: number, 
 
 /** A failed pick can be retried immediately. A completed selection keeps the notice until dismissed. */
 function explodeRefusal(state: ActiveCommandState | null, objects: readonly CadEntity[], lockedCount = 0): CommandActionResult {
-  const isText = (e: CadEntity) => e.type === 'text' || e.type === 'mtext';
+  const isText = (e: CadEntity) => e.type === 'text' || e.type === 'mtext' || e.type === 'arctext';
   const guidance = objects.every(isText)
     ? historyPart('Text cannot be exploded here. Use TXTEXP to convert text to lines.')
     : objects.some(isText)
@@ -5090,7 +5094,7 @@ function explodeRefusal(state: ActiveCommandState | null, objects: readonly CadE
   return {
     nextState: state,
     outcome: { cmd: 'EXPLODE', summary, tone: 'warn', zero: true, persistent: state === null },
-    logs: [historyLine('{cmd}: {guidance}', { cmd: 'EXPLODE', guidance }),
+    logs: [objects.some((e) => e.type === 'arctext') ? ARC_TEXT_EXPLODE_LINE : historyLine('{cmd}: {guidance}', { cmd: 'EXPLODE', guidance }),
       ...(objects.some((e) => isIsoLinkMember(e)) ? [isoLinkText('explodeHint')] : [])],
   };
 }

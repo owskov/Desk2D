@@ -563,6 +563,7 @@ const CATALOG_HISTORY_LINES: ReadonlySet<string> = new Set([
   'JOIN: No touching endpoints found among selected objects.',
   'No touching endpoints found among selected objects.',
   'EXPLODE: Selected object(s) cannot be exploded further.',
+  'EXPLODE: Arc text cannot be exploded. Use Text to Lines (TXTEXP) to turn it into lines.',
   'UNGROUP: Selected objects are not in a group.',
   'UNISOLATEOBJECTS: All hidden objects restored.',
   'DRAWORDER: Select objects first.',
