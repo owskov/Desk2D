@@ -47,6 +47,8 @@ import { svgCapEm } from './svgExporter';
  */
 
 export interface SvgImportOptions {
+  /** Browser SVG language decisions, also passed to the CAD worker (which has no DOM). */
+  languageMatches?: ReadonlyMap<string, boolean>;
   /** Pixels per inch for files without a physical size (px or plain numbers). Default 96. */
   dpi?: number;
   /** Fixed drawing units per SVG user unit (overrides the file's own size and the dpi). */
@@ -341,14 +343,65 @@ interface SvgNode {
   inner?: string;
 }
 
-// Match the SVG 2 renderer used by the app. It ignores the obsolete requiredFeatures
-// attribute, recognizes XHTML and MathML, and compares primary language subtags.
-function switchCondition({ requiredExtensions, systemLanguage }: SvgNode['attrs']): boolean | null {
+// navigator.language can differ from the language used to draw an SVG. Ask the
+// renderer about each distinct list once, in a single layout. Only set a language
+// attribute on synthetic shapes. Never attach markup or references from the file.
+export function svgLanguageMatches(text: string): Map<string, boolean> | undefined {
+  if (typeof document === 'undefined' || text.length > 10_000_000 || !text.includes('systemLanguage')) return;
+  const matches = new Map<string, boolean>();
+  const tests = new Map<string, SVGSwitchElement>();
+  const ns = 'http://www.w3.org/2000/svg';
+  let host: HTMLElement | undefined;
+  try {
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('width', '0');
+    svg.setAttribute('height', '0');
+    for (const attr of text.matchAll(/\ssystemLanguage\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) {
+      const raw = attr[1] ?? attr[2];
+      if (raw.length > 4096) continue;
+      const language = decodeXmlEntities(raw);
+      if (!language.trim() || tests.has(language)) continue;
+      const test = document.createElementNS(ns, 'switch');
+      const first = document.createElementNS(ns, 'rect');
+      first.setAttribute('width', '1');
+      first.setAttribute('height', '1');
+      const fallback = first.cloneNode() as SVGRectElement;
+      fallback.setAttribute('x', '2');
+      first.setAttribute('systemLanguage', language);
+      test.append(first, fallback);
+      svg.append(test);
+      tests.set(language, test);
+      // Bound the extra DOM work on untrusted input. Unmeasured lists stay unknown.
+      if (tests.size === 256) break;
+    }
+    if (!tests.size) return matches;
+    host = document.createElement('div');
+    host.style.position = 'absolute';
+    host.attachShadow({ mode: 'closed' }).append(svg);
+    document.body.append(host);
+    for (const [language, test] of tests) {
+      const box = test.getBBox();
+      if (box.width === 1 && (box.x === 0 || box.x === 2)) matches.set(language, box.x === 0);
+    }
+  } catch {
+    // Missing layout support is not evidence that the fallback should be drawn.
+    matches.clear();
+  } finally {
+    host?.remove();
+  }
+  return matches;
+}
+
+function switchCondition(
+  { requiredExtensions, systemLanguage }: SvgNode['attrs'], matches?: ReadonlyMap<string, boolean>,
+): boolean | null {
   if (requiredExtensions !== undefined && !requiredExtensions.trim().split(/\s+/).every(
     ext => ext === 'http://www.w3.org/1999/xhtml' || ext === 'http://www.w3.org/1998/Math/MathML',
   )) return false;
   if (systemLanguage === undefined) return true;
   if (!systemLanguage.trim()) return false;
+  if (matches) return matches.get(systemLanguage) ?? null;
+  // Headless callers have only the runtime locale.
   const primary = globalThis.navigator?.language?.split('-', 1)[0].toLowerCase();
   if (!primary) return null;
   return systemLanguage.split(',').some(tag => tag.trim().split('-', 1)[0].toLowerCase() === primary);
@@ -1158,6 +1211,8 @@ export function importSvgToCadDocument(
   name = 'SVG Import',
   options: SvgImportOptions = {},
 ): SvgImportResult {
+  const languageMatches = options.languageMatches ?? svgLanguageMatches(svgText);
+  if (languageMatches) options = { ...options, languageMatches };
   if (options.widthMm !== undefined && options.widthMm > 0 && options.scale === undefined) {
     const { widthMm, ...rest } = options;
     const first = importSvgCore(svgText, name, rest);
@@ -1491,8 +1546,12 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
   };
 
   const condition = (node: SvgNode) => {
-    if (node.condition === undefined) node.condition = switchCondition(node.attrs);
+    if (node.condition === undefined) node.condition = switchCondition(node.attrs, options.languageMatches);
     if (node.condition === null) warnSwitch();
+    else if (node.attrs.systemLanguage && !options.languageMatches) {
+      const msg = 'SVG <switch> used the runtime language without a renderer. Verify the selected geometry before cutting.';
+      if (!warnings.includes(msg)) warnings.push(msg);
+    }
     return node.condition;
   };
 

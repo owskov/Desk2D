@@ -85,6 +85,45 @@ describe('SVG switch selection', () => {
     }
   });
 
+  it.each([
+    ['da-DK', 'en', 15, 62],
+    ['en-US', 'da', 88, 106],
+    ['en-US', 'fi', 65, 95],
+  ] as const)('uses the rendered choice when navigator is %s and SVG matches %s', (locale, match, a, b) => {
+    vi.stubGlobal('navigator', { language: locale });
+    const languageMatches = structuredClone(new Map([['en', match === 'en'], ['da', match === 'da']]));
+    const body = line(15, 62, 'systemLanguage="en"') + line(88, 106, 'systemLanguage="da"');
+    const result = read(choice(body), { languageMatches });
+    expect(result.doc.entities).toMatchObject([segment(a, b)]);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('distinguishes an unavailable renderer result from a definite non-match', () => {
+    vi.stubGlobal('navigator', { language: 'da-DK' });
+    const body = choice(line(15, 62, 'systemLanguage="en"')) + line(1, 3);
+    const unknown = read(body, { languageMatches: new Map() });
+    expect(unknown.doc.entities).toMatchObject([segment(1, 3)]);
+    expect(unknown.warnings.join(' ')).toMatch(/switch/i);
+    expect(read(body, { languageMatches: new Map([['en', false]]) }).doc.entities)
+      .toMatchObject([segment(65, 95), segment(1, 3)]);
+  });
+
+  it('does not silently substitute navigator.language when SVG layout is unavailable', () => {
+    vi.stubGlobal('navigator', { language: 'da-DK' });
+    vi.stubGlobal('document', { createElementNS() { throw new Error('No layout'); } });
+    const result = read(choice(line(88, 106, 'systemLanguage="da"')) + line(1, 3));
+    expect(result.doc.entities).toMatchObject([segment(1, 3)]);
+    expect(result.warnings.join(' ')).toMatch(/switch/i);
+  });
+
+  it('keeps the same language choice through references, nested switches and width adjustment', () => {
+    vi.stubGlobal('navigator', { language: 'da-DK' });
+    const body = `<defs><g id="part">${choice(line(1, 5, 'systemLanguage="&#101;n"'))}</g></defs>
+      ${choice('<use href="#part" x="2" systemLanguage="en"/>')}`;
+    expect(read(body, { languageMatches: new Map([['en', true]]), widthMm: 8 }).doc.entities)
+      .toMatchObject([segment(6, 14, 50)]);
+  });
+
   it('skips an uncertain switch with a warning instead of guessing a language or flattening unknown content', () => {
     vi.stubGlobal('navigator', undefined);
     for (const child of [line(1, 2, 'systemLanguage="fr"'), `<unknown>${line(1, 2)}</unknown>`]) {
