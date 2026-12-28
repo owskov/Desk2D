@@ -5183,7 +5183,7 @@ function drawUxCanvasOverlay(
     const totalMarkers = ux.markers.length;
     const crowded = totalMarkers > 24;
     const MAX_GAP_LABELS = 12;
-    const placedLabels: Array<{ x0: number; y0: number; x1: number; y1: number }> = [];
+    const reservedRects: Array<{ x0: number; y0: number; x1: number; y1: number }> = [];
     const placedDots: Array<{ x: number; y: number }> = [];
     let gapLabelsDrawn = 0;
 
@@ -5197,9 +5197,23 @@ function drawUxCanvasOverlay(
       if (i !== activeIdx) drawOrder.push(i);
     }
 
-    const overlapsAnyLabel = (x0: number, y0: number, x1: number, y1: number): boolean => {
-      for (let k = 0; k < placedLabels.length; k++) {
-        const b = placedLabels[k];
+    // JOIN can label just one end of a measured gap. Reserve both rings before drawing
+    // the first label, including the ring without a label and any later open contours.
+    const gapRadius = crowded ? 5 : 8;
+    const joinGaps = ux.gapFor?.command === 'JOIN';
+    if (joinGaps) {
+      for (const i of drawOrder) {
+        const marker = ux.markers[i];
+        if (marker.kind !== 'gap' || !marker.point) continue;
+        const { x, y } = toScreen(marker.point);
+        const r = i === activeIdx ? 11 : gapRadius;
+        reservedRects.push({ x0: x - r, y0: y - r, x1: x + r, y1: y + r });
+      }
+    }
+
+    const overlapsReserved = (x0: number, y0: number, x1: number, y1: number): boolean => {
+      for (let k = 0; k < reservedRects.length; k++) {
+        const b = reservedRects[k];
         if (x0 < b.x1 + 3 && x1 > b.x0 - 3 && y0 < b.y1 + 3 && y1 > b.y0 - 3) return true;
       }
       return false;
@@ -5243,7 +5257,7 @@ function drawUxCanvasOverlay(
         }
         placedDots.push(sp);
 
-        const r = isActive ? 11 : crowded && m.kind === 'gap' ? 5 : 8;
+        const r = isActive ? 11 : m.kind === 'gap' ? gapRadius : 8;
         ctx.save();
         // When zoomed in, draw the exact opening span [p1, p2] as a crisp dashed accent segment
         if (m.span) {
@@ -5297,9 +5311,24 @@ function drawUxCanvasOverlay(
             bx = placed.x;
             by = placed.y;
           }
-          const skipForOverlap = !isActive && m.kind === 'gap' && overlapsAnyLabel(bx, by, bx + tw, by + bh);
+          let skipForOverlap = m.kind === 'gap' && (joinGaps || !isActive) && overlapsReserved(bx, by, bx + tw, by + bh);
+          if (skipForOverlap && joinGaps) {
+            // Prefer the other side, then above or below when close to a panel.
+            const opposite = bx > sp.x ? sp.x - offset - tw : sp.x + offset;
+            const center = Math.max(minLx, Math.min(maxLx - tw, sp.x - tw / 2));
+            for (let side = 0; side < 3; side++) {
+              const x = side === 0 ? opposite : center;
+              const y = side === 0 ? by : side === 1 ? sp.y - offset - bh : sp.y + offset;
+              if (x < minLx || x + tw > maxLx || y < minLy || y + bh > maxLy) continue;
+              if (overlapsReserved(x, y, x + tw, y + bh)) continue;
+              bx = x;
+              by = y;
+              skipForOverlap = false;
+              break;
+            }
+          }
           if (!skipForOverlap) {
-            placedLabels.push({ x0: bx, y0: by, x1: bx + tw, y1: by + bh });
+            reservedRects.push({ x0: bx, y0: by, x1: bx + tw, y1: by + bh });
             if (m.kind === 'gap') gapLabelsDrawn++;
             ctx.fillStyle = isDark ? 'rgba(11,18,32,0.92)' : 'rgba(255,255,255,0.95)';
             ctx.fillRect(bx, by, tw, bh);
