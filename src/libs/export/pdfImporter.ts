@@ -2547,6 +2547,26 @@ interface GraphicsState {
   activeLayer: string | null;
   clipPolygons: Point2D[][] | null;
   clipBBox: SimpleBBox | null;
+  hasFormClip?: boolean;
+}
+
+// A Bézier whose controls lie inside every edge's half-plane cannot leave
+// the frame. For a concave inherited mask this is a conservative test.
+function insideFormClip(path: VectorSubPath, loops: readonly Point2D[][]): boolean {
+  if (loops.length !== 1) return false;
+  const loop = loops[0];
+  const sign = Math.sign(polygonSignedArea(loop));
+  if (!sign) return false;
+  for (let i = 0; i < loop.length; i++) {
+    const a = loop[i], b = loop[(i + 1) % loop.length];
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const tolerance = 1e-9 * Math.hypot(dx, dy);
+    const outside = (p: Point2D) => sign * (dx * (p.y - a.y) - dy * (p.x - a.x)) < -tolerance;
+    for (const s of path.segments) {
+      if (outside(s.p0) || outside(s.p1) || (s.kind === 'cubic' && (outside(s.p2) || outside(s.p3)))) return false;
+    }
+  }
+  return true;
 }
 
 function skipInlineImage(lexer: PdfLexer): void {
@@ -3056,8 +3076,8 @@ class ContentInterpreter {
       // Invisible zero-area fill-only subpath (`f`/`f*` with no stroke): contributes no geometry!
       if (effFill && !effStroke && !hasArea) continue;
       if (clipPolys && clipPolys.length > 0 && clipBB) {
-        if (filledVerifiedInside.has(pi)) {
-          // Explicitly verified strictly inside clip by the filled block above -> preserve native curve untouched!
+        if (filledVerifiedInside.has(pi) || (gs.hasFormClip && effStroke && insideFormClip(path, clipPolys))) {
+          // The fill or the complete stroke is inside the clip. Keep its native curves.
         } else if (!effStroke) {
           // Unverified fill-only subpath under an active clip must never bypass clipping!
           continue;
@@ -3792,7 +3812,24 @@ class ContentInterpreter {
           }
           const inheritedLayer = formOcg?.name ?? activeLayer();
           pendingOverlay = null;
-          await this.run(bytesToLatin1(data), formResources, { ...gs, ctm, activeLayer: inheritedLayer }, depth + 1, artboardBBox);
+          const formState = { ...gs, ctm, activeLayer: inheritedLayer };
+          // The implicit clip is fixed at invocation, before any cm inside the form.
+          // Transform all four corners: a rotated or sheared box is not its axis-aligned bounds.
+          const box = this.file.arrayOf(obj.value.get('BBox'))?.map(v => this.file.numberOf(v));
+          if (box?.length === 4 && box.every((n): n is number => n !== undefined && Number.isFinite(n))) {
+            const [x0, y0, x1, y1] = box;
+            const frame = [
+              matApply(ctm, { x: x0, y: y0 }), matApply(ctm, { x: x1, y: y0 }),
+              matApply(ctm, { x: x1, y: y1 }), matApply(ctm, { x: x0, y: y1 }),
+            ];
+            if (!loopHasNonDegenerateSpan(frame) || gs.clipPolygons?.length === 0) break;
+            const clip = gs.clipPolygons ? booleanLoops2D(gs.clipPolygons, [frame], 'intersect') : [frame];
+            if (!clip.length) break;
+            formState.clipPolygons = clip;
+            formState.clipBBox = loopsBBox(clip);
+            formState.hasFormClip = true;
+          }
+          await this.run(bytesToLatin1(data), formResources, formState, depth + 1, artboardBBox);
           this.lineTail = null;
           break;
         }
