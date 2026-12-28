@@ -11688,11 +11688,21 @@ export const App: React.FC = () => {
     forwardDraft(text);
     const pending = placeInstantKeyRef.current;
     // Explicitly editing away the displayed prefix also erases those keystrokes.
-    if (pending?.shown && pending.after === activeCommandRef.current && !text.toUpperCase().startsWith(pending.shown)) {
+    if (!pending?.shown || pending.after !== activeCommandRef.current) return;
+    if (!text.toUpperCase().startsWith(pending.shown)) {
       placeInstantKeyRef.current = null;
       retractPlacementKeys(pending.keys.slice(-pending.shown.length));
+      return;
     }
-  }, [forwardDraft, retractPlacementKeys]);
+    // R + A might start RAY. Once the draft is clearly a separate answer
+    // (R then ANGLE), leave the rotation alone and display just that answer.
+    const answer = text.slice(pending.shown.length);
+    if (answer.length > 1 && isPlacementWord(pending.after, answer.toUpperCase(), effectiveAliases) &&
+        !placementPrefix(pending.shown, answer, effectiveAliases)) {
+      placeInstantKeyRef.current = null;
+      return answer;
+    }
+  }, [forwardDraft, retractPlacementKeys, effectiveAliases]);
 
   const handleCliSubmit = useCallback(
     (rawInput: string, inputMeta?: CommandPointMeta, restoreOnRefusal = false, placementBefore?: ActiveCommandState) => {

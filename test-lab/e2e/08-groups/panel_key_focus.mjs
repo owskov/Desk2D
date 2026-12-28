@@ -361,6 +361,14 @@ export default {
           await page.keyboard.press('Enter');
           await waitRaf(page);
           await page.keyboard.press('r');
+          await page.keyboard.type('ANGLE');
+          await waitRaf(page);
+          assert(await page.getByTestId('cli-input').inputValue() === 'ANGLE', 'The previous R leaked into ANGLE');
+          await page.keyboard.press('Enter');
+          await waitRaf(page);
+          assert(/rotation angle.*<90>/i.test((await summary(page)).activeCommand?.prompt), 'ANGLE must keep the turn');
+          await page.keyboard.press('Enter');
+          await waitRaf(page);
           await page.keyboard.type('@10,0');
           await page.keyboard.press('Enter');
           await waitRaf(page);

@@ -53,7 +53,7 @@ export interface CommandBarSubmitOrigin {
 
 interface CommandBarProps {
   actionsRef?: React.Ref<CommandBarActions>;
-  onDraft?: (text: string) => void;
+  onDraft?: (text: string) => string | void;
   logs: string[];
   logIds: number[];
   logReset: number;
@@ -266,7 +266,10 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   }, [!!peekLines]);
   const [text, setText] = useState('');
   const draft = activeCommand ? text.trim() : '';
-  React.useLayoutEffect(() => onDraft?.(draft), [onDraft, draft]);
+  React.useLayoutEffect(() => {
+    const corrected = onDraft?.(draft);
+    if (typeof corrected === 'string') setText(corrected);
+  }, [onDraft, draft]);
   const [focused, setFocused] = useState(false);
   const [cmdHistory, setCmdHistory] = useState<string[]>([]);
   const [histIdx, setHistIdx] = useState(-1);
