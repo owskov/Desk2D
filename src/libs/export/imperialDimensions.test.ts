@@ -681,3 +681,50 @@ it('preserves style links in paper space, unscaled blocks and embedded reference
     }
   }
 });
+
+it.each([3, 4])('labels both decimal inch limits in format %i before and after exchange', async unitFormat => {
+  const feet = apply(sample(), 'UNITSWITCH', 'ft');
+  const d = setCurrentDimStyle(feet, { ...feet.dimStyle, unitFormat, linearFactor: 12, precision: 4,
+    toleranceMode: 'limits', toleranceUpper: 0.005, toleranceLower: 0.005, tolerancePrecision: 3 });
+  for (const copy of [d, ...await reopen(d)]) {
+    expect.soft(label(copy)).toBe('192.005"/191.995"');
+    expect(dim(copy).p2.x).toBe(16);
+    expect(dim(copy).textOverride).toBeFalsy();
+  }
+  dim(d).styleOverrides = { dimPost: 'REF <>"', toleranceLower: 0.012, tolerancePrecision: 4 };
+  for (const copy of [d, ...await reopen(d)]) {
+    expect.soft(label(copy)).toBe('REF 192.0050"/191.9880"');
+  }
+});
+
+it('keeps inch limit units separate from notes, explicit units and alternate measurements', () => {
+  const d = sample();
+  const e = dim(d);
+  e.styleOverrides = { unitFormat: 4, toleranceMode: 'limits', toleranceUpper: 0.12, toleranceLower: 0.24 };
+  expect.soft(label(d)).toBe('192.120"/191.760"');
+  const limits = { ...e.styleOverrides, tolerancePrecision: 2 };
+  for (const [post, expected] of [
+    ['<>', '192.12"/191.76"'], ['<>"', '192.12"/191.76"'], ['<>″', '192.12″/191.76″'],
+    ['<> in', '192.12 in/191.76 in'], ['REF <> TYP', 'REF 192.12"/191.76" TYP'],
+    ['<>" MAX', '192.12"/191.76" MAX'],
+  ]) {
+    e.styleOverrides = { ...limits, dimPost: post };
+    expect.soft(label(d)).toBe(expected);
+  }
+  e.styleOverrides = limits;
+  e.textOverride = 'REF <>"';
+  expect.soft(label(d)).toBe('REF 192.12"/191.76"');
+  delete e.textOverride;
+  d.dimStyle.unitSuffix = 'in';
+  e.styleOverrides = { ...limits, altUnits: true, altScale: 25.4, altPrecision: 1 };
+  expect.soft(label(d)).toBe('192.12 in/191.76 in [4876.8]');
+});
+
+it.each(['mm', 'cm', 'm'] as const)('leaves decimal %s limits unchanged', units => {
+  const d = sample();
+  d.settings.units = units;
+  d.dimStyle.unitSuffix = units;
+  dim(d).styleOverrides = { unitFormat: 2, decimalSeparator: ',', toleranceMode: 'limits',
+    tolerancePrecision: 3, toleranceUpper: 0.005, toleranceLower: 0.012 };
+  expect(label(d)).toBe(`192,005/191,988 ${units}`);
+});

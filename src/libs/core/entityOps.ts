@@ -2892,6 +2892,16 @@ function formatDimMeasurement(val: number, ds: DimStyle, dim: DimensionEntity, p
       hi = withDimDecimalSeparator((nominal + rawUp).toFixed(digits), sep);
       lo = withDimDecimalSeparator((nominal - rawLo).toFixed(digits), sep);
     }
+    // Engineering and architectural limits are decimal inches at DIMTDEC
+    // precision. Formatting as feet and fractions could collapse the two limits.
+    if (ds.unitFormat === 3 || ds.unitFormat === 4) {
+      // The lower limit already gets any explicit unit from the suffix below.
+      // Repeat only that unit on the upper limit, leaving notes and prefixes alone.
+      const after = post?.suffix || suffix || dim.textOverride?.split('<>')[1] || '';
+      const unit = /^\s*(?:["″]|in(?:ch(?:es)?)?\b\.?)/i.exec(after)?.[0];
+      hi += unit ?? '"';
+      if (!unit) lo += '"';
+    }
     main = `${prefix}${hi}/${lo}${suffix}`;
   }
   if (post) {

@@ -490,6 +490,19 @@ function render(c: Case, out: keyof typeof OUTPUTS): Ink {
 
 
 describe('dimension answer key: screen, PDF and SVG ink the same', () => {
+  it.each([3, 4])('shows both inch limits at tolerance precision in format %i', unitFormat => {
+    const doc = drawing(FACIT[0]);
+    doc.settings.units = 'ft';
+    const e = doc.entities[1] as DimensionEntity;
+    doc.entities[1] = { ...e, p1: { x: -8, y: 0 }, p2: { x: 8, y: 0 },
+      styleOverrides: { unitFormat, linearFactor: 12, toleranceMode: 'limits',
+        tolerancePrecision: 3, toleranceUpper: 0.005, toleranceLower: 0.005 } };
+    for (const [output, ink] of Object.entries(OUTPUTS)) {
+      const text = ink(structuredClone(doc), DIM).texts.join('').replace(/&quot;/g, '"');
+      expect.soft(text, output).toContain('192.005"/191.995"');
+    }
+  });
+
   it('the answer key covers every dimension type with text inside and outside', () => {
     const types = new Set(FACIT.map((c) => c.dim.dimType));
     expect([...types].sort()).toEqual(['aligned', 'angular', 'arcLength', 'diameter', 'jogged', 'linear', 'ordinate', 'radius']);
