@@ -720,6 +720,44 @@ interface Viewport {
   physical: boolean;
 }
 
+/** Only the outer page participates in this cascade. Keep the last valid declaration
+ * at the highest priority per axis, falling back to the presentation attribute. */
+function inlinePageSize(style: string) {
+  const size: { width?: string; height?: string } = {};
+  const important = new Set<string>();
+  const dimension = /^(width|height)\s*:\s*(auto|[+]?(?:\d*\.\d+|\d+)(?:e[+-]?\d+)?(?:mm|cm|in|pt|pc|q|px|em|ex|%)?)\s*(!\s*important)?$/;
+  // Semicolons in strings, comments and functions do not start new declarations.
+  let start = 0, depth = 0, quote = '', prefix = '';
+  for (let i = 0; i <= style.length; i++) {
+    const c = style[i];
+    if (c === '\\') { i++; continue; }
+    if (quote) { if (c === quote) quote = ''; continue; }
+    if (c === '"' || c === "'") { quote = c; continue; }
+    if (c === '/' && style[i + 1] === '*') {
+      const end = style.indexOf('*/', i + 2);
+      prefix += style.slice(start, i) + ' ';
+      i = end < 0 ? style.length - 1 : end + 1;
+      start = i + 1;
+      continue;
+    }
+    if (c === '(' || c === '[' || c === '{') depth++;
+    if (depth && (c === ')' || c === ']' || c === '}')) depth--;
+    if (depth || (c !== ';' && i !== style.length)) continue;
+    const decl = (prefix + style.slice(start, i)).trim().toLowerCase();
+    prefix = '';
+    start = i + 1;
+    const match = dimension.exec(decl);
+    if (!match) continue;
+    const [, axis, value, priority] = match;
+    if (important.has(axis) && !priority) continue;
+    const number = parseFloat(value);
+    if (value !== 'auto' && (!Number.isFinite(number) || (number !== 0 && /\d$/.test(value)))) continue;
+    if (priority) important.add(axis);
+    size[axis as 'width' | 'height'] = value.endsWith('q') ? String(number / 4) + 'mm' : value;
+  }
+  return size;
+}
+
 /** SVG 2 viewport transform: physical width/height, viewBox and preserveAspectRatio (default xMidYMid meet) → mm. */
 function svgViewport(svgAttrs: Record<string, string> | null, dpi: number, explicitScale = false): Viewport {
   const v: Viewport = {
@@ -735,13 +773,15 @@ function svgViewport(svgAttrs: Record<string, string> | null, dpi: number, expli
   const pageDpiCoupled = !explicitScale;
   const style = parseInlineStyle(svgAttrs.style);
   const rawFontSize = style['font-size'] ?? svgAttrs['font-size'];
+  const vb = viewBox(svgAttrs);
+  const page = vb && svgAttrs.style ? inlinePageSize(svgAttrs.style) : undefined;
   let physW, physH;
   try {
     const pageFs = computedFontSize(rawFontSize, undefined, !pageDpiCoupled, pageDpiCoupled, dpi);
     const em = pageFs.value ?? INITIAL_EM;
     const emPhysical = pageFs.value !== undefined ? pageFs.physical : !pageDpiCoupled;
-    physW = pageLength(svgAttrs.width, dpi, em, emPhysical, pageDpiCoupled);
-    physH = pageLength(svgAttrs.height, dpi, em, emPhysical, pageDpiCoupled);
+    physW = pageLength(page?.width ?? svgAttrs.width, dpi, em, emPhysical, pageDpiCoupled);
+    physH = pageLength(page?.height ?? svgAttrs.height, dpi, em, emPhysical, pageDpiCoupled);
   } catch (error) {
     if (error !== INVALID_LENGTH) throw error;
     v.invalid = true;
@@ -753,7 +793,6 @@ function svgViewport(svgAttrs: Record<string, string> | null, dpi: number, expli
   const parRaw = (svgAttrs.preserveAspectRatio ?? 'xMidYMid meet').trim().split(/\s+/);
   const parAlign = parRaw[0] || 'xMidYMid';
   const parMeetSlice = parRaw[1] || 'meet';
-  const vb = viewBox(svgAttrs);
   if (vb) {
     [v.vbMinX, v.vbMinY, v.vbW, v.vbH] = vb;
     v.dpiCoupled = !explicitScale && !v.physical;
