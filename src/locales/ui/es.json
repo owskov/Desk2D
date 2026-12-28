@@ -2567,6 +2567,8 @@
   "laserClean::Cut: {layers}": "Se corta: {layers}",
   "laserClean::Engraved: {layers}": "Se graba: {layers}",
   "laserClean::Bend lines: {layers}": "Líneas de doblez: {layers}",
+  "laserClean::Left out because Plot is off: {layers}": "Se omiten porque el trazado está desactivado: {layers}",
+  "laserClean::Plot off. Allow in this file (cleanup rules still apply)": "Trazado desactivado. Permitir en este archivo (se siguen aplicando las reglas de limpieza)",
   "laserClean::Left out: {layers}": "Se omite: {layers}",
   "laserClean::{name}: unknown layer name, cut for now.": "{name}: nombre de capa desconocido; por ahora se corta.",
   "laserClean::The saved file puts all cut layers on {layer}. Apply to Drawing keeps their names.": "El archivo guardado pone todas las capas de corte en {layer}. Aplicar al dibujo conserva sus nombres.",

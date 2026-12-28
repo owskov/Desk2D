@@ -2567,6 +2567,8 @@
   "laserClean::Cut: {layers}": "Gesneden: {layers}",
   "laserClean::Engraved: {layers}": "Gegraveerd: {layers}",
   "laserClean::Bend lines: {layers}": "Buiglijnen: {layers}",
+  "laserClean::Left out because Plot is off: {layers}": "Weggelaten omdat plotten uitstaat: {layers}",
+  "laserClean::Plot off. Allow in this file (cleanup rules still apply)": "Plotten uit. Toestaan in dit bestand (opruimregels blijven gelden)",
   "laserClean::Left out: {layers}": "Weggelaten: {layers}",
   "laserClean::{name}: unknown layer name, cut for now.": "{name}: onbekende laagnaam, wordt voorlopig gesneden.",
   "laserClean::The saved file puts all cut layers on {layer}. Apply to Drawing keeps their names.": "Het opgeslagen bestand zet alle snijlagen op {layer}. Toepassen op tekening houdt hun namen.",

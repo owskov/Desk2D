@@ -2567,6 +2567,8 @@
   "laserClean::Cut: {layers}": "Skärs: {layers}",
   "laserClean::Engraved: {layers}": "Graveras: {layers}",
   "laserClean::Bend lines: {layers}": "Bockningslinjer: {layers}",
+  "laserClean::Left out because Plot is off: {layers}": "Utelämnade eftersom plottning är avstängd: {layers}",
+  "laserClean::Plot off. Allow in this file (cleanup rules still apply)": "Plottning avstängd. Tillåt i den här filen (rensningsreglerna gäller fortfarande)",
   "laserClean::Left out: {layers}": "Utelämnas: {layers}",
   "laserClean::{name}: unknown layer name, cut for now.": "{name}: okänt lagernamn, skärs tills vidare.",
   "laserClean::The saved file puts all cut layers on {layer}. Apply to Drawing keeps their names.": "Den sparade filen lägger alla skärlager på {layer}. Tillämpa på ritning behåller namnen.",

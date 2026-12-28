@@ -2567,6 +2567,8 @@
   "laserClean::Cut: {layers}": "Cut: {layers}",
   "laserClean::Engraved: {layers}": "Engraved: {layers}",
   "laserClean::Bend lines: {layers}": "Bend lines: {layers}",
+  "laserClean::Left out because Plot is off: {layers}": "Left out because Plot is off: {layers}",
+  "laserClean::Plot off. Allow in this file (cleanup rules still apply)": "Plot off. Allow in this file (cleanup rules still apply)",
   "laserClean::Left out: {layers}": "Left out: {layers}",
   "laserClean::{name}: unknown layer name, cut for now.": "{name}: unknown layer name, cut for now.",
   "laserClean::The saved file puts all cut layers on {layer}. Apply to Drawing keeps their names.": "The saved file puts all cut layers on {layer}. Apply to Drawing keeps their names.",

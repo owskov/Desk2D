@@ -545,6 +545,7 @@ const CORRECT_UNITS = 'correct-source-units-mm';
 const BEND_CHOICE = '_bendChoice';
 /** Per-file choice for the bend notes that go with kept bend lines ('keep' is the default, 'remove'). */
 const BEND_NOTES = '_bendNotes';
+const PLOT_PERMISSION = '_allowPlotOff:';
 
 /** Undecided objects on a bend layer: Save and Apply wait for the user's choice. */
 const bendChoicePending = (r: LaserCleanupResult | undefined): boolean => Boolean(r && r.uncertainBends.length > 0 && r.uncertainChoice === null);
@@ -713,6 +714,8 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       overrides: item.overrides,
       scopeIds: scope,
       removedLayerKeys: removedLayersRef.current,
+      includePlotOffKeys: new Set(Object.keys(item.fields).filter(k => k.startsWith(PLOT_PERMISSION) && item.fields[k] === 'yes')
+        .map(k => k.slice(PLOT_PERMISSION.length))),
       layerChoices: layerChoicesRef.current,
       engraveText: engraveTextRef.current,
       uncertainBends: item.fields[BEND_CHOICE] === 'bend' || item.fields[BEND_CHOICE] === 'cut' ? item.fields[BEND_CHOICE] : undefined,
@@ -867,6 +870,20 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
         const infoNotes = r.notes.filter((n) => !/^\d+ bend note\(s\) /.test(n));
         return (
           <div className="laser-details" data-testid="laser-details">
+            {r.plotOffLayers.length > 0 && (
+              <div className="laser-bend-choice" data-testid="laser-plot-off" role="group" aria-labelledby="laser-plot-permission">
+                <strong id="laser-plot-permission">{lcText(LC_STUDIO.allowPlotOff, lang)}</strong>
+                {r.plotOffLayers.map(name => {
+                  const key = PLOT_PERMISSION + name.toLowerCase();
+                  return (
+                    <label key={key}>
+                      <input type="checkbox" checked={item.fields[key] === 'yes'}
+                        onChange={e => api.setFields({ [key]: e.target.checked ? 'yes' : undefined })} /> {name}
+                    </label>
+                  );
+                })}
+              </div>
+            )}
             {activeLayer !== null && <div role="status">{selectedLayer
               ? lcText(selectedLayer.path ? LC_STUDIO.layerHighlighted : LC_STUDIO.layerNoGeometry, lang, { name: selectedLayer.name })
               : lcText(LC_STUDIO.layerNotUsed, lang)}</div>}
@@ -995,6 +1012,8 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
           cutLayers: r.layerPlan.filter((l) => l.cut > 0).map((l) => l.name).join(', '),
           unknownCutLayers: r.layerPlan.filter((l) => l.cut > 0 && !l.byName).map((l) => l.name).join(', '),
           leftOutLayers: r.layerPlan.filter((l) => l.cut + l.engrave + l.bend === 0 && l.removed > 0).map((l) => l.name).join(', '),
+          plotOffLayers: r.plotOffLayers.join(', '),
+          allowedPlotOffLayers: r.plotOffLayers.filter(name => item.fields[PLOT_PERMISSION + name.toLowerCase()] === 'yes').join(', '),
           uncertainBendObjects: r.uncertainBends.length,
           uncertainBendChoice: r.uncertainChoice ?? (r.uncertainBends.length > 0 ? 'undecided' : ''),
           removedTotal: r.removedTotal,
@@ -1011,7 +1030,9 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
         canApply: (item) => {
           const r = item.result?.res;
           if (!r || bendChoicePending(r)) return false;
-          if (item.source.kind !== 'custom') return r.kept.length > 0 || r.bendLines.length > 0 || (r.engraveItems?.length ?? 0) > 0;
+          const hasOutput = r.kept.length > 0 || r.bendLines.length > 0 || (r.engraveItems?.length ?? 0) > 0;
+          if (item.source.kind !== 'custom') return hasOutput;
+          if (r.plotOffLayers.length && !hasOutput) return false;
           return (
             r.removedTotal > 0 ||
             Boolean([...(r.bendLines ?? []), ...(r.bendNotes ?? []), ...(r.engraveItems ?? [])].some((b) => b.entity.layer !== b.layer)) ||

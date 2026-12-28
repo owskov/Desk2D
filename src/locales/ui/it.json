@@ -2567,6 +2567,8 @@
   "laserClean::Cut: {layers}": "Tagliato: {layers}",
   "laserClean::Engraved: {layers}": "Inciso: {layers}",
   "laserClean::Bend lines: {layers}": "Linee di piega: {layers}",
+  "laserClean::Left out because Plot is off: {layers}": "Esclusi perché la stampa è disattivata: {layers}",
+  "laserClean::Plot off. Allow in this file (cleanup rules still apply)": "Stampa disattivata. Consenti in questo file (restano valide le regole di pulizia)",
   "laserClean::Left out: {layers}": "Escluso: {layers}",
   "laserClean::{name}: unknown layer name, cut for now.": "{name}: nome layer sconosciuto, per ora viene tagliato.",
   "laserClean::The saved file puts all cut layers on {layer}. Apply to Drawing keeps their names.": "Il file salvato mette tutti i layer di taglio su {layer}. Applica al disegno mantiene i loro nomi.",

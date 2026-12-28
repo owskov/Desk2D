@@ -2567,6 +2567,8 @@
   "laserClean::Cut: {layers}": "Geschnitten: {layers}",
   "laserClean::Engraved: {layers}": "Graviert: {layers}",
   "laserClean::Bend lines: {layers}": "Biegelinien: {layers}",
+  "laserClean::Left out because Plot is off: {layers}": "Ausgelassen, weil Plotten deaktiviert ist: {layers}",
+  "laserClean::Plot off. Allow in this file (cleanup rules still apply)": "Plotten aus. In dieser Datei zulassen (Bereinigungsregeln gelten weiterhin)",
   "laserClean::Left out: {layers}": "Weggelassen: {layers}",
   "laserClean::{name}: unknown layer name, cut for now.": "{name}: unbekannter Layername, wird vorerst geschnitten.",
   "laserClean::The saved file puts all cut layers on {layer}. Apply to Drawing keeps their names.": "Die gespeicherte Datei legt alle Schnitt-Layer auf {layer}. Auf Zeichnung anwenden behält ihre Namen.",
