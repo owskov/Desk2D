@@ -92,6 +92,66 @@ function dxfWithPictures(paths) {
   return rows.map(([code, value]) => `${String(code).padStart(3)}\n${value}`).join('\n') + '\n';
 }
 
+// The two unrotated pictures in D1 must keep their own frames in both exchange
+// copies. Read the actual group pairs independently of the app's DXF importer.
+function checkPictureLinks(text, prefix, expected, assert) {
+  const lines = text.trimEnd().split(/\r?\n/);
+  const frames = [], definitions = new Map();
+  let section = '';
+  for (let i = 0; i < lines.length; i += 2) {
+    if (lines[i].trim() !== '0') continue;
+    const type = lines[i + 1]?.trim();
+    if (type === 'SECTION') {
+      // Only the first pair names the section. HEADER can have more group 2 values.
+      assert(lines[i + 2]?.trim() === '2', 'Expected a DXF section name');
+      section = lines[i + 3]?.trim();
+    }
+    if (type === 'ENDSEC') section = '';
+    if (type !== 'IMAGE' && type !== 'IMAGEDEF') continue;
+    const fields = new Map();
+    for (let j = i + 2; j < lines.length && lines[j].trim() !== '0'; j += 2) {
+      const code = Number(lines[j]);
+      if (!fields.has(code)) fields.set(code, []);
+      fields.get(code).push(lines[j + 1]);
+    }
+    const field = (code, fallback) => {
+      const values = fields.get(code);
+      if (!values && fallback !== undefined) return fallback;
+      assert(values?.length === 1 && values[0]?.trim(), 'Expected one DXF group ' + code + ' in ' + type);
+      return values[0];
+    };
+    if (type === 'IMAGEDEF') {
+      const handle = field(5).trim().toUpperCase();
+      assert(section === 'OBJECTS' && !definitions.has(handle), 'Invalid or duplicate IMAGEDEF ' + handle);
+      definitions.set(handle, field(1).replace(/\\U\+([0-9A-Fa-f]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16))));
+    }
+    if (type === 'IMAGE') {
+      assert(section === 'ENTITIES', 'Unexpected IMAGE outside model entities');
+      // Groups 13/23 are pixels. The two pixel vectors give drawing units per pixel.
+      assert(+field(21, 0) === 0 && +field(12, 0) === 0, 'Unexpected rotation or skew of an IMAGE');
+      frames.push({
+        handle: field(340).trim().toUpperCase(), x: +field(10), y: +field(20),
+        width: +field(13) * +field(11, 1), height: +field(23) * +field(22, 1),
+      });
+    }
+  }
+  assert(frames.length === 2 && definitions.size === 2, 'Expected exactly two IMAGE and two IMAGEDEF records');
+  for (const picture of expected) {
+    const file = prefix + picture.file;
+    const frame = frames.find(f => definitions.get(f.handle) === file);
+    assert(frame, 'No IMAGE links to ' + file);
+    checkPictureFrame(frame, picture, assert);
+  }
+}
+
+function checkPictureFrame(frame, picture, assert) {
+  // The writer rounds each pixel vector to nine decimal places.
+  for (const key of ['x', 'y', 'width', 'height']) {
+    assert(Math.abs(frame[key] - picture[key]) < 1e-6,
+      picture.file + ' changed ' + key + ' from ' + picture[key] + ' to ' + frame[key]);
+  }
+}
+
 export default {
   id: 'image_open_together',
   title: 'A drawing and its picture files chosen together (Open, drop, desktop) show the pictures in the drawing; a missing one is named with the way on',
@@ -471,7 +531,17 @@ export default {
           await ctx.submitCli(page, '-220,0');
           await page.waitForTimeout(150);
           await drop([zhPic]);
-          await waitFor((d) => d.id === startDoc.id && shown(d).length === 2, 8000);
+          const original = await waitFor((d) => d.id === startDoc.id && shown(d).length === 2, 8000);
+          assert(original.id && original.id === startDoc.id && pictures(original).length === 2 && shown(original).length === 2,
+            'Expected exactly two visible pictures in the new drawing before export');
+          const expected = [dkPic, zhPic].map(source => {
+            const file = path.basename(source);
+            const img = pictures(original).find(e => (e.file || e.name) === file);
+            assert(img, 'Missing original picture ' + file);
+            return { file, x: img.position.x, y: img.position.y, width: img.width, height: img.height,
+              bytes: fs.readFileSync(source) };
+          });
+          assert(expected[0].x < expected[1].x, 'The Danish picture must be to the left before export');
 
           // 2. Export plain DXF via Output > Export DXF (confirm image-link question modal)
           await clickRibbonTab(page, 'Output');
@@ -507,6 +577,7 @@ export default {
           assert(!/[^\x09\x0a\x0d\x20-\x7e]/.test(exportedDxfText), 'Exported AC1015 DXF must be pure 7-bit ASCII (no raw UTF-8 mojibake)');
           assert(exportedDxfText.includes('K\\U+00F8kken foto \\U+00E5.png'), 'Exported DXF must encode Danish IMAGEDEF path with \\U+XXXX');
           assert(exportedDxfText.includes('\\U+5E73\\U+9762\\U+56FE.png'), 'Exported DXF must encode Chinese IMAGEDEF path with \\U+XXXX');
+          checkPictureLinks(exportedDxfText, '', expected, assert);
 
           // 3. Export eTransmit ZIP via ETRANSMIT and verify DXF inside ZIP uses 7-bit \U+XXXX,
           //    in-dialog notice does not self-recommend ETRANSMIT, and manifest/result/log counts all match (K2)
@@ -544,6 +615,7 @@ export default {
           assert(!/[^\x09\x0a\x0d\x20-\x7e]/.test(zipDxfMatch[0]), 'DXF inside eTransmit ZIP must be pure 7-bit ASCII');
           assert(zipDxfMatch[0].includes('images/K\\U+00F8kken foto \\U+00E5.png'), 'eTransmit DXF must encode Danish images/ path with \\U+XXXX');
           assert(zipDxfMatch[0].includes('images/\\U+5E73\\U+9762\\U+56FE.png'), 'eTransmit DXF must encode Chinese images/ path with \\U+XXXX');
+          checkPictureLinks(zipDxfMatch[0], 'images/', expected, assert);
 
           const manifestMatch = /Desk2D eTransmit Manifest[\s\S]*?Note: DWG and DXF are exchange copies; the \.f2d file is the complete Desk2D drawing\./.exec(zipBytes.toString('utf8'));
           assert(manifestMatch, 'eTransmit ZIP must contain manifest');
@@ -562,13 +634,22 @@ export default {
 
           // 4. Round-trip: open the exported DXF together with BOTH picture files and confirm both show immediately without click
           await openWithDialog([exportedDxfPath, dkPic, zhPic]);
-          const rtDoc = await waitFor((d) => d.name === 'Køkken plan øst' && shown(d).length === 2, 10000);
+          const isReopened = (d) => d.id && d.id !== original.id && d.name === 'Køkken plan øst';
+          const rtDoc = await waitFor((d) => isReopened(d) && shown(d).length === 2, 10000);
+          assert(isReopened(rtDoc), 'Expected a new document named Køkken plan øst after reopening the DXF');
+          assert(pictures(rtDoc).length === 2, 'Round-tripped DXF must contain exactly two image frames');
           assert(shown(rtDoc).length === 2, `Round-tripped DXF must show both Danish and Chinese images, got ${shown(rtDoc).length}`);
           const rtFiles = pictures(rtDoc).map((e) => e.file).sort();
           assert(rtFiles[0] === 'Køkken foto å.png' && rtFiles[1] === '平面图.png',
             `Round-tripped image links must match exact filenames without mojibake, got ${JSON.stringify(rtFiles)}`);
           const dkImg = pictures(rtDoc).find((e) => e.file === 'Køkken foto å.png');
           const zhImg = pictures(rtDoc).find((e) => e.file === '平面图.png');
+          for (const picture of expected) {
+            const img = pictures(rtDoc).find(e => e.file === picture.file);
+            checkPictureFrame({ x: img.position.x, y: img.position.y, width: img.width, height: img.height }, picture, assert);
+            const png = /^data:image\/png;base64,([A-Za-z0-9+/]+={0,2})$/.exec(img.dataUrl);
+            assert(png && Buffer.from(png[1], 'base64').equals(picture.bytes), 'Changed PNG bytes for ' + picture.file);
+          }
           const dkPx = await waitForImagePixel(dkImg, (px) => px.r - px.b >= 35, 3000);
           assert(dkPx && !dkPx.outOfBounds && dkPx.r - dkPx.b >= 35,
             `Round-tripped Danish image must paint red immediately without click, got ${JSON.stringify(dkPx)}`);
