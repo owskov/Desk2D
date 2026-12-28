@@ -1,5 +1,6 @@
 import { angleBetweenPoints, arcEndpoints, bulgeToArc, dist, type Point2D } from '@geom/index';
 import type { CadDocument, CadEntity, DimensionAssocRef, DimensionEntity, DimensionKind, RegionEntity } from './types';
+import { jambVisitor, resolveJamb } from './jambDimensions';
 import { getLayerMap, isEntityLocked, isEntityVisible } from './colors';
 import { getCachedRegionSnapData } from './regionSnap';
 import { trFmt, trUi, type AppLanguage } from './i18n';
@@ -506,10 +507,19 @@ function detectInSpace(
 
   if (movedGeom.length === 0 || candidateDims.length === 0) return [];
 
+  const visitJamb = movedGeom.some(pair => pair.before.type === 'insert')
+    ? jambVisitor(prevDoc, prevList, true) : undefined;
+  const visit = (e: CadEntity, fn: Parameters<typeof visitEntityAnchors>[1]) => {
+    if (e.type === 'insert') visitJamb?.(e, fn);
+    else visitEntityAnchors(e, fn);
+  };
+  const resolve = (e: CadEntity, ref: DimensionAssocRef) => ref.pointRole === 'jamb'
+    ? resolveJamb(nextDoc, e, ref) : resolveAnchorOnEntity(e, ref);
+
   // 1. Tight bounding box of all moved geometry anchors (before edit).
   const movedBounds = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
   for (let i = 0; i < movedGeom.length; i++) {
-    visitEntityAnchors(movedGeom[i].before, (pt) => addPointToBounds(movedBounds, pt));
+    visit(movedGeom[i].before, (pt) => addPointToBounds(movedBounds, pt));
   }
   if (!Number.isFinite(movedBounds.minX)) return [];
   const pad = POINT_TOL + 1e-2;
@@ -552,7 +562,7 @@ function detectInSpace(
   const hitDimIndices = new Set<number>();
   for (let i = 0; i < movedGeom.length; i++) {
     const { before, after } = movedGeom[i];
-    visitEntityAnchors(before, (pt, ref) => {
+    visit(before, (pt, ref) => {
       nearDimGrid.forEachNear(pt.x, pt.y, (ns) => {
         if (hitDimIndices.has(ns.dimIdx)) return;
         if (dist(pt, ns.point) > POINT_TOL) return;
@@ -563,7 +573,7 @@ function detectInSpace(
           hitDimIndices.add(ns.dimIdx);
           return;
         }
-        const afterPt = resolveAnchorOnEntity(after, ref);
+        const afterPt = resolve(after, ref);
         if (!afterPt) return;
         if (dist(pt, afterPt) <= POINT_TOL) return;
         const afterDimPt = dimPointForSlot(cd.after, ns.slot);
@@ -602,14 +612,14 @@ function detectInSpace(
     if (e.type === 'dimension' || !prevVisible(e)) continue;
     const afterE = movedAfterById.get(e.id);
     const isMoved = afterE !== undefined;
-    visitEntityAnchors(e, (pt, ref) => {
+    visit(e, (pt, ref) => {
       if (!hitCellGrid.hasNear(pt.x, pt.y)) return;
       anchorGrid.add(pt.x, pt.y, {
         entityId: e.id,
         point: pt,
         ref,
         moved: isMoved,
-        afterPoint: isMoved ? resolveAnchorOnEntity(afterE, ref) : pt,
+        afterPoint: isMoved ? resolve(afterE, ref) : pt,
       });
     });
     if (radialGrid) {
@@ -760,6 +770,7 @@ function detectInSpace(
     const collectAt = (pt: Point2D): Array<{ entry: AnchorEntry; d: number }> => {
       const list: Array<{ entry: AnchorEntry; d: number }> = [];
       anchorGrid.forEachNear(pt.x, pt.y, (entry) => {
+        if (entry.ref.pointRole === 'jamb' && dim.dimType !== 'linear' && dim.dimType !== 'aligned') return;
         const d = dist(pt, entry.point);
         if (d <= POINT_TOL) list.push({ entry, d });
       });

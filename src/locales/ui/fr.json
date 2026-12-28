@@ -10995,6 +10995,7 @@
   "Room Area Tag": "Surface et nom",
   "Door width": "Largeur de porte",
   "Opening width": "Largeur de baie",
+  "cmd.history::This overlaps an existing opening. Choose another spot on the wall.": "Cet emplacement chevauche une ouverture existante. Choisissez un autre endroit sur le mur.",
   "cmd.history::Symbol placed. No opening cut. Check the wall or use Wall Opening.": "Symbole placé sans ouverture. Vérifiez le mur ou utilisez Ouverture de mur.",
   "cmdDesc::Click inside a room to show its name and area.": "Cliquez dans une pièce pour afficher son nom et sa surface.",
   "2D Nesting Preview: {placed} parts on {sheets} sheets": "Aperçu imbrication 2D : {placed} pièces sur {sheets} tôles",

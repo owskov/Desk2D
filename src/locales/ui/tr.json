@@ -11062,6 +11062,7 @@
   "Room Area Tag": "Alan ve oda adı",
   "Door width": "Kapı genişliği",
   "Opening width": "Boşluk genişliği",
+  "cmd.history::This overlaps an existing opening. Choose another spot on the wall.": "Mevcut bir açıklıkla çakışıyor. Duvarda başka bir yer seçin.",
   "cmd.history::Symbol placed. No opening cut. Check the wall or use Wall Opening.": "Simge yerleştirildi ancak boşluk açılmadı. Duvarı kontrol edin veya Duvar açıklığı aracını kullanın.",
   "cmdDesc::Click inside a room to show its name and area.": "Oda adını ve alanını göstermek için odanın içine tıklayın.",
   "2D Nesting Preview: {placed} parts on {sheets} sheets": "2B Yerleşim Önizlemesi: {sheets} plakada {placed} parça",

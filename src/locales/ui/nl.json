@@ -10995,6 +10995,7 @@
   "Room Area Tag": "Oppervlakte en naam",
   "Door width": "Deurbreedte",
   "Opening width": "Sparingbreedte",
+  "cmd.history::This overlaps an existing opening. Choose another spot on the wall.": "Dit overlapt een bestaande opening. Kies een andere plek op de muur.",
   "cmd.history::Symbol placed. No opening cut. Check the wall or use Wall Opening.": "Symbool geplaatst zonder opening. Controleer de wand of gebruik Wandopening.",
   "cmdDesc::Click inside a room to show its name and area.": "Klik in een ruimte om de naam en oppervlakte te tonen.",
   "2D Nesting Preview: {placed} parts on {sheets} sheets": "2D-nestingvoorbeeld: {placed} onderdelen op {sheets} platen",
