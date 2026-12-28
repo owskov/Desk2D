@@ -934,7 +934,12 @@ export async function runDeepFeaturesSuite({ recordHistory = false, releaseCandi
         assert(dwgBuf.length > 200 && dwgBuf.subarray(0, 6).toString('ascii') === 'AC1015', `Invalid DWGOUT header/size: ${dwgBuf.length}`);
 
         // 3. SVG export
-        const [svgDl] = await Promise.all([page.waitForEvent('download', { timeout: 12000 }), submitCli(page, 'SVGOUT')]);
+        // SVGOUT asks what the file is for (svg-folie-uden-ark-01); Enter exports for viewing.
+        const [svgDl] = await Promise.all([page.waitForEvent('download', { timeout: 12000 }), (async () => {
+          await submitCli(page, 'SVGOUT');
+          await page.getByTestId('svg-purpose-view').click();
+          await page.getByTestId('svg-export-confirm').click();
+        })()]);
         const svgText = fs.readFileSync(await svgDl.path(), 'utf8');
         assert(svgText.includes('<svg') && svgText.includes('<circle') && !svgText.includes('NaN'), 'Invalid SVG export');
 

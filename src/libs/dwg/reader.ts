@@ -104,7 +104,7 @@ import { applyFileClipFilters, fileClipFilters, hasBlockClipReadNote, type FileS
 import { imageFromFileRecord, PENDING_IMAGE_DEF, resolveImageFiles } from '@core/imageExchange';
 import { applyFileDimensionAssociations, type FileDimAssoc, type FileDimAssocRef } from '@core/dimensionAssociation';
 import { fileDimLayer } from '@core/dimLayerFile';
-import { normalizeViewportTwistRad, viewportDcsToWcsCenter } from '@core/paperSheet';
+import { cleanViewportBorderFields, normalizeViewportTwistRad, viewportDcsToWcsCenter } from '@core/paperSheet';
 import {
   adjustMTextAnchorToTopLeft,
   cleanAutoCadMText,
@@ -2437,7 +2437,7 @@ function validatedViewports(values: unknown[]): PaperViewport[] {
             (r.frozen === undefined || typeof r.frozen === 'boolean')
           );
         });
-      const { clipPolygon: _c, layerOverrides: _l, viewTwistAngle: rawTwist, ...rest } = v;
+      const { clipPolygon: _c, layerOverrides: _l, viewTwistAngle: rawTwist, ...rest } = cleanViewportBorderFields(v);
       const twistRad = num(rawTwist) ? normalizeViewportTwistRad(rawTwist) : 0;
       return {
         ...rest,
@@ -2995,6 +2995,11 @@ function convertDwgDatabase(
         ...(twistRad !== 0 ? { viewTwistAngle: twistRad } : {}),
         locked: (flags & 16384) !== 0,
         frozenLayers: frozen,
+        // The frame's layer: on one that does not print (such as DEFPOINTS) the frame stays off paper.
+        ...(() => {
+          const ln = decodeDxfSymbolName(String(rv?.layer ?? '').trim());
+          return ln && ln !== '0' ? { layer: ln } : {};
+        })(),
       }));
     }
     return out;
