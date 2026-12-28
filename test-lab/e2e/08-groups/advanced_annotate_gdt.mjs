@@ -1137,14 +1137,32 @@ async function runWorkflow(ctx, page) {
       await clickChip(page, /^Cancel$/i);
       await waitForNoCommand(page);
       await existingFits('cancel');
+      // Leave the new-layer notice open through picking, preview and Apply.
+      if (!await page.getByTestId('layer-add-input').isVisible()) {
+        await clickRibbonTab(page, 'Home');
+        await clickRibbonTool(page, /^Layers?$/i);
+        await clickRibbonTab(page, 'Annotate');
+      }
+      await page.getByTestId('layer-add-input').fill('SMART_DIMS');
+      await page.getByTestId('layer-add-btn').click();
+      const checkLayerNotice = async () => {
+        await page.getByTestId('file-notice-make-layer-current').click({ trial: true, timeout: 2000 });
+        const notice = await page.getByTestId('file-notice').boundingBox();
+        const dock = await page.locator('.smartdim-dock').boundingBox();
+        assert(notice && dock && notice.x + notice.width <= dock.x, 'Layer notice overlaps Smart Dimension');
+      };
       await clickRibbonTool(page, /^Smart Dimension$/i);
       await clickChip(page, /^Pick part$/i);
       await existingFits('pick');
+      await checkLayerNotice();
       await clickChip(page, /^All$/i);
       await clickChip(page, /^Done$/i);
+      await checkLayerNotice();
+      await page.locator('.drafting-prompt .cmd-cancel-x').click({ trial: true, timeout: 2000 });
       await clickChip(page, /^Apply$/i);
       await waitForNoCommand(page);
       await existingFits('apply');
+      await checkLayerNotice();
       assert((await ents('dimension')).length === 7, 'Expected one new position dimension');
       return 'Editable plate dimensions, grouped diameter, preview, Escape and Undo';
     });
