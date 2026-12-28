@@ -336,8 +336,8 @@ export function promptOptionList(list: string, options: readonly CommandChoice[]
 
 function builtInPrompt({ prompt, promptDa, name, options }: PromptState, lang: AppLanguage): string {
   if (lang === 'en') return prompt;
-  // LAYMRG, LAYDEL and verb-first layer pick commands write their prompts with historyLine (cmd.history catalog).
-  if (/^(?:DOGBONE|LAYMRG|LAYDEL|LAYMCUR|LAYFRZ|LAYOFF|LAYLCK|LAYULK|LAYISO): /.test(prompt)) {
+  // Clipping, DOGBONE and layer commands write their prompts with historyLine (cmd.history catalog).
+  if (/^(?:DOGBONE|LAYMRG|LAYDEL|LAYMCUR|LAYFRZ|LAYOFF|LAYLCK|LAYULK|LAYISO): /.test(prompt) || prompt.startsWith('XCLIP') || prompt.startsWith('IMAGECLIP')) {
     const merge = commandFileHistoryLine(prompt, lang);
     if (merge !== null) return merge;
   }
@@ -867,6 +867,8 @@ const UNDO_LABEL_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: RegExp
   [/^Close gap \((\S+) (\S+)\)$/, 'Close gap ({gap} {unit})', ['gap', 'unit']],
   [/^Smart Dimension$/, 'Smart Dimension', []],
   [/^Flatten \((\d+)\)$/, 'Flatten ({count})', ['count']],
+  // mine-blokke-valg-01: INSERT › Fetch blocks from a file.
+  [/^Fetch blocks from a file$/, 'Fetch blocks from a file', []],
   [/^Burst \((\d+) blocks?\)$/, (m) => (m[1] === '1' ? 'Burst (1 block)' : 'Burst ({count} blocks)'), ['count']],
   [/^Find Blocks "(.*)" \((\d+)\)$/s, 'Find Blocks "{name}" ({count})', ['name', 'count']],
   [/^Find & Replace \((".*") → (".*")\)$/s, 'Find & Replace ({from} → {to})', ['from', 'to']],
