@@ -39,6 +39,17 @@
     "imageAlt": "Desk2D’de duvarları ve kapı açıklıklarını gösteren kat planı",
     "caption": "Desk2D · Kat planı"
   },
+  "phone": {
+    "heading": "Telefonda mısınız? Desk2D ile bilgisayarda çizim yapılır.",
+    "body": "Bağlantıyı kendinize gönderin ve daha sonra bilgisayarınızda açın.",
+    "share": "Bağlantıyı kendime gönder",
+    "copy": "Bağlantıyı kopyala",
+    "linkLabel": "Bağlantı:",
+    "copied": "Bağlantı kopyalandı. Kendinize bir mesaja veya nota yapıştırın.",
+    "copyFailed": "Bağlantı kopyalanamadı. Yukarıdaki bağlantıya basılı tutun ve Kopyala’yı seçin.",
+    "film": "Kısa bir video izleyin (1 dk)",
+    "downloads": "İndirme seçenekleri (İngilizce)"
+  },
   "guide": {
     "heading": "İlk çiziminiz: 100 × 60 birimlik bir dikdörtgen",
     "intro": "<strong lang=\"en\">Quick setup</strong> penceresi açılırsa <strong lang=\"en\">Start with</strong> listesinden <strong lang=\"en\">Blank drawing</strong> seçeneğini seçin ve <strong lang=\"en\">Start drawing</strong> düğmesine tıklayın. Örnek çizim zaten açıksa sol üstteki <strong lang=\"en\">+ New</strong> ile boş bir çizim açın.",

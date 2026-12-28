@@ -39,6 +39,17 @@
     "imageAlt": "Plano de planta en Desk2D con muros y huecos de puertas",
     "caption": "Desk2D · Plano de planta"
   },
+  "phone": {
+    "heading": "¿Está en el móvil? Desk2D se usa para dibujar en un ordenador.",
+    "body": "Envíese el enlace y ábralo más tarde en su PC.",
+    "share": "Enviarme el enlace",
+    "copy": "Copiar enlace",
+    "linkLabel": "Enlace:",
+    "copied": "Enlace copiado. Péguelo en un mensaje o una nota para usted.",
+    "copyFailed": "No se pudo copiar el enlace. Mantenga pulsado el enlace de arriba y elija Copiar.",
+    "film": "Ver un vídeo corto (1 min)",
+    "downloads": "Opciones de descarga (en inglés)"
+  },
   "guide": {
     "heading": "Su primer dibujo: un rectángulo de 100 × 60 unidades",
     "intro": "Si se abre la ventana <strong>Configuración rápida</strong>, elija <strong>Dibujo en blanco</strong> en la lista <strong>Empezar con</strong> y haga clic en <strong>Empezar a dibujar</strong>. Si ya está abierto el dibujo de ejemplo, abra un dibujo en blanco con <strong>+ Nuevo</strong>, arriba a la izquierda.",
