@@ -190,15 +190,25 @@ export default {
           await page.getByTestId('app-message-dismiss').click();
           await message(page).waitFor({ state: 'hidden', timeout: 2000 });
           assert((await history()).includes('This message will not be shown again on this device.'), "Don't show again should be confirmed in the history");
-          const stored = await page.evaluate((k) => ({ v: localStorage.getItem(k), cookie: document.cookie }), DISMISSED_KEY);
-          assert(stored.v === JSON.stringify([MESSAGE.id]), `Only the message id should be stored, got ${stored.v}`);
-          assert(stored.cookie === '', `No cookies, got "${stored.cookie}"`);
+          const stored = await page.evaluate(({ key, id }) => {
+            // Keep raw values and any read errors inside the page, including on failure.
+            try {
+              return {
+                onlyMessageId: localStorage.getItem(key) === JSON.stringify([id]),
+                noCookies: document.cookie === '',
+              };
+            } catch {
+              throw new Error('Could not verify message storage');
+            }
+          }, { key: DISMISSED_KEY, id: MESSAGE.id });
+          assert(stored.onlyMessageId, 'Only the message id should be stored');
+          assert(stored.noCookies, 'No cookies should be set');
           const checks = requests.check;
           await restartDesk2d(page);
           await page.waitForTimeout(6000);
           assert(requests.check > checks, 'The update check ran again after restart');
           assert(!(await message(page).isVisible()), 'A message the user chose not to see must stay away');
-          return `opened ${opened[0]}; stored ${stored.v}; not shown after restart (${requests.check - checks} new check)`;
+          return `opened ${opened[0]}; stored only the message id; not shown after restart (${requests.check - checks} new check)`;
         });
         assert(guards.telemetry.pageErrors.length === 0, `Page errors: ${guards.telemetry.pageErrors.join(' | ')}`);
         assert(guards.telemetry.consoleErrors.length === 0, `Console errors: ${guards.telemetry.consoleErrors.join(' | ')}`);
