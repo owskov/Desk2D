@@ -1679,7 +1679,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
   const visitNode = (
     node: SvgNode,
     parent: WalkCtx,
-    viewportOverride?: { w?: ResolvedLength; h?: ResolvedLength; symbol: boolean },
+    viewportOverride?: { w?: ResolvedLength; h?: ResolvedLength },
     next?: SvgNode,
   ): void => {
     if (stopped) return;
@@ -1848,7 +1848,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
         if (!x.physical || !y.physical) ctx.hasDpiTransform = true;
         // The viewport is in parent units, before viewBox alignment or scaling.
         // A visible child still inherits any clipping imposed by its ancestors.
-        if (!viewportOverride?.symbol && hidesOverflow(attrs, style)) {
+        if (hidesOverflow(attrs, style)) {
           if (!(w.value > 0 && h.value > 0) || mat.a * mat.d === mat.b * mat.c) return;
           const frame = [pt(0, 0), pt(w.value, 0), pt(w.value, h.value), pt(0, h.value)].map(p => toCad(p, mat));
           ctx.viewport = parent.viewport ? booleanLoops2D([parent.viewport], [frame], 'intersect')[0] : frame;
@@ -1911,7 +1911,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
           const overrideW = attrs.width !== undefined && attrs.width !== 'auto' ? xLength(attrs.width) : undefined;
           const overrideH = attrs.height !== undefined && attrs.height !== 'auto' ? yLength(attrs.height) : undefined;
           const targetStyle = ctx.unitless && target.attrs.style ? parseInlineStyle(target.attrs.style) : emptyStyle;
-          if (ctx.unitless && !(target.tag === 'svg' && hidesOverflow(target.attrs, targetStyle))) {
+          if (ctx.unitless && !hidesOverflow(target.attrs, targetStyle)) {
             // Unitless instances historically applied the referenced transform inside the viewBox.
             const box = viewBox(target.attrs);
             const w = overrideW ?? xLength(target.attrs.width);
@@ -1927,7 +1927,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
               ...paints(inner, target.attrs, targetStyle),
             });
           } else {
-            visitNode({ ...target, tag: 'svg' }, inner, { w: overrideW, h: overrideH, symbol: target.tag === 'symbol' });
+            visitNode({ ...target, tag: 'svg' }, inner, { w: overrideW, h: overrideH });
           }
         } else {
           visitNode(target, inner);
