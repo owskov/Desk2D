@@ -1,5 +1,6 @@
 import { clipOpenPolylineToLoops, paintedLoops } from './pdfImporter';
 import { solid } from './solidImport';
+import { parseOpacity, unresolvedOpacity } from './svgOpacity';
 import {
   booleanLoops2D,
   sampleArc,
@@ -233,7 +234,8 @@ function parseInlineStyle(styleStr: string | undefined): Record<string, string> 
       const value = v.replace(/!\s*important$/i, '').trimEnd();
       const important = value !== v;
       if (!value || (!important && importantPaint?.has(k))) continue;
-      if (k.endsWith('opacity') && !/^(?:[+-]?(?:\d+|\d*\.\d+)(?:e[+-]?\d+)?%?|inherit|initial|unset|revert|revert-layer)$/i.test(value)) continue;
+      if (k.endsWith('opacity') && !/^(inherit|initial|unset|revert|revert-layer)$/i.test(value)
+          && parseOpacity(value) === undefined) continue;
       if (important) (importantPaint ??= new Set()).add(k);
       out[k] = value;
     } else if (k === 'font-size') {
@@ -1082,8 +1084,11 @@ function opacity(value: string | undefined, inherited: number) {
   value = value.trim();
   if (!value) return inherited;
   if (value.toLowerCase() === 'initial') return 1;
-  const n = value.endsWith('%') ? Number(value.slice(0, -1)) / 100 : Number(value);
-  return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : inherited;
+  const n = parseOpacity(value);
+  if (n === unresolvedOpacity) {
+    throw new Error('Cannot determine SVG opacity safely. Replace the expression with a number or percentage before importing.');
+  }
+  return n ?? inherited;
 }
 
 function paintColor(raw: string, current: string): string | null {

@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest';
+import { importSvgToCadDocument } from './svgImporter';
+import { cutOutlines } from './cutOutlines';
+
+const pair = (x: number) => `<rect x="${x}" y="26" width="19" height="6" fill="#000000"/>
+  <line x1="${x}" x2="${x + 30}" y1="38" y2="38" stroke="black"/>`;
+function read(attrs: string, root = '', outlinesOnly = false) {
+  return importSvgToCadDocument(
+    `<svg width="160mm" height="130mm" viewBox="0 0 160 130" ${root}>
+      <g ${attrs}>${pair(23)}</g>${pair(90)}</svg>`, 'opacity', { outlinesOnly },
+  ).doc;
+}
+
+describe('SVG opacity calculations before generating outlines', () => {
+  it.each([
+    ['opacity:calc(0%)', false],
+    ['opacity:0; opacity:calc(100%)', true],
+    ['opacity:1; opacity:calc((1 - 1) * 2)', false],
+    ['opacity:CALC(0%) !important;opacity:1', false],
+    ['opacity:0 !important;opacity:calc(1) !important', true],
+    ['opacity:calc(1);opacity:calc(0 + ) !important', true],
+    ['opacity:0;opacity:calc(1px) !important', false],
+    ['opacity:0;opacity:calc(1+1)', false],
+    ['opacity:0;opacity:calc(1 + 10%)', false],
+    ['opacity:0;opacity:bogus(1)', false],
+    ['opacity:var(--unknown);opacity:calc(100%)', true],
+    ['opacity:0 !important;opacity:var(--unknown)', false],
+  ] as const)('uses the winning declaration for %s', (style, visible) => {
+    const attrs = `style="${style}"`;
+    const expected = visible ? [23, 90] : [90];
+    for (const doc of [cutOutlines(read(attrs), 'outlines'), read(attrs, '', true)]) {
+      expect(doc.entities.filter(e => e.type === 'line').map(e => e.p1.x)).toEqual(expected);
+      expect(doc.entities.filter(e => e.type === 'polyline').map(e => e.vertices[0].x)).toEqual(expected);
+    }
+  });
+
+  it('resolves group and presentation attributes before the rectangle fast path', () => {
+    expect(read('', 'opacity="calc(50% - 50%)"').entities).toEqual([]);
+    expect(read('fill-opacity="calc(-2)" stroke-opacity="calc(2e-1 * 2)"',
+      'style="opacity:calc(80% / 2)"').entities).toMatchObject([
+      { type: 'line', transparency: expect.closeTo(.84) },
+      { type: 'hatch', solidOpacity: .4 }, { type: 'line', transparency: .6 },
+    ]);
+  });
+
+  it('clamps only the final value and respects operator precedence', () => {
+    expect(read('style="opacity:clamp(0, calc(2 - .8 * 2), 1)"').entities[0])
+      .toMatchObject({ type: 'hatch', solidOpacity: expect.closeTo(.4) });
+  });
+
+  it.each(['var(--alpha)', 'calc(1 / 0)', 'calc(sin(0deg))', 'calc('.repeat(80) + '1' + ')'.repeat(80)])(
+    'stops the entire import when the winning opacity cannot be resolved (%s)', value => {
+      expect(() => read(`style="opacity:0;opacity:${value}"`)).toThrow(/opacity/i);
+    });
+});
