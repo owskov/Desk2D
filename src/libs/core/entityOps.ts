@@ -103,6 +103,8 @@ import {
   type TracedFace,
   TWO_PI,
   unitDir,
+  transferPolylineWidths,
+  polylineMaxWidth,
 } from '@geom/index';
 import {
   ArcEntity,
@@ -240,6 +242,7 @@ function fastDeepCloneEntity<T extends CadEntity>(entity: T): T {
         ...entity,
         position: { x: entity.position.x, y: entity.position.y },
         ...(entity.clipPolygon ? { clipPolygon: entity.clipPolygon.map((p) => ({ x: p.x, y: p.y })) } : {}),
+        ...(entity.clipOffPolygon ? { clipOffPolygon: entity.clipOffPolygon.map((p) => ({ x: p.x, y: p.y })) } : {}),
       };
     case 'pdfunderlay':
       return {
@@ -2130,6 +2133,7 @@ function stretchLocalBlockEntity(
     case 'pdfunderlay':
       e.position = shiftPt(e.position);
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(shiftPt);
+      if ((e.type === 'xref' || e.type === 'image') && e.clipOffPolygon) e.clipOffPolygon = e.clipOffPolygon.map(shiftPt);
       break;
   }
   return e;
@@ -4923,8 +4927,9 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
           );
         }
       }
-      if (isBBoxValid(box) && entity.width && entity.width > 1e-6) {
-        const hw = entity.width * 0.5;
+      const maxWidth = polylineMaxWidth(entity);
+      if (isBBoxValid(box) && maxWidth > 1e-6) {
+        const hw = maxWidth * 0.5;
         return { minX: box.minX - hw, minY: box.minY - hw, maxX: box.maxX + hw, maxY: box.maxY + hw };
       }
       return box;
@@ -6698,6 +6703,7 @@ export function translateEntity<T extends CadEntity>(entity: T, dx: number, dy: 
     case 'xref':
       e.position = mv(e.position);
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(mv);
+      if (e.clipOffPolygon) e.clipOffPolygon = e.clipOffPolygon.map(mv);
       break;
     case 'dimension':
       e.p1 = mv(e.p1);
@@ -6724,6 +6730,7 @@ export function translateEntity<T extends CadEntity>(entity: T, dx: number, dy: 
     case 'pdfunderlay':
       e.position = mv(e.position);
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(mv);
+      if (e.type === 'image' && e.clipOffPolygon) e.clipOffPolygon = e.clipOffPolygon.map(mv);
       break;
   }
   transformEntityV4Meta(e, mv, 1);
@@ -6970,6 +6977,7 @@ export function rotateEntity<T extends CadEntity>(
       e.position = rt(e.position);
       e.rotation = normalizeAngle(e.rotation + angleRad);
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(rt);
+      if (e.clipOffPolygon) e.clipOffPolygon = e.clipOffPolygon.map(rt);
       break;
     case 'dimension': {
       const prevRot = e.dimType === 'linear' ? effectiveLinearRotation(e) : undefined;
@@ -7019,6 +7027,7 @@ export function rotateEntity<T extends CadEntity>(
       e.position = rt(e.position);
       e.rotation = normalizeAngle(e.rotation + angleRad);
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(rt);
+      if (e.type === 'image' && e.clipOffPolygon) e.clipOffPolygon = e.clipOffPolygon.map(rt);
       break;
   }
   transformEntityV4Meta(e, rt, 1);
@@ -7114,6 +7123,7 @@ export function scaleEntity<T extends CadEntity>(
       e.scaleX *= f;
       e.scaleY *= f;
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(sc);
+      if (e.clipOffPolygon) e.clipOffPolygon = e.clipOffPolygon.map(sc);
       break;
     case 'dimension':
       e.p1 = sc(e.p1);
@@ -7151,6 +7161,7 @@ export function scaleEntity<T extends CadEntity>(
       e.width *= absF;
       e.height *= absF;
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(sc);
+      if (e.clipOffPolygon) e.clipOffPolygon = e.clipOffPolygon.map(sc);
       break;
     case 'pdfunderlay':
       e.position = sc(e.position);
@@ -7368,6 +7379,7 @@ export function mirrorEntity<T extends CadEntity>(
       e.scaleY = -e.scaleY;
       e.rotation = mirrorAngle(e.rotation);
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(mr);
+      if (e.clipOffPolygon) e.clipOffPolygon = e.clipOffPolygon.map(mr);
       break;
     case 'pdfunderlay':
       e.position = mr(e.position);
@@ -7446,6 +7458,7 @@ export function mirrorEntity<T extends CadEntity>(
       e.height = re.height;
       e.rotation = re.rotation;
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(mr);
+      if (e.clipOffPolygon) e.clipOffPolygon = e.clipOffPolygon.map(mr);
       break;
     }
   }
@@ -10001,9 +10014,14 @@ export function joinEntitiesForCommand(
   consumedIds: Set<string>;
   consumedIdsByChain: Set<string>[];
 } {
-  const { joined: rawJoined, consumedIds: rawConsumed, consumedIdsByChain } = joinEntities(entities, tol, false, paths);
+  const { joined: rawJoined0, consumedIds: rawConsumed, consumedIdsByChain } = joinEntities(entities, tol, false, paths);
   const byId = new Map<string, CadEntity>();
   for (const e of entities) byId.set(e.id, e);
+  // Joined wide or tapered polylines keep the width each piece had (polylineWidth.ts).
+  const rawJoined = rawJoined0.map((poly, i) => {
+    const wide = [...(consumedIdsByChain[i] ?? [])].map((id) => byId.get(id)).filter((e): e is PolylineEntity => e?.type === 'polyline');
+    return wide.length ? transferPolylineWidths(wide, poly) : poly;
+  });
 
   const consumedIds = new Set<string>(rawConsumed);
   const out: (PolylineEntity | LineEntity | ArcEntity)[] = [];
@@ -10128,6 +10146,7 @@ export function joinEntitiesForCommand(
       type: 'polyline',
       vertices: poly.vertices,
       closed: poly.closed,
+      ...(poly.width ? { width: poly.width } : {}),
     });
     outConsumedByChain.push(chainIds ?? new Set<string>());
   }

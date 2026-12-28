@@ -91,8 +91,8 @@ export function isQuickBandCommand(cmd: string): boolean {
 export const QUICK_BAND_START_MOST_USED: readonly string[] = ['LINE', 'CIRCLE', 'DIMLINEAR', 'RECTANG', 'MOVE', 'TRIM', 'JOIN', 'OFFSET'];
 
 /**
- * With objects selected, Suggested next is the right-click menu's list (CadCanvas.tsx); quickBand.test.ts keeps the
- * two in step.
+ * With objects selected, suggest the menu's standalone editing commands. Clipboard actions and
+ * the four draw order options stay on the menu (CadCanvas.tsx).
  */
 export const SELECTION_CONTEXT_COMMANDS: readonly string[] = ['MOVE', 'COPY', 'ROTATE', 'MIRROR', 'ERASE'];
 

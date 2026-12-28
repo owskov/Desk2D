@@ -1,4 +1,6 @@
 import { withoutIsoIllustrations } from '@core/cutGeometry';
+import { mmPerUnit } from '@core/v4SymbolLibrary';
+import { svgSplinePath } from './svgSpline';
 import { paperBlockChild, forPaper, hasPaperHeight, viewTransform } from '@core/paperHeight';
 import { activePaperLayout, paperSpaceView } from '@core/paperSpaceView';
 import { fitPlotViewport, paperDrawingArea, paperSheetSizeMm } from '@core/paperSheet';
@@ -82,7 +84,6 @@ import {
   getPdfUnderlayWorldEntities,
   resolveEntityLinetype,
   resolveEntityLineweight,
-  sampleSplineEntity,
   tableCellInset,
   transformEntityByMatrix,
   wrapDimLabel,
@@ -221,6 +222,7 @@ type RenderOptions = Required<Pick<SvgExportOptions, 'theme' | 'monochrome' | 'p
   cutFile?: boolean;
   solidMarks?: boolean;
   autoFrame?: BBox;
+  hasSpline?: boolean;
   /** Height of the exported frame (drawing units): the window that relative point sizes refer to. */
   frameHeight?: number;
   /** XLINE / RAY waiting for the final frame (text can still widen it): drawn in place of their marker. */
@@ -516,12 +518,8 @@ function renderEntitySvg(
     }
 
     case 'spline': {
-      const pts = sampleSplineEntity(entity, 14);
-      if (pts.length < 2) break;
-      const d =
-        `M ${fmt(pts[0].x)} ${Y(pts[0].y)} ` +
-        pts.slice(1).map((p) => `L ${fmt(p.x)} ${Y(p.y)}`).join(' ') +
-        (entity.closed ? ' Z' : '');
+      opts.hasSpline = true;
+      const d = svgSplinePath(entity, mmPerUnit(doc.settings.units), n => fmt(n, Math.max(9, activeMinDecimals)), opts.autoFrame);
       out.push(`<path d="${d}" ${entity.closed ? closedStrokeAttrs : strokeAttrs}/>`);
       break;
     }
@@ -1363,6 +1361,8 @@ export function exportDocumentToSvg(doc: CadDocument, options: SvgExportOptions 
     }
 
     // Map CAD drawing units to standard SVG physical length units (1:1 true scale for Inkscape/LightBurn/Illustrator)
+    // Keep the frame as precise as the curve. Rounding meters to four places can rescale the entire file.
+    if (opts.hasSpline) activeMinDecimals = Math.max(9, activeMinDecimals);
     const padded = opts.autoFrame ?? initial;
     const construction = opts.construction ?? [];
     const drawConstruction = (group: string) =>

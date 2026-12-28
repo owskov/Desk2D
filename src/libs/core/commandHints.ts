@@ -53,6 +53,7 @@ const COMMAND_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   MTEXT: 'MText',
   ARCTEXT: 'ArcText',
   MATCHPROP: 'MatchProp',
+  DRAWORDER: 'DrawOrder',
   DIMLINEAR: 'DimLinear',
   SMARTDIM: 'Smart Dimension',
   DIMALIGNED: 'DimAligned',
@@ -262,6 +263,9 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   MLINE: [{ location: 'home' }],
   BOUNDARY: [{ location: 'home' }, { location: 'insert' }],
   WIPEOUT: [{ location: 'home' }],
+  DONUT: [{ location: 'home' }],
+  XLINE: [{ location: 'home' }],
+  RAY: [{ location: 'home' }],
 
   // Home — Modify
   MOVE: [{ location: 'home' }],
@@ -270,8 +274,10 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   ROTATE: [{ location: 'home' }],
   MIRROR: [{ location: 'home' }],
   SCALE: [{ location: 'home' }],
+  BREAK: [{ location: 'home' }],
   ALIGN: [{ location: 'home' }],
   DIVIDE: [{ location: 'home' }],
+  MEASURE: [{ location: 'home' }],
   TRIM: [{ location: 'home' }],
   EXTEND: [{ location: 'home' }],
   OFFSET: [{ location: 'home' }],
@@ -284,12 +290,14 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   MATCHPROP: [{ location: 'home' }],
   OVERKILL: [{ location: 'home' }, { location: 'output' }],
   ERASE: [{ location: 'home' }],
+  DRAWORDER: [{ location: 'home' }],
 
   // Home — Annotate / Layers & Blocks / Utilities
   TEXT: [{ location: 'home' }, { location: 'annotate' }],
   DIMLINEAR: [{ location: 'home' }, { location: 'annotate' }],
   SMARTDIM: [{ location: 'annotate' }],
   LEADER: [{ location: 'home' }, { location: 'annotate' }],
+  REVCLOUD: [{ location: 'annotate' }],
   TABLE: [
     { location: 'home', feature: 'advanced_annotate_gdt' },
     { location: 'annotate', feature: 'advanced_annotate_gdt' },
@@ -321,11 +329,10 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   WBLOCK: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
   GRADIENT: [{ location: 'insert', feature: 'regions_boolean_curves' }],
   REGION: [{ location: 'insert', feature: 'regions_boolean_curves' }],
-  UNION: [{ location: 'insert', feature: 'regions_boolean_curves' }],
-  SUBTRACT: [{ location: 'insert', feature: 'regions_boolean_curves' }],
+  UNION: [{ location: 'home', feature: 'regions_boolean_curves' }, { location: 'insert', feature: 'regions_boolean_curves' }],
+  SUBTRACT: [{ location: 'home', feature: 'regions_boolean_curves' }, { location: 'insert', feature: 'regions_boolean_curves' }],
   INTERSECT: [{ location: 'insert', feature: 'regions_boolean_curves' }],
   SUPERHATCH: [{ location: 'insert', feature: 'regions_boolean_curves' }],
-  REVCLOUD: [{ location: 'insert' }],
   HATCHLEAKS: [{ location: 'insert' }],
   XREF: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
   XATTACH: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
@@ -344,9 +351,6 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   IMPORTPOINTS: [{ location: 'insert' }],
   STDPART: [{ location: 'insert' }],
   GEAR: [{ location: 'insert' }],
-  XLINE: [{ location: 'insert' }],
-  RAY: [{ location: 'insert' }],
-  DONUT: [{ location: 'insert' }],
 
   // Annotate
   // Home › Floor Plan (with Wall = MLINE and Door / Window = TOOLPALETTES on Doors & Windows)

@@ -68,7 +68,7 @@
     "eyebrowPre": "Desk2D {{release.version}} · Før lancering · Gratis lokalt 2D CAD",
     "titleLead": "Gratis 2D CAD.",
     "titleAccent": "Intet abonnement. Ingen konto.",
-    "ledeBoth": "Åbn DWG, DXF, SVG og vektor-PDF. Tegn med den kommandolinje og de genveje, dine fingre allerede kender — mål, skravering, 2D plade-nesting, 1:1 fliseprint til PDF, billedsporing og vektor-PDF-plot, plus CNC-værktøjer, 2D-bindinger og fagmoduler som tilvalg i Preview. Kører lokalt i Chromium-browsere (Windows, macOS, Linux) eller som Windows desktop-app.",
+    "ledeBoth": "Åbn DWG-, DXF- og PDF-tegninger, tegn med præcise mål, og udskriv til PDF. Kører i Chrome eller Edge på din computer (Windows, macOS, Linux) eller som Windows-app.",
     "ledeDemo": "Åbn DWG, DXF, SVG og vektor-PDF. Tegn med den kommandolinje og de genveje, dine fingre allerede kender — mål, skravering, 2D plade-nesting, 1:1 fliseprint til PDF, billedsporing og vektor-PDF-plot, plus CNC-værktøjer, 2D-bindinger og fagmoduler som tilvalg i Preview. Kører lokalt i moderne Chromium-browsere på Windows, macOS og Linux (Windows-pakke er under klargøring).",
     "ledeDl": "Åbn DWG, DXF, SVG og vektor-PDF. Tegn med den kommandolinje og de genveje, dine fingre allerede kender — mål, skravering, 2D plade-nesting, 1:1 fliseprint til PDF, billedsporing og vektor-PDF-plot, plus CNC-værktøjer, 2D-bindinger og fagmoduler som tilvalg i Preview. Klar nu som Windows x64 desktop-app (browser-udgaven er under klargøring).",
     "ledePre": "Åbn DWG, DXF, SVG og vektor-PDF. Tegn med den kommandolinje og de genveje, dine fingre allerede kender — mål, skravering, 2D plade-nesting, 1:1 fliseprint til PDF, billedsporing og vektor-PDF-plot, plus CNC-værktøjer, 2D-bindinger og fagmoduler som tilvalg i Preview. Planlagt til Chromium-browsere (Windows, macOS, Linux) og som Windows x64 desktop-app.",
@@ -121,6 +121,17 @@
       "props": "Egenskaber",
       "cmd": "Kommandolinje"
     }
+  },
+  "phone": {
+    "heading": "På mobilen? Desk2D bruges til at tegne på en computer.",
+    "body": "Send linket til dig selv, og åbn det på din pc senere.",
+    "share": "Send linket til mig selv",
+    "copy": "Kopiér linket",
+    "linkLabel": "Link:",
+    "copied": "Linket er kopieret. Sæt det ind i en besked eller en note til dig selv.",
+    "copyFailed": "Linket kunne ikke kopieres. Hold fingeren på linket ovenfor, og vælg Kopiér.",
+    "film": "Se en kort film (1 min.)",
+    "downloads": "Se, hvad du kan hente"
   },
   "specs": {
     "commandsKey": "kommandoer · {{stats.aliases}} aliaser",

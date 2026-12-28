@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { parseDxf, writeDxf } from '@dxf/index';
+import { deserializeProject, serializeProject } from './projectIO';
 import {
   cubicPoint,
   DEFAULT_CURVE_TOLERANCE_MM,
@@ -30,6 +32,163 @@ function buildPdf(bodies: Array<string | { dict: string; stream: Uint8Array }>):
   }
   return out;
 }
+
+describe('PDF default layer visibility', () => {
+  const content = '/OC /A BDC 72 36 m 216 36 l S EMC /OC /B BDC 36 90 m 324 90 l S EMC';
+  async function drawing(config: string, page = content, second = 'Detail') {
+    return importPdfToCadDocument(buildPdf([
+      `<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [5 0 R 6 0 R] /D << ${config} >> >> >>`,
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 360 216] >>',
+      '<< /Type /Page /Parent 2 0 R /Resources << /Properties << /A 5 0 R /B 6 0 R >> /XObject << /F 7 0 R /G 8 0 R >> >> /Contents 4 0 R >>',
+      { dict: '', stream: ascii(page) },
+      '<< /Type /OCG /Name (Cut) >>',
+      `<< /Type /OCG /Name (${second}) >>`,
+      { dict: '/Subtype /Form /OC 5 0 R /BBox [0 0 72 72]', stream: ascii('-10 18 m 100 18 l S') },
+      { dict: '/Subtype /Form /OC 6 0 R /BBox [0 0 72 72]', stream: ascii('0 27 m 72 27 l S') },
+    ]));
+  }
+
+  const cut = ['Cut', 25.4, 12.7, 76.2, 12.7];
+  const detail = ['Detail', 12.7, 31.75, 114.3, 31.75];
+  it.each([
+    ['/BaseState /OFF /ON [5 0 R]', [cut]],
+    ['/BaseState /OFF /ON [6 0 R]', [detail]],
+    ['/BaseState /OFF /ON [6 0 R 5 0 R]', [cut, detail]],
+    ['/BaseState /OFF', []],
+    ['/BaseState /ON /OFF [5 0 R]', [detail]],
+    ['/OFF [6 0 R]', [cut]],
+    ['', [cut, detail]],
+  ] as const)('imports only painted lines for %s', async (config, expected) => {
+    const { doc } = await drawing(config);
+    expect(doc.entities.map(e => e.type === 'line'
+      ? [e.layer, ...[e.p1.x, e.p1.y, e.p2.x, e.p2.y].map(n => +n.toFixed(6))]
+      : e.type)).toEqual(expected);
+    for (const layer of ['Cut', 'Detail']) {
+      expect(doc.layers.find(l => l.name === layer)?.visible).toBe(expected.some(line => line[0] === layer));
+    }
+  });
+
+  it('does not save a hidden line in either F2D or DXF', async () => {
+    const { doc } = await drawing('/BaseState /OFF /ON [5 0 R]');
+    const f2d = serializeProject(doc);
+    const dxf = writeDxf(doc);
+    expect(dxf.match(/^LINE\r?$/gm)).toHaveLength(1);
+    for (const saved of [JSON.parse(f2d).document, deserializeProject(f2d), parseDxf(dxf)]) {
+      expect(saved.entities).toMatchObject([{
+        type: 'line', layer: 'Cut',
+        p1: { x: expect.closeTo(25.4, 6), y: expect.closeTo(12.7, 6) },
+        p2: { x: expect.closeTo(76.2, 6), y: expect.closeTo(12.7, 6) },
+      }]);
+    }
+  });
+
+  it('uses group identity even when a hidden group has the same name as a visible one', async () => {
+    const { doc } = await drawing('/BaseState /OFF /ON [6 0 R]', content, 'Cut');
+    expect(doc.entities).toMatchObject([{ layer: 'Cut', p1: { y: expect.closeTo(31.75) } }]);
+    expect(doc.layers.find(l => l.name === 'Cut')?.visible).toBe(true);
+  });
+
+  it('honors hidden parents, direct Form groups, text and scope boundaries', async () => {
+    const result = await drawing('/BaseState /OFF /ON [5 0 R]', [
+      '/OC /B BDC /Artifact BMC /OC /A BDC /F Do 0 1 m 72 1 l S EMC EMC',
+      '0 2 m 72 2 l S BT (Hidden) Tj ET EMC',
+      '/F Do /G Do 0 9 m 72 9 l S',
+    ].join(' '));
+    expect(result.rawTexts).toEqual([]);
+    expect(result.doc.entities).toMatchObject([
+      { type: 'line', layer: 'Cut', p1: { x: expect.closeTo(0, 9) }, p2: { x: expect.closeTo(25.4, 9) } },
+      { type: 'line', layer: 'PDF_Geometry', p1: { y: expect.closeTo(3.175) } },
+    ]);
+  });
+});
+
+describe('PDF Form XObject bounds', () => {
+  const across = '-36 36 m 108 36 l S';
+  const shifted = '1 0 0 1 72 54';
+  const points = (mm: number) => Number((mm / PT_TO_MM).toFixed(7));
+
+  async function form(matrix: string, content = across, page = '/F Do', box = '0 0 72 72') {
+    const pdf = buildPdf([
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 360 180] >>',
+      '<< /Type /Page /Parent 2 0 R /Resources << /XObject << /F 5 0 R >> >> /Contents 4 0 R >>',
+      { dict: '', stream: ascii(page) },
+      {
+        dict: `/Subtype /Form /BBox [${box}] /Matrix [${matrix}] /Resources << /XObject << /Inner 6 0 R >> >>`,
+        stream: ascii(content),
+      },
+      { dict: '/Subtype /Form /BBox [0 0 72 72] /Matrix [1 0 0 1 18 0]', stream: ascii(across) },
+    ]);
+    return (await importPdfToCadDocument(pdf)).doc.entities;
+  }
+
+  async function lines(...args: Parameters<typeof form>) {
+    return (await form(...args)).map(e => {
+      if (e.type !== 'line') throw new Error(`Unexpected ${e.type}`);
+      return [e.p1.x, e.p1.y, e.p2.x, e.p2.y].map(points);
+    });
+  }
+
+  it('clips a crossing stroke and drops only the hidden stroke', async () => {
+    expect(await lines(shifted, across + ' 90 18 m 126 18 l S 18 18 m 54 18 l S'))
+      .toEqual([[72, 90, 144, 90], [90, 72, 126, 72]]);
+  });
+
+  it.each([
+    ['0 1 -1 0 144 54', [108, 54, 108, 126]],
+    ['1 0 0.5 1 72 54', [90, 90, 162, 90]],
+    ['-1 0 0 1 144 54', [144, 90, 72, 90]],
+    ['0.8 0.6 -0.6 0.8 144 36', [122.4, 64.8, 180, 108]],
+  ] as const)('uses the transformed quadrilateral for %s', async (matrix, expected) => {
+    expect(await lines(matrix)).toEqual([expected]);
+  });
+
+  it('intersects both nested frames and the caller mask', async () => {
+    expect(await lines('2 0 0 1 72 54', '/Inner Do', '90 0 144 180 re W n /F Do'))
+      .toEqual([[108, 90, 216, 90]]);
+  });
+
+  it('splits the stroke at a hole in the inherited clip', async () => {
+    expect(await lines(shifted, across, '36 18 180 144 re 90 72 36 36 re W* n /F Do'))
+      .toEqual([[72, 90, 90, 90], [126, 90, 144, 90]]);
+  });
+
+  it('clips a solid fill without stroking the frame', async () => {
+    const entities = await form(shifted, '-36 18 144 36 re f');
+    expect(entities).toHaveLength(1);
+    const [fill] = entities;
+    if (fill.type !== 'hatch') throw new Error(`Unexpected ${fill.type}`);
+    expect(fill.loops).toHaveLength(1);
+    expect(fill.loops[0].map(p => [points(p.x), points(p.y)]).sort())
+      .toEqual([[72, 72], [144, 72], [144, 108], [72, 108]].sort());
+  });
+
+  it('retains a visible cubic touching the frame as a native curve', async () => {
+    expect(await form(shifted, '0 36 m 18 0 54 72 72 36 c S')).toMatchObject([{ type: 'spline' }]);
+  });
+
+  it('keeps the form clip fixed across cm, restores it on Q and leaves the caller unchanged', async () => {
+    const content = 'q 0 0 36 72 re W n ' + across + ' Q 1 0 0 1 12 18 cm ' + across;
+    expect(await lines('1 0 0 1 0 0', content, 'q 1 0 0 1 72 54 cm /F Do Q 36 36 m 324 36 l S'))
+      .toEqual([[72, 90, 108, 90], [72, 108, 144, 108], [36, 36, 324, 36]]);
+  });
+
+  it('preserves strokes on either edge, even when both endpoints are outside', async () => {
+    expect(await lines(shifted, '-36 0 m 108 0 l S -36 72 m 108 72 l S'))
+      .toEqual([[72, 54, 144, 54], [72, 126, 144, 126]]);
+  });
+
+  it('keeps a short visible span of a very long line', async () => {
+    expect(await lines(shifted, '-50000000 36 m 50000000 36 l S')).toEqual([[72, 90, 144, 90]]);
+  });
+
+  it('keeps disjoint and zero-area frames empty and accepts reversed corners', async () => {
+    const page = 'q 150 0 54 180 re W n /F Do Q 36 36 m 324 36 l S';
+    expect(await lines(shifted, across, page)).toEqual([[36, 36, 324, 36]]);
+    expect(await lines(shifted, across, '/F Do 36 36 m 324 36 l S', '0 0 0 72')).toEqual([[36, 36, 324, 36]]);
+    expect(await lines(shifted, across, '/F Do', '72 72 0 0')).toEqual([[72, 90, 144, 90]]);
+  });
+});
 
 function pointToSegmentDist(p: { x: number; y: number }, a: { x: number; y: number }, b: { x: number; y: number }): number {
   const dx = b.x - a.x;

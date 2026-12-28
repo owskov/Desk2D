@@ -4,12 +4,15 @@ import { sampledCircle } from './solidImport';
 
 export type FillMode = 'fills' | 'outlines' | 'both';
 
-function solid(e: CadEntity): e is HatchEntity {
-  return e.type === 'hatch' && e.pattern === 'SOLID' && e.loops.length > 0;
+// Old drawings can contain complete loops with no visible paint. Keep them
+// in the drawing, but never offer, trace or replace them as cutting geometry.
+export function isOutlineFill(e: CadEntity): e is HatchEntity {
+  return e.type === 'hatch' && e.pattern === 'SOLID' && e.loops.length > 0 &&
+    e.visible !== false && (e.solidOpacity ?? 1) > 0 && (e.transparency ?? 0) < 1;
 }
 
 export function hasUnstrokedFills(doc: CadDocument): boolean {
-  if (!doc.entities.some(e => solid(e) && !e.importedWithStroke)) return false;
+  if (!doc.entities.some(e => isOutlineFill(e) && !e.importedWithStroke)) return false;
   // Pure fill files need no edge index just to display the question.
   if (!doc.entities.some(e => e.type === 'circle' || e.type === 'line' || e.type === 'polyline')) return true;
   return !uncovered(doc).next().done;
@@ -44,8 +47,8 @@ function* uncovered(doc: CadDocument, selected?: ReadonlySet<string>): Generator
   for (const e of doc.entities) {
     // During import the original stroke is authoritative even for clipped curves.
     // In a drawing the user may since have deleted the stroke.
-    if (!solid(e) || (!selected && e.importedWithStroke)) continue;
-    if (selected && (e.visible === false || blocked.has(e.layer) || (selected.size && !selected.has(e.id)))) continue;
+    if (!isOutlineFill(e) || (!selected && e.importedWithStroke)) continue;
+    if (selected && (blocked.has(e.layer) || (selected.size && !selected.has(e.id)))) continue;
     for (const loop of e.loops) {
       if (loop.length < 3) continue;
       const base = { layer: e.layer, color: e.color, linetype: 'CONTINUOUS' as const, lineweight: -1, ltscale: 1, visible: e.visible };
@@ -76,6 +79,6 @@ function* uncovered(doc: CadDocument, selected?: ReadonlySet<string>): Generator
 export function cutOutlines(doc: CadDocument, mode: FillMode): CadDocument {
   if (mode === 'fills') return doc;
   const added = missingOutlines(doc);
-  const original = mode === 'both' ? doc.entities : doc.entities.filter(e => !solid(e));
+  const original = mode === 'both' ? doc.entities : doc.entities.filter(e => !isOutlineFill(e));
   return { ...doc, entities: original.concat(added) };
 }

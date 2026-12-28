@@ -44,6 +44,8 @@ const LINES: ReadonlySet<string> = new Set([
   'CIRCLE (TTR): Click a line, circle, or arc.',
   'CIRCLE (TTR): Could not resolve tangent geometry.',
   'CIRCLE: Radius/diameter must be greater than 0.',
+  'DONUT: Inside diameter must be 0 or greater.',
+  'DONUT: Outside diameter must be greater than 0.',
   'ARC (Continue): No previous line or arc to continue from.',
   'ARC (Continue): Could not construct tangent arc to point.',
   'ARC (SER): Radius too small for chord distance.',
@@ -51,6 +53,9 @@ const LINES: ReadonlySet<string> = new Set([
   'POLYGON: Edge length must be > 0.',
   'POLYGON: Enter a whole number of sides from 3 to 128.',
   'ELLIPSE: Major and minor axis radii must be greater than 0.',
+  'ELLIPSE: Arc is already on. Click the center, or type E to start from an axis end.',
+  'ELLIPSE: The end angle must differ from the start angle.',
+  'ELLIPSE: Axis endpoint cleared.',
   'MLINE: Wall width must be a positive number.',
   'PLINE: Place at least 3 points to close the polyline.',
   'PLINE: Click a point or enter coordinates, e.g. 10,20.',
@@ -59,6 +64,15 @@ const LINES: ReadonlySet<string> = new Set([
   'PLINE: Arc mode is already on. Type L for lines or C to close.',
   'PLINE: Arc mode is already on. Type L for lines.',
   'PLINE: Zero-length segment ignored — specify a distinct next point.',
+  'PLINE: Enter a width of 0 or more.',
+  'EXPLODE: The polyline width is not kept; lines and arcs have no width.',
+  'PLINE: Enter a radius greater than 0.',
+  'PLINE: Enter an included angle between -360 and 360, not 0.',
+  'PLINE: The center must be away from the current point.',
+  'PLINE: Pick the second point away from the current point.',
+  'PLINE: That endpoint is more than twice the radius away. Pick a nearer point or type R for a larger radius.',
+  'PLINE: The three points are on one line. Pick an end point off that line.',
+  'PLINE: Radius, Center, Angle and Second point are arc choices. Type A for arc first.',
   'SPLINE: Fit point ignored — it is the same as the previous point.',
   'XLINE: Pick a through point away from the first point.',
   'RAY: Pick a through point away from the start point.',
@@ -220,6 +234,7 @@ const LINES: ReadonlySet<string> = new Set([
 const hatchDetail: Fill = (flag, lang) => trUi(flag === 'gap' ? 'HATCH detail: gap-bridged' : 'HATCH detail: associative', lang, 'log');
 
 const TEMPLATES: readonly Template[] = [
+  [/^PLINE: "(.+?)" is not a choice here\. Type (.+), or click a point or enter coordinates, e\.g\. 10,20\.$/, 'PLINE: "{input}" is not a choice here. Type {keys}, or click a point or enter coordinates, e.g. 10,20.', ['input', 'keys']],
   [/^(ORTHO|GRID|SNAP|POLAR|OSNAP|OTRACK|DYNMODE|LWT): (ON|OFF)\.$/, (m) => `{cmd}: ${m[2]}.`, ['cmd']],
   [/^LAYISO: Isolated layer (".*")\.$/s, 'LAYISO: Isolated layer {name}.', ['name']],
   [/^LAYOFF: Turned off layer (".*")\.$/s, 'LAYOFF: Turned off layer {name}.', ['name']],
@@ -362,6 +377,9 @@ const TEMPLATES: readonly Template[] = [
   [/^PEDIT: Joined touching segments into polyline \(removed (\d+) constraint\(s\) on joined entities\)\.$/,
     'PEDIT: Joined touching segments into polyline ({removed}).', ['removed'], { removed: removedFragment('joined') }],
   [re(`PEDIT: Set polyline width = ${NUM}\\.`), 'PEDIT: Set polyline width = {width}.', ['width']],
+  [re(`DONUT: Enter inside diameter or press Enter for ${NUM}\\.`), 'DONUT: Enter inside diameter or press Enter for {value}.', ['value']],
+  [re(`DONUT: Enter outside diameter or press Enter for ${NUM}\\.`), 'DONUT: Enter outside diameter or press Enter for {value}.', ['value']],
+  [re(`DONUT: Outside diameter must be at least the inside diameter \\(${NUM}\\)\\.`), 'DONUT: Outside diameter must be at least the inside diameter ({value}).', ['value']],
 ];
 
 // HATCH pick results (#297): "HATCH: <summary>" in the history and the summary alone in the outcome bar.

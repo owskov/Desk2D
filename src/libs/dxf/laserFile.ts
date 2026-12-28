@@ -1,6 +1,7 @@
 import { withoutSurfaceMarks } from '@core/cutAnnotations';
 import { remapDynamicVisibilityIndices } from '@core/blockOps';
 import { isDrawingNoteLayer } from '@core/cutLayerNames';
+import { purgeDocument } from '@core/modifyOps';
 import type { CadDocument, CadEntity } from '@core/types';
 
 /**
@@ -56,4 +57,11 @@ export function laserFileDocument(doc: CadDocument, keepExtras: boolean): CadDoc
     ? doc.layers.filter(l => !isDrawingNoteLayer(l.name)) : doc.layers;
   const currentLayer = isDrawingNoteLayer(doc.currentLayer) ? '0' : doc.currentLayer;
   return { ...doc, isoLinks: undefined, layers, currentLayer, blocks, entities: filter(doc.entities), layouts, activeSpace: keepExtras ? doc.activeSpace : 'model' };
+}
+
+/** Follow references after filtering. Editing defaults must not keep empty layers
+ * in a laser DXF, and an omitted sheet must not keep its block definitions alive. */
+export function laserDxfDocument(doc: CadDocument, keepExtras: boolean): CadDocument {
+  const copy = laserFileDocument(doc, keepExtras);
+  return purgeDocument({ ...copy, currentLayer: '0', settings: { ...copy.settings, dimLayer: undefined } }).doc;
 }

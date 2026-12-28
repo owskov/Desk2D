@@ -7,6 +7,7 @@ import {
   bboxCenter,
   bboxSize,
   bboxUnion,
+  bulgeToArc,
   computeMLineOutlines,
   decomposePolyline,
   dist,
@@ -17,6 +18,8 @@ import {
   matBlockTransform,
   Point2D,
   polarPoint,
+  polylineHasVertexWidths,
+  polylineWidthBands,
   RAD2DEG,
   sampleEllipse,
   sampleEllipticalArc,
@@ -73,13 +76,14 @@ import {
   isEntityLocked,
   hasRichMTextCodes,
   isEntityVisible,
-  draftingPointSizePx,
+  plotPointMarkSizeMm,
   paperPointSizeMm,
   plotPointSettings,
   lowerLayerSet,
   modelPlotExtents,
   pointMarkerShape,
   POINT_DOT_MM,
+  POINT_SCREEN_MIN_PX,
   parseRichMText,
   PlotAreaChoice,
   plotExtents,
@@ -155,6 +159,7 @@ import {
   drawSplineControlPolygon,
   drawToleranceEntity,
   drawTraceBannerAndOverlay,
+  drawInsertClipFrame,
   drawXrefFrame,
   getCachedConstraintBadges,
   LassoMode,
@@ -1040,7 +1045,7 @@ class StrokeBatcher {
       }
 
       case 'polyline': {
-        if (entity.width && entity.width > 0) return false;
+        if ((entity.width && entity.width > 0) || polylineHasVertexWidths(entity)) return false;
         const pieces = getCachedPolylinePieces(entity);
         if (pieces.length === 0) return true;
         const b = this.getBucket(entity, parentColor, overrideColor, widthBoost, parentIsColor7);
@@ -1336,7 +1341,14 @@ function drawCompiledInsertCulled(
   if (hasClip) {
     batcher.flushAll(ctx);
     ctx.restore();
+    if (!dc.plotCtx && !dc.isPaperSpace && !dc.ghost && !isSuperHatchTile(entity, doc)) {
+      drawInsertClipFrame(ctx, entity, dc.toScreen, ownColor, dc.selected, dc.hovered);
+    }
   }
+}
+
+function isSuperHatchTile(entity: Extract<CadEntity, { type: 'insert' }>, doc: CadDocument): boolean {
+  return Boolean(entity.groupId && doc.groups?.[entity.groupId]?.name?.startsWith('SUPERHATCH_'));
 }
 
 function drawDocumentEntitiesFast(
@@ -3024,6 +3036,42 @@ function drawEntity(
     case 'polyline': {
       const pieces = getCachedPolylinePieces(entity);
       if (pieces.length === 0) break;
+      if (!dc.editStroke && polylineHasVertexWidths(entity)) {
+        // Start and end width per segment (PLINE Width): filled outlines, a hairline where a segment has none.
+        const { bands, hairlines } = polylineWidthBands(entity);
+        ctx.save();
+        ctx.fillStyle = ctx.strokeStyle;
+        ctx.setLineDash([]);
+        const fillBand = () => ctx.fill();
+        for (const band of bands) {
+          strokeWithFill(ctx, fillBand, (sink) => {
+            const p0 = toScreen(band[0]);
+            sink.moveTo(p0.x, p0.y);
+            for (let k = 1; k < band.length; k++) {
+              const pk = toScreen(band[k]);
+              sink.lineTo(pk.x, pk.y);
+            }
+            sink.closePath();
+          });
+        }
+        ctx.restore();
+        for (const [a, b, bulge] of hairlines) {
+          ctx.beginPath();
+          const path = new ScreenPath(ctx);
+          const s0 = toScreen(a);
+          path.moveTo(s0.x, s0.y);
+          const arc = Math.abs(bulge) > 1e-9 ? bulgeToArc(a, b, bulge) : null;
+          if (arc) {
+            const c = toScreen(arc.center);
+            path.arc(c.x, c.y, arc.radius * zoom, -arc.startAngle, -arc.endAngle, !arc.clockwise);
+          } else {
+            const s1 = toScreen(b);
+            path.lineTo(s1.x, s1.y);
+          }
+          ctx.stroke();
+        }
+        break;
+      }
       if (!dc.editStroke && entity.width && entity.width > 0) {
         ctx.lineWidth = Math.max(strokeWidth, entity.width * zoom);
       }
@@ -3135,7 +3183,7 @@ function drawEntity(
       const plot = dc.pointPlot;
       const sz = plot
         ? paperPointSizeMm(doc.settings.pdsize, zoom / plot.pxPerMm, plot.windowHeightMm, plot.fit) * plot.pxPerMm
-        : draftingPointSizePx(doc.settings.pdsize, dc.modelHeightPx);
+        : plotPointMarkSizeMm(doc.settings.pdsize, zoom, dc.modelHeightPx ?? 0, POINT_SCREEN_MIN_PX);
       if (plot && !dc.selected && !dc.hovered) ctx.lineWidth = Math.max(0.3 * 25.4 / 72, lwMm) * plot.pxPerMm;
       ctx.setLineDash([]);
       ctx.beginPath();
@@ -3759,7 +3807,12 @@ function drawEntity(
         if (dc.plotCtx ? !isEntityPlotted(ch, doc) : !isEntityVisible(ch, doc)) continue;
         drawEntity(ctx, paperBlockChild(doc, ch), doc, { ...dc, parentColor: ownColor, parentIsColor7: ownIsColor7 }, depth + 1);
       }
-      if (hasClip) ctx.restore();
+      if (hasClip) {
+        ctx.restore();
+        if (depth === 0 && !dc.plotCtx && !dc.isPaperSpace && !dc.ghost && !isSuperHatchTile(entity, doc)) {
+          drawInsertClipFrame(ctx, entity, toScreen, color, dc.selected, dc.hovered);
+        }
+      }
       break;
     }
 
@@ -3828,7 +3881,7 @@ function drawEntity(
         }
       }
       ctx.restore();
-      if (!dc.plotCtx) {
+      if (!dc.plotCtx && !dc.isPaperSpace) {
         drawXrefFrame(ctx, entity, toScreen, color, dc.selected, dc.hovered, doc);
       }
       break;

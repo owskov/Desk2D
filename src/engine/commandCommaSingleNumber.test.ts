@@ -24,7 +24,7 @@ import {
   type CommandActionResult,
 } from './commandRunner';
 import { createXrefPlaceState } from './blockXrefCommands';
-import { commandStepCommaRole } from './commandStepComma';
+import { commandStepCommaRole, resolveCommandComma } from './commandStepComma';
 
 type Step = { pt: { x: number; y: number } } | { text: string; cursor?: { x: number; y: number } };
 
@@ -99,6 +99,57 @@ function runTyped(state: ActiveCommandState, doc: CadDocument, text: string, mod
   return withTypedCommaMode(mode, () => handleCommandInput(state, text, doc, { x: 150, y: 0 }, 2));
 }
 
+describe('FILLET: only the first object prompt accepts both a radius and a point', () => {
+  const corner = () => {
+    const doc = docWithTwoLines();
+    doc.entities = doc.entities.map(e => e.type === 'line'
+      ? { ...e, p1: { ...e.p1, y: e.p1.y + 5 }, p2: { ...e.p2, y: e.p2.y + 5 } } : e);
+    return walkToState(doc, 'FILLET', []);
+  };
+  function read(doc: CadDocument, state: ActiveCommandState, saved: TypedCommaMode | null, text = '12,5') {
+    return resolveCommandComma(state, saved, mode => {
+      const { result, readings } = runTyped(state, doc, text, mode);
+      return { result, readings, refused: !!result.logs?.some(l => l.startsWith('Invalid input')) };
+    });
+  }
+
+  it('asks before interpreting an ambiguous pair, including after a radius change', () => {
+    const { doc, state } = corner();
+    const changed = handleCommandInput(state, '8', doc, null, 2).nextState!;
+    for (const prompt of [state, changed]) {
+      expect(read(doc, prompt, null).decision.kind).toBe('ask');
+      expect(commandStepCommaRole(prompt)).toBe('number-or-point');
+      expect(read(doc, prompt, null, '12;5').decision.kind).toBe('submit');
+      expect(read(doc, prompt, null, '12.5,5').decision.kind).toBe('submit');
+    }
+    expect(commandStepCommaRole(handleCommandInput(state, 'P', doc, null, 2).nextState!)).toBe('point');
+    expect(commandStepCommaRole(handleCommandInput(state, 'R', doc, null, 2).nextState!)).toBe('number-only');
+  });
+
+  it('keeps script and separator picks, and uses the decimal radius after a refused second pick', () => {
+    const { doc, state } = corner();
+    for (const pick of [
+      handleCommandInput(state, '12,5', doc, null, 2),
+      read(doc, state, 'separator').trial.result,
+      read(doc, state, 'decimal', '12;5').trial.result,
+    ]) expect(pick.nextState).toMatchObject({ step: 1, entityIds: [doc.entities[0].id] });
+    const radius = read(doc, state, 'decimal').trial.result;
+    expect(radius.nextState).toMatchObject({ step: 0, numbers: [12.5], entityIds: [] });
+    const updated = radius.docPatch!(doc);
+    expect(updated.settings.filletRadius).toBe(12.5);
+    const second = runTyped(radius.nextState!, updated, '100;50', 'decimal').result.nextState!;
+    expect(second.entityIds).toEqual([doc.entities[1].id]);
+    expect(commandStepCommaRole(second)).toBe('point');
+    const rejected = read(updated, second, 'decimal');
+    expect(rejected.decision.kind).toBe('refuse');
+    expect(rejected.trial.result.docPatch).toBeUndefined();
+    expect(second.entityIds).toEqual([doc.entities[1].id]);
+    const finish = runTyped(second, updated, '12;5', 'decimal').result;
+    expect(finish.pushUndo).toBe(true);
+    expect(finish.docPatch!(updated).entities.find(e => e.type === 'arc')).toMatchObject({ radius: 12.5 });
+  });
+});
+
 describe('komma-forvalg-tal-01: single-number steps never misread a comma-pair as a point or click', () => {
   it('RECTANG Dimensions (width & height): 80,5 in separator mode must NOT draw an 80x5 rectangle', () => {
     const { doc, state } = walkToState(createBlankDocument(), 'RECTANG', [{ pt: { x: 0, y: 0 } }, { text: 'D' }]);
@@ -125,16 +176,19 @@ describe('komma-forvalg-tal-01: single-number steps never misread a comma-pair a
     expect(created.vertices[2].y).toBeCloseTo(45.25, 9);
   });
 
-  it('OFFSET distance: 12,5 in separator mode must NOT be read as a click at (12,5), while scripts keep point picks', () => {
+  it('OFFSET distance: 12,5 picks the object at (12,5) when the comma separates x and y, asks when unset, is 12.5 with the decimal mark', () => {
     const doc = createBlankDocument();
-    // Place a line passing right through (12, 5) — previously 12,5 clicked this line and kept old Dist=10!
+    // A line passing right through (12, 5). The step asks for a distance OR the object to offset, so a point typed
+    // with the separator comma picks the object there, as a click would (tastatur-valg-01).
     doc.entities = [{ ...makeBaseProps(doc), type: 'line' as const, p1: { x: 0, y: 5 }, p2: { x: 50, y: 5 } } as CadEntity];
     const { state } = walkToState(doc, 'OFFSET', []);
-    expect(commandStepCommaRole(state)).toBe('number-only');
+    expect(commandStepCommaRole(state)).toBe('number-or-point');
     const sep = runTyped(state, doc, '12,5', 'separator');
-    expect(sep.result.nextState?.step).toBe(0);
-    expect(sep.result.nextState?.entityIds?.length ?? 0).toBe(0);
+    expect(sep.result.nextState?.step).toBe(1);
+    expect(sep.result.nextState?.entityIds?.length).toBe(1);
     expect(sep.readings[0]).toMatchObject({ raw: '12,5', as: 'point', ambiguous: true });
+    // Not chosen yet: the one-time question opens instead of guessing.
+    expect(decideTypedComma(sep.readings, null, commandStepCommaRole(state))).toEqual({ kind: 'ask' });
 
     const dec = runTyped(state, doc, '12,5', 'decimal');
     expect(dec.result.nextState?.numbers?.[0]).toBeCloseTo(12.5, 9);
@@ -191,8 +245,8 @@ describe('komma-forvalg-tal-01: single-number steps never misread a comma-pair a
       { name: 'MLINE width', build: () => walkToState(createBlankDocument(), 'MLINE', [{ text: 'W' }]), input: '12,5' },
       { name: 'UCS angle', build: () => walkToState(createBlankDocument(), 'UCS', [{ text: 'A' }]), input: '12,5' },
       { name: 'XLINE angle', build: () => walkToState(createBlankDocument(), 'XLINE', [{ text: 'A' }]), input: '12,5' },
-      { name: 'DONUT inside', build: () => walkToState(createBlankDocument(), 'DONUT', [{ text: 'D' }]), input: '12,5' },
-      { name: 'DONUT outside', build: () => walkToState(createBlankDocument(), 'DONUT', [{ text: 'D' }, { text: '5' }]), input: '12,5' },
+      { name: 'DONUT inside', build: () => walkToState(createBlankDocument(), 'DONUT', []), input: '12,5' },
+      { name: 'DONUT outside', build: () => walkToState(createBlankDocument(), 'DONUT', [{ text: '5' }]), input: '12,5' },
       { name: 'DIMLINEAR R_ANGLE', build: () => walkToState(createBlankDocument(), 'DIMLINEAR', [{ pt: { x: 0, y: 0 } }, { pt: { x: 100, y: 0 } }, { text: 'R' }]), input: '12,5' },
       { name: 'DIVIDE segments', build: () => walkToState(docWithLine(), 'DIVIDE', [{ pt: { x: 50, y: 0 } }]), input: '4,5' },
       { name: 'MEASURE interval', build: () => walkToState(docWithLine(), 'MEASURE', [{ pt: { x: 50, y: 0 } }]), input: '12,5' },

@@ -765,15 +765,13 @@ export async function runCadWorkflowsSuite({
         clicks++;
         await page.waitForSelector('[data-testid="symbol-palette"]', { timeout: 3000 });
         await clickEl('[data-testid="symbol-place-DOOR-SINGLE-90"]');
-        // A door or window placed on a wall is centred on the click and cuts its opening in the same step; where the
-        // opening would pass the wall's end the wall stays whole and the Command Line says so (plantegning-aabninger,
-        // 2d613aad0, floorPlanPlacement.test.ts). So the first door is clicked where its 980 mm opening fits (x 1000,
-        // not 500: centred there it would pass the wall end at x 0 by about 5 mm).
+        // The click sets the symbol's base point along the wall. Each door spans x - 40 to x + 940 mm.
         const doorXs = [1000, 2300, 3600, 4900, 6200];
         for (const x of doorXs) await clickWorld(x, 75);
         assert(await page.locator('[data-testid="symbol-palette"]').isVisible(), 'Palette closed while stamping doors');
         await clickEl('[data-testid="symbol-place-WINDOW-120"]');
-        for (const x of [8000, 9500, 11000]) await clickWorld(x, 75);
+        // Each window starts at the click. Keep 300 mm between openings and 200 mm to the wall end.
+        for (const x of [7600, 9100, 10600]) await clickWorld(x, 75);
         await clickEl('[data-testid="symbol-place-ELEC-LAMP-PILOT"]');
         await clickWorld(1000, -1000);
         await clickWorld(2000, -1000);
@@ -803,7 +801,7 @@ export async function runCadWorkflowsSuite({
         await clickRibbonTab(page, 'Home');
         await clickRibbonTool(page, /^Wall Opening$/i);
         clicks++;
-        for (const x of doorXs) await clickWorld(x, 95); // on the door leaf (the door is centred on x)
+        for (const x of doorXs) await clickWorld(x, 95); // on the door leaf near the hinge
         const openingClicks = clicks;
         await page.mouse.move(5, 5);
         await page.keyboard.press('Escape');
