@@ -1926,7 +1926,9 @@ export const App: React.FC = () => {
     if (drawingFailures.length === 0) drawingFailureSources.current.clear();
   }, [drawingFailures]);
   // Files of a type Desk2D cannot open: a plain explanation, never an error report (#252).
-  const [unsupportedOpens, setUnsupportedOpens] = useState<UnsupportedOpen[]>([]);
+  const [refusedFiles, setRefusedFiles] = useState<UnsupportedOpen[]>([]);
+  // A ZIP without drawings has its own notice only when no other problem needs the file card.
+  const unsupportedOpens = drawingFailures.length || refusedFiles.some(f => !f.noDrawingsNotice) ? refusedFiles : [];
   // The file card shows the files from the latest open (bank-f-047 S2). A new open by the user closes the earlier
   // card and says so on the command line, so no line disappears unannounced (S1, N3). Kept in a ref because the
   // OS launch and drop handlers are registered once.
@@ -7910,6 +7912,13 @@ export const App: React.FC = () => {
   );
 
   const [fileNotice, setFileNotice] = useState<string | null>(null);
+  // Files can finish in either order. Once the card covers the ZIP, retire only its standalone
+  // notice, before paint. Closing the card must not reveal it again or dismiss another message.
+  useLayoutEffect(() => {
+    if (fileCardShown && fileNotice && refusedFiles.some(f => f.noDrawingsNotice === fileNotice)) {
+      setFileNotice(current => current === fileNotice ? null : current);
+    }
+  }, [fileCardShown, fileNotice, refusedFiles]);
   // Retire only the warning for this layer. Its history entry stays available after visibility is restored.
   useEffect(() => {
     const shown = hiddenLayerNotice.current;
@@ -7972,11 +7981,11 @@ export const App: React.FC = () => {
   // Said when a new open closes the file card. It is about the card, not a tab, so the new tab does not clear it.
   const closedCardNotice = useRef<string | null>(null);
   startNewOpenRef.current = () => {
+    if (refusedFiles.length) setRefusedFiles([]);
     const names = openProblemsRef.current;
     if (names.length === 0) return;
     openProblemsRef.current = [];
     setOpenBatch(n => n + 1); // a new card, not the old one rewritten (it takes the focus again, R2 N-02)
-    setUnsupportedOpens([]);
     setDrawingFailures([]);
     const said = closedOpenNoticeText(names, uiLang);
     appendLogs([said]);
@@ -12966,6 +12975,9 @@ export const App: React.FC = () => {
             contents = readDrawingZip(new Uint8Array(await file.arrayBuffer()));
           } catch (err) {
             const refusal = drawingZipRefusal(file.name, err, uiLang);
+            if (err instanceof DrawingZipError && err.problem === 'no-drawings') {
+              setRefusedFiles(prev => withOpenProblem(prev, { name: file.name, zip: true, noDrawingsNotice: refusal }));
+            }
             recordUsageFriction('import_failed_other');
             setFileNotice(refusal);
             appendLogs([refusal]);
@@ -12990,7 +13002,7 @@ export const App: React.FC = () => {
           // Not a malfunction: say which types work instead of a parser error and an error-report offer.
           const refused = { name: file.name, zip: openKind === 'zip' };
           recordUsageFriction('import_unsupported_type');
-          setUnsupportedOpens(prev => withOpenProblem(prev, refused));
+          setRefusedFiles(prev => withOpenProblem(prev, refused));
           appendLogs([unsupportedOpenLog(refused, uiLang)]);
           return;
         }
@@ -17178,7 +17190,7 @@ export const App: React.FC = () => {
             close={() => {
               // Closing from the keyboard hands the focus to the command line, not to the page (User Test R1 F-01).
               const fromCard = !!document.activeElement?.closest('[data-testid="file-open-notice"]');
-              setUnsupportedOpens([]);
+              setRefusedFiles([]);
               setDrawingFailures([]);
               // The note that an earlier card was closed has done its job once this card is closed too (User Test R1).
               const closedNote = closedCardNotice.current;
