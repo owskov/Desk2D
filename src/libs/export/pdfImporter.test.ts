@@ -102,6 +102,78 @@ describe('PDF default layer visibility', () => {
   });
 });
 
+describe('PDF optional content membership', () => {
+  const marked = '/OC /Both BDC 36 90 m 324 90 l S EMC';
+  async function drawing(policy: string, members: string, config: string, page = marked, retainHiddenLayers = false) {
+    return importPdfToCadDocument(buildPdf([
+      `<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [5 0 R 6 0 R] /D << ${config} >> >> >>`,
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 360 216] >>',
+      '<< /Type /Page /Parent 2 0 R /Resources << /Properties << /Both 7 0 R /A 5 0 R /B 6 0 R >> /XObject << /F 8 0 R >> >> /Contents 4 0 R >>',
+      { dict: '', stream: ascii('72 36 m 216 36 l S ' + page) },
+      '<< /Type /OCG /Name (Cut) >>',
+      '<< /Type /OCG /Name (Guide) >>',
+      `<< /Type /OCMD /OCGs ${members} ${policy ? '/P /' + policy : ''} >>`,
+      { dict: '/Subtype /Form /OC 7 0 R /BBox [0 0 360 216]', stream: ascii('36 90 m 324 90 l S') },
+    ]), 'layers.pdf', { retainHiddenLayers });
+  }
+
+  function check(doc: Awaited<ReturnType<typeof drawing>>['doc'], show: boolean) {
+    const lines = doc.entities.map(e => e.type === 'line'
+      ? [doc.layers.find(l => l.name === e.layer)?.visible, ...[e.p1.x, e.p1.y, e.p2.x, e.p2.y].map(n => +n.toFixed(6))]
+      : e.type);
+    const base = [true, 25.4, 12.7, 76.2, 12.7];
+    expect(lines).toEqual(show ? [base, [true, 12.7, 31.75, 114.3, 31.75]] : [base]);
+  }
+
+  const mixed = '/BaseState /ON /OFF [6 0 R]';
+  const reversed = '[6 0 R 5 0 R]';
+  it('keeps the AnyOn path visible through F2D and DXF when the first member is off', async () => {
+    const { doc } = await drawing('AnyOn', reversed, mixed);
+    for (const saved of [doc, deserializeProject(serializeProject(doc)), parseDxf(writeDxf(doc))]) {
+      check(saved, true);
+      expect(saved.layers.find(l => l.name === 'Guide')?.visible).toBe(false);
+    }
+  });
+
+  // Columns: neither on, only A on, only B on, both on.
+  it.each([
+    ['AnyOn',  [false, true, true, true]],
+    ['',       [false, true, true, true]],
+    ['AllOn',  [false, false, false, true]],
+    ['AnyOff', [true, true, true, false]],
+    ['AllOff', [true, false, false, false]],
+  ] as const)('evaluates /P "%s" independently of member order', async (policy, expected) => {
+    const configs = ['/BaseState /OFF', mixed, '/BaseState /OFF /ON [6 0 R]', ''];
+    for (const [i, config] of configs.entries()) {
+      for (const members of ['[5 0 R 6 0 R]', reversed]) {
+        check((await drawing(policy, members, config)).doc, expected[i]);
+      }
+    }
+  });
+
+  it('applies the same rules to Forms and respects enclosing direct groups', async () => {
+    check((await drawing('AnyOn', reversed, mixed, '/F Do')).doc, true);
+    check((await drawing('AllOn', '[5 0 R 6 0 R]', mixed, '/F Do')).doc, false);
+    check((await drawing('AnyOn', reversed, mixed, '/OC /B BDC /F Do EMC')).doc, false);
+    const nested = await drawing('AnyOn', reversed, mixed, `/OC /A BDC ${marked} EMC`);
+    check(nested.doc, true);
+    expect(nested.doc.entities[1].layer).toBe('Cut');
+  });
+
+  it('handles a single group, absent members and cyclic non-group references', async () => {
+    check((await drawing('AnyOff', '6 0 R', mixed)).doc, true);
+    check((await drawing('AllOff', '5 0 R', mixed)).doc, false);
+    check((await drawing('AnyOn', '[]', mixed)).doc, true);
+    check((await drawing('AnyOn', '[7 0 R 99 0 R]', mixed)).doc, true);
+  });
+
+  it('retains hidden artwork on a hidden layer when requested', async () => {
+    const { doc } = await drawing('AllOn', '[5 0 R 6 0 R]', mixed, marked, true);
+    expect(doc.entities).toHaveLength(2);
+    expect(doc.layers.find(l => l.name === doc.entities[1].layer)?.visible).toBe(false);
+  });
+});
+
 describe('PDF Form XObject bounds', () => {
   const across = '-36 36 m 108 36 l S';
   const shifted = '1 0 0 1 72 54';
