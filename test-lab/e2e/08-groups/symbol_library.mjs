@@ -351,12 +351,19 @@ export default {
         await clickWorld(1000, -800);
         await page.keyboard.press('f');
         await waitRaf(page);
+        // Abandon an unfinished word with a click. Only the deliberate flip survives.
+        await page.keyboard.type('fro');
+        await waitRaf(page);
+        const cli = page.getByTestId('cli-input');
+        assert(/^fro$/i.test(await cli.inputValue()), 'Expected an editable FRO draft');
         await clickWorld(2200, -800);
+        assert(await cli.inputValue() === '', 'Click left a stale placement draft');
         doc = await getActiveDoc(page);
         ins = inserts(doc);
         assert(ins.length === 3, `Expected 3 stamps, got ${ins.length}`);
         assert(near(ins[1].rotation, Math.PI / 2, 1e-6), `R did not rotate 90°: ${ins[1].rotation}`);
         assert(ins[2].scaleX < 0 || ins[2].scaleY < 0, 'F did not flip the symbol');
+        assert(near(ins[2].rotation, ins[1].rotation, 1e-6), 'The R in an abandoned FRO rotated the stamp');
 
         // R acts immediately. O alone is also a valid command, so the editable draft must not undo R.
         const rotBefore = (await summary()).activeCommand;
@@ -372,7 +379,12 @@ export default {
         assert((await summary()).activeCommand?.prompt === rotBefore.prompt, 'Erasing the draft must remove its rotation');
 
         // Esc finishes without orphans; palette stays docked
+        const beforeEsc = (await summary()).lastLogs.at(-1);
+        await page.keyboard.type('fro');
+        await waitRaf(page);
         await esc();
+        const afterEsc = (await summary()).lastLogs;
+        assert(beforeEsc && afterEsc.at(-2) === beforeEsc, 'Esc left temporary placement keys in history');
         assert((await activeName()) === null, 'Esc did not finish placing');
         assert(await page.locator('[data-testid="symbol-palette"]').isVisible(), 'Palette closed on the first Esc');
         doc = await getActiveDoc(page);

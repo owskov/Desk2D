@@ -11671,7 +11671,18 @@ export const App: React.FC = () => {
     const removed = new Set(keys.flatMap(k => k.logs));
     setHistory(prev => ({ ...prev, entries: prev.entries.filter(entry => !removed.has(entry)) }));
     setActiveCommand(keys[0].before);
+    return keys[0].before;
   }, []);
+
+  // Abandon an editable draft just as if it had been erased. A bare F or R
+  // has no draft and must still affect the next click.
+  const discardPlacementDraft = useCallback(() => {
+    const pending = placeInstantKeyRef.current;
+    if (!pending?.shown || pending.after !== activeCommandRef.current) return;
+    placeInstantKeyRef.current = null;
+    cliActions.current?.clear();
+    return retractPlacementKeys(pending.keys.slice(-pending.shown.length));
+  }, [retractPlacementKeys]);
 
   const onPlacementDraft = useCallback((text: string) => {
     forwardDraft(text);
@@ -12295,10 +12306,11 @@ export const App: React.FC = () => {
         if (typed.nextState) applyActionResult(handleCommandPointInSpace(typed.nextState, worldPt, doc, pickTol, pointMeta));
         return;
       }
-      const res = handleCommandPointInSpace(activeCommand, worldPt, doc, pickTol, pointMeta);
+      const placement = discardPlacementDraft() ?? activeCommand;
+      const res = handleCommandPointInSpace(placement, worldPt, doc, pickTol, pointMeta);
       applyActionResult(res);
     },
-    [activeCommand, doc, selectedIds, applyActionResult, appendLogs, openModal],
+    [activeCommand, doc, selectedIds, applyActionResult, appendLogs, openModal, discardPlacementDraft],
   );
   canvasPointRef.current = handleCanvasPoint;
   restorePlotSpaceRef.current = (space: string) => commitDocChange((d) => ({ ...d, activeSpace: space }), false);
@@ -12481,6 +12493,7 @@ export const App: React.FC = () => {
     spaceWholeRef.current = null;
     const dialogFirst = windowClosePrompt || closeConfirmState || (dialog && !((dialog === 'parameters' || dialog === 'constraints') && activeCommand));
     if (!dialogFirst && sheetView?.vp) { sheetView.leave(); return; }
+    if (!dialogFirst) discardPlacementDraft();
     const back = !dialogFirst && suspendedStack.length === 0 ? escapeFirstPick(activeCommand, doc) : null;
     if (!back) {
       handleCancel();
@@ -12491,7 +12504,7 @@ export const App: React.FC = () => {
     clearRibbonHighlight();
     setActiveCommand(back);
     if (back.notice) appendLogs([back.notice]);
-  }, [sheetView, windowClosePrompt, closeConfirmState, dialog, activeCommand, suspendedStack.length, doc, handleCancel, appendLogs]);
+  }, [sheetView, windowClosePrompt, closeConfirmState, dialog, activeCommand, suspendedStack.length, doc, handleCancel, appendLogs, discardPlacementDraft]);
 
   const handleEraseSelected = useCallback(() => {
     if (activeCommand || selectedIds.size === 0) return;
