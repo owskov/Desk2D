@@ -1,3 +1,4 @@
+import { pdfArcChord, pdfCircleSteps } from './pdfSampling';
 import { paperBlockChild, forPaper } from '@core/paperHeight';
 import {
   angleBetweenPoints,
@@ -1896,17 +1897,6 @@ const GDT_MATERIAL_SYMBOLS: Record<string, string> = {
   P: 'Ⓟ',
 };
 
-/**
- * The longest chord of an arc of radius `r` (drawing units) whose bulge stays under PDF_ARC_SAGITTA_PT on the
- * sheet, so large arcs print smooth instead of as visible straight pieces (maal-hjaelpebue-02 F5).
- */
-const PDF_ARC_SAGITTA_PT = 0.03;
-function pdfArcChord(r: number, ptPerUnit: number): number | undefined {
-  const s = PDF_ARC_SAGITTA_PT / ptPerUnit;
-  if (!(s > 0) || !Number.isFinite(s) || !(r > s)) return undefined;
-  return 2 * Math.sqrt(2 * r * s - s * s);
-}
-
 /** A sampled arc that prints smooth at this sheet scale. */
 function pdfArcPoints(arc: Parameters<typeof sampleArc>[0], ptPerUnit: number, minSegs: number): Point2D[] {
   return sampleArc(arc, pdfArcChord(arc.radius, ptPerUnit), minSegs);
@@ -1925,14 +1915,6 @@ function polylinePoints(vertices: Parameters<typeof decomposePolyline>[0], close
     }
   });
   return pts;
-}
-
-/** A whole circle's steps that print smooth at this sheet scale: at least `min`, at most 512. */
-function pdfCircleSteps(radius: number, ptPerUnit: number, min = 64): number {
-  const chord = pdfArcChord(radius, ptPerUnit);
-  // Include all four extrema so the plotted width and height stay equal to the diameter.
-  const steps = chord ? Math.max(min, (2 * Math.PI * radius) / chord) : min;
-  return Math.min(512, 4 * Math.ceil(steps / 4));
 }
 
 function circlePoints(center: Point2D, radius: number, steps = 64): Point2D[] {
