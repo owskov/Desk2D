@@ -1923,9 +1923,8 @@ export const App: React.FC = () => {
   }, [drawingFailures]);
   // Files of a type Desk2D cannot open: a plain explanation, never an error report (#252).
   const [refusedFiles, setRefusedFiles] = useState<UnsupportedOpen[]>([]);
-  // A ZIP without drawings already has its own notice. Include it in a mixed error card too,
-  // whichever file was read first, without creating a second notice for a ZIP on its own.
-  const unsupportedOpens = drawingFailures.length || refusedFiles.some(f => !f.noDrawings) ? refusedFiles : [];
+  // A ZIP without drawings has its own notice only when no other problem needs the file card.
+  const unsupportedOpens = drawingFailures.length || refusedFiles.some(f => !f.noDrawingsNotice) ? refusedFiles : [];
   // The file card shows the files from the latest open (bank-f-047 S2). A new open by the user closes the earlier
   // card and says so on the command line, so no line disappears unannounced (S1, N3). Kept in a ref because the
   // OS launch and drop handlers are registered once.
@@ -7901,6 +7900,13 @@ export const App: React.FC = () => {
   );
 
   const [fileNotice, setFileNotice] = useState<string | null>(null);
+  // Files can finish in either order. Once the card covers the ZIP, retire only its standalone
+  // notice, before paint. Closing the card must not reveal it again or dismiss another message.
+  useLayoutEffect(() => {
+    if (fileCardShown && fileNotice && refusedFiles.some(f => f.noDrawingsNotice === fileNotice)) {
+      setFileNotice(current => current === fileNotice ? null : current);
+    }
+  }, [fileCardShown, fileNotice, refusedFiles]);
   // Retire only the warning for this layer. Its history entry stays available after visibility is restored.
   useEffect(() => {
     const shown = hiddenLayerNotice.current;
@@ -12946,7 +12952,7 @@ export const App: React.FC = () => {
           } catch (err) {
             const refusal = drawingZipRefusal(file.name, err, uiLang);
             if (err instanceof DrawingZipError && err.problem === 'no-drawings') {
-              setRefusedFiles(prev => withOpenProblem(prev, { name: file.name, zip: true, noDrawings: true }));
+              setRefusedFiles(prev => withOpenProblem(prev, { name: file.name, zip: true, noDrawingsNotice: refusal }));
             }
             recordUsageFriction('import_failed_other');
             setFileNotice(refusal);
