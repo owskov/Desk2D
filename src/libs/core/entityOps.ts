@@ -1,3 +1,4 @@
+import { referencedDimStyle, mergeDimStyle } from './dimensionStyleRef';
 import { finishWallSegments, jointOutlines } from './wallJoints';
 import { remapFilletMemoryIds } from './filletMemory';
 import {
@@ -2524,26 +2525,13 @@ function straightDimensionLayout(dim: DimensionEntity, ds: DimStyle, sc: number,
 
 /** Resolve the effective DimStyle for a dimension entity (honoring named `dim.styleName` when present). */
 export function resolveDimStyle(dim: DimensionEntity, doc: CadDocument): DimStyle {
-  const base = (dim.styleName ? doc.dimStyles?.find((s) => s.name === dim.styleName) : undefined) || doc.dimStyle;
+  const base = referencedDimStyle(doc, dim.styleName) ?? doc.dimStyle;
   const overrides = dim.styleOverrides;
   if (!overrides) return base;
   // Called from render loops: build the merged style once per dimension object and base style.
   const cached = overriddenDimStyles.get(dim);
   if (cached && cached.base === base && cached.overrides === overrides) return cached.style;
-  const style: DimStyle = { ...base, ...overrides };
-  // In DXF/DWG a dimension can override DIMTP or DIMTM alone on a toleranced style (changing symmetrical <-> deviation),
-  // or turn DIMTOL on while inheriting DIMTP/DIMTM from the style. Reconcile symmetrical vs deviation when both bounds exist.
-  if (
-    (style.toleranceMode === 'symmetrical' || (style.toleranceMode === 'deviation' && overrides.toleranceMode === undefined)) &&
-    (overrides.toleranceUpper !== undefined || overrides.toleranceLower !== undefined || overrides.toleranceMode !== undefined)
-  ) {
-    const hasBoth = style.toleranceUpper !== undefined && style.toleranceLower !== undefined;
-    if (hasBoth) {
-      const equal = Math.abs(style.toleranceUpper! - style.toleranceLower!) < 1e-9;
-      if (style.toleranceMode === 'symmetrical' && !equal) style.toleranceMode = 'deviation';
-      else if (style.toleranceMode === 'deviation' && overrides.toleranceMode === undefined && equal) style.toleranceMode = 'symmetrical';
-    }
-  }
+  const style = mergeDimStyle(base, overrides);
   overriddenDimStyles.set(dim, { base, overrides, style });
   return style;
 }

@@ -188,11 +188,11 @@ export function lengthSpace(text: string, units: string | null): boolean {
  * drawing's units, see `readMixedNumber` and `readFeetInches`.
  */
 export function parseNumberExpr(raw: string): number | null {
-  const trimmed = raw.trim();
+  const trimmed = isImperialUnits(currentInputUnits()) && raw.includes('−') ? raw.trim().replace(/−/g, '-') : raw.trim();
   const feetInches = readFeetInches(trimmed);
   if (feetInches !== undefined) return feetInches;
   const mixed = readMixedNumber(trimmed);
-  return mixed !== undefined ? mixed : parseArithmetic(raw);
+  return mixed !== undefined ? mixed : parseArithmetic(trimmed);
 }
 
 /**

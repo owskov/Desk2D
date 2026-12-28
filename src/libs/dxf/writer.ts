@@ -1,3 +1,4 @@
+import { referencedDimStyle } from '@core/dimensionStyleRef';
 import { dimToleranceMinus } from '@core/dimensionUnits';
 import { withLoadedReferences, exchangeLosses, isHatchSource, customPattern, hatchSources, mlineRecord, patternRecord, wipeoutRecord } from '@core/cadExchangeGeometry';
 import { withModelSizes, hasPaperHeight, PAPER_HEIGHT_APP, validPaperHeight } from '@core/paperHeight';
@@ -607,14 +608,14 @@ class DxfNames {
     return this.doc ? this.blocks.allocate(name) : name;
   }
 
-  /**
-   * Written style name of a dimension. Desk2D shows a dimension whose style the drawing lacks (names compared
-   * exactly) with the current style, so such a name gets its own record with the current style's values.
-   */
+  /** Use the same named style as the drawing. Preserve unknown names as separate records. */
   dimStyle(raw: string | undefined): string {
     const name = raw || this.doc?.dimStyle.name || 'ISO-25';
     if (!this.doc) return encodeDxfSymbolName(name);
-    return this.dimStyleTable.get(name) ?? this.dimStyleTable.allocate(name);
+    const exact = this.dimStyleTable.get(name);
+    if (exact) return exact;
+    const canonical = referencedDimStyle(this.doc, name)?.name ?? name;
+    return this.dimStyleTable.get(canonical) ?? this.dimStyleTable.allocate(canonical);
   }
 
   /** Every DIMSTYLE record to write, with the values each name is shown with. */
@@ -1165,12 +1166,10 @@ export function dimensionDstyleEntries(e: DimensionEntity): Array<[number, numbe
     if (ov.dimPost !== undefined) entries.push([3, 1000, ov.dimPost]); // DIMPOST
     if (ov.altPost !== undefined) entries.push([4, 1000, ov.altPost]); // DIMAPOST
     for (const [field, dimvar, valueCode] of DSTYLE_OVERRIDE_CODES) {
-      const raw = ov[field];
+      const raw = field === 'toleranceLower' && ov.toleranceMode === 'symmetrical' && ov.toleranceUpper !== undefined
+        ? ov.toleranceUpper : ov[field];
       const v = typeof raw === 'boolean' ? Number(raw) : raw;
       if (v !== undefined && Number.isFinite(v)) entries.push([dimvar, valueCode, valueCode === 1070 ? Math.round(v) : v]);
-    }
-    if (ov.toleranceMode === 'symmetrical' && ov.toleranceUpper !== undefined && ov.toleranceLower === undefined) {
-      entries.push([48, 1040, ov.toleranceUpper]); // DIMTM = DIMTP so AutoCAD shows symmetrical ±
     }
     if (ov.toleranceMode !== undefined) {
       const tol = ov.toleranceMode === 'symmetrical' || ov.toleranceMode === 'deviation' ? 1 : 0;

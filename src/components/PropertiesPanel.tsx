@@ -1,3 +1,4 @@
+import { referencedDimStyle } from '@core/dimensionStyleRef';
 import { currentInputUnits, isImperialUnits } from '@core/coords';
 import { formatNumberForInput } from './numberInputModel';
 import { overridesForDimStyle, chooseLinearFormat, followLinearFormat, fractional, hasLinearOverride } from '@core/dimensionUnits';
@@ -576,7 +577,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   const showFormatFirst = inInches && single?.type === 'dimension' && linearOnly;
   const dimensionFields = () => (
     <>
-      {sharedSelect('Dim Style', (e) => (e.type === 'dimension' ? e.styleName ?? doc.dimStyle.name : ''), dimStyleOptions,
+      {sharedSelect('Dim Style', (e) => (e.type === 'dimension' ? referencedDimStyle(doc, e.styleName)?.name ?? e.styleName ?? doc.dimStyle.name : ''), dimStyleOptions,
         (e, v) => e.type === 'dimension' && (e.styleName ?? doc.dimStyle.name) !== v
           ? { ...e, styleName: v, styleOverrides: overridesForDimStyle(e, doc, doc.dimStyles?.find(s => s.name === v) ?? doc.dimStyle) }
           : e)}

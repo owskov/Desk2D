@@ -1,4 +1,4 @@
-import { overridesForDimStyle, chooseLinearFormat, fractional } from '@core/dimensionUnits';
+import { setConvertedTolerancePrecision, overridesForDimStyle, chooseLinearFormat, fractional } from '@core/dimensionUnits';
 import { DimensionFormat, dimensionPrecision, fractionOptions } from './DimensionFormat';
 import { usePanelState } from './panelUndo';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -1925,7 +1925,8 @@ const StylesPanel: React.FC<{
             <label>
               {__tr("Tolerance Mode")}
               <select value={dsTolMode} onChange={(e) => {
-                if (dsTolMode === 'symmetrical' && dsBase.toleranceLower === undefined) setDsTolLo(dsTolUp);
+                if ((e.target.value === 'deviation' || e.target.value === 'limits') && dsBase.toleranceLower === undefined &&
+                    (dsTolMode === 'symmetrical' || (dsTolMode === 'none' && dsBase.toleranceUpper !== undefined))) setDsTolLo(dsTolUp);
                 setDsTolMode(e.target.value as NonNullable<DimStyle['toleranceMode']>);
               }}>
                 <option value="none">{__tr("None")}</option>
@@ -1982,6 +1983,7 @@ const StylesPanel: React.FC<{
                     Object.assign(next, format, { precision: dsPrec });
                     if (toleranceUpper !== undefined) next.toleranceUpper = dsTolUp;
                     if (toleranceLower !== undefined) next.toleranceLower = dsTolLo;
+                    if (formatPatch.linearFactor !== undefined) setConvertedTolerancePrecision(dsBase, next);
                   }
                   if (dsZero !== (dsBase.zeroSuppression ?? 0) || formatPatch.zeroSuppression !== undefined) next.zeroSuppression = dsZero;
                   return next;

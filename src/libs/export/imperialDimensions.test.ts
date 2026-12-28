@@ -1,8 +1,9 @@
+import { buildEditedDimStyle, dimStyleFormValues } from '@core/annotationOps';
 import { commaChoiceExamples } from '@core/commandComma';
 import { resolveCommandComma, isLengthSpaceStep } from '../../engine/commandStepComma';
 import { commandHistoryLine } from '@core/commandDisplay';
 import { loadAppLanguage, SUPPORTED_APP_LANGUAGES, trUi } from '@core/i18n';
-import { chooseLinearFormat, convertDimStyleUnits, fitDimDisplay, followLinearFormat, hasLinearOverride } from '@core/dimensionUnits';
+import { snapshotDimension, overridesForDimStyle, relabelInchDimensions, chooseLinearFormat, convertDimStyleUnits, fitDimDisplay, followLinearFormat, hasLinearOverride } from '@core/dimensionUnits';
 import { expect, it } from 'vitest';
 import { formatEntityListReport, applyUnitChange, matchUnitNotice, setCurrentDimStyle, computeDimensionGeometry, createBlankDocument, makeBaseProps, resolveDimStyle, type CadDocument, type DimensionEntity } from '@core/index';
 import { lengthSpace, parseCadInput, parseNumberExpr, withInputUnits, withTypedCommaMode } from '@core/coords';
@@ -89,6 +90,8 @@ it('reads complete imperial lengths consistently, respecting comma roles', () =>
       expect(commitNumberDraft(text, false, true)).toBeNull();
     }
     expect(parseNumberExpr('6-3/4')).toBe(6.75);
+    expect.soft(parseNumberExpr('−5')).toBe(-5);
+    expect.soft(parseNumberExpr('−6 3/4')).toBe(-6.75);
     expect(commitNumberDraft('7/16')).toBe(7/16);
   });
   withInputUnits('in', () => {
@@ -550,4 +553,79 @@ it('keeps spaces before the fraction with the same signs and primes as the lengt
     expect(lengthSpace("@0,−1'-4 5/16\"", units)).toBe(false);
   });
   for (const unit of ['mm', 'cm', 'm']) expect(lengthSpace("@0,−1'-4", unit)).toBe(false);
+});
+
+it.each([3, 4])('keeps a visible 0.005 inch tolerance when leaving an inch display with DIMTDEC %i', async digits => {
+  const feet = apply(sample(), 'UNITSWITCH', 'ft');
+  const d = setCurrentDimStyle(feet, { ...feet.dimStyle, toleranceMode: 'symmetrical',
+    toleranceUpper: 0.005, tolerancePrecision: digits });
+  const local = { ...d, entities: [{ ...dim(d), styleOverrides: chooseLinearFormat(d.dimStyle, 'ft', 2, true) }] };
+  expect.soft(followLinearFormat(dim(local), d.dimStyle, 'ft').styleOverrides).toBeUndefined();
+  for (const converted of [apply(d, 'DIMLUNIT', '2'), local]) {
+    for (const copy of [converted, ...await reopen(converted)]) {
+      expect.soft(label(copy)).toBe('16.0000 ±0.0004167');
+      expect.soft(resolveDimStyle(dim(copy), copy).tolerancePrecision).toBe(7);
+    }
+  }
+});
+
+it.each([[2, 4, undefined], [4, 2, undefined], [2, 4, 0.6]] as const)(
+  'converts style %i with local %i and inactive lower bound %s without introducing a deviation',
+  async (parent, local, lower) => {
+    const inches = sample();
+    const mech = inches.dimStyles!.find(s => s.name === 'MECH-TOL')!;
+    dim(inches).styleName = mech.name;
+    const d = setCurrentDimStyle(inches, { ...mech, unitFormat: parent, toleranceLower: lower });
+    dim(d).styleOverrides = { unitFormat: local, precision: local === 2 ? 3 : 4, fractionFormat: 2, zeroSuppression: 1 };
+    const ft = apply(d, 'UNITSWITCH', 'ft');
+    for (const copy of [ft, ...await reopen(ft)]) {
+      expect.soft(label(copy)).toBe(local === 4 ? "16'-0\" ±0.005" : '16.0000 ±0.0004167');
+      expect.soft(resolveDimStyle(dim(copy), copy).toleranceMode).toBe('symmetrical');
+      expect.soft(label(apply(copy, 'UNITSWITCH', 'in'))).toContain('±0.005');
+    }
+  });
+
+it('keeps a hidden lower value out of a symmetric snapshot and its DSTYLE', async () => {
+  const d = apply(sample(), 'UNITSWITCH', 'ft');
+  d.entities = [snapshotDimension(dim(d), { ...d.dimStyle, toleranceMode: 'symmetrical',
+    toleranceUpper: 0.005, toleranceLower: 0.6, tolerancePrecision: 3 })];
+  for (const copy of [d, ...await reopen(d)]) expect.soft(label(copy)).toBe("16'-0\" ±0.005");
+});
+
+it('uses the named style when resolving, exchanging or reassigning a mixed-case imperial dimension', async () => {
+  const d = apply(sample(), 'UNITSWITCH', 'ft');
+  dim(d).styleName = 'mech-tol';
+  dim(d).styleOverrides = { linearFactor: 2 };
+  for (const copy of [d, ...await reopen(d)]) {
+    const e = dim(copy);
+    expect.soft(resolveDimStyle(e, copy).name.toUpperCase()).toBe('MECH-TOL');
+    expect.soft(overridesForDimStyle(e, copy, copy.dimStyle)?.linearFactor).toBe(24);
+    expect.soft(resolveDimStyle(e, copy).linearFactor).toBe(2);
+  }
+  expect.soft(dim(relabelInchDimensions(d, 'in')).styleOverrides?.linearFactor).toBe(2);
+  expect.soft(dim(apply(d, 'UNITSWITCH', 'in')).styleOverrides?.linearFactor).toBe(2);
+});
+
+it('does not save an unused lower tolerance from the form when enabling symmetry', () => {
+  const d = sample();
+  const values = { ...dimStyleFormValues(d.dimStyle), toleranceMode: 'symmetrical' as const, toleranceUpper: 0.005 };
+  const saved = buildEditedDimStyle(d, d.dimStyle, 'Symmetric', values);
+  expect(saved.toleranceLower).toBeUndefined();
+  expect(dimStyleFormValues(saved).toleranceLower).toBe(0.005);
+  const none = buildEditedDimStyle(d, saved, saved.name, {
+    ...dimStyleFormValues(saved), toleranceMode: 'none', toleranceUpper: 0.06, toleranceLower: 0.005,
+  });
+  expect(none.toleranceLower).toBeUndefined();
+  expect(none.toleranceUpper).toBe(0.06);
+});
+
+it('selects tolerance decimals separately from fractional precision for automatic bounds', () => {
+  const ft = apply(sample(), 'UNITSWITCH', 'ft');
+  const mech = ft.dimStyles!.find(s => s.name === 'MECH-TOL')!;
+  expect(mech.tolerancePrecision).toBe(7);
+  for (const format of [3, 4, 5]) {
+    const changed = { ...mech, ...chooseLinearFormat(mech, 'ft', format) };
+    expect.soft(changed.tolerancePrecision).toBe(3);
+    expect.soft(chooseLinearFormat(changed, 'ft', 2).tolerancePrecision).toBe(7);
+  }
 });

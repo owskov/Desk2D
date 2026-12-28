@@ -1,3 +1,4 @@
+import { referencedDimStyle, mergeDimStyle } from './dimensionStyleRef';
 import type { CadDocument, CadEntity, CadUnit, DimStyle, DimStyleOverrides, DimensionEntity } from './types';
 import { docUnitToMm } from './paperSheet';
 
@@ -68,13 +69,15 @@ function rescaleDisplay(style: Partial<DimStyle>, ratio: number): DimStyleOverri
 
 /** Only a user change chooses defaults. Imported styles already contain their effective DIMLFAC. */
 export function chooseLinearFormat(style: DimStyle, units: CadUnit, unitFormat: number, local = false): Partial<DimStyle> {
-  const change: Partial<DimStyle> = { unitFormat };
+  const change: SwitchStyle = { unitFormat };
   if (style.unitFormat === unitFormat) return change;
+  if (units === 'in' && fractional(unitFormat) && !fractional(style.unitFormat)) setConvertedTolerancePrecision(style, change);
   if (units === 'ft' && inchDisplay(unitFormat) !== inchDisplay(style.unitFormat)) {
     const factor = style.linearFactor ?? 1;
     if (factor > 0) {
       const ratio = inchDisplay(unitFormat) ? 12 : 1 / 12;
       Object.assign(change, rescaleDisplay(style, ratio), { linearFactor: factor * ratio });
+      setConvertedTolerancePrecision(style, change);
       // A local DIMTM different from DIMTP means deviation in exchange files.
       // A dormant lower bound in a symmetric style must not turn it into one.
       if (local && style.toleranceMode === 'symmetrical' && change.toleranceUpper !== undefined) {
@@ -96,7 +99,7 @@ export function chooseLinearFormat(style: DimStyle, units: CadUnit, unitFormat: 
 export function overridesForDimStyle(dim: DimensionEntity, doc: CadDocument, next: DimStyle) {
   const own = dim.styleOverrides;
   if (doc.settings.units !== 'ft' || dim.dimType === 'angular' || !own) return own;
-  const previous = doc.dimStyles?.find(s => s.name === dim.styleName) ?? doc.dimStyle;
+  const previous = referencedDimStyle(doc, dim.styleName) ?? doc.dimStyle;
   if (inchDisplay(previous.unitFormat) === inchDisplay(next.unitFormat)) return own;
   const result = { ...own };
   if (own.unitFormat !== undefined) {
@@ -112,12 +115,17 @@ export function overridesForDimStyle(dim: DimensionEntity, doc: CadDocument, nex
     for (const key of displayFields) if (own[key] !== undefined && scaled[key] !== undefined) result[key] = scaled[key];
     if (own.linearFactor !== undefined) result.linearFactor = own.linearFactor * ratio;
   }
-  // An inherited DIMTM is materialized on export. Pin the matching bound
-  // when a local display has to retain the former style's symmetric DIMTP.
-  const inheritedBounds = own.toleranceUpper === undefined && own.toleranceLower === undefined;
-  if (result.toleranceUpper !== undefined && (own.toleranceMode ?? previous.toleranceMode) === 'symmetrical' &&
-      (inheritedBounds || (previous.toleranceLower === undefined && own.toleranceLower === undefined))) {
+  const before = mergeDimStyle(previous, own);
+  if (result.toleranceUpper !== undefined && before.toleranceMode === 'symmetrical') {
     result.toleranceLower = result.toleranceUpper;
+  }
+  if (own.unitFormat !== undefined) {
+    // The local display did not change units. Do not inherit the new precision.
+    if (before.toleranceUpper !== undefined || before.toleranceLower !== undefined) {
+      setConvertedTolerancePrecision(before, result);
+    }
+  } else if (own.toleranceUpper !== undefined || own.toleranceLower !== undefined || own.tolerancePrecision !== undefined) {
+    setConvertedTolerancePrecision(before, result, next);
   }
   return result;
 }
@@ -131,9 +139,14 @@ export function hasLinearOverride(dim: DimensionEntity): boolean {
 /** Restore only the numeric format. Keep any independent scale, styling and literal text. */
 export function followLinearFormat(dim: DimensionEntity, base: DimStyle, units: CadUnit): DimensionEntity {
   if (!hasLinearOverride(dim)) return dim;
-  const overrides = { ...dim.styleOverrides };
+  const overrides: DimStyleOverrides & SwitchStyle = { ...dim.styleOverrides };
   if (overrides.unitFormat !== undefined) {
-    const adjusted = chooseLinearFormat({ ...base, ...overrides }, units, base.unitFormat ?? 2);
+    const derivedDigits = overrides.tolerancePrecision !== undefined &&
+      chooseLinearFormat(base, units, overrides.unitFormat, true).tolerancePrecision === overrides.tolerancePrecision;
+    const adjusted = chooseLinearFormat(mergeDimStyle(base, overrides), units, base.unitFormat ?? 2);
+    if (overrides.tolerancePrecision !== undefined && adjusted.tolerancePrecision !== undefined) {
+      overrides.tolerancePrecision = adjusted.tolerancePrecision;
+    }
     for (const key of displayFields) {
       if (overrides[key] === undefined) continue;
       const value = adjusted[key] ?? overrides[key];
@@ -141,6 +154,11 @@ export function followLinearFormat(dim: DimensionEntity, base: DimStyle, units: 
         ? base.toleranceUpper : base[key] ?? (key === 'linearFactor' ? 1 : undefined);
       if (inherited !== undefined && Math.abs(value - inherited) <= Number.EPSILON * 4 * Math.max(Math.abs(value), Math.abs(inherited))) delete overrides[key];
       else overrides[key] = value;
+    }
+    if (overrides.tolerancePrecision === base.tolerancePrecision ||
+        (derivedDigits && overrides.toleranceUpper === undefined && overrides.toleranceLower === undefined)) {
+      delete overrides.tolerancePrecision;
+      delete overrides.autoToleranceDigits;
     }
   }
   for (const key of formatFields) delete overrides[key];
@@ -168,7 +186,7 @@ export function relabelInchDimensions(doc: CadDocument, to: CadUnit): CadDocumen
   const adjust = (e: CadEntity): CadEntity => {
     if (e.type === 'xref') return { ...e, entities: e.entities.map(adjust) };
     if (e.type !== 'dimension' || e.dimType === 'angular' || !e.styleOverrides) return e;
-    const base = doc.dimStyles?.find(s => s.name === e.styleName) ?? doc.dimStyle;
+    const base = referencedDimStyle(doc, e.styleName) ?? doc.dimStyle;
     const linearFactor = inchDisplayFactor({ ...base, ...e.styleOverrides }, to);
     const inherited = e.styleOverrides.linearFactor ?? inchDisplayFactor(base, to);
     if (linearFactor === inherited) return e;
@@ -198,6 +216,7 @@ export function switchDimStyle<T extends Partial<DimStyle>>(s: T, from: CadUnit,
     // Paper-only negative factors retain their special CAD meaning.
     if ((s.linearFactor ?? 1) > 0) out.linearFactor = inchDisplayFactor(out, to);
     for (const key of SHOWN_LENGTHS) if (s[key] !== undefined) out[key] = s[key];
+    setConvertedTolerancePrecision(s, out);
     return out as T;
   }
   const fromInches = from === 'ft' && inchDisplay(s.unitFormat) && (s.linearFactor ?? 1) > 0;
@@ -221,14 +240,33 @@ export function switchDimStyle<T extends Partial<DimStyle>>(s: T, from: CadUnit,
   if (s.tolerancePrecision !== undefined) out.tolerancePrecision = clamp(s.tolerancePrecision + shift);
   // An exact metric tolerance can have a non-terminating decimal expansion in inches.
   // Choose the same explicit precision for the screen and file formats that require DIMTDEC.
-  const automatic = s.tolerancePrecision === undefined || out.autoToleranceDigits === s.tolerancePrecision;
-  delete out.autoToleranceDigits;
-  if (automatic && (out.toleranceUpper !== undefined || out.toleranceLower !== undefined)) {
-    out.tolerancePrecision = toleranceDigits(out);
-    out.autoToleranceDigits = out.tolerancePrecision;
+  if (from === 'ft' || to === 'ft') {
+    setConvertedTolerancePrecision(s, out);
+  } else {
+    const automatic = s.tolerancePrecision === undefined || out.autoToleranceDigits === s.tolerancePrecision;
+    delete out.autoToleranceDigits;
+    if (automatic && (out.toleranceUpper !== undefined || out.toleranceLower !== undefined)) {
+      out.tolerancePrecision = toleranceDigits(out);
+      out.autoToleranceDigits = out.tolerancePrecision;
+    }
   }
   labels(out, from, to, out.unitFormat);
   return out as T;
+}
+
+// Fractional DIMDEC describes the denominator, not the number of decimal
+// places in a tolerance. Keep explicit DIMTDEC unless conversion needs more
+// digits, and recompute automatically chosen digits in the destination unit.
+export function setConvertedTolerancePrecision(source: SwitchStyle, patch: SwitchStyle, target = source) {
+  const style = { ...target, ...patch };
+  if (style.toleranceUpper === undefined && style.toleranceLower === undefined) return;
+  if ((!style.toleranceMode || style.toleranceMode === 'none') && !style.toleranceUpper && !style.toleranceLower) return;
+  const automatic = source.tolerancePrecision === undefined || source.tolerancePrecision === source.autoToleranceDigits;
+  const minimum = automatic ? 0 : (patch.tolerancePrecision ?? source.tolerancePrecision ?? 0);
+  patch.tolerancePrecision = toleranceDigits({ ...style, precision: minimum,
+    toleranceLower: style.toleranceMode === 'symmetrical' ? undefined : style.toleranceLower });
+  if (automatic) patch.autoToleranceDigits = patch.tolerancePrecision;
+  else delete patch.autoToleranceDigits;
 }
 
 function toleranceDigits(style: Partial<DimStyle>) {
@@ -376,6 +414,7 @@ export function snapshotDimension(e: DimensionEntity, style: DimStyle): Dimensio
   for (const key of ['precision', 'unitFormat', 'fractionFormat', 'zeroSuppression', 'textHeight', 'arrowSize', 'extOffset', 'extExtend', 'roundOff', 'linearFactor',
     'angularPrecision', 'angularUnitFormat', 'angularZeroSuppression', 'toleranceMode', 'toleranceUpper',
     'toleranceLower', 'tolerancePrecision', 'altUnits', 'altScale', 'altPrecision', 'altPost', 'dimPost'] as const) take(key);
+  if (style.toleranceMode === 'symmetrical' && style.toleranceUpper !== undefined) overrides.toleranceLower = style.toleranceUpper;
   if (e.dimType !== 'angular' && style.unitSuffix && style.dimPost === undefined) overrides.dimPost = '<> ' + style.unitSuffix.trimStart();
   if (style.altSuffix && style.altPost === undefined) overrides.altPost = '[] ' + style.altSuffix.trimStart();
   return { ...e, dimScale: e.dimScale ?? style.scale, styleOverrides: overrides };
@@ -384,7 +423,7 @@ export function snapshotDimension(e: DimensionEntity, style: DimStyle): Dimensio
 /** INSERT and XREF transform points at display time. DSTYLE lengths are already read in host units. */
 export function fitInsertedDimension(e: CadEntity, from: CadUnit, host: Host, converted?: Set<Partial<DimStyle>>): CadEntity {
   if (e.type !== 'dimension' || !e.styleOverrides || from === host.settings.units) return e;
-  const style = host.dimStyles?.find(s => s.name === e.styleName) ?? host.dimStyle;
+  const style = referencedDimStyle(host, e.styleName) ?? host.dimStyle;
   if (converted && e.dimType === 'angular') return e;
   const swapped = converted ?? new Set<Partial<DimStyle>>();
   const scaled = converted ? e.styleOverrides : convertDimStyleUnits(e.styleOverrides, e.styleOverrides, from, host.settings.units, swapped);
@@ -395,15 +434,15 @@ export function fitInsertedDimension(e: CadEntity, from: CadUnit, host: Host, co
 // A style can be shared by linear and angular dimensions. Pin the angle's effective
 // bounds before converting the shared style, but still scale the lettering and arrows.
 export function preserveAngle(e: DimensionEntity, scaled: Partial<DimStyle>, base?: DimStyle): DimensionEntity {
-  const original = { ...base, ...e.styleOverrides };
+  const original = mergeDimStyle(base ?? {}, e.styleOverrides ?? {});
   const { toleranceUpper, toleranceLower, tolerancePrecision, precision, angularPrecision } = original;
   const overrides = { ...scaled };
   if (precision !== undefined) overrides.precision = precision;
   if (toleranceUpper !== undefined) overrides.toleranceUpper = toleranceUpper;
-  if (toleranceLower !== undefined) overrides.toleranceLower = toleranceLower;
   // Exchange writers materialize the shared style's lower bound. Keep it from
   // leaking a converted linear distance into a symmetric angular tolerance.
-  else if (original.toleranceMode === 'symmetrical' && toleranceUpper !== undefined) overrides.toleranceLower = toleranceUpper;
+  if (original.toleranceMode === 'symmetrical' && toleranceUpper !== undefined) overrides.toleranceLower = toleranceUpper;
+  else if (toleranceLower !== undefined) overrides.toleranceLower = toleranceLower;
   if (tolerancePrecision !== undefined) overrides.tolerancePrecision = tolerancePrecision;
   else if (toleranceUpper !== undefined || toleranceLower !== undefined) {
     const digits = angularPrecision === undefined ? Math.min(precision ?? 2, 2) : angularPrecision < 0 ? precision : angularPrecision;
@@ -413,7 +452,7 @@ export function preserveAngle(e: DimensionEntity, scaled: Partial<DimStyle>, bas
 }
 
 export function switchDimensionOverrides(e: DimensionEntity, doc: CadDocument, to: CadUnit): DimensionEntity {
-  const base = e.styleName ? doc.dimStyles?.find(s => s.name === e.styleName) ?? doc.dimStyle : doc.dimStyle;
+  const base = referencedDimStyle(doc, e.styleName) ?? doc.dimStyle;
   if (e.dimType === 'angular') {
     return preserveAngle(e, scaleDimLengths(e.styleOverrides ?? {}, docUnitToMm(doc.settings.units) / docUnitToMm(to)), base);
   }
@@ -423,7 +462,7 @@ export function switchDimensionOverrides(e: DimensionEntity, doc: CadDocument, t
     // Convert the effective style, then store only the differences. A local
     // decimal override on an architectural style must not inherit its ×12.
     const parent = switchDimStyle(base, from, to);
-    const source: SwitchStyle = { ...base, ...e.styleOverrides };
+    const source: SwitchStyle = mergeDimStyle(base, e.styleOverrides);
     const own: SwitchStyle = { ...e.styleOverrides };
     // A local decimal choice is independent of the parent's remembered inch format.
     if (own.unitFormat !== undefined) source.inchFormat = own.inchFormat;
@@ -440,8 +479,15 @@ export function switchDimensionOverrides(e: DimensionEntity, doc: CadDocument, t
     for (const key of [...SHOWN_LENGTHS, 'altScale'] as const) {
       if (effective[key] !== undefined && effective[key] !== parent[key]) own[key] = effective[key];
     }
-    if (effective.autoToleranceDigits !== undefined && (own.toleranceUpper !== undefined || own.toleranceLower !== undefined)) {
-      own.tolerancePrecision = own.autoToleranceDigits = effective.autoToleranceDigits;
+    if (effective.toleranceMode === 'symmetrical' && effective.toleranceUpper !== undefined &&
+        (own.toleranceUpper !== undefined || own.toleranceLower !== undefined)) {
+      own.toleranceUpper = own.toleranceLower = effective.toleranceUpper;
+    }
+    if (effective.tolerancePrecision !== undefined && effective.tolerancePrecision !== parent.tolerancePrecision) {
+      own.tolerancePrecision = effective.tolerancePrecision;
+    }
+    if (own.tolerancePrecision !== undefined && effective.autoToleranceDigits !== undefined) {
+      own.autoToleranceDigits = effective.autoToleranceDigits;
     }
     return { ...e, styleOverrides: own };
   }

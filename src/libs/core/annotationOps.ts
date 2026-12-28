@@ -1,3 +1,4 @@
+import { referencedDimStyle } from './dimensionStyleRef';
 import { add, dist, dot, EPS, midpoint, scale, sub } from '@geom/index';
 import type { Point2D } from '@geom/index';
 import { computeDimensionGeometry, getEntityGrips, makeBaseProps, newLinearDimensionAxis, resolveDimStyle } from './entityOps';
@@ -274,7 +275,7 @@ export function dimStyleFormValues(ds: DimStyle): DimStyleFormValues {
     scale: ds.scale ?? 1,
     toleranceMode: ds.toleranceMode ?? 'none',
     toleranceUpper: ds.toleranceUpper ?? 0.05,
-    toleranceLower: ds.toleranceLower ?? 0.05,
+    toleranceLower: ds.toleranceLower ?? (ds.toleranceMode === 'symmetrical' ? ds.toleranceUpper : undefined) ?? 0.05,
     altUnits: Boolean(ds.altUnits),
     textMove: ds.textMove ?? 0,
     decimalSeparator: ds.decimalSeparator ?? '.',
@@ -320,13 +321,15 @@ export function buildEditedDimStyle(
     next.toleranceMode = values.toleranceMode;
     if (values.toleranceMode !== 'none') {
       if (next.toleranceUpper === undefined) next.toleranceUpper = values.toleranceUpper;
-      if (next.toleranceLower === undefined) next.toleranceLower = values.toleranceLower;
+      if (values.toleranceMode !== 'symmetrical' && next.toleranceLower === undefined) next.toleranceLower = values.toleranceLower;
     }
   }
   if (values.toleranceUpper !== loaded.toleranceUpper && Number.isFinite(values.toleranceUpper)) {
     next.toleranceUpper = values.toleranceUpper;
   }
-  if (values.toleranceLower !== loaded.toleranceLower && Number.isFinite(values.toleranceLower)) {
+  const usesLower = values.toleranceMode === 'deviation' || values.toleranceMode === 'limits';
+  if ((usesLower || base.toleranceLower !== undefined) &&
+      values.toleranceLower !== loaded.toleranceLower && Number.isFinite(values.toleranceLower)) {
     next.toleranceLower = values.toleranceLower;
   }
   if (values.altUnits !== loaded.altUnits) {
@@ -357,7 +360,7 @@ export function setDimPropertyOverride(
   key: 'textHeight' | 'precision',
   value: number,
 ): DimensionEntity {
-  const base = (dim.styleName ? doc.dimStyles?.find((s) => s.name === dim.styleName) : undefined) || doc.dimStyle;
+  const base = referencedDimStyle(doc, dim.styleName) ?? doc.dimStyle;
   const current = dim.styleOverrides?.[key] ?? base[key];
   if (Math.abs(current - value) <= 1e-9) return dim;
   if (Math.abs(base[key] - value) <= 1e-9) {
@@ -380,7 +383,7 @@ export function setDimScaleOverride(
   doc: Pick<CadDocument, 'dimStyle' | 'dimStyles'>,
   value: number,
 ): DimensionEntity {
-  const base = (dim.styleName ? doc.dimStyles?.find((s) => s.name === dim.styleName) : undefined) || doc.dimStyle;
+  const base = referencedDimStyle(doc, dim.styleName) ?? doc.dimStyle;
   const current = dim.dimScale ?? base.scale;
   if (Math.abs(current - value) <= 1e-9) return dim;
   const next: DimensionEntity = { ...dim };
