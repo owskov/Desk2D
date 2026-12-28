@@ -2131,7 +2131,12 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                   aria-label={trFmt("Save {v0}", { v0: it.fileName }, lang)}
                   data-testid="bfs-include"
                   checked={it.include}
-                  onChange={(e) => rowActionsRef.current.patchItem(it.id, { include: e.target.checked })}
+                  // Picking on mouse-down can scroll the row out from under the pointer before mouse-up.
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onChange={(e) => {
+                    rowActionsRef.current.patchItem(it.id, { include: e.target.checked });
+                    rowActionsRef.current.pick(it.id);
+                  }}
                 />
                 {/* A ticked row that Save will still leave out (operation's saveBlocker) must not look "will be saved". */}
                 {it.include && blocked && (
