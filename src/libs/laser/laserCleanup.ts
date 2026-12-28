@@ -333,6 +333,8 @@ export type LaserLayerChoice = 'cut' | 'engrave';
 
 /** One source layer and what the cleanup does with its objects. */
 export interface LaserLayerPlanRow {
+  /** Number of paths on this row awaiting per-file Plot permission, including parent inserts. */
+  plotBlocked?: number;
   /** Lowercase name (the key of batch layer removals and choices). */
   key: string;
   name: string;
@@ -372,6 +374,7 @@ function laserLayerPlan(
       rows.set(key, row);
     }
     const mark = bendOf.get(it.e) ?? engraveOf.get(it.e);
+    if (it.plotBlocked) row.plotBlocked = (row.plotBlocked ?? 0) + 1;
     if (it.cat) row.removed += 1;
     else if (bendOf.has(it.e)) row.bend += 1;
     else if (engraveOf.has(it.e)) row.engrave += 1;
@@ -382,6 +385,8 @@ function laserLayerPlan(
 }
 
 export interface LaserCleanupResult {
+  /** Source layers with Plot off encountered in this file and scope, including enclosing inserts. */
+  plotOffLayers: string[];
   units: CadUnit;
   counts: LaserCounts;
   removedTotal: number;
@@ -693,6 +698,7 @@ function entityToSvgPath(e: CadEntity, doc: CadDocument, depth = 0): string {
 // ---------------------------------------------------------------------------------------------
 
 interface FlatItem {
+  plotBlocked?: boolean;
   e: CadEntity;
   sourceId: string;
   /** Block chain names (outermost first) for name-based rules. */
@@ -2770,6 +2776,8 @@ function countOverlaps(entities: CadEntity[], tol: number): { count: number; ent
 // ---------------------------------------------------------------------------------------------
 
 export interface LaserCleanupOptions {
+  /** Per-file permission to process a non-plotting layer under the usual rules. Never a profile or batch default. */
+  includePlotOffKeys?: ReadonlySet<string>;
   /** Per-file overrides (rule id → on/off). */
   overrides?: Partial<Record<string, boolean>>;
   /** Only process these top-level entity ids (noun-first selection). */
@@ -2871,10 +2879,29 @@ export function cleanDocumentForLaser(
 
   // Pass 1: block-name based title blocks (whole reference), types and names.
   const removedLayerKeys = options.removedLayerKeys;
+  const nonPlot = new Map(doc.layers.filter(l => l.printable === false).map(l => [l.name.toLowerCase(), l.name]));
+  const plotOffLayers = new Set<string>();
+  const excluded = new Set<string>();
   for (const it of flat) {
     it.cat = removedLayerKeys?.size && batchLayerNames(it).some((layer) => removedLayerKeys.has(layer.toLowerCase()))
       ? 'custom'
       : classifyByTypeAndName(it, ctx);
+    // Already discarded non-paths (e.g. definition points) keep their normal category.
+    // Curves and text must still be checked: later passes can restore holes and bend notes.
+    if (!nonPlot.size || (it.cat && !CUT_TYPES.has(it.e.type) && !TEXT_TYPES.has(it.e.type))) continue;
+    // Check every reference on the path, even if a child's own layer explicitly says CUT.
+    // A saved Keep pattern or a role chosen for another file must never enable a path here.
+    for (const name of patternLayers(it)) {
+      const key = name.toLowerCase();
+      const layer = nonPlot.get(key);
+      if (layer === undefined) continue;
+      plotOffLayers.add(layer);
+      if (!options.includePlotOffKeys?.has(key)) {
+        excluded.add(layer);
+        it.plotBlocked = true;
+        it.cat = 'custom';
+      }
+    }
   }
   protectHoleCircles(flat, ctx, notes);
   // Pass 2: geometry heuristics on what is left.
@@ -2928,7 +2955,7 @@ export function cleanDocumentForLaser(
     return null;
   };
   // Bend notes are decided after the bend lines (they follow the line they belong to).
-  const noteItems = flat.filter((it) => TEXT_TYPES.has(it.e.type) && (isBendNoteText(textOf(it.e)) || bendByName(it) !== null));
+  const noteItems = flat.filter((it) => it.cat !== 'custom' && TEXT_TYPES.has(it.e.type) && (isBendNoteText(textOf(it.e)) || bendByName(it) !== null));
   const noteSet = new Set(noteItems);
   const removedBendLines: CadEntity[] = [];
   for (const it of flat) {
@@ -3052,7 +3079,8 @@ export function cleanDocumentForLaser(
     warnings.push(`Could not resolve ${unresolved.size} block reference path(s): ${names}${unresolved.size > 5 ? ', …' : ''}. Cut geometry may be missing. Restore the block definitions in the source drawing and reopen it.`);
   }
   if (trimmedCount > 0) notes.push(`${trimmedCount} line(s)/arc(s) partly on top of another cut were cut back — each edge is cut once.`);
-  if (cutSources.length === 0) {
+  if (excluded.size) warnings.push(`Left out because Plot is off: ${[...excluded].join(', ')}`);
+  if (!cutSources.length && !engraveItems.length && !bendLines.length && !excluded.size) {
     warnings.push(
       flat.length === 0
         ? 'The file contains no drawable objects.'
@@ -3180,6 +3208,7 @@ export function cleanDocumentForLaser(
   if (engraveD) after.push({ cat: 'engrave', d: engraveD });
 
   return {
+    plotOffLayers: [...plotOffLayers],
     units,
     counts,
     removedTotal,

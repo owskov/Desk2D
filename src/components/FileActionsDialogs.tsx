@@ -1192,6 +1192,7 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
   const [paperSize, setPaperSize] = useState<PaperSizeName>(BATCH_PDF_DEFAULTS.paperSize);
   const [orientation, setOrientation] = useState<'landscape' | 'portrait'>(BATCH_PDF_DEFAULTS.orientation);
   const [monochrome, setMonochrome] = useState(BATCH_PDF_DEFAULTS.monochrome);
+  const [includeSheetBorder, setIncludeSheetBorder] = useState(BATCH_PDF_DEFAULTS.includeSheetBorder);
   const [includeTitleBlock, setIncludeTitleBlock] = useState(BATCH_PDF_DEFAULTS.includeTitleBlock);
   const [includeLayers, setIncludeLayers] = useState(BATCH_PDF_DEFAULTS.includeLayers);
   const [pdfA, setPdfA] = useState(BATCH_PDF_DEFAULTS.pdfA);
@@ -1227,8 +1228,8 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
   );
   // What the PDF gets, worked out the way the export does it: the page count, the sheets left out and the colour.
   const pdfPlan = useMemo(() => isPdf ? planBatchPdf(selectedTabs.map((t) => t.source), {
-    paperSize, orientation, monochrome, includeTitleBlock, includeLayers, pdfA, useDocLayoutSettings, includeAllLayouts,
-  }) : null, [isPdf, selectedTabs, paperSize, orientation, monochrome, includeTitleBlock, includeLayers, pdfA, useDocLayoutSettings, includeAllLayouts]);
+    paperSize, orientation, monochrome, includeTitleBlock, includeSheetBorder, includeLayers, pdfA, useDocLayoutSettings, includeAllLayouts,
+  }) : null, [isPdf, selectedTabs, paperSize, orientation, monochrome, includeTitleBlock, includeSheetBorder, includeLayers, pdfA, useDocLayoutSettings, includeAllLayouts]);
   const pdfSources = useMemo(() => isPdf ? selectedTabs.map(t => ({
     tabId: t.tabId, doc: t.source.doc, fileName: `${t.index + 1}. ${t.displayFileName}`, sheetNumber: '',
   })) : null, [isPdf, selectedTabs]);
@@ -1279,6 +1280,7 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
         orientation,
         monochrome,
         includeTitleBlock,
+        includeSheetBorder,
         includeLayers,
         pdfA,
         useDocLayoutSettings,
@@ -1500,6 +1502,10 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
                           onChange={(e) => setIncludeTitleBlock(e.target.checked)}
                         />
                         <span>{tr("Include Title Block")}</span>
+                      </label>
+                      <label className="check-row">
+                        <input type="checkbox" checked={includeSheetBorder} onChange={(e) => setIncludeSheetBorder(e.target.checked)} />
+                        <span>{tr("Print sheet border")}</span>
                       </label>
                     </>
                   )}

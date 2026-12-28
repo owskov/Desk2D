@@ -1,3 +1,4 @@
+import { railMarks } from '@core/wireRails';
 import { paperBlockChild, forPaper } from '@core/paperHeight';
 import {
   analyzeHatchDensity,
@@ -168,7 +169,7 @@ import {
   computePaperSheetTransform,
   computeViewportModelTransform,
   fitPlotViewport,
-  sheetHasOwnTitleArea,
+  sheetPrintsBorder,
   titleBlockTexts,
   titleBlockColumns,
   viewportModelCullBounds,
@@ -1519,6 +1520,15 @@ function drawDocumentEntitiesFast(
     });
   };
 
+  const drawMarks = () => {
+    for (const mark of railMarks(doc)) {
+      if (!isEntityVisible(mark, doc) || frozenLayers?.has(mark.layer.toLowerCase()) ||
+          hiddenLayers?.has(mark.layer) || hiddenLayers?.has(mark.layer.toLowerCase()) ||
+          (printableOnly && layerMap.get(mark.layer.toLowerCase())?.printable === false)) continue;
+      drawEntity(ctx, mark, doc, { ...dcBase, selected: false, hovered: false, ghost: false, bulkSelection });
+    }
+  };
+
   if (sceneIdx) {
     const pad = 20 / Math.max(dcBase.zoom, 1e-6);
     const qMinX = viewMinX - pad;
@@ -1536,6 +1546,7 @@ function drawDocumentEntitiesFast(
         drawOneTopEntity(i);
       }
       batcher.flushAll(ctx);
+      drawMarks();
       return;
     }
     const hitIndices = sceneIdx.topBvh.query(qMinX, qMinY, qMaxX, qMaxY);
@@ -1554,6 +1565,7 @@ function drawDocumentEntitiesFast(
   }
 
   batcher.flushAll(ctx);
+  drawMarks();
 }
 
 /** DWG Compare: the "other drawing" view (its blocks + layers), cached per compare result. */
@@ -4906,7 +4918,7 @@ export function renderPaperSpaceLayout(
   ctx.save();
   ctx.strokeStyle = '#1e293b';
   ctx.lineWidth = 1.4;
-  if (!isFullPage && (layout.showTitleBlock || !sheetHasOwnTitleArea(doc, layout))) {
+  if (sheetPrintsBorder(doc, layout)) {
     ctx.strokeRect(sx + margin, sy + margin, sheetW - margin * 2, sheetH - margin * 2);
   }
 

@@ -24,6 +24,53 @@ function plate(width: number, height: number, offset = 0, diameter = 10) {
 }
 
 describe('Smart Dimension: synthetic DXF plates', () => {
+  for (const dir of ['horizontal', 'vertical'] as const) {
+    it.each(['auto', 'baseline', 'chain'] as const)('places %s on a free ' + dir + ' span without moving locked dimensions', strategy => {
+      const horizontal = dir === 'horizontal';
+      const point = (along: number, across: number) => horizontal ? { x: along, y: across } : { x: across, y: along };
+      const doc = plate(horizontal ? 160 : 80, horizontal ? 80 : 160);
+      doc.entities = doc.entities.filter(e => e.type !== 'circle');
+      for (const x of [20, 140]) for (const y of [20, 60]) {
+        doc.entities.push({ ...makeBaseProps(doc), type: 'circle', center: point(x, y), radius: 5 });
+      }
+      doc.layers.push({ ...doc.layers[0], name: 'Existing', locked: true });
+      const add = (from: number, to: number, row: number) => doc.entities.push({
+        ...makeBaseProps(doc), layer: 'Existing', type: 'dimension', dimType: 'linear', linearDir: dir,
+        p1: point(from, 0), p2: point(to, 0), textPos: point((from + to) / 2, row),
+      });
+      const options = { strategy, textHeight: 2.5, layer: 'New', holes: false, centerMarks: false, overall: false };
+      function check(row: number, review = false) {
+        const original = structuredClone(doc.entities);
+        const plan = autoDimensionDocument(doc, options);
+        const created = dims(plan.doc).filter(d => d.layer === 'New' && d.linearDir === dir);
+        expect(created).toHaveLength(1);
+        expect(plan.quality?.unresolved.includes(created[0].id)).toBe(review);
+        const g = computeDimensionGeometry(created[0], plan.doc);
+        const start = strategy === 'chain' ? 20 : 0;
+        expect(g.value).toBeCloseTo(140 - start);
+        const axis = horizontal ? 'x' : 'y', normal = horizontal ? 'y' : 'x';
+        expect(g.dimLineStart[axis]).toBeCloseTo(start);
+        expect(g.dimLineEnd[axis]).toBeCloseTo(140);
+        expect(g.dimLineStart[normal]).toBeCloseTo(row);
+        expect(g.dimLineEnd[normal]).toBeCloseTo(row);
+        expect(plan.doc.entities.slice(0, original.length)).toEqual(original);
+        expect(plan.doc.layers.find(l => l.name === 'Existing')?.locked).toBe(true);
+        expect(autoDimensionDocument(plan.doc, options).added).toBe(0);
+      }
+      add(20, 0, -25);
+      check(-10);
+      doc.entities.pop();
+      add(20, 0, -10); // Reversed endpoints. A chain may still start at 20.
+      check(strategy === 'chain' ? -10 : -17.5);
+      add(0, 160, -17.5);
+      check(strategy === 'chain' ? -10 : 90);
+      add(0, 20, 90);
+      check(strategy === 'chain' ? -10 : 97.5);
+      add(0, 160, 97.5); // Both inside rows full: never fall back onto the first arrow.
+      check(strategy === 'chain' ? -10 : -25, strategy !== 'chain');
+    });
+  }
+
   it('requires the outline before using hole positions as part dimensions', () => {
     const doc = plate(160, 80);
     for (const holes of [doc.entities.slice(1, 2), doc.entities.slice(1)]) {

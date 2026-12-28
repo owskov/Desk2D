@@ -372,6 +372,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'ROOMTAG', aliases: ['RTAG'], label: 'Room Area Tag', category: 'annotate', description: 'Click inside a room to show its name and area.' },
   { name: 'SHAREVIEWER', aliases: ['SHAREHTML'], label: 'Share for Review', category: 'file', description: 'Save an offline HTML page your client can open in any browser to draw and comment on the drawing' },
   { name: 'IMPORTREDLINES', aliases: ['REDLINES'], label: 'Import Markups', category: 'file', description: 'Bring a client\'s saved comments (.json from Share for Review) back in as a review layer' },
+  { name: 'MAKERAIL', aliases: [], label: 'Make Rail', category: 'annotate', description: 'Name a horizontal or vertical line as an electrical rail' },
   { name: 'WIRECONNECT', aliases: ['WIRE'], label: 'Smart Wire Connect', category: 'draw', description: 'Connect electrical block pins with auto-rerouting orthogonal wire' },
   { name: 'AUTOWIRENUM', aliases: ['WNUM'], label: 'Auto Wire Number', category: 'annotate', description: 'Auto-number electrical wire nets and generate cross-reference report' },
   { name: 'WIREREPORT', aliases: ['WREP'], label: 'Electrical Wire Report', category: 'inquiry', description: 'Generate electrical net/pin cross-reference table & CSV report' },

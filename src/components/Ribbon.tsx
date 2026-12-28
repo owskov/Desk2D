@@ -178,8 +178,9 @@ function splitViewLabel(mode: string | undefined, lang: AppLanguage | undefined)
 }
 
 const ToolBtn: React.FC<{
-  /** A verified compound boundary for a translated Annotate label. */
+  /** A verified compound boundary for a translated ribbon label. */
   annotateWord?: string;
+  homeWord?: string;
   cmd: string;
   label: string;
   ariaLabel?: string;
@@ -195,7 +196,7 @@ const ToolBtn: React.FC<{
   desc?: string;
   /** Shows the button as active while the panel it opens is open. */
   open?: boolean;
-}> = React.memo(({ cmd, label, ariaLabel, icon, large, onClick, title, describe, hintCmd, suppressHintOnClick, desc, annotateWord, open }) => {
+}> = React.memo(({ cmd, label, ariaLabel, icon, large, onClick, title, describe, hintCmd, suppressHintOnClick, desc, annotateWord, homeWord, open }) => {
   const { activeCommand, uiLang, customAliases, lispCommands, onRunCommand, onToolButton } = useContext(RibbonToolContext);
   const learningEnabled = useCommandLearningEnabled();
   const effectiveHintCmd = hintCmd === undefined ? cmd : hintCmd;
@@ -209,8 +210,8 @@ const ToolBtn: React.FC<{
         : '';
   const localizedLabel = trUi(label, uiLang, cmd === 'POINT' ? 'cmdLabel' : undefined);
   // Only mark the exact translation. A revised or custom label stays intact.
-  const parts = (uiLang === 'de' || uiLang === 'da') && annotateWord?.replace('-', '') === localizedLabel
-    ? annotateWord.split('-') : null;
+  const word = homeWord ?? ((uiLang === 'de' || uiLang === 'da') ? annotateWord : undefined);
+  const parts = word?.replace('-', '') === localizedLabel ? word.split('-') : null;
   const localizedDesc = desc ? trUi(desc, uiLang) : undefined;
   const localizedTitle = title ? trUi(title, uiLang) : undefined;
   const computedTitle = describe
@@ -248,7 +249,7 @@ const ToolBtn: React.FC<{
     >
       {icon !== false && <CadIcon name={icon ?? cmd} size={large ? 20 : 15} />}
       {parts ? (
-        <span data-annotate-word={cmd}>{parts[0]}<span aria-hidden="true" />{parts[1]}</span>
+        <span data-annotate-word={annotateWord ? cmd : undefined} data-home-word={homeWord ? cmd : undefined}>{parts[0]}<span aria-hidden="true" />{parts[1]}</span>
       ) : <span>{localizedLabel}</span>}
     </button>
   );
@@ -1135,12 +1136,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <ToolBtn cmd="MIRROR" label="Mirror" />
                   <ToolBtn cmd="SCALE" label="Scale" />
                 </div>
-                <div className="ribbon-col">
-                  <ToolBtn cmd="BREAK" label="Break" title="Break a line, polyline, circle, arc, ellipse, or spline between two picked points" />
-                  <ToolBtn cmd="ALIGN" label="Align" icon="ROTATE" title={trBi('Align objects using two pairs of points', 'Juster objekter med to punktpar', props.uiLang)} />
-                  <ToolBtn cmd="DIVIDE" label="Divide" icon="POINT" title="Place evenly spaced points along a curve without cutting it" />
-                </div>
-                {/* MEASURE beside DIVIDE, and UNION / SUBTRACT with the other Modify tools (K6, tegn-pline-ellipse-01). */}
+                {/* Keep the point tools in adjacent columns and BREAK immediately before TRIM. */}
                 <div className="ribbon-col">
                   <ToolBtn cmd="MEASURE" label={trUi('Measure', props.uiLang, 'ribbon')} icon="POINT" title={trUi('Place points at fixed intervals along an object', props.uiLang, 'cmdDesc')} />
                   {feat('regions_boolean_curves') && (
@@ -1149,6 +1145,11 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                       <ToolBtn cmd="SUBTRACT" label="Subtract" icon="TRIM" title="Subtract: pick the shape to cut FROM first, then the hole(s) (SUBTRACT)" />
                     </>
                   )}
+                </div>
+                <div className="ribbon-col">
+                  <ToolBtn cmd="BREAK" label="Break" title="Break a line, polyline, circle, arc, ellipse, or spline between two picked points" />
+                  <ToolBtn cmd="ALIGN" label="Align" icon="ROTATE" title={trBi('Align objects using two pairs of points', 'Juster objekter med to punktpar', props.uiLang)} />
+                  <ToolBtn cmd="DIVIDE" label="Divide" icon="POINT" title="Place evenly spaced points along a curve without cutting it" />
                 </div>
                 <div className="ribbon-col">
                   <ToolBtn cmd="TRIM" label="Trim" />
@@ -1171,7 +1172,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <ToolBtn cmd="ERASE" label="Erase" />
                 </div>
                 <div className="ribbon-col">
-                  <ToolBtn cmd="DRAWORDER" label="Draw Order" title="Put the selected objects in front of or behind other objects: Front, Back, Above objects or Under objects (DRAWORDER). Also on the right-click menu." />
+                  <ToolBtn cmd="DRAWORDER" homeWord={uiLang === 'nl' ? 'Teken-volgorde' : 'Zeichnungs-reihenfolge'} label="Draw Order" title="Put the selected objects in front of or behind other objects: Front, Back, Above objects or Under objects (DRAWORDER). Also on the right-click menu." />
                 </div>
               </div>
               <RibbonSlideOut title={tr("Modify · Calibrate Scale")} testId="ribbon-powerscale" hint={tr('Pick two points and enter their true distance')}>
@@ -1205,7 +1206,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <ToolBtn cmd="TEXT" label="Text" large />
                 <ToolBtn cmd="DIMLINEAR" label="Dim" large />
                 <div className="ribbon-col">
-                  <ToolBtn cmd="LEADER" label="Leader" />
+                  <ToolBtn cmd="LEADER" homeWord="Führungs-linie" label="Leader" />
                   {feat('advanced_annotate_gdt') && (
                     <ToolBtn cmd="TABLE" label="Table" icon="ARRAY" onClick={() => props.onOpenDialog('table')} />
                   )}
@@ -1537,12 +1538,13 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             {feat('symbol_library') && (
               <div className="ribbon-group ribbon-rooms" data-testid="ribbon-group-smart-tools">
                 <div className="ribbon-group-body">
-                  {/* wide screens: the three wire tools; narrower than 1400 px: one button with the same tools in a slide-out.
+                  {/* wide screens: the wire tools; narrower than 1400 px: one button with the same tools in a slide-out.
                       Wall Opening and Room Tag live in Home › Floor Plan. */}
                   {!narrowRibbon && (
                     <div className="ribbon-smart-wide">
+                      <ToolBtn cmd="MAKERAIL" large label="Make Rail" title="Name a horizontal or vertical line as an electrical rail" />
                       <div className="ribbon-col">
-                        <ToolBtn cmd="WIRECONNECT" label="Connect Wire" title="Click two pin ends of Electrical symbols to draw a numbered wire" />
+                        <ToolBtn cmd="WIRECONNECT" label="Connect Wire" title="Connect two pins or a rail and a pin" />
                         <ToolBtn cmd="WIREREPORT" label="Wire List" title="Wire list with CSV download — place it as a table on the drawing" />
                         <ToolBtn cmd="AUTOWIRENUM" label="Renumber" title="Renumber the wires in drawing order. Numbers you set yourself are kept unless you choose all." />
                       </div>
@@ -1553,9 +1555,10 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                       title={tr("Wires")}
                       icon="WIRECONNECT"
                       testId="ribbon-rooms-wiring-more"
-                      hint={tr("Wiring: Connect Wire, Wire List, Renumber")}
+                      hint={tr("Wires")}
                     >
-                      <ToolBtn cmd="WIRECONNECT" label="Connect Wire" title="Click two pin ends of Electrical symbols to draw a numbered wire" />
+                      <ToolBtn cmd="MAKERAIL" label="Make Rail" title="Name a horizontal or vertical line as an electrical rail" />
+                      <ToolBtn cmd="WIRECONNECT" label="Connect Wire" title="Connect two pins or a rail and a pin" />
                       <ToolBtn cmd="WIREREPORT" label="Wire List" title="Wire list with CSV download — place it as a table on the drawing" />
                       <ToolBtn cmd="AUTOWIRENUM" label="Renumber" title="Renumber the wires in drawing order. Numbers you set yourself are kept unless you choose all." />
                     </RibbonSlideOut>
@@ -2123,7 +2126,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     shares this column: a column of its own made Output too wide at 1280 px in German with other systems' fonts. */}
                 <div className="ribbon-col">
                     <ToolBtn cmd="LASERFILE" hintCmd={null} label={tr("Laser file (DXF)")} icon="SAVE" onClick={props.onExportLaserDxf}
-                      title={tr("Save the part as a DXF file for a laser cutter. You choose whether dimensions and sheets come along.")} />
+                      title={tr("Choose layers for the laser DXF. Select an outline first to save just that part.")} />
                     {feat('nesting_remnant') && (
                       <ToolBtn cmd="NESTREMNANT" label={tr("Nest on Remnant")} icon="NEST" title={tr("Nest parts inside a leftover plate: pick its closed outline on the canvas (NESTREMNANT)")} />
                     )}

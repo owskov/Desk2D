@@ -87,6 +87,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
   const constrWrapRef = useRef<HTMLDivElement | null>(null);
   const constrBtnRef = useRef<HTMLButtonElement | null>(null);
   const tabsRef = useRef<HTMLDivElement | null>(null);
+  const [tabsOverflow, setTabsOverflow] = useState(false);
   const [menu, setMenu] = useState<{ id: string; tab: HTMLElement } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const menuIndex = menu ? doc.layouts.findIndex(l => l.id === menu.id) : -1;
@@ -138,15 +139,15 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
   const revealTab = (tab: HTMLElement | null | undefined) => {
     const strip = tabsRef.current;
     const model = strip?.firstElementChild;
-    if (!strip || !tab || tab === strip.lastElementChild || strip.scrollWidth <= strip.clientWidth) return;
+    if (!strip || !tab || strip.scrollWidth <= strip.clientWidth) return;
     if (tab === model) {
       strip.scrollLeft = 0;
       return;
     }
-    // Both controls are sticky. Leave a gap beside each, even at fractional zoom.
+    // Model is pinned inside the scroll area. The picker and Add sheet sit outside it.
     const box = strip.getBoundingClientRect();
     const left = (model?.getBoundingClientRect().right ?? box.left) + 3;
-    const right = (strip.lastElementChild?.getBoundingClientRect().left ?? box.right) - 3;
+    const right = box.right - 3;
     const r = tab.getBoundingClientRect();
     if (r.left < left) strip.scrollLeft -= left - r.left;
     else if (r.right > right) strip.scrollLeft += r.right - right;
@@ -162,20 +163,19 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
   useLayoutEffect(() => {
     const strip = tabsRef.current;
     const model = strip?.firstElementChild;
-    const add = strip?.lastElementChild;
-    if (!strip || !model || !add) return;
-    // A long name can exceed the entire space between the pinned buttons. Measure their
-    // real widths: translations, zoom and coordinate changes all affect the available room.
+    if (!strip || !model) return;
     const fit = () => {
-      const pinned = model.getBoundingClientRect().width + add.getBoundingClientRect().width;
-      strip.style.setProperty('--sheet-pinned-width', Math.ceil(pinned) + 'px');
+      // Cap long labels at the space available beside the translated Model tab.
+      strip.style.setProperty('--sheet-pinned-width', Math.ceil(model.getBoundingClientRect().width) + 'px');
+      // Include the picker's footprint so it disappears when the tabs fit without it.
+      const picker = strip.parentElement?.querySelector<HTMLElement>('.space-picker');
+      setTabsOverflow(strip.scrollWidth > strip.clientWidth + (picker ? picker.offsetWidth + 3 : 0));
       keepTabInView();
     };
     fit();
     const observer = new ResizeObserver(fit);
     observer.observe(strip);
     observer.observe(model);
-    observer.observe(add);
     return () => observer.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc.activeSpace, doc.layouts, uiLang]);
@@ -378,6 +378,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
       </div>
 
       {/* Model / Paper Space Layout Tabs */}
+      <div className="space-navigation">
       <div
         className="space-tabs"
         role="tablist"
@@ -488,6 +489,16 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
             <span>{l.name}</span>
           </button>
         ))}
+      </div>
+        {tabsOverflow && (
+          <label className="space-picker" title={tr('Sheets')}>
+            <span aria-hidden="true">▾</span>
+            <select aria-label={tr('Sheets')} value={doc.activeSpace} onChange={e => onSwitchSpace(e.target.value)}>
+              <option value="model">{tUi('status.model', uiLang)}</option>
+              {doc.layouts.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
+            </select>
+          </label>
+        )}
         <button type="button" className="space-add" data-testid="sheet-add" onClick={e => {
           e.currentTarget.blur();
           onAddSheet();

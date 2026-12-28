@@ -36,6 +36,8 @@ import {
   defaultPublishLayouts,
   drawingBaseName,
   isPristineDefaultLayout,
+  isUntouchedPublishSheet,
+  sheetPrintsBorder,
   newPaperSheet,
   isStoredUserSheetTitle,
   typedSheetTitle,
@@ -279,6 +281,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   const [publishLayers, setPublishLayers] = usePanelState(true);
   // Model only: the page is not a saved sheet, so the choice lives in the dialog (like Plot without sheets).
   const [modelTitleBlock, setModelTitleBlock] = usePanelState<boolean | null>(() => modelOutput?.showTitleBlock ?? null);
+  const [modelBorder, setModelBorder] = usePanelState<boolean | undefined>(() => modelOutput?.showSheetBorder);
   const [extraTitleBlocks, setExtraTitleBlocks] = usePanelState<Set<string>>(() => new Set());
   const [publishResult, setPublishResult] = useState<string | null>(null);
   // After NEST: Publish offers the sheets only like Export DXF and starts on it (nest-eksport-rest User Test R1 B2).
@@ -446,7 +449,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   }, [publishDoc, publishIds, publishSheetsOnly]);
   const titleBlockCount = selectedSheets.filter(titleBlockOn).length;
   // Said before the export, the same as Export All as PDF: untouched default sheets not ticked, and mixed colour.
-  const publishUntouchedLeftOut = modelOnly ? 0 : publishDoc.layouts.filter((l) => isPristineDefaultLayout(l) && !publishIds.has(l.id)).length;
+  const publishUntouchedLeftOut = modelOnly ? 0 : publishDoc.layouts.filter((l) => isUntouchedPublishSheet(l) && !publishIds.has(l.id)).length;
   const publishBwSheets = selectedSheets.filter((l) => l.monochrome).length;
   const ownTitleSheets = selectedSheets.filter((l) => ownTitleOf(l).status === 'found');
   const setPublishTitleBlock = (on: boolean) => {
@@ -467,8 +470,22 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
     if (!ids.size) return;
     onCommitDoc((d) => ({ ...d, layouts: d.layouts.map((l) => (ids.has(l.id) ? { ...l, showTitleBlock: on } : l)) }), true);
   };
+  const publishLayout = (l: LayoutConfig): LayoutConfig => ({
+    ...l,
+    showTitleBlock: titleBlockOn(l),
+    showSheetBorder: modelOnly ? modelBorder : l.showSheetBorder,
+  });
+  const borderSheets = selectedSheets.filter((l) => l.pageMargin !== 'full');
+  const borderCount = borderSheets.filter((l) => sheetPrintsBorder(publishDoc, publishLayout(l))).length;
+  const setPublishBorder = (on: boolean) => {
+    if (modelOnly) return setModelBorder(on);
+    const ids = new Set(borderSheets.map((l) => l.id));
+    onCommitDoc((d) => ({ ...d, layouts: d.layouts.map((l) => (ids.has(l.id) ? { ...l, showSheetBorder: on } : l)) }), true);
+  };
+  const borderBoxRef = React.useRef<HTMLInputElement>(null);
   const titleBlockBoxRef = React.useRef<HTMLInputElement>(null);
   useEffect(() => {
+    if (borderBoxRef.current) borderBoxRef.current.indeterminate = borderCount > 0 && borderCount < borderSheets.length;
     if (titleBlockBoxRef.current) titleBlockBoxRef.current.indeterminate = titleBlockCount > 0 && titleBlockCount < selectedSheets.length;
   });
   const publish = () => {
@@ -483,7 +500,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
     const plotDoc = sheetsOnly ? nestSheetsOnlyDoc(publishDoc, '', { forPlot: true }) : publishDoc;
     const titledDoc: CadDocument = {
       ...plotDoc,
-      layouts: plotDoc.layouts.map((l) => ({ ...l, showTitleBlock: titleBlockOn(l) })),
+      layouts: plotDoc.layouts.map(publishLayout),
     };
     const fileName = `${safeFileBase(`${publishName}${sheetsOnly ? '_sheets' : ''}`)}.pdf`;
     try {
@@ -998,10 +1015,25 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
               {t('Title block', 'Tegningshoved')}
             </label>
             <label className="check-inline">
+              <input
+                type="checkbox"
+                data-testid="sheets-page-border"
+                disabled={activeLayout.pageMargin === 'full'}
+                checked={sheetPrintsBorder(doc, activeLayout)}
+                onChange={(e) => updateLayout(activeLayout.id, (l) => ({ ...l, showSheetBorder: e.target.checked }))}
+              />
+              {tr('Print sheet border')}
+            </label>
+            <label className="check-inline">
               <input type="checkbox" checked={activeLayout.monochrome} onChange={(e) => updateLayout(activeLayout.id, (l) => ({ ...l, monochrome: e.target.checked }))} />
               {t('Black & white', 'Sort/hvid')}
             </label>
-            <span />
+            <label className="check-inline">
+              <input type="checkbox" data-testid="sheets-fraction" disabled={!activeLayout.showTitleBlock}
+                checked={!!activeLayout.sheetFraction}
+                onChange={(e) => updateLayout(activeLayout.id, (l) => ({ ...l, sheetFraction: e.target.checked || undefined }))} />
+              {trFmt('Sheet number ({number}/{total})', { number: doc.layouts.indexOf(activeLayout) + 1, total: doc.layouts.length }, uiLang)}
+            </label>
             <label>
               {t('Title', 'Titel')}
               <CommitTextInput
@@ -1064,7 +1096,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                     }}
                   />
                   {formatSheetLabelWithPaper(modelOnly ? t('Whole model', 'Hele modellen') : l.name, l.paperSize)}
-                  {!modelOnly && isPristineDefaultLayout(l) && (
+                  {!modelOnly && isUntouchedPublishSheet(l) && (
                     <span style={{ color: 'var(--text-dim)', marginLeft: 4 }}> {t('— default sheet', '— standardark')}</span>
                   )}
                 </label>
@@ -1091,6 +1123,17 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                 onChange={(e) => setPublishTitleBlock(e.target.checked)}
               />
               {tr('Include Engineering Title Block')}
+            </label>
+            <label className="check-inline">
+              <input
+                type="checkbox"
+                ref={borderBoxRef}
+                data-testid="sheets-publish-border"
+                disabled={borderSheets.length === 0}
+                checked={borderSheets.length > 0 && borderCount === borderSheets.length}
+                onChange={(e) => setPublishBorder(e.target.checked)}
+              />
+              {tr('Print sheet border')}
             </label>
             {selectedSheets.length === 1 ? (
               <OwnTitleBlockHint finding={ownTitleOf(selectedSheets[0])} on={titleBlockOn(selectedSheets[0])} testId="sheets-publish-own-title-block" />
@@ -1152,6 +1195,18 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
         )}
       </div>
       <div className="modal-footer">
+        {onRunCommand && (
+          <button type="button" className="btn-secondary" data-testid="sheets-index"
+            onClick={() => {
+              if (activeLayout && activeLayout.id !== doc.activeSpace) {
+                onCommitDoc(d => ({ ...d, activeSpace: activeLayout.id }), false);
+              }
+              onClose();
+              onRunCommand('SHEETSET');
+            }}>
+            {t('Sheet index →', 'Tegningsliste →')}
+          </button>
+        )}
         {section === 'publish' && (
           <PdfExportButton
             source={sourceDoc} lang={uiLang} data-testid="sheets-publish-btn"

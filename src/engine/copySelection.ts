@@ -1,3 +1,4 @@
+import { isRail } from '@core/wireRails';
 import { mirrorPoint, rotatePoint, TWO_PI, type Point2D } from '@geom/index';
 import {
   type ArrayCopyItem,
@@ -380,6 +381,23 @@ function numberElectricalCopies(doc: CadDocument, copies: CadEntity[]): void {
   }
 }
 
+// Only a complete copy can point at the new rail. Never reconnect a loose copied path by name.
+function copyRails(doc: CadDocument, copies: readonly CadEntity[], used = new Set<string>()) {
+  const keys = new Map<string, string>();
+  if (!copies.some(isRail)) return keys;
+  if (!used.size) for (const e of doc.entities) if (isRail(e)) used.add(e.rail.name.toUpperCase());
+  for (const e of copies) {
+    if (!isRail(e)) continue;
+    const key = e.id;
+    keys.set(e.rail.key, key);
+    let name = e.rail.name;
+    for (let i = 2; used.has(name.toUpperCase()); i++) name = e.rail.name.slice(0, 70) + '-' + i;
+    used.add(name.toUpperCase());
+    e.rail = { key, name };
+  }
+  return keys;
+}
+
 export function prepareSelectionCopy(doc: CadDocument, sources: readonly CadEntity[], op: CopyTransform) {
   const transform =
     op.action === 'move'
@@ -415,7 +433,7 @@ export function prepareSelectionCopy(doc: CadDocument, sources: readonly CadEnti
     idMap,
     attachTransform,
   );
-  const copiedWireNets = remapWireNetsForCopy(doc.wireNets, idMap);
+  const copiedWireNets = remapWireNetsForCopy(doc.wireNets, idMap, copyRails(doc, copies));
 
   return {
     copies,
@@ -457,7 +475,7 @@ export function prepareSelectionCopy(doc: CadDocument, sources: readonly CadEnti
         if (!copiedWireNets.length) return healed;
         const movedInserts = new Set<string>();
         for (const net of copiedWireNets) {
-          movedInserts.add(net.from.insertId);
+          if (net.from.kind !== 'rail') movedInserts.add(net.from.insertId);
           movedInserts.add(net.to.insertId);
         }
         return rerouteConnectedWires(healed, movedInserts).doc;
@@ -489,12 +507,13 @@ export function buildArrayCreationWithLinks(
       (!c.dimensionId || srcIds.has(c.dimensionId)),
   );
   const srcWireNets = (doc.wireNets ?? []).filter(
-    (n) => srcIds.has(n.entityId) && srcIds.has(n.from.insertId) && srcIds.has(n.to.insertId),
+    (n) => srcIds.has(n.entityId) && (n.from.kind === 'rail' || srcIds.has(n.from.insertId)) && srcIds.has(n.to.insertId),
   );
   const extraConstraints: ParametricConstraint[] = [];
   const extraWireNets: WireNet[] = [];
+  const railNames = new Set<string>();
   const onItem =
-    srcConstraints.length > 0 || srcWireNets.length > 0
+    srcConstraints.length > 0 || srcWireNets.length > 0 || doc.entities.some(e => isRail(e) && srcIds.has(e.id))
       ? (step: ArrayCopyItem) => {
           if (srcConstraints.length > 0) {
             const tr: CopyAttachmentTransform =
@@ -505,8 +524,9 @@ export function buildArrayCreationWithLinks(
               ...remapConstraintsForCopy(srcConstraints, doc.parameters, step.copies, step.idMap, tr).constraints,
             );
           }
+          const railKeys = copyRails(doc, step.copies, railNames);
           if (srcWireNets.length > 0) {
-            extraWireNets.push(...remapWireNetsForCopy(srcWireNets, step.idMap));
+            extraWireNets.push(...remapWireNetsForCopy(srcWireNets, step.idMap, railKeys));
           }
         }
       : undefined;
@@ -553,9 +573,10 @@ export function collectClipboardLinks(doc: CadDocument, selection: readonly CadE
       });
     }
   }
+  const keys = new Set(selection.filter(isRail).map(e => e.rail.key));
   const wireNets: WireNet[] = [];
   for (const net of doc.wireNets ?? []) {
-    if (ids.has(net.entityId) && ids.has(net.from.insertId) && ids.has(net.to.insertId)) {
+    if (ids.has(net.entityId) && (net.from.kind === 'rail' ? keys.has(net.from.railKey) : ids.has(net.from.insertId)) && ids.has(net.to.insertId)) {
       wireNets.push({
         ...net,
         from: { ...net.from },
@@ -586,7 +607,7 @@ export function remapClipboardAttachments(
     { kind: 'paste', unitFactor, dx, dy },
     targetDoc.parameters,
   );
-  const wireNets = remapWireNetsForCopy(clip.wireNets, idMap);
+  const wireNets = remapWireNetsForCopy(clip.wireNets, idMap, copyRails(targetDoc, pastedEntities));
   return { constraints, wireNets, addedParameters };
 }
 

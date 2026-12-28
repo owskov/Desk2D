@@ -1,4 +1,6 @@
 import {
+  type AppLanguage,
+  trUi,
   CadDocument,
   createId,
   LayoutConfig,
@@ -100,9 +102,9 @@ export function addDocumentToSheetSet(
 
 /**
  * Re-sync the entries of one drawing with its current document, without fighting the user:
- * existing entries are updated IN PLACE (order kept, typed titles kept), sheets deleted from the drawing
- * disappear, sheets the user removed from the set stay removed, and only sheets that became new since
- * `previousDoc` (added or edited from an automatic sheet) are appended after that drawing's last entry.
+ * entries follow the drawing unless the set has its own order. Typed titles stay, deleted sheets
+ * disappear, and sheets removed from the set stay removed. Only new or newly edited automatic
+ * sheets are added, after the drawing's last entry if the set has a custom order.
  */
 export function refreshSheetSetDocument(
   project: SheetSetProject,
@@ -164,6 +166,22 @@ export function refreshSheetSetDocument(
     }));
     const at = lastIdx >= 0 ? lastIdx + 1 : updated.length;
     updated.splice(at, 0, ...added);
+  }
+  // Only reorder this drawing's slots. A manual order, another drawing (even a copy with
+  // the same id), or a sheet removed from the set must not be reset by a layout edit.
+  if (previousDoc && previousDoc.layouts !== doc.layouts) {
+    const oldRank = new Map(previousLayouts.map((layout, i) => [layout.id, i]));
+    const live = project.sheets.filter(isLive);
+    const followsDrawing = live.every((s, i) => i === 0 ||
+      oldRank.get(live[i - 1].layoutId)! < oldRank.get(s.layoutId)!);
+    if (followsDrawing) {
+      const rank = new Map(layouts.map((layout, i) => [layout.id, i]));
+      const ordered = updated.filter(isLive).sort((a, b) => rank.get(a.layoutId)! - rank.get(b.layoutId)!);
+      let next = 0;
+      updated.forEach((s, i) => {
+        if (isLive(s)) updated[i] = ordered[next++];
+      });
+    }
   }
   project.sheets = updated;
   autoNumberSheetSet(project);
@@ -312,13 +330,17 @@ export function generateSheetSetTocTable(
   targetDoc: CadDocument,
   project: SheetSetProject,
   position: { x: number; y: number } = { x: 0, y: 0 },
-  print?: { scale: number; textHeightMm: number },
+  print?: { scale: number; textHeightMm: number; lang?: AppLanguage },
 ): TableEntity {
   const th = print
     ? (print.textHeightMm * print.scale) / unitToMm(targetDoc)
     : Math.max(2.5, targetDoc.settings.textHeight || 3);
+  const lang = print?.lang;
+  const localized = lang && lang !== 'en';
   const cells: string[][] = [
-    ['SHEET NO.', 'SHEET TITLE', 'DRAWING FILE', 'LAYOUT', 'REV'],
+    localized
+      ? [trUi('Drawing no.', lang), trUi('Title', lang), trUi('File', lang), trUi('Sheet', lang), trUi('Revision', lang)]
+      : ['SHEET NO.', 'SHEET TITLE', 'DRAWING FILE', 'LAYOUT', 'REV'],
     ...project.sheets.map((s) => [s.sheetNumber, s.sheetTitle, s.fileName, s.layoutName, s.revision]),
   ];
   const base = makeBaseProps(targetDoc);
@@ -333,7 +355,7 @@ export function generateSheetSetTocTable(
     rowHeights: Array.from({ length: cells.length }, () => th * 2.5),
     cells,
     textHeight: th,
-    title: `${project.name} — SHEET INDEX${project.projectNumber ? ` (${project.projectNumber})` : ''}`,
+    title: `${project.name} — ${localized ? trUi('SHEETSET Index Table', lang) : 'SHEET INDEX'}${project.projectNumber ? ` (${project.projectNumber})` : ''}`,
   };
 }
 

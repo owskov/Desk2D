@@ -123,6 +123,7 @@ const COMMAND_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   TOOLPALETTES: 'ToolPalettes',
   WALLOPENING: 'WallOpening',
   ROOMTAG: 'RoomTag',
+  MAKERAIL: 'MakeRail',
   WIRECONNECT: 'WireConnect',
   WIREREPORT: 'WireReport',
   AUTOWIRENUM: 'AutoWireNum',
@@ -355,6 +356,7 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   // Home › Floor Plan (with Wall = MLINE and Door / Window = TOOLPALETTES on Doors & Windows)
   WALLOPENING: [{ location: 'home', feature: 'symbol_library' }],
   ROOMTAG: [{ location: 'home', feature: 'symbol_library' }],
+  MAKERAIL: [{ location: 'annotate', feature: 'symbol_library' }],
   WIRECONNECT: [{ location: 'annotate', feature: 'symbol_library' }],
   WIREREPORT: [{ location: 'annotate', feature: 'symbol_library' }],
   AUTOWIRENUM: [{ location: 'annotate', feature: 'symbol_library' }],

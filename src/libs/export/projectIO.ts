@@ -1,3 +1,4 @@
+import { railIndex, validRailName, validRailRef, railPoint, isRail } from '@core/wireRails';
 import { withModelSizes, validPaperHeight, acceptsPaperHeight } from '@core/paperHeight';
 import {
   applyParsedDimAltPost,
@@ -461,7 +462,8 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
 
   switch (e.type) {
     case 'line':
-      return isValidPoint(e.p1) && isValidPoint(e.p2);
+      return isValidPoint(e.p1) && isValidPoint(e.p2) && (e.rail === undefined ||
+        (isPlainObject(e.rail) && validRailName(e.rail.key) && validRailName(e.rail.name)));
     case 'polyline':
       return (
         typeof e.closed === 'boolean' &&
@@ -1094,6 +1096,8 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
           (lay.scale !== undefined && (!isFiniteNum(lay.scale) || lay.scale < 0)) ||
           (lay.templateScale !== undefined && (!isFiniteNum(lay.templateScale) || lay.templateScale <= 0)) ||
           (lay.monochrome !== undefined && typeof lay.monochrome !== 'boolean') ||
+          (lay.showSheetBorder !== undefined && typeof lay.showSheetBorder !== 'boolean') ||
+          (lay.sheetFraction !== undefined && typeof lay.sheetFraction !== 'boolean') ||
           (lay.showTitleBlock !== undefined && typeof lay.showTitleBlock !== 'boolean') ||
           (lay.title !== undefined && typeof lay.title !== 'string') ||
           (lay.author !== undefined && typeof lay.author !== 'string') ||
@@ -1367,9 +1371,8 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
           typeof w.wireNumber !== 'string' ||
           typeof w.entityId !== 'string' ||
           !isPlainObject(w.from) ||
-          typeof w.from.insertId !== 'string' ||
-          typeof w.from.pinId !== 'string' ||
-          !isPlainObject(w.to) ||
+          !(validRailRef(w.from) || (w.from.kind === undefined && typeof w.from.insertId === 'string' && typeof w.from.pinId === 'string')) ||
+          !isPlainObject(w.to) || w.to.kind !== undefined ||
           typeof w.to.insertId !== 'string' ||
           typeof w.to.pinId !== 'string',
       ))
@@ -1567,6 +1570,25 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
     isoLinks: sanitizeIsoLinks(src.isoLinks),
     camera: validCamera,
   }, { backfillRepeatedTags }));
+  if (doc.entities.some(isRail) || doc.wireNets?.some(n => n.from.kind === 'rail')) {
+    const { rails, invalid } = railIndex(doc);
+    if (invalid.size) throw new Error('Invalid Free2dCad (.f2d) rail.');
+    const byId = new Map(doc.entities.map(e => [e.id, e]));
+    const pairs = new Set<string>();
+    for (const n of doc.wireNets ?? []) {
+      if (n.from.kind !== 'rail') continue;
+      const rail = rails.get(n.from.railKey), path = byId.get(n.entityId), ins = byId.get(n.to.insertId);
+      const pair = JSON.stringify([n.from.railKey, n.to.insertId, n.to.pinId]);
+      const p = rail && railPoint(rail, n.from.t);
+      if (!p || pairs.has(pair) || path?.type !== 'polyline' || path.closed || path.vertices.length < 2 ||
+          ![path.vertices[0], path.vertices.at(-1)!].some(v => Math.hypot(v.x - p.x, v.y - p.y) < 1e-6) ||
+          ins?.type !== 'insert' || !doc.blocks[ins.blockName]?.connectionPins?.some(pin => pin.id === n.to.pinId || pin.name === n.to.pinId) ||
+          (n.labelEntityId && byId.get(n.labelEntityId)?.type !== 'text')) {
+        throw new Error('Invalid Free2dCad (.f2d) rail connection.');
+      }
+      pairs.add(pair);
+    }
+  }
   const cleanEntities = sanitizeEntityList(doc.entities);
   const cleanBlocks = sanitizeBlockMap(doc.blocks);
   let layoutsChanged = false;

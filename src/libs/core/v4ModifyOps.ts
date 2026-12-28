@@ -1872,7 +1872,7 @@ export function updateAssociativeArray(
     : doc.constraints;
   const wireNets = removed.size && doc.wireNets?.length
     ? doc.wireNets.flatMap((n) => {
-        if (removed.has(n.entityId) || removed.has(n.from.insertId) || removed.has(n.to.insertId)) return [];
+        if (removed.has(n.entityId) || (n.from.kind !== 'rail' && removed.has(n.from.insertId)) || removed.has(n.to.insertId)) return [];
         if (n.labelEntityId && removed.has(n.labelEntityId)) return [{ ...n, labelEntityId: undefined }];
         return [n];
       })
