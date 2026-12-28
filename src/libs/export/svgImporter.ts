@@ -1091,11 +1091,38 @@ function contour(e: CadEntity, reverse: boolean): Point2D[] {
 const hidesOverflow = (attrs: SvgNode['attrs'], style: SvgNode['attrs']) =>
   (style.overflow ?? attrs.overflow)?.trim().toLowerCase() === 'hidden';
 
+interface ClipTarget {
+  regions: Point2D[][][];
+  loopCount: number;
+}
+
+// Each child has already applied its own clip rule. Flattening the regions here
+// would make the even-odd stroke and hatch clippers cancel overlapping siblings.
+function unionClipRegions(regions: Point2D[][][]): Point2D[][] | null {
+  // Merge pairs so a long list of separate shapes doesn't repeatedly rebuild
+  // the entire prefix. Keep the vertex budget on intermediate results too.
+  while (regions.length) {
+    let vertices = 0;
+    for (const region of regions) {
+      for (const loop of region) vertices += loop.length;
+    }
+    if (vertices > 2000) return null;
+    if (regions.length === 1) return regions[0];
+    const next: Point2D[][][] = [];
+    for (let i = 0; i < regions.length; i += 2) {
+      const other = regions[i + 1];
+      next.push(other ? booleanLoops2D(regions[i], other, 'union') : regions[i]);
+    }
+    regions = next;
+  }
+  return [];
+}
+
 interface WalkCtx extends Paint {
   /** Intersection of explicit hidden SVG viewports in final CAD coordinates. */
   viewport?: Point2D[];
   clip?: Point2D[][];
-  clipTarget?: Point2D[][];
+  clipTarget?: ClipTarget;
   /** Keep the placement conventions of older unitless drawings. */
   unitless: boolean;
   /** True when 1 user unit scales with 25.4 / dpi (not fixed by a physical viewBox). */
@@ -1429,8 +1456,11 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
     const extend = (pts: Point2D[]) => { for (const p of pts) drawing.add(p.x, p.y); };
     if (ctx.clipTarget) {
       const loops = paintedLoops(raw, ctx.rule);
-      if (loops && ctx.clipTarget.length + loops.length <= 256) ctx.clipTarget.push(...loops);
-      else skipped.clipPaths++;
+      if (!loops) skipped.clipPaths++;
+      else if (loops.length) {
+        ctx.clipTarget.loopCount += loops.length;
+        if (ctx.clipTarget.loopCount <= 256) ctx.clipTarget.regions.push(loops);
+      }
       return;
     }
     if (isUrl(ctx.fill) && alpha > 0) skipped.gradients++;
@@ -1585,10 +1615,11 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
       const ref = /^url\(\s*#([^\s)]+)\s*\)$/.exec(clip);
       const target = ref && ids.get(ref[1]);
       if (target && target.tag === 'clippath' && target.attrs.clipPathUnits !== 'objectBoundingBox') {
-        const loops: Point2D[][] = [];
-        walk(target, { ...ctx, clipTarget: loops, matrix: matMultiply(mat, parseSvgTransform(target.attrs.transform)),
+        const clipTarget: ClipTarget = { regions: [], loopCount: 0 };
+        walk(target, { ...ctx, clipTarget, matrix: matMultiply(mat, parseSvgTransform(target.attrs.transform)),
           rule: target.attrs['clip-rule'] === 'evenodd' ? 'evenodd' : 'nonzero' });
-        if (loops.reduce((n, loop) => n + loop.length, 0) > 2000) { skipped.clipPaths++; return; }
+        const loops = clipTarget.loopCount <= 256 ? unionClipRegions(clipTarget.regions) : null;
+        if (!loops) { skipped.clipPaths++; return; }
         ctx.clip = parent.clip ? booleanLoops2D(parent.clip, loops, 'intersect') : loops;
         if (!ctx.clip.length) return;
       } else skipped.clipPaths++;
