@@ -1,6 +1,7 @@
 import { ShareReviewDialog } from './CompareDataDialogs';
 import { PlotPreview } from './PlotPreview';
 import { useStudioWindow } from './StudioWindow';
+import { surfaceScale } from '@core/surfaceFinish';
 import { PanelUndoContext, usePanelState } from './panelUndo';
 import { plotRatio } from '@core/plotScale';
 import type { PlotNotes } from '@core/plotText';
@@ -2927,7 +2928,7 @@ const BlockInsertModal: React.FC<{
   // indsaet-tommer-rest-01: a block drawn in its own unit (a standard part or symbol in mm) is proposed at the scale
   // that gives its real size here. A scale the user types is kept; other blocks start at 1 as before.
   const units = doc.settings.units;
-  const proposedScale = (name: string) => (name.startsWith(MY) ? 1 : blockInsertScale(doc.blocks[name], units));
+  const proposedScale = (name: string) => (name.startsWith(MY) ? 1 : surfaceScale(doc.blocks[name], doc.dimStyle) ?? blockInsertScale(doc.blocks[name], units));
   const [sx, setSx] = usePanelState(() => proposedScale(selected));
   const [sy, setSy] = usePanelState(() => proposedScale(selected));
   const choose = (name: string) => {

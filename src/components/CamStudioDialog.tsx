@@ -1,5 +1,6 @@
 import { isoCutNotice } from '@core/isoLinkText';
 import { PreviewControls, useStudioWindow } from './StudioWindow';
+import { withoutSurfaceMarks } from '@core/cutAnnotations';
 import { usePanelState } from './panelUndo';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { isBBoxValid, Point2D, pt } from '@geom/index';
@@ -1439,7 +1440,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
         activeSpace: 'model',
       };
       const data = kind === 'dxf'
-        ? writeDxf(cutDoc)
+        ? writeDxf(withoutSurfaceMarks(cutDoc))
         // curves within 0.002 mm (the SVG exporter alone flattens big arcs by more than a laser kerf)
         : exportDocumentToSvg({ ...cutDoc, entities: densifyCurvesForCutFile(local, cutDoc.entities) }, { theme: 'light', background: false, minCoordinateDecimals: 8, constructionLines: false });
       let ext: ReturnType<typeof cutExtent> = null;

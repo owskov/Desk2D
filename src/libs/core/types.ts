@@ -1461,6 +1461,16 @@ export interface PaperViewport {
   clipPolygon?: Point2D[];
   /** Per-viewport layer symbology overrides (MicroStation-style, FR-029) */
   layerOverrides?: Record<string, LayerSymbologyOverride>;
+  /**
+   * The layer of the viewport object (DXF group 8, the DWG viewport's layer). A frame on DEFPOINTS or on a layer set
+   * not to print is left out of PDF and print; what the viewport shows always prints. Missing = layer 0.
+   */
+  layer?: string;
+  /**
+   * Print border: draw the viewport frame in PDF and print. New Desk2D viewports start with false; missing (older
+   * sheets, received DXF/DWG) keeps the frame unless its layer does not print (`viewportPrintsBorder`).
+   */
+  plotBorder?: boolean;
 }
 
 export interface PlotStyleEntry {

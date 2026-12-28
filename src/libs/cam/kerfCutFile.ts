@@ -1,3 +1,4 @@
+import { withoutSurfaceMarks } from '@core/cutAnnotations';
 import { isEntityVisible, type CadDocument, type CadEntity } from '@core/index';
 import { trFmt, trUi, type AppLanguage } from '@core/i18n';
 import { historyCount, historyLine } from '@core/historyMessage';
@@ -166,6 +167,7 @@ export function nestSheetsStaleKerf(doc: CadDocument): StaleKerfToolpath[] {
  * without pre-offset plates retain their editable source/path pairs.
  */
 export function sheetCutFile(sheets: CadDocument, cutOnly = false) {
+  sheets = withoutSurfaceMarks(sheets);
   const info = getKerfPaths(sheets);
   const scope = kerfScope(info, analyzeCamContours(sheets).contours.map(c => c.id));
   const stale = staleKerfToolpaths(sheets);

@@ -166,6 +166,7 @@ import {
   titleBlockTexts,
   titleBlockColumns,
   viewportModelCullBounds,
+  viewportPrintsBorder,
 } from '@core/paperSheet';
 import { formatDrawingScale } from '@core/drawingScale';
 import { trUi, type AppLanguage } from '@core/i18n';
@@ -4593,6 +4594,8 @@ export function renderPaperSpaceLayout(
   layout: LayoutConfig,
   paperView?: PaperViewTransform,
   plotArea?: PlotAreaChoice,
+  /** The PDF dialog's preview: viewport frames as the PDF prints them (none when Print border is off), no labels. */
+  forPlot = false,
 ): void {
   // Desk backdrop
   ctx.fillStyle = '#242933';
@@ -4718,18 +4721,29 @@ export function renderPaperSpaceLayout(
         true,
       );
       ctx.restore();
+      const prints = viewportPrintsBorder(doc, vp);
       ctx.save();
-      ctx.strokeStyle = vp.locked ? '#0284c7' : '#64748b';
-      ctx.lineWidth = 1;
-      ctx.setLineDash([4, 2]);
-      ctx.strokeRect(vx, vy, vw, vh);
-      ctx.setLineDash([]);
-      ctx.fillStyle = '#0284c7';
-      ctx.font = '600 9px Inter, sans-serif';
-      // A label helps pick the frame on the sheet. It is not printed.
-      if (paperView) {
-        const scale = vp.scale > 0 ? formatDrawingScale(vp.scale) : trUi('Fit (auto)', canvasLabelLang);
-        ctx.fillText(`${trUi('Viewport', canvasLabelLang)} ${index + 1} · ${scale}`, vx + 4, vy + 11, Math.max(1, vw - 8));
+      if (forPlot) {
+        // Exactly the PDF: a 0.35 pt grey frame when it prints, nothing otherwise.
+        if (prints) {
+          ctx.strokeStyle = '#8c949e';
+          ctx.lineWidth = Math.max(0.5, (0.35 / 72) * 25.4 * pxPerMm);
+          ctx.strokeRect(vx, vy, vw, vh);
+        }
+      } else {
+        // On the sheet the frame always shows so the viewport can be seen and picked: solid when it prints, a faint
+        // dashed line when it does not (Print border off, or a layer such as DEFPOINTS that does not print).
+        ctx.strokeStyle = vp.locked ? '#0284c7' : prints ? '#64748b' : '#a3adbb';
+        ctx.lineWidth = 1;
+        ctx.setLineDash(prints ? [] : [4, 3]);
+        ctx.strokeRect(vx, vy, vw, vh);
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#0284c7';
+        ctx.font = '600 9px Inter, sans-serif';
+        if (paperView) {
+          const scale = vp.scale > 0 ? formatDrawingScale(vp.scale) : trUi('Fit (auto)', canvasLabelLang);
+          ctx.fillText(`${trUi('Viewport', canvasLabelLang)} ${index + 1} · ${scale}`, vx + 4, vy + 11, Math.max(1, vw - 8));
+        }
       }
       ctx.restore();
     }
@@ -5237,7 +5251,7 @@ export function renderPlotPreview(
   plotArea?: PlotAreaChoice,
 ): void {
   if (!layout.tiledPrint || !tileGrid) {
-    renderPaperSpaceLayout(ctx, width, height, doc, layout, undefined, plotArea);
+    renderPaperSpaceLayout(ctx, width, height, doc, layout, undefined, plotArea, true);
     return;
   }
   const resolvedArea = resolvePlotArea(doc, plotArea);
