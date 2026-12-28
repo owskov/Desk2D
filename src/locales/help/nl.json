@@ -1332,7 +1332,8 @@
       ],
       "tips": [
         "De regels: kleine losse stukjes verwijderen, kleine openingen sluiten, gaten die te klein zijn om te snijden verwijderen, lijnen die dubbel of over andere getekend zijn verwijderen, heel scherpe punten (onder 20°) en kleine inkepingen op contouren met rechte randen afronden, curven met te veel punten gladmaken, smalle rechte sleuven omzetten in één SCORE-lijn en losse binnendelen met kleine bruggen vasthouden. Klik op een getal onder Gevonden om naar die plekken te zoomen. Wat betekenen de getallen? legt elk getal in het overzicht uit.",
-        "CUT/CUT telt kruisingen tussen snijcontouren. ENGRAVE/CUT waarschuwt als een gravure in een uitsparing verloren kan gaan. Controleer de tekening voor het snijden. Opslaan verplaatst de gravure niet."
+        "CUT/CUT telt kruisingen tussen snijcontouren. ENGRAVE/CUT waarschuwt als een gravure in een uitsparing verloren kan gaan. Controleer de tekening voor het snijden. Opslaan verplaatst de gravure niet.",
+        "Gele markeringen geven zowel gesloten openingen als verbindingen aan. Twee openingen en één verbinding geven bijvoorbeeld drie markeringen."
       ]
     },
     "dxf-laser-cleanup": {

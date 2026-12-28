@@ -1263,7 +1263,8 @@
       ],
       "tips": [
         "Kurallar: küçük gevşek parçaları silin, küçük boşlukları kapatın, kesilemeyecek kadar küçük delikleri kaldırın, iki kez veya diğerlerinin üstüne çizilmiş çizgileri kaldırın, düz kenarlı konturlardaki çok sivri uçları (20°'nin altında) ve minik çentikleri yuvarlayın, çok fazla noktalı eğrileri yumuşatın, ince düz yarıkları tek bir SCORE çizgisine dönüştürün ve gevşek iç parçaları küçük köprülerle tutun. O yerlere yakınlaşmak için Bulunan altındaki bir sayıya tıklayın. Sayılar ne anlama geliyor? özetteki her sayıyı açıklar.",
-        "CUT/CUT kesim konturları arasındaki kesişmeleri sayar. ENGRAVE/CUT kazımanın bir boşlukta kaybolma riski varsa uyarır. Kesmeden önce çizimi kontrol edin. Kaydetmek kazımayı taşımaz."
+        "CUT/CUT kesim konturları arasındaki kesişmeleri sayar. ENGRAVE/CUT kazımanın bir boşlukta kaybolma riski varsa uyarır. Kesmeden önce çizimi kontrol edin. Kaydetmek kazımayı taşımaz.",
+        "Sarı işaretler hem kapatılan boşlukları hem de birleştirme noktalarını gösterir. Örneğin iki boşluk ve bir birleştirme noktası üç işaret eder."
       ]
     },
     "dxf-laser-cleanup": {

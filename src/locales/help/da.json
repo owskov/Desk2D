@@ -1332,7 +1332,8 @@
       ],
       "tips": [
         "Reglerne: fjern små løse stumper, luk små gab, fjern huller der er for små til at skære, fjern linjer tegnet to gange eller oven i andre, rund meget spidse hjørner (under 20°) og små hak af på konturer med lige kanter, glat kurver med for mange punkter, gør tynde lige spalter til én SCORE-linje, og hold løse indre dele fast med små broer. Klik på et tal under Fund for at zoome til stederne. Hvad betyder tallene? forklarer hvert tal i oversigten.",
-        "CUT/CUT tæller kryds mellem skærelinjer. ENGRAVE/CUT advarer, hvis gravering kan gå tabt i et hul. Tjek tegningen før skæring. Graveringen flyttes ikke, når du gemmer."
+        "CUT/CUT tæller kryds mellem skærelinjer. ENGRAVE/CUT advarer, hvis gravering kan gå tabt i et hul. Tjek tegningen før skæring. Graveringen flyttes ikke, når du gemmer.",
+        "De gule markeringer viser både lukkede gab og samlinger. To gab og én samling giver for eksempel tre markeringer."
       ]
     },
     "dxf-laser-cleanup": {

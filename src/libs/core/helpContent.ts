@@ -900,6 +900,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     tips: [
       'The rules: remove tiny loose bits, close small gaps, remove holes too small to cut, remove lines drawn twice or on top of others, round off very sharp tips (under 20°) and tiny notches on straight-edged outlines, smooth curves with too many points, turn thin straight slits into one SCORE line, and hold loose inner parts with small bridges. Click a Found number to zoom to its spots. What do the numbers mean? explains every number in the overview.',
       'CUT/CUT counts crossings between cut outlines. ENGRAVE/CUT warns if engraving may be lost in a cutout. Check the drawing before cutting. Saving does not move the engraving.',
+      'Yellow marks show both closed gaps and joins. For example, two gaps and one join make three marks.',
     ],
     relatedCommands: ['LASERHEAL', 'AILASER', 'AIIMPORT', 'LASERCLEAN'],
   },

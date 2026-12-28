@@ -11,6 +11,7 @@ import {
   nextBatchIndex,
   sortBatchItems,
   summarizeBatch,
+  batchReportSummary,
   uniquifyBatchFileNames,
   type BatchSource,
 } from './batchModel';
@@ -100,7 +101,11 @@ describe('batchModel', () => {
     const ok = { ...createBatchItem(fileSrc('a.dxf')), status: 'ready' as const, reviewed: true };
     const warn = { ...createBatchItem(fileSrc('b.dxf')), status: 'warning' as const };
     const bad = { ...createBatchItem(fileSrc('c.dxf')), status: 'error' as const, error: 'x' };
-    expect(summarizeBatch([ok, warn, bad])).toMatchObject({ total: 3, reviewable: 2, reviewed: 1 });
+    const summary = summarizeBatch([ok, warn, bad]);
+    expect(batchReportSummary(summary)).toEqual({
+      total: 3, ready: 1, warning: 1, error: 1, pending: 0, included: 3, reviewed: 1, saveable: 2,
+    });
+    expect(summary).toMatchObject({ total: 3, reviewable: 2, reviewed: 1 });
     expect(batchItemMatchesFilter(warn, 'unreviewed', '')).toBe(true);
     expect(batchItemMatchesFilter(bad, 'unreviewed', '')).toBe(false);
     expect(batchItemMatchesFilter(ok, 'unreviewed', '')).toBe(false);

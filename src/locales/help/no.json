@@ -1295,7 +1295,8 @@
       ],
       "tips": [
         "Reglene: fjern små løse biter, lukk små åpninger, fjern hull som er for små til å skjæres, fjern linjer tegnet to ganger eller oppå andre, rund av svært spisse hjørner (under 20°) og små hakk på konturer med rette kanter, glatt ut kurver med for mange punkter, gjør tynne rette spalter om til én SCORE-linje, og hold løse indre deler fast med små broer. Klikk på et tall under Funn for å zoome til stedene. Hva betyr tallene? forklarer hvert tall i oversikten.",
-        "CUT/CUT teller kryss mellom skjærelinjer. ENGRAVE/CUT varsler hvis gravering kan gå tapt i et hull. Sjekk tegningen før skjæring. Graveringen flyttes ikke når du lagrer."
+        "CUT/CUT teller kryss mellom skjærelinjer. ENGRAVE/CUT varsler hvis gravering kan gå tapt i et hull. Sjekk tegningen før skjæring. Graveringen flyttes ikke når du lagrer.",
+        "De gule markeringene viser både lukkede gap og sammenføyninger. To gap og én sammenføyning gir for eksempel tre markeringer."
       ]
     },
     "dxf-laser-cleanup": {

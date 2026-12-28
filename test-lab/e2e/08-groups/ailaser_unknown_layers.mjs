@@ -67,6 +67,9 @@ export default {
     };
     /** Saves the one file in the list as `format` (report off, so the file itself downloads) and returns its text. */
     const save = async (format) => {
+      // A compact window starts collapsed. Subsequent saves keep the panel open.
+      const toggle = studio.getByTestId('bfs-toggle-settings');
+      if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
       await page.getByTestId('ailaser-format').selectOption(format);
       const report = page.getByTestId('bfs-include-report');
       if (await report.isChecked()) await report.uncheck();

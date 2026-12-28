@@ -1324,7 +1324,8 @@
       ],
       "tips": [
         "Die Regeln: kleine lose Reste entfernen, kleine Lücken schließen, zu kleine Löcher entfernen, doppelt oder übereinander gezeichnete Linien entfernen, sehr spitze Ecken (unter 20°) und kleine Kerben an geradlinigen Konturen abrunden, Kurven mit zu vielen Punkten glätten, schmale gerade Schlitze in eine SCORE-Linie umwandeln und lose Innenteile mit kleinen Brücken halten. Klicken Sie auf eine Zahl unter Funde, um zu den Stellen zu zoomen. Was bedeuten die Zahlen? erklärt jede Zahl in der Übersicht.",
-        "CUT/CUT zählt Kreuzungen zwischen Schnittkonturen. ENGRAVE/CUT warnt vor Gravuren, die in einem Ausschnitt verloren gehen können. Prüfen Sie die Zeichnung vor dem Schneiden. Beim Speichern bleibt die Gravur an ihrer Position."
+        "CUT/CUT zählt Kreuzungen zwischen Schnittkonturen. ENGRAVE/CUT warnt vor Gravuren, die in einem Ausschnitt verloren gehen können. Prüfen Sie die Zeichnung vor dem Schneiden. Beim Speichern bleibt die Gravur an ihrer Position.",
+        "Gelbe Markierungen zeigen geschlossene Lücken und Verbindungen. Zwei Lücken und eine Verbindung ergeben zum Beispiel drei Markierungen."
       ]
     },
     "dxf-laser-cleanup": {

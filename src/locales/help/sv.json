@@ -1308,7 +1308,8 @@
       ],
       "tips": [
         "Reglerna: ta bort små lösa bitar, stäng små glipor, ta bort hål som är för små för att skäras, ta bort linjer ritade två gånger eller ovanpå andra, runda av mycket spetsiga hörn (under 20°) och små hack på konturer med raka kanter, jämna ut kurvor med för många punkter, gör tunna raka slitsar till en SCORE-linje och håll lösa inre delar fast med små broar. Klicka på en siffra under Fynd för att zooma till ställena. Vad betyder siffrorna? förklarar varje siffra i översikten.",
-        "CUT/CUT räknar korsningar mellan skärlinjer. ENGRAVE/CUT varnar om gravyr kan gå förlorad i ett hål. Kontrollera ritningen före skärning. Gravyren flyttas inte när du sparar."
+        "CUT/CUT räknar korsningar mellan skärlinjer. ENGRAVE/CUT varnar om gravyr kan gå förlorad i ett hål. Kontrollera ritningen före skärning. Gravyren flyttas inte när du sparar.",
+        "De gula markeringarna visar både stängda glapp och sammanfogningar. Två glapp och en sammanfogning ger till exempel tre markeringar."
       ]
     },
     "dxf-laser-cleanup": {

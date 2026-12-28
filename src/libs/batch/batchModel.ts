@@ -283,6 +283,11 @@ export function summarizeBatch<R>(items: readonly BatchItem<R>[], canSave?: (ite
   return s;
 }
 
+// The review denominator belongs to the studio, not the exported JSON schema.
+export function batchReportSummary({ reviewable: _reviewable, ...summary }: BatchSummary) {
+  return summary;
+}
+
 /** Saveable files that have no current save ("✓ saved"): what the close warning counts. */
 export function countUnsavedOutput<R>(items: readonly BatchItem<R>[], canSave?: (item: BatchItem<R>) => boolean): number {
   let n = 0;

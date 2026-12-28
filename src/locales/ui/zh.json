@@ -12823,6 +12823,7 @@
   "What do the numbers mean?": "这些数字是什么意思？",
   "CUT, SCORE and ENGRAVE: how many lines the laser cuts through, scores (marks without cutting through) and engraves.": "CUT、SCORE 和 ENGRAVE：激光切穿、划线（只做标记不切穿）和雕刻的线条数量。",
   "In the file now: what is wrong in the file as it is. Loose line ends meet nothing, small gaps are almost closed, doubled lines lie on top of each other. They are fixed in the result.": "当前文件中：文件现状下存在的问题。悬空线端不与任何线相接，小缺口几乎闭合，重复线相互重叠。这些问题在结果中已修复。",
+  "Yellow marks show both closed gaps and joins. For example, two gaps and one join make three marks.": "黄色标记既表示已闭合的间隙，也表示连接处。例如，两个间隙和一个连接处共有三个标记。",
   "Before → after: open lines, crossings and loose parts before and after cleaning. After should be 0.": "处理前 → 处理后：清理前后的开放线、交叉和松散零件。处理后应为 0。",
   "Points: the number of points in the lines before and after. Fewer points and smooth arcs give a smoother cut.": "点数：处理前后线中的点数。点越少、圆弧越平滑，切割越顺滑。",
   "Found in the plan: how many places each rule found in this file. Your value is the limit the rule works with.": "计划中的“发现”：每条规则在此文件中找到的位置数。“您的值”是该规则使用的界限。",

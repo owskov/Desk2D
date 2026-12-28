@@ -1295,7 +1295,8 @@
       ],
       "tips": [
         "As regras: remover pedacinhos soltos, fechar pequenas aberturas, remover furos pequenos demais para cortar, remover linhas desenhadas duas vezes ou sobre outras, arredondar pontas muito agudas (abaixo de 20°) e pequenos entalhes em contornos de lados retos, suavizar curvas com pontos demais, transformar fendas retas finas em uma linha SCORE e segurar peças internas soltas com pequenas pontes. Clique em um número em Ocorrências para aproximar esses pontos. O que significam os números? explica cada número do resumo.",
-        "CUT/CUT conta os cruzamentos entre contornos de corte. ENGRAVE/CUT avisa se a gravação se pode perder numa abertura. Verifique o desenho antes de cortar. Guardar não desloca a gravação."
+        "CUT/CUT conta os cruzamentos entre contornos de corte. ENGRAVE/CUT avisa se a gravação se pode perder numa abertura. Verifique o desenho antes de cortar. Guardar não desloca a gravação.",
+        "As marcas amarelas indicam tanto os espaços fechados como as uniões. Por exemplo, dois espaços e uma união dão três marcas."
       ]
     },
     "dxf-laser-cleanup": {

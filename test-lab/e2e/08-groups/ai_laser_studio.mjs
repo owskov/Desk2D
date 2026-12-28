@@ -239,6 +239,11 @@ export default {
   async run(ctx) {
     const { context, page, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 720 }, enablePreview: true });
     const assert = ctx.assert;
+    const showSettings = async (target = page) => {
+      const toggle = target.getByTestId('bfs-toggle-settings');
+      if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
+      await target.getByTestId('ailaser-format').waitFor({ state: 'visible', timeout: 5000 });
+    };
     try {
       await ctx.startBlankViaRibbon(page);
       const aiBuf1 = buildSyntheticComplexAi('Art');
@@ -304,6 +309,7 @@ export default {
         // "Show changes" is on by default: bridge tabs are drawn as change markers (filled squares) in the After view.
         assert((await page.locator('[data-testid="ailaser-chg-mark"][data-kind="bridge"]').count()) === 2, 'Expected 2 stencil bridge change markers in after preview by default');
         // Toggle Bridge Count 2 -> 1 -> 2 and verify live bridge marker count updates
+        await showSettings();
         const bridgeCountSel = page.locator('[data-testid="ailaser-bridge-count"]');
         assert((await bridgeCountSel.count()) === 1, 'Missing Bridge Count (1/2) UI selector');
         await bridgeCountSel.selectOption('1');
@@ -463,6 +469,7 @@ export default {
         await ctx.waitRaf(page);
 
         // Verify Presets: Cut Only ignores Engrave/Score, Preserve Exact Curves switches format to dxf-r2000
+        await showSettings();
         const presetSel = page.locator('[data-testid="ailaser-preset"]');
         const formatSel = page.locator('[data-testid="ailaser-format"]');
         await presetSel.selectOption('cut-only');
@@ -906,6 +913,7 @@ export default {
           await page.locator('[data-testid^="ailaser-note-zoom-"][data-kind="bridge"]').click();
           await ctx.waitRaf(page);
           assert((await page.locator('[data-testid="bfs-after"] [data-testid="ailaser-chg-focus"]').count()) === 1, 'Focus box expected after clicking the bridge line');
+          await showSettings();
           const bridgeCountSel2 = page.locator('[data-testid="ailaser-bridge-count"]');
           await bridgeCountSel2.selectOption('1');
           await page.waitForFunction(() => document.querySelectorAll('[data-testid="bfs-after"] [data-testid="ailaser-chg-mark"][data-kind="bridge"]').length === 1, null, { timeout: 8000 });
@@ -1180,6 +1188,7 @@ export default {
               { timeout: 15000 },
             );
           };
+          await showSettings();
           const hold = page.locator('[data-testid="ailaser-hold-inner-islands"]');
           assert((await hold.count()) === 1, 'Missing "Hold inner islands via neighbours" checkbox next to the bridge options');
           assert(await hold.isChecked(), '"Hold inner islands via neighbours" must be on by default (Auto preset)');
@@ -1401,6 +1410,7 @@ export default {
           assert(c0.dust === 3 && c0.microHoles === 3 && c0.slits === 1 && c0.gaps === 1, `Laser-Heal demo counts off: ${JSON.stringify(c0)}`);
           const statusText = await page.locator('[data-testid="ailaser-heal-status"]').innerText();
           assert(/8 of 8 rules/.test(statusText) && /Apply plan/.test(statusText), `Plan status should summarise findings: "${statusText}"`);
+          assert((await page.getByTestId('ailaser-numbers-help').textContent()).includes('two gaps and one join make three marks'), 'The legend must explain why it can have more marks than gaps');
           // The analysis never changes the drawing.
           assert((await summary()).entityCount === before.entityCount, 'Laser-Heal analysis must not change the drawing');
           // Plan panel fits the list column (no horizontal overflow) at 1280x720.
@@ -1452,7 +1462,7 @@ export default {
 
           // Target width = the finished width, even though Laser-Heal blunts the sharp outer tip (UX test R1: 199.5).
           const tw = page.locator('[data-testid="ailaser-target-width"]');
-          if (!(await tw.isVisible())) await page.locator('[data-testid="bfs-toggle-settings"]').click();
+          await showSettings();
           await tw.click({ clickCount: 3 });
           await page.keyboard.type('200');
           await page.keyboard.press('Enter');
@@ -1540,6 +1550,7 @@ export default {
           await page.locator('[data-testid="bfs-row"]', { hasText: 'laser-heal-demo' }).first().click();
           await page.locator('[data-testid="ailaser-heal"]').waitFor({ state: 'visible', timeout: 8000 });
           await waitHealReady();
+          await showSettings();
           const look = () => page.evaluate(() => ({
             gaps: document.querySelector('[data-testid="ailaser-heal-row-gaps"]')?.getAttribute('data-on'),
             dup: document.querySelector('[data-testid="ailaser-heal-row-duplicates"]')?.getAttribute('data-on'),
@@ -1581,11 +1592,13 @@ export default {
             assert((await summary()).entityCount === s0.entityCount, `${label} must not change the drawing`);
           }
           // Nothing left to undo in the studio: one more Ctrl+Z leaves the plan and the drawing as they are.
+          const emptyHistory = (await summary()).lastLogs;
           await page.keyboard.press('Control+z');
           await ctx.waitRaf(page);
           await ctx.waitRaf(page);
           await waitLook(start, 'Ctrl+Z 4 (nothing left)');
           const s4 = await summary();
+          assert(Array.isArray(emptyHistory) && JSON.stringify(s4.lastLogs) === JSON.stringify(emptyHistory), 'Empty studio Undo must leave command history untouched');
           assert(s4.entityCount === s0.entityCount && s4.undoDepth === s0.undoDepth, `An extra Ctrl+Z in the studio must not undo the drawing: ${JSON.stringify({ before: [s0.entityCount, s0.undoDepth], after: [s4.entityCount, s4.undoDepth] })}`);
           await page.keyboard.press('Control+y');
           await waitLook({ ...start, gaps: '0' }, 'Ctrl+Y (Gaps off again)');
@@ -1605,6 +1618,7 @@ export default {
           });
           await page.locator('[data-testid="bfs-row"]', { hasText: 'laser-heal-demo' }).first().click();
           await page.locator('[data-testid="ailaser-heal"]').waitFor({ state: 'visible', timeout: 8000 });
+          await showSettings();
           await waitLook({ ...start, gaps: '0' }, 'Reopened: Gaps still off');
           assert(await page.getByTestId('ailaser-heal-remembered').isVisible(), 'A reopened studio must say it uses the settings from last time');
           await page.getByTestId('ailaser-heal-defaults').click();
@@ -1916,6 +1930,7 @@ export default {
         await page.getByTestId('ailaser-file-check').waitFor({ state: 'visible', timeout: 8000 });
         const fileCheck = (await page.getByTestId('ailaser-file-check').innerText()).replace(/\s+/g, ' ');
         assert(/0 loose line ends · 0 small gaps · 1 doubled lines/.test(fileCheck), `Laser Studio does not show the same findings as the check: ${fileCheck}`);
+        await showSettings();
         const thick = page.getByTestId('ailaser-sheet-thickness');
         await thick.fill('3');
         await thick.press('Enter');
@@ -2045,10 +2060,7 @@ export default {
           const healAt = studioText.search(/Laser-Heal/i);
           assert(healAt < 0, `Core: the studio never names Laser-Heal: "…${studioText.slice(Math.max(0, healAt - 80), healAt + 80)}…"`);
           // The Core settings are back where they were: gap, curve tolerance, bridge width, remove duplicates.
-          if (!(await cp.locator('[data-testid="ailaser-close-gap"]').isVisible())) {
-            const toggle = cp.locator('[data-testid="bfs-settings-toggle"]');
-            if (await toggle.count()) await toggle.click();
-          }
+          await showSettings(cp);
           for (const id of ['ailaser-close-gap', 'ailaser-curve-tol', 'ailaser-bridge-width', 'ailaser-remove-dups']) {
             assert((await cp.locator(`[data-testid="${id}"]`).count()) === 1, `Core setting ${id} missing`);
           }

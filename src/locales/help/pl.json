@@ -1264,7 +1264,8 @@
       ],
       "tips": [
         "Reguły: usuń drobne luźne kawałki, zamknij małe szczeliny, usuń otwory za małe do wycięcia, usuń linie narysowane dwa razy lub na innych, zaokrąglij bardzo ostre końcówki (poniżej 20°) i drobne nacięcia na konturach o prostych krawędziach, wygładź krzywe ze zbyt wieloma punktami, zamień wąskie proste szczeliny w jedną linię SCORE i przytrzymaj luźne części wewnętrzne małymi mostkami. Kliknij liczbę w Wykryto, aby przybliżyć te miejsca. Co oznaczają liczby? objaśnia każdą liczbę w podsumowaniu.",
-        "CUT/CUT zlicza przecięcia konturów cięcia. ENGRAVE/CUT ostrzega, jeśli grawer może zniknąć w otworze. Sprawdź rysunek przed cięciem. Zapis nie przesuwa graweru."
+        "CUT/CUT zlicza przecięcia konturów cięcia. ENGRAVE/CUT ostrzega, jeśli grawer może zniknąć w otworze. Sprawdź rysunek przed cięciem. Zapis nie przesuwa graweru.",
+        "Żółte oznaczenia pokazują zarówno zamknięte szczeliny, jak i połączenia. Na przykład dwie szczeliny i jedno połączenie dają trzy oznaczenia."
       ]
     },
     "dxf-laser-cleanup": {

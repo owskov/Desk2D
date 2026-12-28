@@ -1265,7 +1265,8 @@
       ],
       "tips": [
         "Le regole: togliere pezzetti sciolti, chiudere piccoli spazi aperti, togliere fori troppo piccoli da tagliare, togliere linee disegnate due volte o sopra altre, arrotondare punte molto acute (sotto 20°) e piccole tacche sui contorni a lati dritti, lisciare curve con troppi punti, trasformare fessure dritte sottili in una linea SCORE e tenere le parti interne sciolte con piccoli ponti. Fai clic su un numero in Rilevati per ingrandire quei punti. Cosa significano i numeri? spiega ogni numero della panoramica.",
-        "CUT/CUT conta gli incroci tra i contorni di taglio. ENGRAVE/CUT avvisa se un foro può far perdere parte dell’incisione. Controlla il disegno prima di tagliare. Il salvataggio non sposta l’incisione."
+        "CUT/CUT conta gli incroci tra i contorni di taglio. ENGRAVE/CUT avvisa se un foro può far perdere parte dell’incisione. Controlla il disegno prima di tagliare. Il salvataggio non sposta l’incisione.",
+        "I segni gialli indicano sia gli spazi chiusi sia le giunzioni. Per esempio, due spazi e una giunzione danno tre segni."
       ]
     },
     "dxf-laser-cleanup": {

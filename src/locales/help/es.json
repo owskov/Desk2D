@@ -1275,7 +1275,8 @@
       ],
       "tips": [
         "Las reglas: quitar trocitos sueltos, cerrar huecos pequeños, quitar agujeros demasiado pequeños para cortar, quitar líneas dibujadas dos veces o encima de otras, redondear puntas muy agudas (menos de 20°) y muescas diminutas en contornos de lados rectos, suavizar curvas con demasiados puntos, convertir ranuras rectas finas en una línea SCORE y sujetar piezas interiores sueltas con pequeños puentes. Pulse un número en Hallados para acercarse a esos puntos. ¿Qué significan los números? explica cada número del resumen.",
-        "CUT/CUT cuenta los cruces entre contornos de corte. ENGRAVE/CUT avisa si el grabado puede perderse en un hueco. Revise el dibujo antes de cortar. Al guardar, el grabado no se mueve."
+        "CUT/CUT cuenta los cruces entre contornos de corte. ENGRAVE/CUT avisa si el grabado puede perderse en un hueco. Revise el dibujo antes de cortar. Al guardar, el grabado no se mueve.",
+        "Las marcas amarillas indican tanto huecos cerrados como uniones. Por ejemplo, dos huecos y una unión suman tres marcas."
       ]
     },
     "dxf-laser-cleanup": {

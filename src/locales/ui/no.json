@@ -12755,6 +12755,7 @@
   "What do the numbers mean?": "Hva betyr tallene?",
   "CUT, SCORE and ENGRAVE: how many lines the laser cuts through, scores (marks without cutting through) and engraves.": "CUT, SCORE og ENGRAVE: hvor mange linjer laseren skjærer gjennom, risser (merker uten å skjære gjennom) og graverer.",
   "In the file now: what is wrong in the file as it is. Loose line ends meet nothing, small gaps are almost closed, doubled lines lie on top of each other. They are fixed in the result.": "I filen nå: hva som er galt i filen slik den er. Løse linjeender treffer ingenting, små glipper er nesten lukket, doble linjer ligger oppå hverandre. De er rettet i resultatet.",
+  "Yellow marks show both closed gaps and joins. For example, two gaps and one join make three marks.": "De gule markeringene viser både lukkede gap og sammenføyninger. To gap og én sammenføyning gir for eksempel tre markeringer.",
   "Before → after: open lines, crossings and loose parts before and after cleaning. After should be 0.": "Før → etter: åpne linjer, kryssinger og løse deler før og etter rensingen. Etter bør være 0.",
   "Points: the number of points in the lines before and after. Fewer points and smooth arcs give a smoother cut.": "Punkter: antall punkter i linjene før og etter. Færre punkter og myke buer gir et penere snitt.",
   "Found in the plan: how many places each rule found in this file. Your value is the limit the rule works with.": "Funn i planen: hvor mange steder hver regel fant i denne filen. Din verdi er grensen regelen arbeider med.",

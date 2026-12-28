@@ -1182,6 +1182,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
             <ul>
               <li>{tr("CUT, SCORE and ENGRAVE: how many lines the laser cuts through, scores (marks without cutting through) and engraves.")}</li>
               <li>{tr("In the file now: what is wrong in the file as it is. Loose line ends meet nothing, small gaps are almost closed, doubled lines lie on top of each other. They are fixed in the result.")}</li>
+              <li>{tr("Yellow marks show both closed gaps and joins. For example, two gaps and one join make three marks.")}</li>
               <li>{tr("Before → after: open lines, crossings and loose parts before and after cleaning. After should be 0.")}</li>
               <li>{tr("Points: the number of points in the lines before and after. Fewer points and smooth arcs give a smoother cut.")}</li>
               <li>{tr("Found in the plan: how many places each rule found in this file. Your value is the limit the rule works with.")}</li>
