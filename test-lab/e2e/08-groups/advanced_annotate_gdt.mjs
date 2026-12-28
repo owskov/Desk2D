@@ -1120,8 +1120,11 @@ async function runWorkflow(ctx, page) {
             message.x >= box.right || message.x + message.width <= box.left,
             'Smart Dimension message covers a dimension in ' + phase + JSON.stringify({ message, box }));
         }
-        if (phase === 'preview') {
-          assert((await messages.innerText()).includes('4 holes'), 'Lost the incorrect hole count warning');
+        if (phase === 'preview' || phase === 'pick') {
+          await messages.locator('.cmd-cancel-x').click({ trial: true, timeout: 2000 });
+          if (phase === 'preview') {
+            assert((await messages.innerText()).includes('4 holes'), 'Lost the incorrect hole count warning');
+          }
         } else {
           for (const action of ['zoom', 'dim-layer-move', 'undo', 'dismiss']) {
             await page.getByTestId('outcome-' + action + '-btn').click({ trial: true, timeout: 2000 });
@@ -1135,6 +1138,10 @@ async function runWorkflow(ctx, page) {
       await waitForNoCommand(page);
       await existingFits('cancel');
       await clickRibbonTool(page, /^Smart Dimension$/i);
+      await clickChip(page, /^Pick part$/i);
+      await existingFits('pick');
+      await clickChip(page, /^All$/i);
+      await clickChip(page, /^Done$/i);
       await clickChip(page, /^Apply$/i);
       await waitForNoCommand(page);
       await existingFits('apply');
