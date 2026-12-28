@@ -1294,7 +1294,8 @@
         "Klikk Utfør på tegningen for å legge resultatet inn i tegningen som CUT/SCORE/ENGRAVE-lag i ett angretrinn (Ctrl+Z) — visningen zoomer til resultatet. En fil du har lagt til, plasseres ved siden av den eksisterende tegningen. Studioet går til side så du kan sjekke resultatet: Tilbake til… henter studioet igjen, Lukk studioet avslutter. Eller klikk Lagre for å skrive nye laserfiler — DXF R12, DXF R2000 eller 1:1 mm SVG (én fil, eller ZIP + CSV/JSON-rapport for flere) — uten å endre tegningen."
       ],
       "tips": [
-        "Reglene: fjern små løse biter, lukk små åpninger, fjern hull som er for små til å skjæres, fjern linjer tegnet to ganger eller oppå andre, rund av svært spisse hjørner (under 20°) og små hakk på konturer med rette kanter, glatt ut kurver med for mange punkter, gjør tynne rette spalter om til én SCORE-linje, og hold løse indre deler fast med små broer. Klikk på et tall under Funn for å zoome til stedene. Hva betyr tallene? forklarer hvert tall i oversikten."
+        "Reglene: fjern små løse biter, lukk små åpninger, fjern hull som er for små til å skjæres, fjern linjer tegnet to ganger eller oppå andre, rund av svært spisse hjørner (under 20°) og små hakk på konturer med rette kanter, glatt ut kurver med for mange punkter, gjør tynne rette spalter om til én SCORE-linje, og hold løse indre deler fast med små broer. Klikk på et tall under Funn for å zoome til stedene. Hva betyr tallene? forklarer hvert tall i oversikten.",
+        "CUT/CUT teller kryss mellom skjærelinjer. ENGRAVE/CUT varsler hvis gravering kan gå tapt i et hull. Sjekk tegningen før skjæring. Graveringen flyttes ikke når du lagrer."
       ]
     },
     "dxf-laser-cleanup": {

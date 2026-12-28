@@ -1263,7 +1263,8 @@
         "Kliknij Zastosuj plan na rysunku, aby umieścić wynik w rysunku jako warstwy CUT/SCORE/ENGRAVE w jednym kroku cofania (Ctrl+Z) — widok przybliża się do wyniku. Dodany plik jest umieszczany obok istniejącego rysunku. Studio usuwa się na bok, aby można było sprawdzić wynik: Wróć do… przywraca studio, Zamknij studio kończy. Albo kliknij Zapisz, aby zapisać nowe pliki laserowe — DXF R12, DXF R2000 lub SVG 1:1 mm (jeden plik albo ZIP + raport CSV/JSON dla kilku) — bez zmiany rysunku."
       ],
       "tips": [
-        "Reguły: usuń drobne luźne kawałki, zamknij małe szczeliny, usuń otwory za małe do wycięcia, usuń linie narysowane dwa razy lub na innych, zaokrąglij bardzo ostre końcówki (poniżej 20°) i drobne nacięcia na konturach o prostych krawędziach, wygładź krzywe ze zbyt wieloma punktami, zamień wąskie proste szczeliny w jedną linię SCORE i przytrzymaj luźne części wewnętrzne małymi mostkami. Kliknij liczbę w Wykryto, aby przybliżyć te miejsca. Co oznaczają liczby? objaśnia każdą liczbę w podsumowaniu."
+        "Reguły: usuń drobne luźne kawałki, zamknij małe szczeliny, usuń otwory za małe do wycięcia, usuń linie narysowane dwa razy lub na innych, zaokrąglij bardzo ostre końcówki (poniżej 20°) i drobne nacięcia na konturach o prostych krawędziach, wygładź krzywe ze zbyt wieloma punktami, zamień wąskie proste szczeliny w jedną linię SCORE i przytrzymaj luźne części wewnętrzne małymi mostkami. Kliknij liczbę w Wykryto, aby przybliżyć te miejsca. Co oznaczają liczby? objaśnia każdą liczbę w podsumowaniu.",
+        "CUT/CUT zlicza przecięcia konturów cięcia. ENGRAVE/CUT ostrzega, jeśli grawer może zniknąć w otworze. Sprawdź rysunek przed cięciem. Zapis nie przesuwa graweru."
       ]
     },
     "dxf-laser-cleanup": {

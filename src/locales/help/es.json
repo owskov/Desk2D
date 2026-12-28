@@ -1274,7 +1274,8 @@
         "Pulse Aplicar plan al dibujo para poner el resultado en su dibujo como capas CUT/SCORE/ENGRAVE en un solo paso de Deshacer (Ctrl+Z) — la vista se acerca al resultado. Un archivo que añadió se coloca junto al dibujo existente. El estudio se aparta para que pueda revisar el resultado: Volver a… trae de vuelta el estudio, Cerrar el estudio termina. O pulse Guardar para escribir nuevos archivos láser — DXF R12, DXF R2000 o SVG 1:1 mm (un archivo, o un ZIP + informe CSV/JSON para varios) — sin cambiar su dibujo."
       ],
       "tips": [
-        "Las reglas: quitar trocitos sueltos, cerrar huecos pequeños, quitar agujeros demasiado pequeños para cortar, quitar líneas dibujadas dos veces o encima de otras, redondear puntas muy agudas (menos de 20°) y muescas diminutas en contornos de lados rectos, suavizar curvas con demasiados puntos, convertir ranuras rectas finas en una línea SCORE y sujetar piezas interiores sueltas con pequeños puentes. Pulse un número en Hallados para acercarse a esos puntos. ¿Qué significan los números? explica cada número del resumen."
+        "Las reglas: quitar trocitos sueltos, cerrar huecos pequeños, quitar agujeros demasiado pequeños para cortar, quitar líneas dibujadas dos veces o encima de otras, redondear puntas muy agudas (menos de 20°) y muescas diminutas en contornos de lados rectos, suavizar curvas con demasiados puntos, convertir ranuras rectas finas en una línea SCORE y sujetar piezas interiores sueltas con pequeños puentes. Pulse un número en Hallados para acercarse a esos puntos. ¿Qué significan los números? explica cada número del resumen.",
+        "CUT/CUT cuenta los cruces entre contornos de corte. ENGRAVE/CUT avisa si el grabado puede perderse en un hueco. Revise el dibujo antes de cortar. Al guardar, el grabado no se mueve."
       ]
     },
     "dxf-laser-cleanup": {

@@ -1262,7 +1262,8 @@
         "Sonucu tek bir geri alma adımında (Ctrl+Z) CUT/SCORE/ENGRAVE katmanları olarak çizime koymak için Planı çizime uygula'ya tıklayın — görünüm sonuca yakınlaşır. Eklediğiniz dosya mevcut çizimin yanına yerleştirilir. Sonucu kontrol edebilmeniz için stüdyo kenara çekilir: … ekranına dön stüdyoyu geri getirir, Stüdyoyu kapat bitirir. Ya da çiziminizi değiştirmeden yeni lazer dosyaları yazmak için Kaydet'e tıklayın — DXF R12, DXF R2000 veya 1:1 mm SVG (tek dosya ya da birkaç dosya için ZIP + CSV/JSON raporu)."
       ],
       "tips": [
-        "Kurallar: küçük gevşek parçaları silin, küçük boşlukları kapatın, kesilemeyecek kadar küçük delikleri kaldırın, iki kez veya diğerlerinin üstüne çizilmiş çizgileri kaldırın, düz kenarlı konturlardaki çok sivri uçları (20°'nin altında) ve minik çentikleri yuvarlayın, çok fazla noktalı eğrileri yumuşatın, ince düz yarıkları tek bir SCORE çizgisine dönüştürün ve gevşek iç parçaları küçük köprülerle tutun. O yerlere yakınlaşmak için Bulunan altındaki bir sayıya tıklayın. Sayılar ne anlama geliyor? özetteki her sayıyı açıklar."
+        "Kurallar: küçük gevşek parçaları silin, küçük boşlukları kapatın, kesilemeyecek kadar küçük delikleri kaldırın, iki kez veya diğerlerinin üstüne çizilmiş çizgileri kaldırın, düz kenarlı konturlardaki çok sivri uçları (20°'nin altında) ve minik çentikleri yuvarlayın, çok fazla noktalı eğrileri yumuşatın, ince düz yarıkları tek bir SCORE çizgisine dönüştürün ve gevşek iç parçaları küçük köprülerle tutun. O yerlere yakınlaşmak için Bulunan altındaki bir sayıya tıklayın. Sayılar ne anlama geliyor? özetteki her sayıyı açıklar.",
+        "CUT/CUT kesim konturları arasındaki kesişmeleri sayar. ENGRAVE/CUT kazımanın bir boşlukta kaybolma riski varsa uyarır. Kesmeden önce çizimi kontrol edin. Kaydetmek kazımayı taşımaz."
       ]
     },
     "dxf-laser-cleanup": {

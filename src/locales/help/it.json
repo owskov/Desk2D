@@ -1264,7 +1264,8 @@
         "Fai clic su Applica piano al disegno per mettere il risultato nel disegno come layer CUT/SCORE/ENGRAVE in un solo passo di Annulla (Ctrl+Z) — la vista ingrandisce il risultato. Un file aggiunto viene messo accanto al disegno esistente. Lo studio si fa da parte per farti controllare il risultato: Torna a… riporta lo studio, Chiudi lo studio termina. Oppure fai clic su Salva per scrivere nuovi file laser — DXF R12, DXF R2000 o SVG 1:1 mm (un file, o uno ZIP + report CSV/JSON per più file) — senza cambiare il disegno."
       ],
       "tips": [
-        "Le regole: togliere pezzetti sciolti, chiudere piccoli spazi aperti, togliere fori troppo piccoli da tagliare, togliere linee disegnate due volte o sopra altre, arrotondare punte molto acute (sotto 20°) e piccole tacche sui contorni a lati dritti, lisciare curve con troppi punti, trasformare fessure dritte sottili in una linea SCORE e tenere le parti interne sciolte con piccoli ponti. Fai clic su un numero in Rilevati per ingrandire quei punti. Cosa significano i numeri? spiega ogni numero della panoramica."
+        "Le regole: togliere pezzetti sciolti, chiudere piccoli spazi aperti, togliere fori troppo piccoli da tagliare, togliere linee disegnate due volte o sopra altre, arrotondare punte molto acute (sotto 20°) e piccole tacche sui contorni a lati dritti, lisciare curve con troppi punti, trasformare fessure dritte sottili in una linea SCORE e tenere le parti interne sciolte con piccoli ponti. Fai clic su un numero in Rilevati per ingrandire quei punti. Cosa significano i numeri? spiega ogni numero della panoramica.",
+        "CUT/CUT conta gli incroci tra i contorni di taglio. ENGRAVE/CUT avvisa se un foro può far perdere parte dell’incisione. Controlla il disegno prima di tagliare. Il salvataggio non sposta l’incisione."
       ]
     },
     "dxf-laser-cleanup": {

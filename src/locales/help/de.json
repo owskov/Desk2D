@@ -1323,7 +1323,8 @@
         "Klicken Sie auf Plan auf Zeichnung anwenden, um das Ergebnis als CUT/SCORE/ENGRAVE-Layer in einem Rückgängig-Schritt (Ctrl+Z) in Ihre Zeichnung zu legen — die Ansicht zoomt auf das Ergebnis. Eine hinzugefügte Datei wird neben die vorhandene Zeichnung gelegt. Das Studio tritt zur Seite, damit Sie das Ergebnis prüfen können: Zurück zu… holt das Studio zurück, Studio schließen beendet es. Oder klicken Sie auf Speichern, um neue Laserdateien zu schreiben — DXF R12, DXF R2000 oder 1:1-mm-SVG (eine Datei, oder ZIP + CSV/JSON-Bericht für mehrere) —, ohne Ihre Zeichnung zu ändern."
       ],
       "tips": [
-        "Die Regeln: kleine lose Reste entfernen, kleine Lücken schließen, zu kleine Löcher entfernen, doppelt oder übereinander gezeichnete Linien entfernen, sehr spitze Ecken (unter 20°) und kleine Kerben an geradlinigen Konturen abrunden, Kurven mit zu vielen Punkten glätten, schmale gerade Schlitze in eine SCORE-Linie umwandeln und lose Innenteile mit kleinen Brücken halten. Klicken Sie auf eine Zahl unter Funde, um zu den Stellen zu zoomen. Was bedeuten die Zahlen? erklärt jede Zahl in der Übersicht."
+        "Die Regeln: kleine lose Reste entfernen, kleine Lücken schließen, zu kleine Löcher entfernen, doppelt oder übereinander gezeichnete Linien entfernen, sehr spitze Ecken (unter 20°) und kleine Kerben an geradlinigen Konturen abrunden, Kurven mit zu vielen Punkten glätten, schmale gerade Schlitze in eine SCORE-Linie umwandeln und lose Innenteile mit kleinen Brücken halten. Klicken Sie auf eine Zahl unter Funde, um zu den Stellen zu zoomen. Was bedeuten die Zahlen? erklärt jede Zahl in der Übersicht.",
+        "CUT/CUT zählt Kreuzungen zwischen Schnittkonturen. ENGRAVE/CUT warnt vor Gravuren, die in einem Ausschnitt verloren gehen können. Prüfen Sie die Zeichnung vor dem Schneiden. Beim Speichern bleibt die Gravur an ihrer Position."
       ]
     },
     "dxf-laser-cleanup": {

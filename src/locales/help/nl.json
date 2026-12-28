@@ -1331,7 +1331,8 @@
         "Klik op Plan op tekening toepassen om het resultaat als CUT/SCORE/ENGRAVE-lagen in één ongedaan-makenstap (Ctrl+Z) in je tekening te zetten — de weergave zoomt naar het resultaat. Een toegevoegd bestand komt naast de bestaande tekening. De studio gaat opzij zodat je het resultaat kunt controleren: Terug naar… haalt de studio terug, Studio sluiten stopt. Of klik op Opslaan om nieuwe laserbestanden te schrijven — DXF R12, DXF R2000 of 1:1 mm SVG (één bestand, of een ZIP + CSV/JSON-rapport voor meerdere) — zonder je tekening te wijzigen."
       ],
       "tips": [
-        "De regels: kleine losse stukjes verwijderen, kleine openingen sluiten, gaten die te klein zijn om te snijden verwijderen, lijnen die dubbel of over andere getekend zijn verwijderen, heel scherpe punten (onder 20°) en kleine inkepingen op contouren met rechte randen afronden, curven met te veel punten gladmaken, smalle rechte sleuven omzetten in één SCORE-lijn en losse binnendelen met kleine bruggen vasthouden. Klik op een getal onder Gevonden om naar die plekken te zoomen. Wat betekenen de getallen? legt elk getal in het overzicht uit."
+        "De regels: kleine losse stukjes verwijderen, kleine openingen sluiten, gaten die te klein zijn om te snijden verwijderen, lijnen die dubbel of over andere getekend zijn verwijderen, heel scherpe punten (onder 20°) en kleine inkepingen op contouren met rechte randen afronden, curven met te veel punten gladmaken, smalle rechte sleuven omzetten in één SCORE-lijn en losse binnendelen met kleine bruggen vasthouden. Klik op een getal onder Gevonden om naar die plekken te zoomen. Wat betekenen de getallen? legt elk getal in het overzicht uit.",
+        "CUT/CUT telt kruisingen tussen snijcontouren. ENGRAVE/CUT waarschuwt als een gravure in een uitsparing verloren kan gaan. Controleer de tekening voor het snijden. Opslaan verplaatst de gravure niet."
       ]
     },
     "dxf-laser-cleanup": {
