@@ -181,7 +181,12 @@ function checkGeometry({ name, expect }, text) {
   }
   check(!current && holes.size === 0, name);
   const slot = polylines.find((p) => p.points.some((v) => v[2]));
-  check.deepEqual(slot, { closed: 1, points: expect.slot }, `${name}: slot`);
+  check.equal(slot?.closed, 1, `${name}: closed slot`);
+  const slotKey = (vertices) => geometryKey({
+    type: 'polyline', layer: 'CUT', closed: true,
+    vertices: vertices.map(([x, y, bulge]) => ({ x, y, bulge })),
+  });
+  check.equal(slotKey(slot.points), slotKey(expect.slot), `${name}: slot edges and bulges`);
   const outline = polylines.find((p) => p !== slot);
   const { w, h } = expect.outline;
   const open = expect.openContours === 1;
@@ -199,7 +204,12 @@ function checkGeometry({ name, expect }, text) {
   }
 }
 
-export function checkBatchExport(batch, dir, files) {
+function csvCell(value) {
+  const s = String(value ?? '');
+  return /[",;]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
+}
+
+export function checkBatchContents(batch, dir, files) {
   checkSources(batch, dir);
   check.equal(files.size, 101, '99 drawings and two reports');
   const report = JSON.parse(files.get('laser-clean-report.json').toString('utf8'));
@@ -214,10 +224,6 @@ export function checkBatchExport(batch, dir, files) {
   check.equal(new Set(columns).size, columns.length, 'unique CSV fields');
   check.deepEqual(new Set(columns), new Set(report.items.flatMap(Object.keys)), 'CSV report fields');
   const csvRows = new Set(lines);
-  const csvCell = (value) => {
-    const s = String(value ?? '');
-    return /[",;]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
-  };
   for (const file of batch) {
     const { name, expect } = file;
     const row = byPath.get(`batch/${name}`);
@@ -236,6 +242,28 @@ export function checkBatchExport(batch, dir, files) {
     check(csvRows.delete(columns.map((key) => csvCell(row[key])).join(',')), `${name}: CSV differs from JSON`);
     check.equal(files.has(output), included, `${name}: ZIP membership`);
     if (included) checkGeometry(file, files.get(output).toString('utf8'));
+  }
+  return report;
+}
+
+export function checkBatchExport(batch, dir, files) {
+  const report = checkBatchContents(batch, dir, files);
+  checkReportHeader(report, 100, 7, 99);
+  for (const row of report.items) {
+    const name = row.file.slice('batch/'.length);
+    check.equal(row.cutLayers, 'KONTUR', `${name}: source layer`);
+    // The basic bracket has three labels. A frame adds six lines and either
+    // two block attributes or four ordinary labels. Only one file keeps its thread.
+    const framed = !name.endsWith('_none.dxf');
+    checkRemovals(row, {
+      titleblock: framed ? 6 : 0, text: !framed ? 3 : name.endsWith('_block.dxf') ? 5 : 7,
+      dimension: 4, bend: 2, countersink: 1, thread: name === threadFile ? 0 : 1,
+      centerline: 3, hatch: 1, construction: 2, duplicates: 1, tiny: 1,
+    });
+    if (row.savedAs) {
+      const { layers } = readLaserRecords(files.get(row.savedAs), row.savedAs);
+      check.deepEqual([...layers.keys()].sort(), ['0', 'CUT'], row.savedAs);
+    }
   }
 }
 
@@ -383,29 +411,42 @@ function rawGeometry(records) {
   return entities;
 }
 
-/** A single laser file without reports is the drawing itself, including its suggested name. */
-export function readSingleLaserDxf(bytes, name, expectedName, count) {
-  check.equal(name, expectedName, 'suggested DXF filename');
+/** Inspect the stored layer record before import can synthesize a missing layer. */
+function readLaserRecords(bytes, name) {
   check(Buffer.isBuffer(bytes) && !bytes.includes(0), 'expected raw ASCII DXF bytes');
   const text = bytes.toString('utf8');
   check.match(text, /^\s*0\r?\nSECTION\r?\n\s*2\r?\nHEADER\r?\n/);
-  check.match(text, /\r?\n\s*0\r?\nENDSEC\r?\n\s*0\r?\nEOF\s*$/);
+  check.match(text, /\r?\n\s*0\r?\nENDSEC\r?\n\s*0\r?\nEOF\s*$/, `${name}: missing ENDSEC/EOF`);
   const lines = text.split(/\r?\n/).map((l) => l.trim());
   const records = [];
   for (let i = 0; i < lines.length - 1; i += 2) {
     if (lines[i] === '0') records.push({ type: lines[i + 1], g: {} });
     else if (records.length) records[records.length - 1].g[lines[i]] ??= lines[i + 1];
   }
-  check.match(text, /\$ACADVER\r?\n\s*1\r?\nAC1009\r?\n/);
-  check.match(text, /\$INSUNITS\r?\n\s*70\r?\n4\r?\n/);
-  const table = records.findIndex((r) => r.type === 'TABLE' && r.g[2] === 'LAYER');
+  const tables = records.findIndex((r) => r.type === 'SECTION' && r.g[2] === 'TABLES');
+  const endTables = records.findIndex((r, i) => i > tables && r.type === 'ENDSEC');
+  const table = records.findIndex((r, i) => i > tables && r.type === 'TABLE' && r.g[2] === 'LAYER');
   const endTable = records.findIndex((r, i) => i > table && r.type === 'ENDTAB');
-  check(table >= 0 && endTable > table, 'missing layer table');
+  check(tables >= 0 && table > tables && endTable > table && endTable < endTables, `${name}: missing layer table`);
   const layerRecords = records.slice(table + 1, endTable);
   check(layerRecords.every((r) => r.type === 'LAYER'), 'invalid layer table');
   const layers = new Map(layerRecords.map(({ g }) => [g[2], g[6]]));
   check.equal(layers.size, layerRecords.length, 'unique layer names');
   check.equal(layers.size, +records[table].g[70], 'declared layer count');
+  const cut = layerRecords.find((r) => r.g[2] === 'CUT')?.g;
+  check(cut, `${name}: missing CUT definition`);
+  check.equal(+cut[62], 7, `${name}: visible CUT with ACI 7`);
+  check(Number.isInteger(+cut[70]) && !(+cut[70] & 1), `${name}: unfrozen CUT`);
+  check.equal(cut[6], 'CONTINUOUS', `${name}: CUT linetype`);
+  return { text, records, layers };
+}
+
+/** A single laser file without reports is the drawing itself, including its suggested name. */
+export function readSingleLaserDxf(bytes, name, expectedName, count) {
+  check.equal(name, expectedName, 'suggested DXF filename');
+  const { text, records, layers } = readLaserRecords(bytes, name);
+  check.match(text, /\$ACADVER\r?\n\s*1\r?\nAC1009\r?\n/);
+  check.match(text, /\$INSUNITS\r?\n\s*70\r?\n4\r?\n/);
   const start = records.findIndex((r) => r.type === 'SECTION' && r.g['2'] === 'ENTITIES');
   check(start >= 0, 'missing ENTITIES');
   const ents = records.slice(start + 1).filter((r) => !['VERTEX', 'SEQEND', 'ENDSEC', 'EOF'].includes(r.type))
@@ -415,6 +456,38 @@ export function readSingleLaserDxf(bytes, name, expectedName, count) {
   check.equal(end, records.length - 2, 'ENTITIES must be the last section');
   const geometry = rawGeometry(records.slice(start + 1, end));
   return { name, bytes, text, layers, ents, geometry };
+}
+
+async function reopenLaserDxf(ctx, page, name, bytes) {
+  await page.getByTestId('file-open-input').setInputFiles({ name, mimeType: 'application/dxf', buffer: bytes });
+  await page.waitForFunction((name) => {
+    const { activeTabName } = window.__DESK2D_TEST__.getStateSummary();
+    return activeTabName === name || activeTabName === name.replace(/\.dxf$/, '');
+  }, name, { timeout: 15000 });
+  await ctx.waitRaf(page);
+  const doc = await ctx.getActiveDoc(page);
+  const cut = doc.layers.find((l) => l.name === 'CUT');
+  check.equal(cut?.visible, true, `${name}: reopened CUT visibility`);
+  check.equal(cut.frozen, false, `${name}: reopened CUT freeze flag`);
+  check.equal(cut.colorAci, 7, `${name}: reopened CUT ACI`);
+  check(doc.entities.some((e) => e.layer === 'CUT'), `${name}: no reopened cuts`);
+  return doc;
+}
+
+async function reopenLaserZip(ctx, files, count) {
+  const drawings = [...files].filter(([name]) => name.endsWith('.dxf'));
+  check.equal(drawings.length, count, 'ZIP drawing count');
+  const reopened = await ctx.openWorkflowPage();
+  try {
+    for (const [name, bytes] of drawings) {
+      readLaserRecords(bytes, name);
+      await reopenLaserDxf(ctx, reopened.page, name, bytes);
+    }
+    check.deepEqual(reopened.guards.telemetry.pageErrors, []);
+    check.deepEqual(reopened.guards.telemetry.consoleErrors, []);
+  } finally {
+    await reopened.context.close();
+  }
 }
 
 export async function saveSingleLaserDxf(ctx, page, expectedName, expected, click = () => page.getByTestId('bfs-save').click()) {
@@ -434,13 +507,7 @@ export async function saveSingleLaserDxf(ctx, page, expectedName, expected, clic
     // Keep the original studio, selection and undo history intact while testing the actual downloaded bytes.
     const reopened = await ctx.openWorkflowPage();
     try {
-      await reopened.page.getByTestId('file-open-input').setInputFiles({ name, mimeType: 'application/dxf', buffer: bytes });
-      await reopened.page.waitForFunction((name) => {
-        const { activeTabName } = window.__DESK2D_TEST__.getStateSummary();
-        return activeTabName === name || activeTabName === name.replace(/\.dxf$/, '');
-      }, name, { timeout: 15000 });
-      await ctx.waitRaf(reopened.page);
-      const doc = await ctx.getActiveDoc(reopened.page);
+      const doc = await reopenLaserDxf(ctx, reopened.page, name, bytes);
       checkGeometryAgainstSource(doc.entities, expected, `${name}: reopened geometry`);
       check.deepEqual(new Map(doc.layers.map((l) => [l.name, l.linetype])), layers, `${name}: reopened layer definitions`);
       check.deepEqual(reopened.guards.telemetry.pageErrors, []);
@@ -455,9 +522,58 @@ export async function saveSingleLaserDxf(ctx, page, expectedName, expected, clic
   }
 }
 
+const standardRules = {
+  titleblock: true, text: true, dimension: true, bend: true, countersink: true, thread: true,
+  centerline: true, hatch: true, construction: true, duplicates: true, tiny: true,
+};
+
+function checkRemovals(row, expected) {
+  let total = 0;
+  for (const rule of [...Object.keys(standardRules), 'custom', 'unsupported']) {
+    const count = expected[rule] ?? 0;
+    check.equal(row[`removed_${rule}`], count, `${row.file}: removed ${rule}`);
+    total += count;
+  }
+  check.equal(row.removedTotal, total, `${row.file}: total removed`);
+}
+
+// Smaller batches include an unreadable source or a per-layer exception.
+// Check the source names and counts independently of the CSV and JSON.
+const supplierRows = {
+  'supplier_0.dxf': { custom: 1 },
+  'supplier_1.dxf': { layers: 'CUT, SHOP_B' },
+  'supplier_2.dxf': { custom: 1 },
+  'supplier_unsupported_units.dxf': null,
+};
+const engravingRows = { 'k2_engrave.dxf': {}, 'k1_neardup.dxf': { duplicates: 2 }, 'k2_plain.dxf': {} };
+
+function checkOtherBatchReport(files, expected, format) {
+  const report = JSON.parse(files.get('laser-clean-report.json').toString('utf8'));
+  check.deepEqual(report.profile.rules, standardRules);
+  check.deepEqual(report.profile.output, { format, layerName: 'CUT', colorAci: 7 });
+  check.deepEqual(report.items.map((row) => row.file).sort(), Object.keys(expected).sort());
+  const [header, ...rows] = files.get('laser-clean-report.csv').toString('utf8').trimEnd().split(/\r?\n/);
+  const columns = header.split(',');
+  check.equal(new Set(columns).size, columns.length);
+  check.deepEqual(new Set(columns), new Set(report.items.flatMap(Object.keys)));
+  check.equal(rows.length, report.items.length);
+  for (const [i, row] of report.items.entries()) {
+    check.equal(rows[i], columns.map((key) => csvCell(row[key])).join(','), row.file);
+    const source = expected[row.file];
+    if (!source) {
+      check.equal(row.status, 'error');
+      check(!Object.hasOwn(row, 'removedTotal') && !Object.hasOwn(row, 'cutLayers'));
+      continue;
+    }
+    check.equal(row.cutLayers, source.layers ?? 'CUT', row.file);
+    checkRemovals(row, source);
+  }
+}
+
 function checkReportHeader(report, total, warnings, included) {
   check.equal(report.operation, 'laser-clean');
   check.equal(report.profile?.id, 'standard');
+  check.deepEqual(report.profile.rules, standardRules, 'standard removal rules');
   check.deepEqual(report.profile?.output, { format: 'R12', layerName: 'CUT', colorAci: 7 });
   check.deepEqual(report.summary, {
     total, ready: total - warnings, warning: warnings, error: 0, pending: 0, included, reviewed: total, saveable: included,
@@ -474,14 +590,17 @@ function checkReportHeader(report, total, warnings, included) {
   }
 }
 
-export function checkSingleLaserReport(files, drawing, source) {
+export function checkSingleLaserReport(files, drawing, source, sourceLayer = '0') {
   check.deepEqual(new Set(files.keys()), new Set([drawing.name, 'laser-clean-report.json', 'laser-clean-report.csv']));
   check.deepEqual(files.get(drawing.name), drawing.bytes, 'including reports must not change the DXF');
+  readLaserRecords(files.get(drawing.name), drawing.name);
   const report = JSON.parse(files.get('laser-clean-report.json').toString('utf8'));
   checkReportHeader(report, 1, 0, 1);
   check.equal(report.items.length, 1);
   const [row] = report.items;
   check.equal(row.file, source);
+  check.equal(row.cutLayers, sourceLayer, 'source layer of the circle');
+  checkRemovals(row, {});
   check.equal(row.status, 'ready');
   check.equal(row.reviewed, 'yes');
   check.equal(row.savedAs, drawing.name);
@@ -585,7 +704,13 @@ export default {
     const summary = async () => (await page.locator('[data-testid="bfs-summary"]').textContent()) ?? '';
     const cell = (row, col) => row.locator(`td[data-col="${col}"]`);
     const saveDxf = (name, expected, click) => saveSingleLaserDxf(ctx, page, name, expected, click);
-    const clickedDownload = (target, count) => saveLaserZip(page, target, count);
+    const clickedDownload = async (target, count, sources, format = 'R12') => {
+      const download = await saveLaserZip(page, target, count);
+      const files = readStoredZip(fs.readFileSync(target));
+      if (sources) checkOtherBatchReport(files, sources, format);
+      await reopenLaserZip(ctx, files, count);
+      return { download, files };
+    };
     const scenePixelsAt = async (x, y) => {
       const at = await ctx.worldToPagePoint(page, x, y);
       return page.locator('[data-testid="cad-scene-canvas"]').evaluate((canvas, { x, y }) => {
@@ -1046,9 +1171,9 @@ export default {
         check.deepEqual(u.ents.map((e) => [e.layer, e.type, e.x, e.y, e.radius]), [['CUT', 'CIRCLE', 50, 50, 20]]);
         await page.getByTestId('bfs-include-report').check();
         const reportPath = path.join(tmp, 'with-report.zip');
-        const reported = await clickedDownload(reportPath, 1);
+        const { download: reported, files: reportedFiles } = await clickedDownload(reportPath, 1);
         check.equal(reported.suggestedFilename(), 'laser-clean-1-file.zip');
-        checkSingleLaserReport(readStoredZip(fs.readFileSync(reportPath)), u, `Current drawing — ${docName}`);
+        checkSingleLaserReport(reportedFiles, u, `Current drawing — ${docName}`);
         await page.keyboard.press('Escape');
         if (await page.locator('[data-testid="bfs-confirm-close"]').isVisible().catch(() => false)) await page.locator('[data-testid="bfs-confirm-discard"]').click();
         await studio.waitFor({ state: 'detached', timeout: 3000 });
@@ -1255,7 +1380,6 @@ export default {
         assert(dxfs.length === 99, `99 cleaned DXFs expected, got ${dxfs.length}`);
         assert(dxfs.every((n) => /^plate_\d{3}_[a-z]+_laser\.dxf$/.test(n)), 'names = original + _laser');
         checkBatchExport(batch, batchDir, files);
-        checkReportHeader(JSON.parse(files.get('laser-clean-report.json').toString('utf8')), 100, 7, 99);
         return `99 DXF R12 files on one CUT layer, exact geometry, excluded file absent, CSV/JSON report with note + exception`;
       });
 
@@ -1406,8 +1530,7 @@ export default {
         assert(await cell(blocked, 'kept').innerText() === '' && await cell(blocked, 'removed').innerText() === '' &&
           await cell(blocked, 'thumb').locator('svg').count() === 0, 'unit error does not show cleaned metrics or thumbnail');
         const layerZip = path.join(tmp, 'layers.zip');
-        await clickedDownload(layerZip, 3);
-        const files = readStoredZip(fs.readFileSync(layerZip));
+        const { files } = await clickedDownload(layerZip, 3, supplierRows);
         assert(dxfEntityTypes(files.get('supplier_0_laser.dxf').toString('utf8')).CIRCLE === 1, 'supplier 0 removed the selected layer');
         assert(dxfEntityTypes(files.get('supplier_1_laser.dxf').toString('utf8')).CIRCLE === 2, 'supplier 1 retained its different layer');
         assert(dxfEntityTypes(files.get('supplier_2_laser.dxf').toString('utf8')).CIRCLE === 1, 'supplier 2 matched the same layer case-insensitively');
@@ -1465,7 +1588,7 @@ export default {
         const again = await askedText();
         assert(/^1 cleaned file is not saved yet\. Close anyway\?/.test(again), `question asks again after re-ticking, got: ${again}`);
         // Save all → every saveable file is saved; leaving a saved file out afterwards changes nothing unsaved.
-        await clickedDownload(path.join(tmp, 'close-warning.zip'), 4);
+        await clickedDownload(path.join(tmp, 'close-warning.zip'), 4, { ...supplierRows, 'late_a.dxf': {}, 'late_b.dxf': {} });
         assert(await savedMarks.count() === 4, 'four files are marked saved after Save all');
         await rowFor('late_a.dxf').locator('[data-testid="bfs-include"]').uncheck();
         await closeButton.click();
@@ -1549,8 +1672,7 @@ export default {
 
           // 3. Save multi-file ZIP (R12) and verify all 3 cleaned DXFs inside.
           const zipR12 = path.join(tmp, 'k12-r12.zip');
-          await clickedDownload(zipR12, 3);
-          const filesR12 = readStoredZip(fs.readFileSync(zipR12));
+          const { files: filesR12 } = await clickedDownload(zipR12, 3, engravingRows);
           const engR12Text = filesR12.get('k2_engrave_laser.dxf').toString('utf8');
           const dupR12Text = filesR12.get('k1_neardup_laser.dxf').toString('utf8');
           const plainR12Text = filesR12.get('k2_plain_laser.dxf').toString('utf8');
@@ -1572,8 +1694,7 @@ export default {
           assert(/4 engraving objects/i.test(detailsKeep) && /nothing removed/i.test(detailsKeep),
             `Keep layers must keep all 4 engraving objects incl. texts, got: ${detailsKeep}`);
           const zipR2000 = path.join(tmp, 'k12-r2000.zip');
-          await clickedDownload(zipR2000, 3);
-          const filesR2000 = readStoredZip(fs.readFileSync(zipR2000));
+          const { files: filesR2000 } = await clickedDownload(zipR2000, 3, engravingRows, 'R2000');
           const engR2000Text = filesR2000.get('k2_engrave_laser.dxf').toString('utf8');
           assert(JSON.stringify(entityLayers(engR2000Text)) === JSON.stringify(['CUT', 'ENGRAVE', 'GRAVERING']),
             `R2000 ZIP engrave DXF must keep ENGRAVE & GRAVERING layers, got ${JSON.stringify(entityLayers(engR2000Text))}`);
