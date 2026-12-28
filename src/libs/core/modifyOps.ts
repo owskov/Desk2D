@@ -89,6 +89,7 @@ import { isEntityLocked, isEntityVisible } from './colors';
 import { remapFilletMemoryIds, resolveValidFilletMemory, stripFilletMemory } from './filletMemory';
 import { DIM_LAYER_CURRENT } from './annotationLayer';
 import { remapLayerReferences, tableNameKey } from './tableNames';
+import { noteCopiedGroup } from './drawingGroups';
 import { isHostSharedLayer, xrefHasOwnLayers } from './xrefLayers';
 import {
   joinedEntityStyle,
@@ -1928,6 +1929,8 @@ export function cloneEntitySetWithRemap(
       if (!mappedGrp) {
         mappedGrp = createId('grp');
         groupMap.set(copy.groupId, mappedGrp);
+        // The drawing names the copy after this group when the copy is kept (gruppe-navn-01).
+        noteCopiedGroup(mappedGrp, copy.groupId);
       }
       copy.groupId = mappedGrp;
     }
@@ -1963,11 +1966,20 @@ export function cloneEntitySetWithRemap(
         const mapped = idMap.get(ref.entityId);
         return mapped ? { ...ref, entityId: mapped } : undefined;
       };
+      const remapIds = (ids: readonly string[] | undefined) => {
+        if (!ids?.length) return undefined;
+        const mapped = ids.map((id) => idMap.get(id)).filter((id): id is string => Boolean(id));
+        return mapped.length ? mapped : undefined;
+      };
+      const holeCountRefs = remapIds(e.holeCountRefs);
+      const holePartIds = holeCountRefs ? remapIds(e.holePartIds) : undefined;
       return {
         ...e,
         assocRef1: remapRef(e.assocRef1),
         assocRef2: remapRef(e.assocRef2),
         assocRef3: remapRef(e.assocRef3),
+        holeCountRefs,
+        holePartIds,
       };
     }
     if ((e.type === 'hatch' || e.type === 'gradient') && (e.associativeIds?.length || e.associativeLoopGroups?.length)) {
@@ -2532,11 +2544,11 @@ export function sharpenPolylineEntity(pl: PolylineEntity): { polyline: PolylineE
 }
 
 /** AutoCAD FILLET Polyline with R>0: rounds every corner, replacing old corner fillets with the new radius. */
-export function refilletPolylineEntity(pl: PolylineEntity, radius: number): { polyline: PolylineEntity; replaced: number } {
+export function refilletPolylineEntity(pl: PolylineEntity, radius: number): { polyline: PolylineEntity; replaced: number; rounded: number } {
   const res = refilletPolylineVertices(pl.vertices, pl.closed, radius);
   const copy = cloneEntity(pl);
   copy.vertices = res.vertices;
-  return { polyline: copy, replaced: res.replaced };
+  return { polyline: copy, replaced: res.replaced, rounded: res.rounded };
 }
 
 export type LengthenRejectReason = 'unsupported' | 'closed' | 'too_short' | 'arc_full' | 'spline_invalid';
@@ -2876,6 +2888,7 @@ export function linkedEntityIds(doc: CadDocument): Set<string> {
     if (e.type === 'line' && e.wallJamb) linked.add(e.id);
     if (e.type === 'dimension') {
       for (const ref of [e.assocRef1, e.assocRef2, e.assocRef3]) if (ref) linked.add(ref.entityId);
+      for (const id of e.holeCountRefs ?? []) linked.add(id);
     }
     if ('associativeIds' in e) for (const id of e.associativeIds ?? []) if (id) linked.add(id);
     if ('associativeLoopGroups' in e) {

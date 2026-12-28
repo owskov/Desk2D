@@ -25,6 +25,8 @@ import {
   CAD_SWATCH_PALETTE,
   CadDocument,
   CadEntity,
+  clipImageEntity,
+  clipXrefEntity,
   cloneEntity,
   computeDimensionGeometry,
   CUSTOM_PROPERTY_MAX_COUNT,
@@ -32,6 +34,8 @@ import {
   CUSTOM_PROPERTY_MAX_VALUE_LEN,
   downloadBlob,
   editLiveWorksheetCell,
+  entityClipIsOff,
+  entityHasClip,
   followInsertPlacement,
   GDT_SYMBOL_CHAR,
   GdtSymbol,
@@ -47,10 +51,18 @@ import {
   PROPERTIES_TABLE_ROWS,
   resizeTableForTextHeight,
   sanitizeCustomProperties,
+  setImageClipOff,
+  setXrefClipOff,
   lineweightChoices,
   normalizeHyperlinkUrl,
   resolveDimStyle,
   setDimPropertyOverride,
+  dimSuffix,
+  editDimTolerance,
+  hasMeasuredValue,
+  type DimToleranceField,
+  type DimStyle,
+  type DimensionEntity,
   setDimScaleOverride,
   stretchParamAxis,
   tableColLetters,
@@ -71,9 +83,11 @@ import { isCamPartCandidate, isContourInsideAnother } from '@cam/index';
 import { cutListCsvFileName, cutListTableToExcelCsv, excelCsvFormatFor, otherExcelCsvFormat, isOpeningBlockInsert, selectedWireConnection, selectedWireNumbers } from '@niche/index';
 import { AttributeValuesEditor } from './BlockXrefPanels';
 import { useUiI18n } from './UiLanguageContext';
+import { GroupProperties } from './GroupProperties';
 import { linetypeOptionText, OWN_LINETYPE_VALUE } from './LinetypePicker';
 import { linetypeOwnName } from '@core/linetypeChoice';
 import { dimensionTextMovable } from '@core/entityOps';
+import { withInsertClip, withInsertClipOff } from '@core/blockClip';
 import { trFmt, trUi } from '@core/i18n';
 import { closeFromProperties, planPolylineClose } from './polylineClose';
 import { formatImageLength, imageHeightForWidth, isImageStretched } from '@core/imageSize';
@@ -284,6 +298,12 @@ interface PropertiesPanelProps {
   onActiveTableCellChange?: (cell: { entityId: string; row: number; col: number } | null) => void;
 }
 
+/** Move a picture by dx,dy with its clip (Properties Pos X / Pos Y, billede-placering-01). */
+function moveImageCorner(c: { position: { x: number; y: number }; clipPolygon?: { x: number; y: number }[] }, dx: number, dy: number) {
+  c.position = { x: c.position.x + dx, y: c.position.y + dy };
+  if (c.clipPolygon) c.clipPolygon = c.clipPolygon.map((q) => ({ x: q.x + dx, y: q.y + dy }));
+}
+
 export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   doc,
   selectedIds,
@@ -367,8 +387,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
       return !!t && isIsoLinkMember(t);
     });
   }, [doc, single]);
-  const field = single?.type === 'text' ? blockEditorFields?.get(single.id) : undefined;
-  const hasSelectedField = selected.some((entity) => blockEditorFields?.has(entity.id));
+  const field = blockEditorFields && single?.type === 'text' ? single.attDef ?? blockEditorFields.get(single.id) : undefined;
+  const hasSelectedField = blockEditorFields && selected.some(e => blockEditorFields.has(e.id) || (e.type === 'text' && e.attDef));
   const prec = doc.settings.precision;
   const singleLocked = single ? isEntityLocked(single, doc) : false;
   const [pendingClose, setPendingClose] = useState<CadEntity | null>(null);
@@ -651,10 +671,83 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   const dimStyleOptions = (doc.dimStyles?.length ? doc.dimStyles : [doc.dimStyle]).map((s) => ({ value: s.name, label: s.name }));
   const dimOverride = (key: 'textHeight' | 'precision', v: number) => (e: CadEntity): CadEntity =>
     e.type === 'dimension' ? setDimPropertyOverride(e, doc, key, v) : e;
+  const toleranceFields = () => {
+    const dims = sharedFrom.filter((e): e is DimensionEntity => e.type === 'dimension');
+    if (!dims.length || !dims.every(hasMeasuredValue)) return null;
+    const styles = dims.map((e) => resolveDimStyle(e, doc));
+    const mode = sharedValue(styles, (s) => s.toleranceMode ?? 'none');
+    const suffix = sharedValue(styles, dimSuffix);
+    const change = <K extends DimToleranceField,>(key: K, label: string, value: DimStyle[K] | undefined) =>
+      commitShared(label, (e) => e.type === 'dimension' ? editDimTolerance(e, doc, key, value) : e);
+    const row = (key: DimToleranceField, label: string, control: React.ReactNode) => {
+      const reset = tr('Use style value');
+      return (
+        <div className="prop-row dim-tol-row" data-shared-field={key}>
+          <label>{label}</label>
+          {control}
+          <button type="button" className="mini-btn" title={reset} aria-label={label + ' — ' + reset}
+            disabled={targetsLocked || !dims.some((e) =>
+              e.styleOverrides?.[key === 'tolerancePrecision' && e.dimType === 'angular' ? 'angularPrecision' : key] !== undefined)}
+            onClick={() => change(key, label, undefined)}>↶</button>
+        </div>
+      );
+    };
+    const number = (key: 'toleranceUpper' | 'toleranceLower' | 'tolerancePrecision', label: string) => {
+      const precision = key === 'tolerancePrecision';
+      const value = precision
+        ? sharedValue(dims, (e) => {
+            const style = resolveDimStyle(e, doc);
+            return e.dimType === 'angular' ? style.angularPrecision : style.tolerancePrecision;
+          })
+        : sharedValue(styles, (s) => key === 'toleranceLower' ? -(s.toleranceLower ?? 0) : s.toleranceUpper ?? 0);
+      return row(key, label, <CommitNumberInput
+        aria-label={label} step={precision ? 1 : 0.01} cancelOnEscape
+        value={typeof value === 'number' ? value : null}
+        placeholder={value === VARIES ? tr('Varies') : tr('Auto')}
+        onFocus={() => setNotice(null)}
+        onRejectedInput={() => setNotice({ text: trFmt('{field} must be a number.', { field: label }, uiLang), error: true })}
+        onCommit={(v) => {
+          if (v === null) return;
+          const err = numberRuleError(precision ? 'precision' : mode === 'symmetrical' ? 'nonNegative' : 'any', v);
+          if (err) setNotice({ text: trFmt(err, { field: label }, uiLang), error: true });
+          else change(key, label, v);
+        }}
+      />);
+    };
+    return (
+      <div className="dim-tolerance" data-testid="dim-tolerance" key={dims.map(e => e.id).join(',')}>
+        {row('toleranceMode', tr('Tolerance'), (
+          <select aria-label={tr('Tolerance')} value={mode} onChange={(e) => {
+            const group = e.currentTarget.closest('.dim-tolerance');
+            change('toleranceMode', tr('Tolerance'), e.target.value as DimStyle['toleranceMode']);
+            requestAnimationFrame(() => group?.scrollIntoView({ block: 'nearest' }));
+          }}>
+            {mode === VARIES && <option disabled value={VARIES}>{tr('Varies')}</option>}
+            <option value="none">{tr('None')}</option>
+            <option value="symmetrical">{tr('Symmetrical (±)')}</option>
+            <option value="deviation">{tr('Upper and lower')}</option>
+            <option value="limits">{tr('Limits (Max / Min)')}</option>
+          </select>
+        ))}
+        {mode !== 'none' && mode !== VARIES && <>
+          {number('toleranceUpper', mode === 'symmetrical' ? '±' : tr('Upper Tol'))}
+          {mode !== 'symmetrical' && number('toleranceLower', tr('Lower Tol'))}
+          {number('tolerancePrecision', tr('Decimals'))}
+        </>}
+        {row('dimPost', tr('Fit / suffix'), <DraftTextField
+          ariaLabel={tr('Fit / suffix')} value={suffix === VARIES ? '' : suffix ?? ''}
+          placeholder={suffix === VARIES ? tr('Varies') : 'H7, g6'}
+          onCommit={(v) => change('dimPost', tr('Fit / suffix'), v)}
+        />)}
+        <div className="prop-hint">↶ {tr('Use style value')}</div>
+      </div>
+    );
+  };
   const dimensionFields = () => (
     <>
       {sharedSelect('Dim Style', (e) => (e.type === 'dimension' ? e.styleName ?? doc.dimStyle.name : ''), dimStyleOptions,
         (e, v) => e.type === 'dimension' && (e.styleName ?? doc.dimStyle.name) !== v ? { ...e, styleName: v } : e)}
+      {toleranceFields()}
       {sharedNum('Text Height', (e) => (e.type === 'dimension' ? resolveDimStyle(e, doc).textHeight : 0), (e, v) => dimOverride('textHeight', v)(e), 'positive', 0.5)}
       {sharedNum('Precision', (e) => (e.type === 'dimension' ? resolveDimStyle(e, doc).precision : 0), (e, v) => dimOverride('precision', v)(e), 'precision', 1)}
     </>
@@ -993,6 +1086,15 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
           <div className="prop-section" data-testid="bedit-field-properties">
             <div className="prop-section-title">{tr("Block Field")}</div>
             <div className="prop-kv"><span>{tr("Field name")}</span><strong>{field.tag}</strong></div>
+            {(['defaultValue', 'prompt'] as const).map(key => (
+              <label key={key} style={{ display: 'grid', gap: 3, marginBottom: 6 }}>
+                {key === 'defaultValue' ? tr("Default value") : tr("Prompt (question shown when filling in)")}
+                <DraftTextField id={`bedit-${key}`} value={field[key]} disabled={singleLocked}
+                  onCommit={value => updateSingle(c => {
+                    if (c.type === 'text') c.attDef = { ...(c.attDef ?? field), [key]: value };
+                  })} />
+              </label>
+            ))}
             {textGeometryFields(single, 0)}
             <p className="prop-hint">
               {tr("Move the field with its canvas grip. Use Edit Values on an inserted block to change its value.")}
@@ -1000,7 +1102,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
           </div>
         ) : hasSelectedField ? (
           <p className="prop-hint">
-            {tr("Select one field to edit its position, height and rotation.")}
+            {tr("Select one field to edit its default value, prompt, position, height and rotation.")}
           </p>
         ) : (
           <>
@@ -1080,6 +1182,17 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                 <span>{wireNumbers.slice(0, 4).join(', ')}{wireNumbers.length > 4 ? '…' : ''}</span>
               </div>
             )}
+            <GroupProperties
+              doc={doc}
+              selected={selected}
+              uiLang={uiLang}
+              disabled={allLocked}
+              onUpdateDoc={onUpdateDoc ? (patch) => onUpdateDoc(patch) : undefined}
+              onSelectIds={onSelectIds}
+              renderNameField={(f) => (
+                <DraftTextField value={f.value} onCommit={f.onCommit} placeholder={f.placeholder} ariaLabel={f.ariaLabel} id="props-group-name" />
+              )}
+            />
             {/* GENERAL PROPERTIES */}
             {anyLocked && (
               <div className="prop-hint" style={{ color: 'var(--amber)', marginBottom: 6 }}>
@@ -1518,6 +1631,14 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   </>
                 )}
 
+                {single.type === 'point' && (
+                  <>
+                    {/* billede-placering-01 (User Test): an imported survey point shows where it is. */}
+                    {numField('Pos X', single.position.x, (v) => updateSingle((c) => { if (c.type === 'point') c.position.x = v; }))}
+                    {numField('Pos Y', single.position.y, (v) => updateSingle((c) => { if (c.type === 'point') c.position.y = v; }))}
+                  </>
+                )}
+
                 {single.type === 'circle' && (
                   <>
                     {numField('Center X', single.center.x, (v) => updateSingle((c) => { if (c.type === 'circle') c.center.x = v; }))}
@@ -1655,7 +1776,16 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                         disabled={singleLocked}
                         placeholder={tr("Auto value")}
                         value={single.textOverride ?? ''}
-                        onCommit={(v) => updateSingle((c) => { if (c.type === 'dimension') c.textOverride = v || undefined; })}
+                        onCommit={(v) => updateSingle((c) => {
+                          if (c.type === 'dimension') {
+                            const nextVal = v || undefined;
+                            if (nextVal !== c.textOverride) {
+                              c.textOverride = nextVal;
+                              delete c.holeCountRefs;
+                              delete c.holePartIds;
+                            }
+                          }
+                        })}
                       />
                     </div>
                     {!single.paperHeightMm && numField('Dim Scale', single.dimScale ?? resolveDimStyle(single, doc).scale, (v) => updateSingle((c) => {
@@ -1733,6 +1863,44 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                 {single.type === 'insert' && (
                   <>
                     <div className="prop-kv"><span>{tr("Block Name")}</span><strong>{siteBlockLabel(single.blockName, tr('Scale bar'))}</strong></div>
+                    <div className="prop-kv" data-testid="prop-clip-status">
+                      <span>{tr("Clipped")}</span>
+                      <strong>
+                        {single.clipPolygon?.length
+                          ? `${tr("Yes")} ✂`
+                          : entityClipIsOff(single)
+                            ? tr("Off")
+                            : tr("No")}
+                      </strong>
+                    </div>
+                    {entityHasClip(single) && (
+                      <div className="prop-row" data-testid="prop-clip-actions">
+                        <label>{tr("Clip Boundary")}</label>
+                        <div style={{ display: 'flex', gap: 4 }}>
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            disabled={singleLocked}
+                            onClick={() => {
+                              const nextOff = Boolean(single.clipPolygon?.length);
+                              onUpdateEntities((e) => (e.id === single.id && e.type === 'insert' ? withInsertClipOff(e, nextOff, doc) ?? e : e));
+                            }}
+                          >
+                            {single.clipPolygon?.length ? tr("Off") : tr("On")}
+                          </button>
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            disabled={singleLocked}
+                            onClick={() => {
+                              onUpdateEntities((e) => (e.id === single.id && e.type === 'insert' ? withInsertClip(e, undefined) : e));
+                            }}
+                          >
+                            {tr("Remove Clip")}
+                          </button>
+                        </div>
+                      </div>
+                    )}
                     {numField('Pos X', single.position.x, (v) => updateInsertPlacement((c) => { c.position.x = v; }))}
                     {numField('Pos Y', single.position.y, (v) => updateInsertPlacement((c) => { c.position.y = v; }))}
                     {insertFields()}
@@ -2223,13 +2391,87 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       <input id={`${checkUid}-10`} type="checkbox" checked={single.loaded} onChange={(e) => updateSingle((c) => { if (c.type === 'xref') c.loaded = e.target.checked; })} />
                     </div>
                     {numField('Opacity', single.opacity ?? 0.5, (v) => updateSingle((c) => { if (c.type === 'xref') c.opacity = Math.max(0.1, Math.min(1, v)); }), 0.1)}
-                    <div className="prop-kv"><span>{tr("Clipped")}</span><strong>{single.clipPolygon?.length ? 'Yes' : 'No'}</strong></div>
+                    <div className="prop-kv" data-testid="prop-clip-status">
+                      <span>{tr("Clipped")}</span>
+                      <strong>
+                        {single.clipPolygon?.length
+                          ? `${tr("Yes")} ✂`
+                          : entityClipIsOff(single)
+                            ? tr("Off")
+                            : tr("No")}
+                      </strong>
+                    </div>
+                    {entityHasClip(single) && (
+                      <div className="prop-row" data-testid="prop-clip-actions">
+                        <label>{tr("Clip Boundary")}</label>
+                        <div style={{ display: 'flex', gap: 4 }}>
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            disabled={singleLocked}
+                            onClick={() => {
+                              const nextOff = Boolean(single.clipPolygon?.length);
+                              onUpdateEntities((e) => (e.id === single.id && e.type === 'xref' ? setXrefClipOff(e, nextOff) ?? e : e));
+                            }}
+                          >
+                            {single.clipPolygon?.length ? tr("Off") : tr("On")}
+                          </button>
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            disabled={singleLocked}
+                            onClick={() => {
+                              onUpdateEntities((e) => (e.id === single.id && e.type === 'xref' ? clipXrefEntity(e, undefined) : e));
+                            }}
+                          >
+                            {tr("Remove Clip")}
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </>
                 )}
 
                 {single.type === 'image' && (
                   <>
                     <div className="prop-kv"><span>{tr("Image")}</span><strong>{single.name}</strong></div>
+                    {entityHasClip(single) && (
+                      <>
+                        <div className="prop-kv" data-testid="prop-clip-status">
+                          <span>{tr("Clipped")}</span>
+                          <strong>{single.clipPolygon?.length ? `${tr("Yes")} ✂` : tr("Off")}</strong>
+                        </div>
+                        <div className="prop-row" data-testid="prop-clip-actions">
+                          <label>{tr("Clip Boundary")}</label>
+                          <div style={{ display: 'flex', gap: 4 }}>
+                            <button
+                              type="button"
+                              className="mini-btn"
+                              disabled={singleLocked}
+                              onClick={() => {
+                                const nextOff = Boolean(single.clipPolygon?.length);
+                                onUpdateEntities((e) => (e.id === single.id && e.type === 'image' ? setImageClipOff(e, nextOff) ?? e : e));
+                              }}
+                            >
+                              {single.clipPolygon?.length ? tr("Off") : tr("On")}
+                            </button>
+                            <button
+                              type="button"
+                              className="mini-btn"
+                              disabled={singleLocked}
+                              onClick={() => {
+                                onUpdateEntities((e) => (e.id === single.id && e.type === 'image' ? clipImageEntity(e, undefined) : e));
+                              }}
+                            >
+                              {tr("Remove Clip")}
+                            </button>
+                          </div>
+                        </div>
+                      </>
+                    )}
+                    {/* billede-placering-01 (User Test): the corner the picture was placed at, to check or type; a clip moves with it. */}
+                    {numField('Pos X', single.position.x, (v) => updateSingle((c) => { if (c.type === 'image') moveImageCorner(c, v - c.position.x, 0); }))}
+                    {numField('Pos Y', single.position.y, (v) => updateSingle((c) => { if (c.type === 'image') moveImageCorner(c, 0, v - c.position.y); }))}
                     {numField('Width', single.width, (v) => updateSingle((c) => { if (c.type === 'image' && v > 1) c.width = v; }))}
                     {numField('Height', single.height, (v) => updateSingle((c) => { if (c.type === 'image' && v > 1) c.height = v; }))}
                     {/* A stretched picture (e.g. from an older version) is put right with one click; nothing changes by itself. */}
@@ -2370,9 +2612,6 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   </>
                 )}
 
-                {single.groupId && (
-                  <div className="prop-kv"><span>{tr("Group")}</span><strong>{single.groupId}</strong></div>
-                )}
                 </fieldset>
                 {sharedNotice}
               </div>

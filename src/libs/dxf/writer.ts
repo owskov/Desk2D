@@ -3,6 +3,8 @@ import { withModelSizes, hasPaperHeight, PAPER_HEIGHT_APP, validPaperHeight } fr
 import { toleranceFrameText, toleranceStyleName } from '@core/gdtFrameText';
 import { DESK2D_TEXT_CAP_APPID, lineSpacingToDxfFactor, TABLE_TITLE_ROW, TABLE_TITLE_SCALE, tableTextBaseline } from '@core/textMetrics';
 import { resolveTableNameCase } from '@core/tableNames';
+import { arcExtentXdataStrings } from '@core/radialArcExtent';
+import { inspectionXdataStrings } from '@core/inspectionXdata';
 import { formatUi, trBi, tUi, type AppLanguage } from '@core/i18n';
 import { describeTitleFieldIssue, isStoredUserSheetTitle, titleFieldIssues, withFileTitleBlocks } from '@core/titleBlockFile';
 import { arcLengthPrimitives } from '@export/arcLengthDimension';
@@ -67,8 +69,11 @@ import {
   collectModelOnlyBlockNames,
   blockDimensionMeasurement,
   computeDimensionGeometry,
+  joggedDimensionSegments,
+  dimensionInspectionLayout,
   computeDimensionTextPos,
   dimensionLinePieces,
+  dimensionTolerancePrecision,
   computeDimensionTicks,
   wallSegments,
   ordinateMeasurement,
@@ -1217,6 +1222,8 @@ const DSTYLE_OVERRIDE_CODES: ReadonlyArray<
   ['roundOff', 45, 1040], // DIMRND
   ['toleranceUpper', 47, 1040], // DIMTP
   ['toleranceLower', 48, 1040], // DIMTM
+  ['suppressExt1', 75, 1070], // DIMSE1
+  ['suppressExt2', 76, 1070], // DIMSE2
   ['zeroSuppression', 78, 1070], // DIMZIN
   ['angularZeroSuppression', 79, 1070], // DIMAZIN
   ['altScale', 143, 1040], // DIMALTF
@@ -1238,15 +1245,28 @@ const DSTYLE_OVERRIDE_CODES: ReadonlyArray<
  * The per-dimension `ACAD`/`DSTYLE` override entries (`[dimvar code, XDATA value code, value]`): DIMSCALE, style
  * overrides and kept unknown entries. Shared by the DXF and DWG writers.
  */
-export function dimensionDstyleEntries(e: DimensionEntity): Array<[number, number, string | number]> {
+export function dimensionDstyleEntries(e: DimensionEntity, doc: CadDocument): Array<[number, number, string | number]> {
   const entries: Array<[number, number, string | number]> = [];
   if (e.dimScale !== undefined && Number.isFinite(e.dimScale) && e.dimScale > 0) entries.push([40, 1040, e.dimScale]);
   const ov = e.styleOverrides;
   if (ov) {
     if (ov.dimPost !== undefined) entries.push([3, 1000, ov.dimPost]); // DIMPOST
     if (ov.altPost !== undefined) entries.push([4, 1000, ov.altPost]); // DIMAPOST
+    // Regeneration uses the native precisions, even if the cached text already shows the right digits.
+    const ds = resolveDimStyle(e, doc);
+    const toleranced = ds.toleranceMode && ds.toleranceMode !== 'none';
+    const ownTolerance = ov.toleranceMode !== undefined || ov.toleranceUpper !== undefined ||
+      ov.toleranceLower !== undefined || ov.tolerancePrecision !== undefined;
+    const angular = e.dimType === 'angular' && toleranced && ownTolerance;
+    if (angular && ds.angularPrecision !== undefined) entries.push([179, 1070, ds.angularPrecision]);
+    if (toleranced && ownTolerance && ds.tolerancePrecision === undefined && !angular) {
+      const digits = Math.min(8, dimensionTolerancePrecision(ds.precision, [ds.toleranceUpper ?? 0, ds.toleranceLower ?? 0]));
+      if (digits !== ds.precision || ov.precision !== undefined) entries.push([272, 1070, digits]);
+    }
     for (const [field, dimvar, valueCode] of DSTYLE_OVERRIDE_CODES) {
-      const raw = ov[field];
+      if (angular && field === 'angularPrecision') continue;
+      const raw = field === 'toleranceLower' && ov.toleranceMode === 'symmetrical' && ov.toleranceLower !== undefined
+        ? ds.toleranceLower : ov[field];
       const v = typeof raw === 'boolean' ? Number(raw) : raw;
       if (v !== undefined && Number.isFinite(v)) entries.push([dimvar, valueCode, valueCode === 1070 ? Math.round(v) : v]);
     }
@@ -1266,8 +1286,8 @@ export function dimensionDstyleEntries(e: DimensionEntity): Array<[number, numbe
   return entries;
 }
 
-function writeDimensionDstyleXdata(b: DxfBuilder, e: DimensionEntity): void {
-  const entries = dimensionDstyleEntries(e);
+function writeDimensionDstyleXdata(b: DxfBuilder, e: DimensionEntity, doc: CadDocument): void {
+  const entries = dimensionDstyleEntries(e, doc);
   const mappedCount = entries.length - (e.dstyleUnmapped?.length ?? 0);
   if (entries.length > 0) {
     b.pair(1001, 'ACAD');
@@ -1281,10 +1301,18 @@ function writeDimensionDstyleXdata(b: DxfBuilder, e: DimensionEntity): void {
     }
     b.pair(1002, '}');
   }
-  // Desk2D-authored ordinates carry X=/Y=; received CAD files omit this tag and render plain values like AutoCAD.
-  if (e.dimType === 'ordinate' && !e.ordinatePlain) {
+  // One DESK2D group, as an application may appear only once on an object:
+  // - Desk2D-authored ordinates carry X=/Y=; received CAD files omit this tag and render plain values like AutoCAD.
+  // - The arc a radius or diameter measures, so Desk2D draws its extension arc again after opening (maal-hjaelpebue-01).
+  // - The inspection frame, so Desk2D shows it again after opening (maal-hjaelpebue-02 F3); its *D block draws it.
+  const desk2d = [
+    ...(e.dimType === 'ordinate' && !e.ordinatePlain ? ['ORD_PREFIX'] : []),
+    ...(arcExtentXdataStrings(e) ?? []),
+    ...(inspectionXdataStrings(e) ?? []).map(encodeDxfSpecialChars),
+  ];
+  if (desk2d.length > 0) {
     b.pair(1001, DESK2D_APPID);
-    b.pair(1000, 'ORD_PREFIX');
+    for (const v of desk2d) b.pair(1000, v);
   }
 }
 
@@ -1511,20 +1539,13 @@ function emitDimensionPrimitives(
 ): void {
   const isClipped = activeClips.length > 0;
   const ds = resolveDimStyle(e, doc);
-  const g = computeDimensionGeometry(e, doc);
+  const g = computeDimensionGeometry(e, doc, true);
   const sc = e.dimScale ?? ds.scale ?? 1;
   const th = ds.textHeight * sc;
   const dimArc = e.dimType === 'arcLength' && g.arc ? arcLengthPrimitives(e, g, doc) : undefined;
   if (g.jogPath && g.jogPath.length >= 2) {
-    if (isClipped) {
-      emitClippedPath(b, e, g.jogPath, false, activeClips, ownerHandle, inPaperSpace);
-    } else {
-      b.pair(0, 'LWPOLYLINE');
-      writeCommonProps(b, e, ownerHandle, inPaperSpace);
-      b.pair(100, 'AcDbPolyline');
-      b.pair(90, g.jogPath.length);
-      b.pair(70, 0);
-      for (const p of g.jogPath) { b.pair(10, p.x); b.pair(20, p.y); }
+    for (const [a, z] of joggedDimensionSegments(e, g, doc)) {
+      emitDxfLine(b, e, a, z, activeClips, ownerHandle, inPaperSpace);
     }
   } else if (g.arc) {
     if (isClipped && !dimArc) {
@@ -1565,16 +1586,43 @@ function emitDimensionPrimitives(
       emitDxfSolidHatch(b, e, loops, ownerHandle, inPaperSpace);
     }
   }
+  // DIMINSPECT: the frame, its label and its rate, as on screen (maal-hjaelpebue-02 F3).
+  const emitInspection = () => {
+    const insp = dimensionInspectionLayout(e, g, th);
+    if (!insp) return;
+    for (const stroke of insp.strokes) {
+      for (let i = 1; i < stroke.length; i++) emitDxfLine(b, e, stroke[i - 1], stroke[i], activeClips, ownerHandle, inPaperSpace);
+    }
+    for (const t of insp.texts) emitDxfText(b, e, t.pos, insp.fontHeight, t.text, insp.angle, activeClips, ownerHandle, 'center', inPaperSpace);
+  };
   if (dimArc) {
     for (const [a, z] of dimArc.lines) emitDxfLine(b, e, a, z, activeClips, ownerHandle, inPaperSpace);
     for (const { position, text } of dimArc.labels) {
       emitDxfText(b, e, position, th, text, g.textAngle, activeClips, ownerHandle, 'center', inPaperSpace);
     }
+    emitInspection();
     return;
   }
   if (g.ext1Start && g.ext1End) emitDxfLine(b, e, g.ext1Start, g.ext1End, activeClips, ownerHandle, inPaperSpace);
   if (g.ext2Start && g.ext2End) emitDxfLine(b, e, g.ext2Start, g.ext2End, activeClips, ownerHandle, inPaperSpace);
+  // The extension arc of a radius or diameter beyond its arc: a true ARC in the dimension's block, so every program
+  // shows it (maal-hjaelpebue-01).
+  for (const arc of g.arcExtensions ?? []) {
+    for (const part of isClipped ? clipArcToPolygons(arc, activeClips) : [arc]) {
+      b.pair(0, 'ARC');
+      writeCommonProps(b, e, ownerHandle, inPaperSpace);
+      b.pair(100, 'AcDbCircle');
+      b.pair(10, arc.center.x);
+      b.pair(20, arc.center.y);
+      b.pair(30, 0);
+      b.pair(40, arc.radius);
+      b.pair(100, 'AcDbArc');
+      b.pair(50, ((part.startAngle * RAD2DEG) % 360 + 360) % 360);
+      b.pair(51, ((part.endAngle * RAD2DEG) % 360 + 360) % 360);
+    }
+  }
   emitDxfText(b, e, computeDimensionTextPos(g, th), th, g.label, g.textAngle, activeClips, ownerHandle, 'center', inPaperSpace);
+  emitInspection();
 }
 
 interface AnonSpaceBlockSpec {
@@ -2423,7 +2471,7 @@ function* writeEntity(
           b.pair(100, 'AcDbRotatedDimension');
         }
       }
-      writeDimensionDstyleXdata(b, e);
+      writeDimensionDstyleXdata(b, e, doc);
       emitPaperHeight(b, e);
       break;
     }
@@ -2474,7 +2522,7 @@ function* writeEntity(
           leaderText.rotation,
           activeClips,
           ownerHandle,
-          'left',
+          leaderText.align,
           inPaperSpace,
           e.widthFactor ?? tStyle?.widthFactor,
           e.obliqueDeg ?? tStyle?.obliqueDeg,
@@ -3530,10 +3578,8 @@ function* buildDxfSteps(
   b.pair(40, doc.dimStyle.toleranceUpper ?? 0);
   b.pair(9, '$DIMTM');
   b.pair(40, doc.dimStyle.toleranceLower ?? doc.dimStyle.toleranceUpper ?? 0);
-  if (doc.dimStyle.tolerancePrecision !== undefined) {
-    b.pair(9, '$DIMTDEC');
-    b.pair(70, doc.dimStyle.tolerancePrecision);
-  }
+  b.pair(9, '$DIMTDEC');
+  b.pair(70, doc.dimStyle.tolerancePrecision ?? doc.dimStyle.precision);
   b.pair(9, '$DIMALT');
   b.pair(70, doc.dimStyle.altUnits ? 1 : 0);
   b.pair(9, '$DIMALTF');
@@ -3553,10 +3599,8 @@ function* buildDxfSteps(
     b.pair(9, '$DIMAUNIT');
     b.pair(70, doc.dimStyle.angularUnitFormat);
   }
-  if (doc.dimStyle.angularPrecision !== undefined) {
-    b.pair(9, '$DIMADEC');
-    b.pair(70, doc.dimStyle.angularPrecision);
-  }
+  b.pair(9, '$DIMADEC');
+  b.pair(70, doc.dimStyle.angularPrecision ?? Math.min(doc.dimStyle.precision, 2));
   if (doc.dimStyle.angularZeroSuppression) {
     b.pair(9, '$DIMAZIN');
     b.pair(70, doc.dimStyle.angularZeroSuppression);
@@ -3871,6 +3915,8 @@ function* buildDxfSteps(
     b.pair(48, ds.toleranceLower ?? ds.toleranceUpper ?? 0);
     b.pair(71, dsTol ? 1 : 0);
     b.pair(72, dsLim ? 1 : 0);
+    if (ds.suppressExt1) b.pair(75, 1); // DIMSE1
+    if (ds.suppressExt2) b.pair(76, 1); // DIMSE2
     if (ds.zeroSuppression) b.pair(78, ds.zeroSuppression);
     if (ds.angularZeroSuppression) b.pair(79, ds.angularZeroSuppression);
     b.pair(140, ds.textHeight);
@@ -3878,7 +3924,7 @@ function* buildDxfSteps(
     // and DIMATFIT when set (maal-tekst-udenfor-01).
     b.pair(172, ds.lineInside === false ? 0 : 1);
     if (ds.textInside !== undefined) b.pair(174, ds.textInside ? 1 : 0);
-    if (ds.angularPrecision !== undefined) b.pair(179, ds.angularPrecision);
+    b.pair(179, ds.angularPrecision ?? Math.min(ds.precision, 2));
     if (ds.textMove !== undefined) b.pair(279, ds.textMove);
     if (ds.fit !== undefined) b.pair(289, ds.fit);
     b.pair(142, ds.tickStyle === 'archtick' ? ds.arrowSize * 0.5 : 0);

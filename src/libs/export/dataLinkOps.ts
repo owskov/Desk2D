@@ -44,8 +44,10 @@ function crc32(bytes: Uint8Array): number {
   return (c ^ 0xffffffff) >>> 0;
 }
 
-interface ZipDirectoryEntry {
+export interface ZipDirectoryEntry {
   name: string;
+  /** General purpose bit flags; bit 0 means the entry is encrypted. */
+  flags: number;
   method: number;
   crc: number;
   compSize: number;
@@ -53,8 +55,9 @@ interface ZipDirectoryEntry {
   localOff: number;
 }
 
-function indexZipDirectory(bytes: Uint8Array): ZipDirectoryEntry[] | null {
-  if (bytes.byteLength > MAX_XLSX_INPUT_BYTES || bytes.length < 22) return null;
+/** The entries of a ZIP's central directory, or null when it is no ZIP (or larger than `maxInputBytes`). */
+export function indexZipDirectory(bytes: Uint8Array, maxInputBytes = MAX_XLSX_INPUT_BYTES): ZipDirectoryEntry[] | null {
+  if (bytes.byteLength > maxInputBytes || bytes.length < 22) return null;
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
   // Locate EOCD signature 0x06054b50 scanning backwards from end (max 64KB comment)
@@ -80,6 +83,7 @@ function indexZipDirectory(bytes: Uint8Array): ZipDirectoryEntry[] | null {
   const list: ZipDirectoryEntry[] = [];
   for (let i = 0; i < declaredEntries && cdPos + 46 <= bytes.length; i++) {
     if (dv.getUint32(cdPos, true) !== 0x02014b50) return null;
+    const flags = dv.getUint16(cdPos + 8, true);
     const method = dv.getUint16(cdPos + 10, true);
     const crc = dv.getUint32(cdPos + 16, true);
     const compSize = dv.getUint32(cdPos + 20, true);
@@ -91,15 +95,17 @@ function indexZipDirectory(bytes: Uint8Array): ZipDirectoryEntry[] | null {
     if (cdPos + 46 + nameLen + extraLen + commentLen > bytes.length) return null;
     const name = decoder.decode(bytes.subarray(cdPos + 46, cdPos + 46 + nameLen));
     cdPos += 46 + nameLen + extraLen + commentLen;
-    list.push({ name, method, crc, compSize, uncompSize, localOff });
+    list.push({ name, flags, method, crc, compSize, uncompSize, localOff });
   }
   return list;
 }
 
-function extractZipEntry(
+/** One entry's bytes, checked against its headers, sizes and CRC-32; counts them against `budget`. */
+export function extractZipEntry(
   bytes: Uint8Array,
   entry: ZipDirectoryEntry,
   budget: { remaining: number },
+  maxEntryBytes = MAX_XLSX_ENTRY_BYTES,
 ): Uint8Array {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (entry.localOff + 30 > bytes.length || dv.getUint32(entry.localOff, true) !== 0x04034b50) {
@@ -132,19 +138,22 @@ function extractZipEntry(
   if (dataStart + entry.compSize > bytes.length) {
     throw new Error(`ZIP entry "${entry.name}" is truncated.`);
   }
-  if (entry.uncompSize > MAX_XLSX_ENTRY_BYTES || entry.uncompSize > budget.remaining) {
+  if ((localFlags & 0x01) !== 0 || (entry.flags & 0x01) !== 0) {
+    throw new Error(`ZIP entry "${entry.name}" is encrypted.`);
+  }
+  if (entry.uncompSize > maxEntryBytes || entry.uncompSize > budget.remaining) {
     throw new Error(`ZIP entry "${entry.name}" exceeds decoded memory safety budget.`);
   }
 
   const rawSlice = bytes.subarray(dataStart, dataStart + entry.compSize);
   let out: Uint8Array;
   if (entry.method === 0) {
-    if (entry.compSize !== entry.uncompSize || entry.compSize > MAX_XLSX_ENTRY_BYTES || entry.compSize > budget.remaining) {
+    if (entry.compSize !== entry.uncompSize || entry.compSize > maxEntryBytes || entry.compSize > budget.remaining) {
       throw new Error(`ZIP stored entry "${entry.name}" failed size validation.`);
     }
     out = new Uint8Array(rawSlice);
   } else if (entry.method === 8) {
-    const maxCap = Math.min(MAX_XLSX_ENTRY_BYTES, budget.remaining);
+    const maxCap = Math.min(maxEntryBytes, budget.remaining);
     const inflated = inflateRawSync(rawSlice, 0, maxCap, true);
     if (!inflated) {
       throw new Error(`ZIP deflate decompression failed for "${entry.name}".`);

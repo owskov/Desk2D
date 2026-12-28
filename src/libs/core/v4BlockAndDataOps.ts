@@ -20,10 +20,12 @@ import { tableNameKey } from './tableNames';
 import { scaleBaseUnitMeta, scaleEntityForUnits } from './pasteUnits';
 import { switchDimensionOverrides, switchDimStyle } from './dimensionUnits';
 import { scaleLinetypeDefinition } from './linetypePatterns';
-import { estimateTextWidth, leaderTextOrigin, TEXT_ASCENT, TEXT_DESCENT } from './textMetrics';
+import { estimateTextWidth, leaderPointsLeft, leaderTextOrigin, TEXT_ASCENT, TEXT_DESCENT } from './textMetrics';
 import { computeTableLayout } from './tableLayout';
 import { applyLayerSymbologyOverride } from './xrefLayers';
-import { computeDimensionGeometry, computeDimensionTextPos, createId, entityBBox, getEntityMetrics, insertAttributeSlots, makeBaseProps, resolveDimStyle, resolveInsertEntities, scaleEntity, transformAttributeOverrides } from './entityOps';
+import { isEntityLocked } from './colors';
+import { mtextVisibleSegments } from './findReplace';
+import { attributeDefKeys, computeDimensionGeometry, computeDimensionTextPos, createId, entityBBox, getEntityMetrics, insertAttributeSlots, makeBaseProps, resolveDimStyle, resolveInsertEntities, scaleEntity, transformAttributeOverrides } from './entityOps';
 
 // ============================================================================
 // FR-020: Intelligent Collision-Free Dimensioning (DIMAUTOSPACE)
@@ -52,8 +54,11 @@ function dimensionTextObstacles(doc: CadDocument, shown: (layer: string) => bool
       const last = e.points[e.points.length - 1];
       if (e.text && last) {
         const th = Math.max(0.1, e.textHeight || 2.5);
-        const at = leaderTextOrigin(last, th);
-        texts.push({ minX: last.x, minY: at.y - th * TEXT_DESCENT, maxX: at.x + Math.max(th, estimateTextWidth(e.text, th)), maxY: at.y + th * TEXT_ASCENT });
+        // On the side the text is aligned to: right-aligned before the last point when the leader points left.
+        const left = leaderPointsLeft(e.points);
+        const at = leaderTextOrigin(last, th, left);
+        const w = Math.max(th, estimateTextWidth(e.text, th));
+        texts.push({ minX: left ? at.x - w : last.x, minY: at.y - th * TEXT_DESCENT, maxX: left ? last.x : at.x + w, maxY: at.y + th * TEXT_ASCENT });
       }
     } else if (OBSTACLE_TYPES.has(e.type)) {
       const b = entityBBox(e, doc);
@@ -341,8 +346,10 @@ export function resolveDimensionCollisions(
 }
 
 // ============================================================================
-// FR-021: Automatic Object Numbering & Renumbering (TCOUNT / RENUMBER)
+// Automatic Object Numbering & Renumbering (TCOUNT / RENUMBER)
 // ============================================================================
+
+export type TcountPlacementMode = 'overwrite' | 'prefix' | 'suffix';
 
 export interface AutoNumberOptions {
   prefix?: string;
@@ -351,30 +358,307 @@ export interface AutoNumberOptions {
   step?: number;
   padZeros?: number;
   order?: 'x' | 'y' | 'select';
-  mode?: 'overwrite' | 'prefix' | 'suffix';
+  mode?: TcountPlacementMode;
   attributeTag?: string;
+  /** Evaluates dynamic field text (`%<\AcVar ...>%` / `{{...}}`) to what is shown on screen. */
+  resolveField?: (expr: string, doc: CadDocument, entity: CadEntity) => string;
+}
+
+export interface AutoNumberResult {
+  doc: CadDocument;
+  numberedCount: number;
+  labels: string[];
+  skippedLockedCount: number;
+  skippedNoAttrCount: number;
+  flattenedFieldCount: number;
+}
+
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function hasFieldToken(text: string): boolean {
+  return text.includes('%<') || text.includes('{{');
+}
+
+/**
+ * First visible, non-constant attribute of an `InsertEntity` in block order (matching ATTEDIT/Properties).
+ * Returns null when the block has no visible editable attribute (or attributes are suppressed); never invents `TAG`.
+ */
+export function firstVisibleBlockAttribute(
+  insert: InsertEntity,
+  doc: CadDocument,
+  explicitTag?: string,
+): { key: string; value: string } | null {
+  const blk = Object.prototype.hasOwnProperty.call(doc.blocks, insert.blockName) ? doc.blocks[insert.blockName] : undefined;
+  if (blk?.suppressAttributes) return null;
+  const slots = insertAttributeSlots(insert, blk);
+  const slotByKey = new Map(slots.filter((s) => !s.extra).map((s) => [s.key, s]));
+  const ordered = [
+    ...attributeDefKeys(blk?.attDefs).map(({ key, def }) =>
+      slotByKey.get(key) ?? { key, tag: def.tag, def, value: '', stored: false, extra: false, constant: false, shown: true },
+    ),
+    ...slots.filter((s) => s.extra && s.shown),
+  ];
+  const visibleEditable = ordered.filter((s) => {
+    if (!s.shown || s.constant) return false;
+    const ov = insert.attributeOverrides && Object.prototype.hasOwnProperty.call(insert.attributeOverrides, s.key)
+      ? insert.attributeOverrides[s.key]
+      : undefined;
+    return !(ov?.invisible ?? s.def.invisible);
+  });
+  if (visibleEditable.length === 0) return null;
+  if (explicitTag !== undefined) {
+    const exact = visibleEditable.find((s) => s.key === explicitTag || s.tag === explicitTag)
+      ?? visibleEditable.find((s) => s.key.toUpperCase() === explicitTag.toUpperCase() || s.tag.toUpperCase() === explicitTag.toUpperCase());
+    return exact ? { key: exact.key, value: exact.value } : null;
+  }
+  return { key: visibleEditable[0].key, value: visibleEditable[0].value };
+}
+
+/** Plain visible text of a raw MTEXT string (formatting codes stripped, paragraph breaks as `\n`). */
+function mtextPlainVisibleText(raw: string): string {
+  const segs = mtextVisibleSegments(raw);
+  let out = '';
+  for (let i = 0; i < segs.length; i++) {
+    if (i > 0 && segs[i].breakBefore) out += '\n';
+    out += segs[i].text;
+  }
+  return out;
+}
+
+/**
+ * Visible text currently shown on screen for a TCOUNT target, or null when the entity cannot be numbered
+ * (unsupported type, locked layer, or block with no visible editable attribute).
+ */
+export function tcountTargetDisplayText(
+  entity: CadEntity,
+  doc: CadDocument,
+  resolveField?: AutoNumberOptions['resolveField'],
+  attributeTag?: string,
+): string | null {
+  if (isEntityLocked(entity, doc)) return null;
+  if (entity.type === 'text') {
+    if (entity.fieldExpr || hasFieldToken(entity.text)) {
+      return resolveField ? resolveField(entity.fieldExpr || entity.text, doc, entity) : entity.text;
+    }
+    return entity.text;
+  }
+  if (entity.type === 'mtext') {
+    if (entity.fieldExpr || hasFieldToken(entity.text)) {
+      const resolved = resolveField ? resolveField(entity.fieldExpr || entity.text, doc, entity) : entity.text;
+      return mtextPlainVisibleText(resolved);
+    }
+    return mtextPlainVisibleText(entity.text);
+  }
+  if (entity.type === 'leader') return entity.text;
+  if (entity.type === 'insert') {
+    const slot = firstVisibleBlockAttribute(entity, doc, attributeTag);
+    if (!slot) return null;
+    return hasFieldToken(slot.value) && resolveField ? resolveField(slot.value, doc, entity) : slot.value;
+  }
+  return null;
+}
+
+/** True when a label is empty or already a pure number (so Replace is the sensible default). */
+export function isTcountEmptyOrNumber(text: string): boolean {
+  const trimmed = text.trim();
+  return trimmed === '' || /^[#№]?\d+(?:[.,]\d+)?\.?$/.test(trimmed);
+}
+
+/**
+ * Default placement mode for TCOUNT: `overwrite` when every eligible target is empty or a pure number,
+ * otherwise `prefix` (Before) so existing component names are never lost.
+ */
+export function tcountDefaultMode(
+  doc: CadDocument,
+  entityIds: readonly string[],
+  resolveField?: AutoNumberOptions['resolveField'],
+  attributeTag?: string,
+): 'prefix' | 'overwrite' {
+  const idSet = new Set(entityIds);
+  let eligibleCount = 0;
+  for (const e of doc.entities) {
+    if (!idSet.has(e.id)) continue;
+    const shown = tcountTargetDisplayText(e, doc, resolveField, attributeTag);
+    if (shown === null) continue;
+    eligibleCount++;
+    if (!isTcountEmptyOrNumber(shown)) return 'prefix';
+  }
+  return eligibleCount > 0 ? 'overwrite' : 'prefix';
+}
+
+function dedupTokenSource(lbl: string, prefix: string, suffix: string): string {
+  // With a non-empty prefix or suffix (e.g. "P-1", "D-01"), match any number in that same numbering series
+  // so re-numbering replaces the previous tag cleanly. With bare numbers ("1", "2"), match only the exact
+  // generated number so unrelated leading measurements such as "100 mm" are never stripped.
+  return prefix !== '' || suffix !== ''
+    ? `${escapeRegExp(prefix)}-?\\d+${escapeRegExp(suffix)}`
+    : escapeRegExp(lbl);
+}
+
+function applyNumberToPlainText(
+  existing: string,
+  lbl: string,
+  mode: TcountPlacementMode,
+  prefix: string,
+  suffix: string,
+): string {
+  if (mode === 'overwrite') return lbl;
+  const tokenSrc = dedupTokenSource(lbl, prefix, suffix);
+  if (mode === 'prefix') {
+    const re = /\s$/.test(lbl)
+      ? new RegExp(`^${tokenSrc}`)
+      : new RegExp(`^${tokenSrc}(?:\\s+|$)`);
+    const rest = existing.replace(re, '');
+    if (!rest) return lbl;
+    const sep = /\s$/.test(lbl) || /^\s/.test(rest) ? '' : ' ';
+    return `${lbl}${sep}${rest}`;
+  }
+  const re = /^\s/.test(lbl)
+    ? new RegExp(`${tokenSrc}$`)
+    : new RegExp(`(?:^|\\s+)${tokenSrc}$`);
+  const rest = existing.replace(re, '');
+  if (!rest) return lbl;
+  const sep = /\s$/.test(rest) || /^\s/.test(lbl) ? '' : ' ';
+  return `${rest}${sep}${lbl}`;
+}
+
+function escapeMTextReplacement(text: string): string {
+  return text.replace(/\\/g, '\\\\').replace(/\{/g, '\\{').replace(/\}/g, '\\}');
+}
+
+function countUnclosedMTextBraces(str: string): number {
+  let depth = 0;
+  for (let i = 0; i < str.length; i++) {
+    if (str[i] === '\\' && i + 1 < str.length) {
+      i++;
+      continue;
+    }
+    if (str[i] === '{') depth++;
+    else if (str[i] === '}' && depth > 0) depth--;
+  }
+  return depth;
+}
+
+function applyNumberToMText(
+  raw: string,
+  lbl: string,
+  mode: TcountPlacementMode,
+  prefix: string,
+  suffix: string,
+): string {
+  const escLbl = escapeMTextReplacement(lbl);
+  const segs = mtextVisibleSegments(raw);
+  const chars: Array<{ ch: string; start: number; end: number }> = [];
+  for (let i = 0; i < segs.length; i++) {
+    const seg = segs[i];
+    if (i > 0 && seg.breakBefore) chars.push({ ch: '\n', start: -1, end: -1 });
+    for (let j = 0; j < seg.text.length; j++) {
+      chars.push({
+        ch: seg.text[j],
+        start: seg.starts ? seg.starts[j] : seg.offset + j,
+        end: seg.ends ? seg.ends[j] : seg.offset + j + 1,
+      });
+    }
+  }
+  if (chars.length === 0) {
+    if (!raw) return escLbl;
+    const closeTail = /(?:\\[lo]|})+$/i.exec(raw);
+    const at = closeTail ? closeTail.index : raw.length;
+    return `${raw.slice(0, at)}${escLbl}${raw.slice(at)}`;
+  }
+
+  const first = chars[0];
+  const last = chars[chars.length - 1];
+
+  if (mode === 'overwrite') {
+    const middle = raw.slice(first.start, last.end);
+    if (!/[{}\n\r]|\\P/.test(middle)) {
+      return `${raw.slice(0, first.start)}${escLbl}${raw.slice(last.end)}`;
+    }
+    const lead = raw.slice(0, first.start);
+    return `${lead}${escLbl}${'}'.repeat(countUnclosedMTextBraces(lead))}`;
+  }
+
+  const visibleText = chars.map((c) => c.ch).join('');
+  const tokenSrc = dedupTokenSource(lbl, prefix, suffix);
+
+  if (mode === 'prefix') {
+    const re = /\s$/.test(lbl)
+      ? new RegExp(`^${tokenSrc}`)
+      : new RegExp(`^${tokenSrc}(?:[ \\t]+|(?=\\n|$))`);
+    const m = re.exec(visibleText);
+    if (m && m[0].length > 0) {
+      const k = m[0].length;
+      const spanStart = chars[0].start;
+      const spanEnd = chars[k - 1].end;
+      const hasSameLineRest = k < chars.length && chars[k].ch !== '\n';
+      const sep = hasSameLineRest && !/\s$/.test(lbl) && !/^\s/.test(chars[k].ch) ? ' ' : '';
+      return `${raw.slice(0, spanStart)}${escLbl}${sep}${raw.slice(spanEnd)}`;
+    }
+    const sep = !/\s$/.test(lbl) && !/^\s/.test(first.ch) ? ' ' : '';
+    return `${raw.slice(0, first.start)}${escLbl}${sep}${raw.slice(first.start)}`;
+  }
+
+  const re = /^\s/.test(lbl)
+    ? new RegExp(`${tokenSrc}$`)
+    : new RegExp(`(?:[ \\t]+|(?<=^|\\n))${tokenSrc}$`);
+  const m = re.exec(visibleText);
+  if (m && m[0].length > 0) {
+    const matchStart = m.index;
+    const spanStart = chars[matchStart].start;
+    const spanEnd = last.end;
+    const hasSameLineBefore = matchStart > 0 && chars[matchStart - 1].ch !== '\n';
+    const sep = hasSameLineBefore && !/^\s/.test(lbl) && !/\s$/.test(chars[matchStart - 1].ch) ? ' ' : '';
+    return `${raw.slice(0, spanStart)}${sep}${escLbl}${raw.slice(spanEnd)}`;
+  }
+  const sep = !/^\s/.test(lbl) && !/\s$/.test(last.ch) ? ' ' : '';
+  return `${raw.slice(0, last.end)}${sep}${escLbl}${raw.slice(last.end)}`;
 }
 
 export function autoNumberEntities(
   doc: CadDocument,
   entityIds: readonly string[],
   opts: AutoNumberOptions = {},
-): { doc: CadDocument; numberedCount: number; labels: string[] } {
+): AutoNumberResult {
   const prefix = opts.prefix ?? '';
   const suffix = opts.suffix ?? '';
   const start = opts.start ?? 1;
   const step = opts.step ?? 1;
   const pad = Math.min(8, Math.max(0, Math.floor(opts.padZeros ?? 0)));
   const order = opts.order ?? 'x';
-  const mode = opts.mode ?? 'overwrite';
+  const mode: TcountPlacementMode = opts.mode ?? 'overwrite';
 
   const idSet = new Set(entityIds);
-  const targets = doc.entities.filter(
-    (e) => idSet.has(e.id) && (e.type === 'text' || e.type === 'mtext' || e.type === 'leader' || e.type === 'insert'),
-  );
-  if (targets.length === 0) return { doc, numberedCount: 0, labels: [] };
+  const eligible: CadEntity[] = [];
+  const blockSlots = new Map<string, { key: string; value: string }>();
+  let skippedLockedCount = 0;
+  let skippedNoAttrCount = 0;
 
-  const ordered = [...targets];
+  for (const e of doc.entities) {
+    if (!idSet.has(e.id)) continue;
+    if (e.type !== 'text' && e.type !== 'mtext' && e.type !== 'leader' && e.type !== 'insert') continue;
+    if (isEntityLocked(e, doc)) {
+      skippedLockedCount++;
+      continue;
+    }
+    if (e.type === 'insert') {
+      const slot = firstVisibleBlockAttribute(e, doc, opts.attributeTag);
+      if (!slot) {
+        skippedNoAttrCount++;
+        continue;
+      }
+      blockSlots.set(e.id, slot);
+    }
+    eligible.push(e);
+  }
+
+  if (eligible.length === 0) {
+    return { doc, numberedCount: 0, labels: [], skippedLockedCount, skippedNoAttrCount, flattenedFieldCount: 0 };
+  }
+
+  const ordered = [...eligible];
   if (order === 'x') {
     ordered.sort((a, b) => {
       const ba = entityBBox(a, doc);
@@ -401,24 +685,46 @@ export function autoNumberEntities(
     labels.push(lbl);
   });
 
+  let flattenedFieldCount = 0;
   const entities = doc.entities.map((e) => {
     const lbl = labelMap.get(e.id);
     if (lbl === undefined) return e;
-    if (e.type === 'text' || e.type === 'mtext' || e.type === 'leader') {
-      const nextText =
-        mode === 'prefix' ? `${lbl}${e.text}` : mode === 'suffix' ? `${e.text}${lbl}` : lbl;
-      return { ...e, text: nextText };
+    if (e.type === 'text') {
+      if (e.fieldExpr || hasFieldToken(e.text)) {
+        flattenedFieldCount++;
+        const displayed = opts.resolveField ? opts.resolveField(e.fieldExpr || e.text, doc, e) : e.text;
+        const nextText = applyNumberToPlainText(displayed, lbl, mode, prefix, suffix);
+        const { fieldExpr: _fieldExpr, ...rest } = e;
+        return { ...rest, text: nextText };
+      }
+      return { ...e, text: applyNumberToPlainText(e.text, lbl, mode, prefix, suffix) };
+    }
+    if (e.type === 'mtext') {
+      if (e.fieldExpr || hasFieldToken(e.text)) {
+        flattenedFieldCount++;
+        const displayed = opts.resolveField ? opts.resolveField(e.fieldExpr || e.text, doc, e) : e.text;
+        const nextText = applyNumberToMText(displayed, lbl, mode, prefix, suffix);
+        const { fieldExpr: _fieldExpr, ...rest } = e;
+        return { ...rest, text: nextText };
+      }
+      return { ...e, text: applyNumberToMText(e.text, lbl, mode, prefix, suffix) };
+    }
+    if (e.type === 'leader') {
+      return { ...e, text: applyNumberToPlainText(e.text, lbl, mode, prefix, suffix) };
     }
     if (e.type === 'insert') {
-      const tag = opts.attributeTag ?? Object.keys(e.attributes ?? {})[0] ?? 'TAG';
-      const curVal = e.attributes?.[tag] ?? '';
-      const nextVal = mode === 'prefix' ? `${lbl}${curVal}` : mode === 'suffix' ? `${curVal}${lbl}` : lbl;
-      return { ...e, attributes: { ...(e.attributes ?? {}), [tag]: nextVal } };
+      const slot = blockSlots.get(e.id);
+      if (!slot) return e;
+      const curVal = hasFieldToken(slot.value) && opts.resolveField
+        ? opts.resolveField(slot.value, doc, e)
+        : slot.value;
+      const nextVal = applyNumberToPlainText(curVal, lbl, mode, prefix, suffix);
+      return { ...e, attributes: { ...(e.attributes ?? {}), [slot.key]: nextVal } };
     }
     return e;
   });
 
-  return { doc: { ...doc, entities }, numberedCount: ordered.length, labels };
+  return { doc: { ...doc, entities }, numberedCount: ordered.length, labels, skippedLockedCount, skippedNoAttrCount, flattenedFieldCount };
 }
 
 // ============================================================================

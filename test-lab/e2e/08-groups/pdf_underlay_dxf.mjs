@@ -32,7 +32,7 @@ export default {
   title: 'A PDF underlay is left out of DXF, DWG and SVG, and the save says so first (PDF import or EXPLODE for its lines)',
   commands: ['PDFATTACH', 'CIRCLE', 'DXFOUT', 'SAVEAS', 'XLINE', 'SVGOUT'],
   async run(ctx) {
-    const { assert, recordStep, getActiveDoc, waitRaf, worldToPagePoint, clickRibbonTab } = ctx;
+    const { assert, recordStep, getActiveDoc, waitRaf, worldToPagePoint, clickRibbonTab, submitCli } = ctx;
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'd2d-underlay-'));
     const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 720 }, enablePreview: false });
     try {
@@ -106,7 +106,10 @@ export default {
           await clickRibbonTab(page, 'Insert');
           const [chooser] = await Promise.all([page.waitForEvent('filechooser'), tool('PDFATTACH')]);
           await chooser.setFiles(pdf);
-          await page.waitForFunction(() => window.__DESK2D_TEST__?.getStateSummary && true, null, { timeout: 5000 });
+          // billede-placering-01: the underlay hangs on the cursor; Enter twice = middle of the view at 1:1, as before.
+          await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === n, 'PDFATTACH', { timeout: 15000 });
+          await submitCli(page, '');
+          await submitCli(page, '');
           const t0 = Date.now();
           let doc = await getActiveDoc(page);
           while (!doc.entities.some((e) => e.type === 'pdfunderlay') && Date.now() - t0 < 15000) {
@@ -167,12 +170,14 @@ export default {
         });
 
       await recordStep('Export SVG leaves the underlay out and says so, next to the construction-line note; EXPLODE still gives its lines',
-        'Insert > XLine (2 clicks); Output > Export SVG; type EXPLODE > click the underlay\'s frame line > Enter',
+        'Home > Draw · More curves > XLine (2 clicks); Output > Export SVG; type EXPLODE > click the underlay\'s frame line > Enter',
         'Visible outcome; both SVG notes; the way to lines still works', async () => {
           await esc();
           // A construction line below the underlay: the SVG draws it trimmed and says so (svg-konstruktionslinjer).
-          await clickRibbonTab(page, 'Insert');
-          await tool('XLINE');
+          await clickRibbonTab(page, 'Home');
+          await page.getByTestId('ribbon-draw-more').click();
+          await waitRaf(page);
+          await page.locator('[data-testid="ribbon-draw-more-panel"] [data-ribbon-cmd="XLINE"]').first().click();
           await clickWorld(at.x - 60, at.y - 40);
           await clickWorld(at.x + 60, at.y - 40);
           await esc();

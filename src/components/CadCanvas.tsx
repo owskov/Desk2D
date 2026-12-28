@@ -86,6 +86,7 @@ import {
   sketchTargetFromDimension,
 } from '@parametric/index';
 import { sketchDimBoxLabelKey, sketchDimValueBoxInfo } from '../engine/sketchDimCommands';
+import { pickClipTarget } from '../engine/blockXrefCommands';
 import { SketchDimValueBox } from './SketchDimValueBox';
 import { BlockFieldValueBox } from './BlockFieldValueBox';
 import { perCopyBlockFields } from '@core/blockFieldEntry';
@@ -608,8 +609,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   tiledVportsRef.current = doc.tiledVports;
   const docRef = useRef(doc);
   docRef.current = doc;
-  const keepWholeRef = useRef(keepDrawingWhole);
-  keepWholeRef.current = keepDrawingWhole;
+  const keepWholeRef = useRef<boolean | 'pan' | undefined>(keepDrawingWhole);
+  keepWholeRef.current = activeCommand?.name === 'SMARTDIM' && activeCommand.pendingEntities?.length
+    ? 'pan' : keepDrawingWhole;
 
   // Initialize & freeze secondary pane cameras once when switching tiled VPORTS mode so VP2 never shifts while drawing!
   useLayoutEffect(() => {
@@ -1242,7 +1244,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         const d = docRef.current;
         const bb = keepWholeRef.current && d.activeSpace === 'model' && (!d.tiledVports || d.tiledVports === 'single') ? documentBBox(d) : null;
         const kept = bb && isBBoxValid(bb) ? keepWholeOnShrink(bb, cur, anchored, prev, next) : null;
-        camRef.current = kept ?? anchored;
+        // A longer Smart Dimension warning can take a row from an already dimensioned plate.
+        // Keep the existing drawing in view when it fits, without changing the user's zoom.
+        camRef.current = kept && keepWholeRef.current === 'pan' && bb
+          ? (bb.maxY - bb.minY) * cur.zoom <= next.height ? { ...kept, zoom: cur.zoom } : anchored
+          : kept ?? anchored;
         onCamChangeRef.current(camRef.current);
       }
       windowWidth = window.innerWidth;
@@ -2069,6 +2075,15 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       unit
         ? doc.entities.filter((ent) => selectionUnitKey(ent) === unit).map((ent) => ent.id)
         : [hitId];
+    // gruppe-navn-01: a group is picked whole; a second click on one of its objects, while the whole group is
+    // selected, picks only that object (it stays in the group); other selected objects stay selected. Shift and Ctrl
+    // clicks work as before.
+    if (!shift && idsToToggle.length > 1 && idsToToggle.every((id) => selectedIds.has(id))) {
+      const next = new Set(selectedIds);
+      for (const id of idsToToggle) if (id !== hitId) next.delete(id);
+      onSelectChange(next);
+      return;
+    }
     const next = new Set(selectedIds);
     if (shift) {
       const already = idsToToggle.every((id) => next.has(id));
@@ -2461,9 +2476,19 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         (activeCommand.name === 'STRETCH' && activeCommand.points.length === 1) ||
         (activeCommand.name === 'MSTRETCH' && activeCommand.mode === 'WINDOWS' && (activeCommand.clickPoints?.length ?? 0) % 2 === 1);
       const curvePick = activeCommand.name === 'TRIM' || activeCommand.name === 'EXTEND';
-      setHoveredId(draggingStretchBox ? null : curvePick
-        ? pickBestEntity(doc, wp, 10 / Math.max(paneCam.zoom, MIN_CAMERA_ZOOM))?.id ?? null
-        : findEntityAtWorld(wp, paneCam.zoom));
+      const clipPickTarget =
+        activeCommand.blockXref?.kind === 'pick' && (activeCommand.name === 'XCLIP' || activeCommand.name === 'IMAGECLIP')
+          ? activeCommand.name
+          : null;
+      setHoveredId(
+        draggingStretchBox
+          ? null
+          : clipPickTarget
+            ? (pickClipTarget(doc, wp, 8 / Math.max(paneCam.zoom, MIN_CAMERA_ZOOM), clipPickTarget)?.id ?? null)
+            : curvePick
+              ? pickBestEntity(doc, wp, 10 / Math.max(paneCam.zoom, MIN_CAMERA_ZOOM))?.id ?? null
+              : findEntityAtWorld(wp, paneCam.zoom),
+      );
       return;
     }
 
@@ -3091,7 +3116,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         return;
       }
     }
-    if (e.detail >= 2 && selectedByLastPress) return;
+    if (e.detail >= 2 && selectedByLastPress) {
+      // A double-click on an object of a group: the first press picked the group, the second picks the object.
+      const inGroup = e.button === 0 && !e.shiftKey ? findEntityAtWorld(wp, paneCam.zoom) : null;
+      if (inGroup && getEntityById(doc, inGroup)?.groupId) selectHit(inGroup, false);
+      return;
+    }
 
     // Shift+click toggles the object under the cursor and never makes a grip live (shift-klik-fravaelg-01). On a grip
     // of a selected object that object is taken out, also where the grip lies off its outline (a circle's centre).
@@ -4167,7 +4197,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               </>
             ) : (
               <>
-                <span>{__tr("Editing \"")}{activeBeditBlock}"{blockEditorFields?.size ? ' · Drag a field grip' : ''}</span>
+                <span>{__tr("Editing \"")}{activeBeditBlock}"{blockEditorFields?.size ? ' · ' + __tr("Drag a field grip") : ''}</span>
                 <button type="button" className="mini-btn accent" onClick={onSaveBedit}>{__tr("Save Block (BSAVE)")}</button>
                 <button type="button" className="mini-btn" onClick={onCloseBedit}>{__tr("Cancel (BCLOSE)")}</button>
               </>
@@ -4273,9 +4303,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                       : 'CONSTR ON · Ctrl: skip'}
                 </span>
               )}
-            <button type="button" className="cmd-cancel-x" onClick={onCancelCommand} title={__tr("Cancel (Esc)")}>
-              ✕
-            </button>
+            {activeCommand.name !== 'FILLET' && (
+              <button type="button" className="cmd-cancel-x" onClick={onCancelCommand} title={__tr("Cancel (Esc)")}>
+                ✕
+              </button>
+            )}
           </div>
         )}
 

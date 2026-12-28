@@ -12,7 +12,7 @@ const pt = (mm) => (mm * MM).toFixed(4);
 const text = (x, y, size, s) => `BT /F1 ${size} Tf ${pt(x)} ${pt(y)} Td (${s}) Tj ET`;
 
 /** A small PDF writer: Helvetica as /F1 on every A3 page, an xref table, optional /Encrypt. */
-function buildPdf(contents, { encrypt = false } = {}) {
+function buildPdf(contents, { encrypt = false, cropBox = '' } = {}) {
   const objs = ['', ''];
   const add = (b) => objs.push(b);
   add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
@@ -24,7 +24,7 @@ function buildPdf(contents, { encrypt = false } = {}) {
     kids.push(objs.length);
   }
   objs[0] = '<< /Type /Catalog /Pages 2 0 R >>';
-  objs[1] = `<< /Type /Pages /Kids [${kids.map((k) => `${k} 0 R`).join(' ')}] /Count ${kids.length} >>`;
+  objs[1] = `<< /Type /Pages /Kids [${kids.map((k) => `${k} 0 R`).join(' ')}] /Count ${kids.length} ${cropBox} >>`;
   if (encrypt) add('<< /Filter /Standard /V 1 /R 2 /O (xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx) /U (xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx) /P -4 >>');
   let out = '%PDF-1.7\n';
   const offs = [];
@@ -291,6 +291,23 @@ export default {
         return `Password: notice, hid after ${Math.round(hidMs / 100) / 10} s; empty: Close only; 60 pages: window in ${openMs} ms without "All pages"`;
       });
 
+      await recordStep('Cropped sheet', 'Insert > PDF Import > 1:1', 'Only the visible 50.8 mm of the line remains', async () => {
+        const cropped = write('cropped.pdf', buildPdf(['36 90 m 324 90 l S 0 60 m 72 60 l S'], { cropBox: '/CropBox [108 0 252 180]' }));
+        await importPdf(cropped);
+        await dialog.waitFor({ state: 'visible', timeout: 15000 });
+        await page.getByTestId('pdf-import-scale').selectOption('1');
+        await page.getByTestId('pdf-import-ok').click();
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeTabName.startsWith('cropped'), null, { timeout: 15000 });
+        const { entities, settings } = await doc();
+        const [line] = entities;
+        // The last UNITS step selected inches. Cropping precedes the unit conversion.
+        assert(settings.units === 'in', `Expected inches, got ${settings.units}`);
+        assert(entities.length === 1 && line.type === 'line' && Math.abs(line.p1.x) < 1e-6 && Math.abs(line.p2.x - 2) < 1e-6 &&
+          Math.abs(line.p1.y - 1.25) < 1e-6 && Math.abs(line.p2.y - 1.25) < 1e-6,
+          `Expected one line from 0 to 2 inches at y=1.25, got ${JSON.stringify(entities)}`);
+        return `Visible line from ${line.p1.x} to ${line.p2.x} in (50.8 mm)`;
+      });
+
       await recordStep('Underlays point to the calibration', 'Insert > PDF Attach, Insert > Image > notice > Calibrate Scale', 'One click starts CALIBRATE on the underlay', async () => {
         await page.keyboard.press('Escape');
         await page.locator('[data-testid="ribbon-new"]').click();
@@ -298,6 +315,10 @@ export default {
         const chooser = page.waitForEvent('filechooser', { timeout: 8000 });
         await clickRibbonTool(page, /^PDF Attach$/);
         await (await chooser).setFiles(plan);
+        await page.waitForFunction((cmd) => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === cmd, 'PDFATTACH', { timeout: 15000 });
+        await submitCli(page, '');
+        assert(!(await page.getByTestId('file-notice-calibrate').isVisible()), 'Calibration must wait until the width is confirmed');
+        await submitCli(page, '');
         await page.waitForFunction(() => /as an underlay at paper size \(1:1\)/.test(document.querySelector('[data-testid="file-notice"]')?.textContent ?? ''), null, { timeout: 15000 });
         // UT R1: other notices hide after 7 s; this one keeps its Calibrate Scale button until the user closes it.
         await page.waitForTimeout(7600);
@@ -320,6 +341,10 @@ export default {
         const chooser2 = page.waitForEvent('filechooser', { timeout: 8000 });
         await clickRibbonTool(page, /^Image$/);
         await (await chooser2).setFiles(pic);
+        await page.waitForFunction((cmd) => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === cmd, 'IMAGEATTACH', { timeout: 15000 });
+        await submitCli(page, '');
+        assert(!(await page.getByTestId('file-notice-calibrate').isVisible()), 'Calibration must wait until the width is confirmed');
+        await submitCli(page, '');
         await page.waitForFunction(() => /Placed the picture scan\.png/.test(document.querySelector('[data-testid="file-notice"]')?.textContent ?? ''), null, { timeout: 10000 });
         await page.getByTestId('file-notice-calibrate').click();
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'CALIBRATE', null, { timeout: 5000 });

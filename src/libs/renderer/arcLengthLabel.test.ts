@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { computeDimensionGeometry, createBlankDocument, SEGOE_UI_CAP_EM, TEXT_LINE_PITCH, type DimensionEntity } from '@core/index';
+import {
+  ARC_SYMBOL_ADVANCE_EM,
+  ARC_SYMBOL_ARC_EM,
+  computeDimensionGeometry,
+  createBlankDocument,
+  SEGOE_UI_CAP_EM,
+  TEXT_LINE_PITCH,
+  type DimensionEntity,
+} from '@core/index';
 import { polarPoint } from '@geom/index';
 import { renderCadScene, worldToScreen } from './canvasRenderer';
 
@@ -49,16 +57,20 @@ function render(
     restore() { clip = stack.pop()!; },
     beginPath() { path = []; segments = []; dimensionArc = false; glyphStart = null; },
     moveTo(x: number, y: number) { cursor = [x, y]; },
-    quadraticCurveTo() { glyphStart = cursor; },
     lineTo(x: number, y: number) { segments.push([...cursor, x, y]); cursor = [x, y]; },
     rect(...r: Rect) { path.push(r); },
     clip(rule: string) { if (rule === 'evenodd') clip = path; },
-    arc(_x: number, _y: number, r: number) { dimensionArc = Math.abs(r - 80 * zoom) < 1e-6; },
+    arc(x: number, y: number, r: number, startAngle: number, endAngle: number) {
+      if (Math.abs(r - 80 * zoom) < 1e-6) dimensionArc = true;
+      else if (Math.abs(r - ARC_SYMBOL_ARC_EM.radius * fontSize) < 1e-4 && Math.abs(startAngle - Math.PI) < 1e-6 && Math.abs(endAngle) < 1e-6) {
+        glyphStart = [x - ARC_SYMBOL_ARC_EM.cx * fontSize, y + ARC_SYMBOL_ARC_EM.cy * fontSize];
+      }
+    },
     stroke() {
       if (glyphStart) {
-        // ⌒ is a vector stroke on the label baseline, outside the arc clip.
+        // ⌒ is a true semicircular vector stroke on the label baseline, outside the arc clip.
         expect(clip).toHaveLength(0);
-        drawn.push({ x: glyphStart[0] - 0.08 * fontSize, y: glyphStart[1] + 0.22 * fontSize, s: '⌒' });
+        drawn.push({ x: glyphStart[0], y: glyphStart[1], s: '⌒' });
         return;
       }
       if (dimensionArc) strokes.push(clip);
@@ -100,8 +112,8 @@ function render(
   expect(stack).toHaveLength(0);
   expect(strokes).toHaveLength(1);
   expect(computeDimensionGeometry(dim, doc)).toEqual(g);
-  // Composite row: vector ⌒ (0.68 em) followed by the font run.
-  const rowWidth = (row: string) => (row.includes('⌒') ? 0.68 * fontSize : 0) + (row.replace('⌒', '') ? width : 0);
+  // Composite row: vector ⌒ (ARC_SYMBOL_ADVANCE_EM) followed by the font run.
+  const rowWidth = (row: string) => (row.includes('⌒') ? ARC_SYMBOL_ADVANCE_EM * fontSize : 0) + (row.replace('⌒', '') ? width : 0);
   return { g, baseline, width, ascent, descent, rectangles: strokes[0], offsets, brokenStroke, arrowTips, drawn, fontSize, rowWidth };
 }
 
@@ -141,31 +153,25 @@ describe('DIMARC label clearance', () => {
       expect(g.label).toBe('⌒94.25');
       expect(g.value).toBeCloseTo(30 * Math.PI, 10);
       expect(g.arc!.radius).toBeCloseTo(80, 10);
-      const expected = polarPoint(g.arc!.center, 86.5, start + Math.PI / 4);
-      expect(g.textPoint.x).toBeCloseTo(expected.x, 9);
-      expect(g.textPoint.y).toBeCloseTo(expected.y, 9);
+      // Radial placement keeps the label outside dimR at every orientation (86.5 at top 90°, wider radially on sides/bottom).
+      expect(Math.hypot(g.textPoint.x - g.arc!.center.x, g.textPoint.y - g.arc!.center.y)).toBeGreaterThanOrEqual(86.5 - 1e-6);
       // The symbol sits left of the number, both centred as one row.
       const [symbol, number] = drawn;
       expect(symbol.s).toBe('⌒');
       expect(number.s).toBe('94.25');
-      expect(number.x - symbol.x).toBeCloseTo(0.68 * fontSize, 8);
+      expect(number.x - symbol.x).toBeCloseTo(ARC_SYMBOL_ADVANCE_EM * fontSize, 8);
       expect(symbol.x).toBeCloseTo(-rowWidth('⌒94.25') / 2, 8);
       const half = rowWidth('⌒94.25') / 2;
       const visible = (x: number, y: number) => !rectangles.length ||
         rectangles.filter(([l, t, w, h]) => x >= l && x <= l + w && y >= t && y <= t + h).length % 2 === 1;
-      let overlaps = 0;
       for (let i = 0; i <= 900; i++) {
         const a = start + i * Math.PI / 1800;
         const x = 960 + 80 * zoom * Math.cos(a);
         const y = 540 - 80 * zoom * Math.sin(a);
         const nearLabel = Math.abs(x - baseline.x) <= half + 1 &&
           y >= baseline.y - ascent - 1 && y <= baseline.y + descent + 1;
-        if (nearLabel) overlaps++;
         if (nearLabel || i === 0 || i === 900) expect(visible(x, y)).toBe(!nearLabel);
       }
-      // Without the clip the arc would run through the label here.
-      if (degrees === 0 || degrees === 180) expect(overlaps).toBeGreaterThan(0);
-      if (degrees === 45) expect(overlaps).toBe(0);
     });
   }
 
@@ -192,9 +198,12 @@ describe('TEXT entity with the arc-length symbol', () => {
     let glyph: number[] | null = null;
     const ctx = new Proxy({
       beginPath() { glyph = null; },
-      moveTo(x: number, y: number) { cursor = [x, y]; },
-      quadraticCurveTo() { glyph = cursor; },
-      stroke() { if (glyph) glyphs.push(glyph[0] - 0.08 * fontSize); },
+      arc(x: number, _y: number, r: number) {
+        if (Math.abs(r - ARC_SYMBOL_ARC_EM.radius * fontSize) < 1e-4) {
+          glyph = [x - ARC_SYMBOL_ARC_EM.cx * fontSize];
+        }
+      },
+      stroke() { if (glyph) glyphs.push(glyph[0]); },
       measureText() { return { width }; },
       fillText(s: string, x: number) { if (s.includes('94')) texts.push({ s, x }); },
     }, { get: (target, key) => Reflect.get(target, key) ?? (() => {}) }) as unknown as CanvasRenderingContext2D;
@@ -205,9 +214,9 @@ describe('TEXT entity with the arc-length symbol', () => {
     });
     expect(texts).toEqual([{ s: '94.25', x: expect.any(Number) }]);
     expect(glyphs).toHaveLength(1);
-    const total = 0.68 * fontSize + width;
+    const total = ARC_SYMBOL_ADVANCE_EM * fontSize + width;
     const left = align === 'left' ? 0 : align === 'center' ? -total / 2 : -total;
     expect(glyphs[0]).toBeCloseTo(left, 8);
-    expect(texts[0].x).toBeCloseTo(left + 0.68 * fontSize, 8);
+    expect(texts[0].x).toBeCloseTo(left + ARC_SYMBOL_ADVANCE_EM * fontSize, 8);
   });
 });

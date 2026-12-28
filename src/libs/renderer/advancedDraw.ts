@@ -48,7 +48,9 @@ import {
   GeometricConstraintKind,
   getToleranceDisplayRows,
   GradientEntity,
+  InsertEntity,
   isEntityVisible,
+  joggedDimensionSegments,
   layoutToleranceCell,
   parseToleranceCellTokens,
   xrefChildDoc,
@@ -761,6 +763,60 @@ export function drawXrefFrame(
   ctx.restore();
 }
 
+/**
+ * Dashed clip boundary + ✂ badge for a clipped ordinary block (`InsertEntity`), matching `drawXrefFrame` so clipped
+ * blocks have the same on-screen visual cue as clipped XREFs. Never called in PDF / Plot preview.
+ */
+export function drawInsertClipFrame(
+  ctx: CanvasRenderingContext2D,
+  entity: InsertEntity,
+  toScreen: ToScreen,
+  color: string,
+  selected: boolean,
+  hovered: boolean,
+): void {
+  if (!entity.clipPolygon || entity.clipPolygon.length < 3) return;
+  const pts = entity.clipPolygon.map(toScreen).filter(isFinitePoint);
+  if (pts.length < 3) return;
+  const active = selected || hovered;
+  const frameColor = selected ? SELECT_COLOR : hovered ? HOVER_COLOR : color;
+
+  ctx.save();
+  setSolidCrisp(ctx);
+  ctx.strokeStyle = frameColor;
+  ctx.lineWidth = selected ? 1.8 : hovered ? 1.5 : 1;
+
+  const sb = bboxFromPoints(pts);
+  const badgeX = sb.minX;
+  const badgeY = sb.minY;
+  const widthPx = sb.maxX - sb.minX;
+
+  ctx.save();
+  if (!active) ctx.globalAlpha *= 0.5;
+  ctx.setLineDash([10, 3, 2, 3]);
+  ctx.beginPath();
+  traceScreen(ctx, pts, true);
+  ctx.stroke();
+  ctx.restore();
+
+  if (active || widthPx >= 60) {
+    const label = `${entity.blockName} ✂`;
+    ctx.font = `600 10px ${FONT_SANS}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const w = ctx.measureText(label).width + 10;
+    if (!active) ctx.globalAlpha *= 0.8;
+    roundRectPath(ctx, badgeX, badgeY - 17, w, 15, 3);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillText(label, badgeX + 5, badgeY - 9);
+  }
+  ctx.restore();
+}
+
 // ---------- 6. SPLINE CONTROL POLYGON ----------
 
 export function drawSplineControlPolygon(
@@ -850,15 +906,21 @@ export function drawDimensionExtras(
   if (entity.dimType === 'jogged' && entity.jogPoint) {
     // Broken paths and their arrowhead were drawn by the base renderer from shared geometry.
     if (breaks.length === 0 && g.jogPath && g.jogPath.length >= 2 && dist(entity.p1, entity.p2) > 1e-9) {
-      strokePath(g.jogPath);
-      // Arrowhead on the arc, pointing outward along the radial leg (the shared tick, as in PDF/SVG/DXF).
+      for (const [a, b] of joggedDimensionSegments(entity, g, doc)) {
+        strokePath([a, b]);
+      }
+      // Arrowhead / tick on the arc rim, pointing along the radial leg (the shared tick, as in PDF/SVG/DXF).
       for (const tk of computeDimensionTicks(entity, g, doc)) {
-        if (tk.kind !== 'arrow') continue;
-        const tri = tk.triangle.map(toScreen);
-        if (!tri.every(isFinitePoint)) continue;
-        ctx.beginPath();
-        traceScreen(ctx, tri, true);
-        ctx.fill();
+        if (tk.kind === 'archtick') {
+          strokePath([tk.p1, tk.p2]);
+          if (tk.ext) strokePath(tk.ext);
+        } else {
+          const poly = (tk.kind === 'dot' ? tk.loop : tk.triangle).map(toScreen);
+          if (!poly.every(isFinitePoint)) continue;
+          ctx.beginPath();
+          traceScreen(ctx, poly, true);
+          ctx.fill();
+        }
       }
     }
   } else if (wantsJog) {
