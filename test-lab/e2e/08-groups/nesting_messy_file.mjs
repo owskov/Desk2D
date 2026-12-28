@@ -357,7 +357,11 @@ export default {
         ]);
         const { readFile } = await import('node:fs/promises');
         const buffer = await readFile(await download.path());
-        checkOutline(JSON.parse(buffer.toString('utf8')).document, true, 'saved .f2d');
+        const saved = JSON.parse(buffer.toString('utf8')).document;
+        checkOutline(saved, true, 'saved .f2d');
+        const polylineId = saved.entities[0].id;
+        assert(typeof saved.id === 'string' && saved.id.trim().length > 0, 'saved .f2d: missing document ID');
+        assert(typeof polylineId === 'string' && polylineId.trim().length > 0, 'saved .f2d: missing polyline ID');
         const name = 'joined-closed.f2d';
         const beforeOpen = await summary();
         assert(beforeOpen.activeTabId === closed.activeTabId, 'open from the drawing just saved');
@@ -382,6 +386,8 @@ export default {
           reopened.appended && undoDepth === 0 && reopened.title?.startsWith(titleStart),
           'expected the saved file in a new tab with empty history');
         checkOutline(reopened.drawing, true, 'reopened .f2d');
+        assert(reopened.drawing.id === saved.id, 'reopened .f2d: document ID differs from the saved file');
+        assert(reopened.drawing.entities[0].id === polylineId, 'reopened .f2d: polyline ID differs from the saved file');
         return 'Closed cleared, 520 mm open until the 120 mm segment was chosen, 640 mm closed after reopening';
       });
 
