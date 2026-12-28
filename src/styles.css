@@ -11637,6 +11637,7 @@ body {
   .bfs-modal[data-operation="ai-to-laser"] .bfs-row td { padding: 3px 3px; }
   .bfs-modal[data-operation="ai-to-laser"] .bfs-sort-btn, .bfs-modal[data-operation="ai-to-laser"] .bfs-th-plain { padding-inline: 3px; }
 }
+.bfs-modal[data-operation="ai-to-laser"]:has(.ailaser-heal) .bfs-table .bfs-file { white-space: normal; overflow-wrap: anywhere; }
 /* Keep the eight plan rows clear of the pinned action, including after a value is edited. */
 @media (max-height: 780px) {
   .bfs-modal[data-operation="ai-to-laser"]:has(.ailaser-heal) .bfs-side-panel { padding: 3px 6px 0; scroll-padding-bottom: 90px; }
@@ -11650,7 +11651,6 @@ body {
 }
 @media (max-width: 1500px) {
   .bfs-modal[data-operation="ai-to-laser"]:has(.ailaser-heal):not(.bfs-preview-expanded) .bfs-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .bfs-modal[data-operation="ai-to-laser"]:has(.ailaser-heal) .bfs-table .bfs-file { white-space: normal; overflow-wrap: anywhere; }
   .bfs-modal[data-operation="ai-to-laser"]:has(.ailaser-heal) .bfs-table .bfs-row td { padding-inline: 2px; }
   .bfs-modal[data-operation="ai-to-laser"]:has(.ailaser-heal) .bfs-table .bfs-sort-btn { padding-inline: 2px; font-size: 10.5px; }
   .bfs-modal[data-operation="ai-to-laser"]:has(.ailaser-heal) .bfs-table .bfs-th { white-space: normal; }
@@ -11780,6 +11780,10 @@ body {
 }
 .ailaser-note-btn:hover, .ailaser-note-btn.active { border-color: var(--border); background: var(--bg-panel); color: var(--text-main); }
 .ailaser-note-text { overflow: hidden; text-overflow: ellipsis; }
+[data-testid="ailaser-engraving-warning"] .ailaser-note-btn { white-space: normal; color: inherit; text-align: left; }
+[data-testid="ailaser-engraving-warning"] .ailaser-note-text { overflow: visible; }
+.bfs-modal[data-operation="ai-to-laser"] .bfs-table .bfs-remove { margin-inline-start: 5px; }
+.bfs-preview-bar svg { vertical-align: middle; }
 .ailaser-note-pos { flex: 0 0 auto; color: var(--accent); font-weight: 600; white-space: nowrap; }
 .ailaser-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 

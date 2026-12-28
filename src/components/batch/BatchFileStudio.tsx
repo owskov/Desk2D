@@ -258,6 +258,9 @@ export interface BatchOperation<R> {
   reportItemMeta?: (item: BatchItem<R>) => Record<string, unknown>;
   archiveName?: (names: string[]) => string;
   compactSettings?: boolean;
+  reportBase?: string;
+  /** A warning shown in full inside the details need not appear a second time below them. */
+  warningInDetails?: (item: BatchItem<R>, warning: string) => boolean;
   /** Operation settings (profile picker, output options) shown in a collapsible panel. */
   settingsPanel?: React.ReactNode;
   /**
@@ -785,6 +788,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   }, [items, filter, search, sortKey, sortDir, columnById, orderIndex, selectedId]);
 
   const selected = useMemo(() => items.find((it) => it.id === selectedId) ?? null, [items, selectedId]);
+  const extraWarnings = selected?.warnings.filter(w => !operation.warningInDetails?.(selected, w)) ?? [];
   const onSelectionChangeRef = useRef(props.onSelectionChange);
   onSelectionChangeRef.current = props.onSelectionChange;
   useEffect(() => {
@@ -1363,7 +1367,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   };
 
   // ---- report + save ----
-  const reportBase = `${operation.id}-report`;
+  const reportBase = operation.reportBase ?? `${operation.id}-report`;
   const buildReports = (list: readonly BatchItem<R>[], op: BatchOperation<R> = opRef.current, notSaved: readonly string[] = []) => {
     const rows = list.map((it) => ({ ...baseBatchReportRow(it), ...(op.reportFields?.(it) ?? {}) }));
     const csv = buildBatchCsv(rows);
@@ -2617,7 +2621,10 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                   }
                   onClick={() => setPreviewExpanded((v) => !v)}
                 >
-                  {previewExpanded ? (__tr("⤡ Split")) : __tr("⤢ Full")}
+                  <svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6">
+                    <path d={previewExpanded ? 'M1 6h5V1m4 0v5h5m0 4h-5v5m-4 0v-5H1' : 'M1 6V1h5m4 0h5v5m0 4v5h-5m-4 0H1v-5'} />
+                  </svg>{' '}
+                  {(previewExpanded ? __tr("⤡ Split") : __tr("⤢ Full")).replace(/[⤡⤢]/g, '').trim()}
                 </button>
               )}
             </div>
@@ -2792,9 +2799,9 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
             {selected && (selected.status === 'ready' || selected.status === 'warning') && (
               <div className="bfs-details">
                 {operation.renderDetails?.(selected, itemApi(selected.id))}
-                {selected.warnings.length > 0 && (
+                {extraWarnings.length > 0 && (
                   <ul className="bfs-warn-list" data-testid="bfs-warnings">
-                    {selected.warnings.map((w, i) => (
+                    {extraWarnings.map((w, i) => (
                       <li key={i}>⚠ {shown(w)}</li>
                     ))}
                   </ul>

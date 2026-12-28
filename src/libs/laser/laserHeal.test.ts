@@ -61,6 +61,9 @@ describe('Laser-Heal checks engraving independently of CUT crossings', () => {
         expect(r.stats.crossingsAfter).toBe(0);
         expect(r.ready).toBe(false);
         expect(r.engravingCheck).toBe('risk');
+        expect(r.engravingSpot?.kind).toBe('warning');
+        expect(r.engravingSpot?.at.x).toBeGreaterThanOrEqual(40);
+        expect(r.engravingSpot?.at.x).toBeLessThanOrEqual(60);
         expect(r.warnings.join(' ')).toMatch(/engraving/i);
         expect(r.cutEntities).toHaveLength(2);
         expect(r.engraveEntities).toHaveLength(1);
@@ -70,6 +73,7 @@ describe('Laser-Heal checks engraving independently of CUT crossings', () => {
       const r = runMark(line(12, 21, 28, 21), fmt);
       expect(r.ready).toBe(true);
       expect(r.engravingCheck).toBe('clear');
+      expect(r.engravingSpot).toBeUndefined();
     });
   }
   it('withholds readiness if the engraving is too close to a sampled curve to tell', () => {

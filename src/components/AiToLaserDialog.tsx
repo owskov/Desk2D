@@ -1001,7 +1001,9 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
         if (!out.result) return setDrawingCheck({ state: 'error', count: 0 });
         const { res, findings, on } = out.result;
         const fixable = LASER_HEAL_RULE_IDS.reduce((n, id) => n + (on[id] ? findings[id] : 0), 0);
-        setDrawingCheck({ state: 'done', count: fixable + otherRepairs(res) });
+        // A join can be part of closing a gap. Do not add base operations to the plan's finding count.
+        const planCount = LASER_HEAL_RULE_IDS.reduce((n, id) => n + findings[id], 0);
+        setDrawingCheck({ state: 'done', count: fixable ? planCount : otherRepairs(res) });
       })
       .catch(() => {
         if (!ac.signal.aborted) setDrawingCheck({ state: 'error', count: 0 });
@@ -1150,7 +1152,11 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               {heal && 'CUT/CUT · '}{tr("Crossings:")} {s.crossingsBefore}→<b className={s.crossingsAfter > 0 ? 'bfs-err-text' : ''}>{s.crossingsAfter}</b>
             </span>
             {engravingWarning(r) && (
-              <strong className="bfs-err-text" data-testid="ailaser-engraving-warning">ENGRAVE/CUT · {engravingWarning(r)}</strong>
+              <strong className="bfs-err-text" data-testid="ailaser-engraving-warning">
+                {r.engravingSpot
+                  ? noteButton('engraving', 'warning', `ENGRAVE/CUT · ${engravingWarning(r)}`, [r.engravingSpot])
+                  : `ENGRAVE/CUT · ${engravingWarning(r)}`}
+              </strong>
             )}
             {(s.selfIntersectionsBefore > 0 || s.selfIntersectionsAfter > 0) && (
               <span title={tr("Outlines that cross themselves, before → after. After should be 0.")}>
@@ -1786,6 +1792,8 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   const operation = useMemo<BatchOperation<AiLaserItemResult>>(
     () => ({
       id: 'ai-to-laser',
+      reportBase: heal ? 'Laser-Heal' : undefined,
+      warningInDetails: (item, warning) => warning === engravingWarning(item.result?.res),
       compactSettings: heal && staleKerfCount === 0,
       archiveName: heal ? (names) => names.length === 1
         ? names[0].replace(/\.[^.]+$/, '') + '.zip'

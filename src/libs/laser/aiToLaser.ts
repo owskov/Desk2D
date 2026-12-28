@@ -456,6 +456,7 @@ export type AiLaserChangeSub =
   | 'slit'
   /** Smoothed path whose arc fit really reduced its node count (Laser-Heal "over-detailed curve"). */
   | 'simplified'
+  | 'engraving-cut'
   | 'small-hole';
 
 /** One located change (in output mm coordinates, Y up). Computed once per processing run. */
@@ -522,6 +523,8 @@ export interface AiLaserResult {
   noteLinks: Array<AiLaserNoteLink | null>;
   /** Separately checked from CUT/CUT crossings, only when the plan includes both operations. */
   engravingCheck?: 'clear' | 'risk' | 'unchecked';
+  /** First confirmed conflict, for the existing Show action. */
+  engravingSpot?: AiLaserChange;
   ready: boolean;
   /** Index in `notes` of the "scaled to target width" note (lets the target-width check correct it). */
   scaleNoteIdx?: number;
@@ -5350,7 +5353,7 @@ function rayFirstHitDist(
  * If no edge touches, one point suffices to classify the whole connected stroke. */
 function checkEngraving(
   marks: readonly CadEntity[], loops: readonly LoopRecord[], tolerance: number,
-): NonNullable<AiLaserResult['engravingCheck']> {
+): Point2D | 'clear' | 'unchecked' {
   // Allow for chord error on both paths, including the step caps in sampleEntityPoints.
   function uncertainty(e: CadEntity): number {
     if (e.type === 'line') return 0;
@@ -5392,14 +5395,19 @@ function checkEngraving(
           const c = edge[j], d = edge[(j + 1) % edge.length];
           if (Math.max(a.x,b.x) + margin < Math.min(c.x,d.x) || Math.max(c.x,d.x) + margin < Math.min(a.x,b.x) ||
               Math.max(a.y,b.y) + margin < Math.min(c.y,d.y) || Math.max(c.y,d.y) + margin < Math.min(a.y,b.y)) continue;
-          if (segIntersectPoint(a, b, c, d, true)) return 'risk';
-          const gap = Math.min(pointToSegDist(a,c,d).d, pointToSegDist(b,c,d).d, pointToSegDist(c,a,b).d, pointToSegDist(d,a,b).d);
-          if (gap <= 1e-6) return 'risk';
-          if (gap <= margin) uncertain = true;
+          const hit = segIntersectPoint(a, b, c, d, true);
+          if (hit) return hit;
+          const ac = pointToSegDist(a, c, d).d, bc = pointToSegDist(b, c, d).d;
+          const ca = pointToSegDist(c, a, b).d, da = pointToSegDist(d, a, b).d;
+          if (ac <= 1e-6) return a;
+          if (bc <= 1e-6) return b;
+          if (ca <= 1e-6) return c;
+          if (da <= 1e-6) return d;
+          if (Math.min(ac, bc, ca, da) <= margin) uncertain = true;
         }
       }
     }
-    if (depth % 2 === 1) return 'risk';
+    if (depth % 2 === 1) return pts[0];
     if (depth < 0) uncertain = true;
   }
   return uncertain ? 'unchecked' : 'clear';
@@ -9188,8 +9196,14 @@ function prepareAiForLaserPass(
 
   // Keep the CUT/CUT count and inside-first order independent of the engraving check.
   let engravingCheck: AiLaserResult['engravingCheck'];
+  let engravingSpot: AiLaserChange | undefined;
   if (options.laserHeal && optEngrave.length && optCutClosed.length) {
-    engravingCheck = checkEngraving(optEngrave, finalLoops, Math.max(0.05, sampleTol));
+    const check = checkEngraving(optEngrave, finalLoops, Math.max(0.05, sampleTol));
+    if (typeof check === 'string') engravingCheck = check;
+    else {
+      engravingCheck = 'risk';
+      engravingSpot = { kind: 'warning', sub: 'engraving-cut', at: check, bbox: pointBox(check, 5) };
+    }
     if (engravingCheck === 'clear' && (finalLoops.length !== optCutClosed.length || optCutOpen.length ||
         qaIncomplete || curveSamplingTruncated || crossingsAfter || selfIntersectionsAfter)) engravingCheck = 'unchecked';
     if (engravingCheck === 'risk') warnings.unshift(trFmt("Engraving touches a cut or lies in a cutout. Part of it may be lost. Check the drawing before cutting.", {}, lang));
@@ -9213,6 +9227,7 @@ function prepareAiForLaserPass(
     cutEntities,
     scoreEntities: optScore,
     engravingCheck,
+    engravingSpot,
     engraveEntities: optEngrave,
     allEntities,
     stats,
