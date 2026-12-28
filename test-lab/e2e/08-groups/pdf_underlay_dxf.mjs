@@ -170,12 +170,14 @@ export default {
         });
 
       await recordStep('Export SVG leaves the underlay out and says so, next to the construction-line note; EXPLODE still gives its lines',
-        'Insert > XLine (2 clicks); Output > Export SVG; type EXPLODE > click the underlay\'s frame line > Enter',
+        'Home > Draw · More curves > XLine (2 clicks); Output > Export SVG; type EXPLODE > click the underlay\'s frame line > Enter',
         'Visible outcome; both SVG notes; the way to lines still works', async () => {
           await esc();
           // A construction line below the underlay: the SVG draws it trimmed and says so (svg-konstruktionslinjer).
-          await clickRibbonTab(page, 'Insert');
-          await tool('XLINE');
+          await clickRibbonTab(page, 'Home');
+          await page.getByTestId('ribbon-draw-more').click();
+          await waitRaf(page);
+          await page.locator('[data-testid="ribbon-draw-more-panel"] [data-ribbon-cmd="XLINE"]').first().click();
           await clickWorld(at.x - 60, at.y - 40);
           await clickWorld(at.x + 60, at.y - 40);
           await esc();
