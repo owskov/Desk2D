@@ -12480,5 +12480,6 @@
   "Dimension {count} holes": "Dimension {count} holes",
   "app.history::SMARTDIM: Added 1 diameter dimension (Ø{dia}).": "SMARTDIM: Added 1 diameter dimension (Ø{dia}).",
   "app.history::SMARTDIM: Added {count} diameter dimensions.": "SMARTDIM: Added {count} diameter dimensions.",
-  "Add Ø{dia} hole dimension": "Add Ø{dia} hole dimension"
+  "Add Ø{dia} hole dimension": "Add Ø{dia} hole dimension",
+  "Plot off": "Plot off"
 }

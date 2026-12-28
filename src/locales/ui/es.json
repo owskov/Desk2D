@@ -12480,5 +12480,6 @@
   "Dimension {count} holes": "Acotar {count} agujeros",
   "app.history::SMARTDIM: Added 1 diameter dimension (Ø{dia}).": "SMARTDIM: Se agregó 1 cota de diámetro (Ø{dia}).",
   "app.history::SMARTDIM: Added {count} diameter dimensions.": "SMARTDIM: Se agregaron {count} cotas de diámetro.",
-  "Add Ø{dia} hole dimension": "Agregar cota de agujero Ø{dia}"
+  "Add Ø{dia} hole dimension": "Agregar cota de agujero Ø{dia}",
+  "Plot off": "Trazado desactivado"
 }

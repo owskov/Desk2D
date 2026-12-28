@@ -12480,5 +12480,6 @@
   "Dimension {count} holes": "Cotar {count} furos",
   "app.history::SMARTDIM: Added 1 diameter dimension (Ø{dia}).": "SMARTDIM: Adicionada 1 cota de diâmetro (Ø{dia}).",
   "app.history::SMARTDIM: Added {count} diameter dimensions.": "SMARTDIM: Adicionadas {count} cotas de diâmetro.",
-  "Add Ø{dia} hole dimension": "Adicionar cota de furo Ø{dia}"
+  "Add Ø{dia} hole dimension": "Adicionar cota de furo Ø{dia}",
+  "Plot off": "Plotagem desativada"
 }

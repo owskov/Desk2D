@@ -12547,5 +12547,6 @@
   "Dimension {count} holes": "{count} deliği ölçülendir",
   "app.history::SMARTDIM: Added 1 diameter dimension (Ø{dia}).": "SMARTDIM: 1 çap ölçüsü eklendi (Ø{dia}).",
   "app.history::SMARTDIM: Added {count} diameter dimensions.": "SMARTDIM: {count} çap ölçüsü eklendi.",
-  "Add Ø{dia} hole dimension": "Ø{dia} delik ölçüsü ekle"
+  "Add Ø{dia} hole dimension": "Ø{dia} delik ölçüsü ekle",
+  "Plot off": "Yazdırma kapalı"
 }

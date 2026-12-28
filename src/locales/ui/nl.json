@@ -12480,5 +12480,6 @@
   "Dimension {count} holes": "{count} gaten bematen",
   "app.history::SMARTDIM: Added 1 diameter dimension (Ø{dia}).": "SMARTDIM: 1 diametermaat (Ø{dia}) toegevoegd.",
   "app.history::SMARTDIM: Added {count} diameter dimensions.": "SMARTDIM: {count} diametermaatlijnen toegevoegd.",
-  "Add Ø{dia} hole dimension": "Gatmaat Ø{dia} toevoegen"
+  "Add Ø{dia} hole dimension": "Gatmaat Ø{dia} toevoegen",
+  "Plot off": "Plotten uit"
 }

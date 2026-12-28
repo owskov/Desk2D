@@ -12539,5 +12539,6 @@
   "Dimension {count} holes": "Målsæt {count} huller",
   "app.history::SMARTDIM: Added 1 diameter dimension (Ø{dia}).": "SMARTDIM: Tilføjede 1 diametermål (Ø{dia}).",
   "app.history::SMARTDIM: Added {count} diameter dimensions.": "SMARTDIM: Tilføjede {count} diametermål.",
-  "Add Ø{dia} hole dimension": "Tilføj Ø{dia}-hulmål"
+  "Add Ø{dia} hole dimension": "Tilføj Ø{dia}-hulmål",
+  "Plot off": "Plot slået fra"
 }

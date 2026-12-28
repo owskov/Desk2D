@@ -12480,5 +12480,6 @@
   "Dimension {count} holes": "{count} Bohrungen bemaßen",
   "app.history::SMARTDIM: Added 1 diameter dimension (Ø{dia}).": "SMARTDIM: 1 Durchmessermaß (Ø{dia}) hinzugefügt.",
   "app.history::SMARTDIM: Added {count} diameter dimensions.": "SMARTDIM: {count} Durchmessermaße hinzugefügt.",
-  "Add Ø{dia} hole dimension": "Bohrungsmaß Ø{dia} hinzufügen"
+  "Add Ø{dia} hole dimension": "Bohrungsmaß Ø{dia} hinzufügen",
+  "Plot off": "Plotten aus"
 }

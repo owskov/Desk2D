@@ -31,7 +31,10 @@ export function buildDxf({ units = 4, layers = [], ltypes = [], blocks = [], ent
   }
   p(0, 'ENDTAB');
   p(0, 'TABLE'); p(2, 'LAYER');
-  for (const ly of [{ name: '0', color: 7 }, ...layers]) { p(0, 'LAYER'); p(2, ly.name); p(70, 0); p(62, ly.color ?? 7); p(6, ly.ltype ?? 'CONTINUOUS'); }
+  for (const ly of [{ name: '0', color: 7 }, ...layers]) {
+    p(0, 'LAYER'); p(2, ly.name); p(70, 0); p(62, ly.color ?? 7); p(6, ly.ltype ?? 'CONTINUOUS');
+    if (ly.printable === false) p(290, 0);
+  }
   p(0, 'ENDTAB');
   p(0, 'ENDSEC');
   p(0, 'SECTION'); p(2, 'BLOCKS');
@@ -50,6 +53,16 @@ export function buildDxf({ units = 4, layers = [], ltypes = [], blocks = [], ent
   p(0, 'EOF');
   return L.join('\n') + '\n';
 }
+
+/** Only the diagonal is on a non-plotting layer. The horizontal fold and outline are printable. */
+export const makePlotPlateDxf = () => buildDxf({
+  layers: [{ name: 'CUT', color: 1 }, { name: 'SCORE', color: 5, printable: false }, { name: 'FOLD', color: 5 }],
+  entities: [
+    { t: 'LWPOLYLINE', layer: 'CUT', closed: true, pts: [[0, 0], [160, 0], [160, 100], [0, 100]] },
+    { t: 'LINE', layer: 'SCORE', a: [12, 12], b: [148, 88] },
+    { t: 'LINE', layer: 'FOLD', a: [12, 70], b: [148, 70] },
+  ],
+});
 
 function common(p, e) {
   p(8, e.layer ?? '0');

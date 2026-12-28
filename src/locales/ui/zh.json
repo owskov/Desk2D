@@ -12548,5 +12548,6 @@
   "Dimension {count} holes": "标注 {count} 个孔",
   "app.history::SMARTDIM: Added 1 diameter dimension (Ø{dia}).": "SMARTDIM：已添加 1 个直径标注（Ø{dia}）。",
   "app.history::SMARTDIM: Added {count} diameter dimensions.": "SMARTDIM：已添加 {count} 个直径标注。",
-  "Add Ø{dia} hole dimension": "添加 Ø{dia} 孔标注"
+  "Add Ø{dia} hole dimension": "添加 Ø{dia} 孔标注",
+  "Plot off": "已关闭打印"
 }

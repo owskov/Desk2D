@@ -12480,5 +12480,6 @@
   "Dimension {count} holes": "Quota {count} fori",
   "app.history::SMARTDIM: Added 1 diameter dimension (Ø{dia}).": "SMARTDIM: Aggiunta 1 quota di diametro (Ø{dia}).",
   "app.history::SMARTDIM: Added {count} diameter dimensions.": "SMARTDIM: Aggiunte {count} quote di diametro.",
-  "Add Ø{dia} hole dimension": "Aggiungi quota foro Ø{dia}"
+  "Add Ø{dia} hole dimension": "Aggiungi quota foro Ø{dia}",
+  "Plot off": "Stampa disattivata"
 }

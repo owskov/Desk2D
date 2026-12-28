@@ -9,6 +9,7 @@
 // Show changes on.
 import fs from 'node:fs';
 import { makePolishPlateDxf, makeSpanishPlateDxf, PLATE_HOLES } from '../../fixtures/laser-layer-language-dxf.mjs';
+import { makePlotPlateDxf } from '../../fixtures/synthetic-laser-dxf.mjs';
 
 /** Entities of a DXF text (R12 or R2000) in file order: type, layer and the first point (group 10/20). */
 function dxfEntities(text) {
@@ -219,6 +220,37 @@ export default {
           await page.keyboard.press('Control+z');
           await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().entityCount === n, n0, { timeout: 5000 });
           return `AGUJEROS cut (5 holes), CONTROL_QC engraved by choice; saved ${JSON.stringify(saved)} = Apply ${JSON.stringify(onDrawing)}; one Ctrl+Z`;
+        },
+      );
+
+      await ctx.recordStep(
+        'P3 · Plot off excludes the diagonal unless its role is selected explicitly',
+        'Output > Laser Studio > plate.dxf > Auto > SCORE > Ignore > Auto',
+        'AILASER',
+        async () => {
+          await ctx.clickRibbonTab(page, 'Output');
+          await page.locator('.cad-ribbon-strip [data-ribbon-cmd="AILASER"]').first().click();
+          await studio.waitFor({ state: 'visible' });
+          const remove = studio.locator('button.bfs-remove[title^="Remove from list"]');
+          for (let i = (await remove.count()) - 1; i >= 0; i--) await remove.nth(i).click();
+          await dropFile('plate.dxf', makePlotPlateDxf());
+          const role = page.getByTestId('ailaser-layer-role-SCORE');
+          const after = page.getByTestId('bfs-after');
+          assert(await studio.getByText('Plot off', { exact: true }).isVisible(), 'The excluded layer explains why');
+          assert(await role.inputValue() === 'auto', 'No override by default');
+          for (const choice of [null, 'score', 'ignore', 'auto']) {
+            if (choice) await role.selectOption(choice);
+            const include = choice === 'score';
+            await after.locator('path[d="M12 12L148 88"]').waitFor({ state: include ? 'visible' : 'detached', timeout: 8000 });
+            assert(await after.locator('path[d="M12 70L148 70"]').isVisible(), 'Printable fold remains visible');
+            const ents = dxfEntities((await save('dxf-r2000')).text);
+            const scores = ents.filter(e => e.layer === 'SCORE');
+            assert(scores.length === (include ? 2 : 1) && scores.some(e => e.x === 12 && e.y === 70), `DXF fold after ${choice}`);
+            assert(scores.some(e => e.x === 12 && e.y === 12) === include, `DXF diagonal after ${choice}`);
+            assert(ents.filter(e => e.layer === 'CUT').length === 1, 'Printable outline remains in DXF');
+          }
+          await closeStudio();
+          return 'After and downloaded DXF agree for default, explicit inclusion, exclusion and reset';
         },
       );
 

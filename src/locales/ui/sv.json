@@ -12480,5 +12480,6 @@
   "Dimension {count} holes": "Måttsätt {count} hål",
   "app.history::SMARTDIM: Added 1 diameter dimension (Ø{dia}).": "SMARTDIM: Lade till 1 diametermått (Ø{dia}).",
   "app.history::SMARTDIM: Added {count} diameter dimensions.": "SMARTDIM: Lade till {count} diametermått.",
-  "Add Ø{dia} hole dimension": "Lägg till Ø{dia}-hålmått"
+  "Add Ø{dia} hole dimension": "Lägg till Ø{dia}-hålmått",
+  "Plot off": "Plottning av"
 }

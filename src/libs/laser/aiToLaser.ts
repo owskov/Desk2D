@@ -84,6 +84,16 @@ export type AiLaserIslandMode = 'warn' | 'bridge' | 'to-score' | 'to-engrave';
 export type AiLaserCurveMode = 'fit-arcs' | 'exact';
 export type AiLaserOutputFormat = 'dxf-r12' | 'dxf-r2000' | 'svg';
 
+/** An INSERT can suppress children even when their own layers are printable. */
+export function skipLaserLayer(
+  layer: CadDocument['layers'][number] | undefined,
+  override: AiLaserLayerOverride | undefined,
+  options: AiLaserOptions,
+): boolean {
+  if (override && override !== 'auto') return override === 'ignore';
+  return layer?.printable === false || (!!layer && options.ignoreHiddenLayers && (!layer.visible || layer.frozen));
+}
+
 export interface AiLaserOptions {
   preset: AiLaserPresetId;
   ignoreHiddenLayers: boolean;
@@ -294,6 +304,8 @@ export function getAiLaserPreset(id: AiLaserPresetId = 'auto'): AiLaserOptions {
 export interface AiLaserLayerInfo {
   name: string;
   visible: boolean;
+  /** Plot is off in the source drawing, independently of visibility. */
+  plotOff?: boolean;
   color: string;
   entityCount: number;
   closedCount: number;
@@ -6264,7 +6276,7 @@ function prepareAiForLaserPass(
     layerVisible: boolean;
     childLayerVisible: boolean;
     parentLayer?: string;
-    parentHiddenLayer?: string;
+    parentExcluded?: boolean;
     hiddenByNestedInsert?: boolean;
     nestedOverrideRole?: AiLaserRole;
     isTextOrAnno: boolean;
@@ -6300,7 +6312,7 @@ function prepareAiForLaserPass(
     layerVisible: boolean,
     childLayerVisible: boolean,
     parentLayer?: string,
-    parentHiddenLayer?: string,
+    parentExcluded?: boolean,
     hiddenByNestedInsert?: boolean,
     nestedOverrideRole?: AiLaserRole,
   ) => {
@@ -6328,7 +6340,7 @@ function prepareAiForLaserPass(
           layerVisible,
           childLayerVisible,
           parentLayer,
-          parentHiddenLayer,
+          parentExcluded,
           hiddenByNestedInsert,
           nestedOverrideRole,
         );
@@ -6350,7 +6362,7 @@ function prepareAiForLaserPass(
         layerVisible,
         childLayerVisible,
         parentLayer,
-        parentHiddenLayer,
+        parentExcluded,
         hiddenByNestedInsert,
         nestedOverrideRole,
         isTextOrAnno: false,
@@ -6363,7 +6375,7 @@ function prepareAiForLaserPass(
         layerVisible,
         childLayerVisible,
         parentLayer,
-        parentHiddenLayer,
+        parentExcluded,
         hiddenByNestedInsert,
         nestedOverrideRole,
         isTextOrAnno: true,
@@ -6397,10 +6409,9 @@ function prepareAiForLaserPass(
         if (be.layer !== '0') {
           const bl = getLayer(doc, be.layer);
           const ov = options.layerRoles[be.layer];
-          const hiddenByLayer = bl ? (!bl.visible || bl.frozen) : false;
           touchLayer(be.layer);
           const key = `${bName}\0${ei}`;
-          if (ov === 'ignore' || (options.ignoreHiddenLayers && hiddenByLayer && (!ov || ov === 'auto'))) {
+          if (skipLaserLayer(bl, ov, options)) {
             hiddenKeys.add(key);
           } else if (ov && ov !== 'auto') {
             let roleMap = overrideByDepth.get(depth);
@@ -6449,7 +6460,7 @@ function prepareAiForLaserPass(
       try {
         const exploded = explodeEntity(e, doc);
         if (exploded && exploded.length > 0) {
-          if (!lVis || e.layer !== '0') touchLayer(e.layer);
+          if (!lVis || l?.printable === false || e.layer !== '0') touchLayer(e.layer);
           const { hiddenKeys, overrideByDepth } = collectReachableNestedInserts(e.blockName);
           const visChecked = hiddenKeys.size > 0 ? explodeEntity(e, makeFlaggedDoc(hiddenKeys)) : null;
           // Evaluate nested overrides strictly shallowest -> deepest so innermost ancestor ALWAYS wins!
@@ -6467,6 +6478,7 @@ function prepareAiForLaserPass(
               }
             }
           }
+          const parentExcluded = skipLaserLayer(l, options.layerRoles[e.layer], options);
           for (let ci = 0; ci < exploded.length; ci++) {
             const child = exploded[ci];
             const childLayer = child.layer === '0' ? e.layer : child.layer;
@@ -6477,14 +6489,13 @@ function prepareAiForLaserPass(
                 ? visChecked[ci].visible === false && child.visible !== false
                 : false;
             const cVis = lVis && !nestedHiddenByLayer && childOwnVis;
-            const parentHiddenLayer = !lVis ? e.layer : undefined;
             pushRaw(
               child,
               childLayer,
               cVis,
               childOwnVis,
               e.layer,
-              parentHiddenLayer,
+              parentExcluded,
               nestedHiddenByLayer,
               childNestedOverride[ci],
             );
@@ -6509,7 +6520,9 @@ function prepareAiForLaserPass(
       if (cnt > bestC) { bestC = cnt; domColor = col; }
     }
     const textOnly = st.entityCount > 0 && st.closedCount === 0 && st.openCount === 0 && st.textCount > 0;
-    const autoRole = classifyLayerAutoRole(name, st.visible, domColor, textOnly, options);
+    const source = getLayer(doc, name);
+    const plotOff = source?.printable === false;
+    const autoRole = plotOff ? 'ignore' : classifyLayerAutoRole(name, st.visible, domColor, textOnly, options);
     const override = options.layerRoles[name];
     const effectiveRole: AiLaserRole = override && override !== 'auto' ? override : autoRole;
     layerRoleMap.set(name, effectiveRole);
@@ -6517,7 +6530,7 @@ function prepareAiForLaserPass(
     // In .ai / SVG / PDF artwork the laser colours (red cut, blue score, green engrave) are the usual way to say it:
     // a layer with any line in a laser colour follows the colours (User Test R1: "Art" with red, blue and green lines).
     // A layer the .ai / PDF importer made keeps that note, also when the imported drawing is the open drawing.
-    const artwork = options.artworkLayerNames === true || /^Imported /.test(getLayer(doc, name)?.description ?? '');
+    const artwork = options.artworkLayerNames === true || /^Imported /.test(source?.description ?? '');
     const laserColoured = artwork && [domColor, ...st.colors.keys()].some((c) => classifyColorRole(c) !== null);
     const unknown =
       (!override || override === 'auto') &&
@@ -6528,6 +6541,7 @@ function prepareAiForLaserPass(
     layers.push({
       name,
       visible: st.visible,
+      ...(plotOff ? { plotOff: true } : {}),
       color: domColor,
       entityCount: st.entityCount,
       closedCount: st.closedCount,
@@ -6544,10 +6558,7 @@ function prepareAiForLaserPass(
     // AND nested group overrides while preserving each child layer's own non-cut/ignore classification!
     if (item.hiddenByNestedInsert) return 'ignore';
     const parentOverride = item.parentLayer ? options.layerRoles[item.parentLayer] : undefined;
-    if (parentOverride === 'ignore') return 'ignore';
-    if (item.parentHiddenLayer && options.ignoreHiddenLayers) {
-      if (!parentOverride || parentOverride === 'auto') return 'ignore';
-    }
+    if (item.parentExcluded) return 'ignore';
     const childOverride = options.layerRoles[item.sourceLayer];
     if (childOverride === 'ignore') return 'ignore';
     if (options.ignoreHiddenLayers && !item.childLayerVisible && (!childOverride || childOverride === 'auto')) {

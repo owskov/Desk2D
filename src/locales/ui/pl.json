@@ -12480,5 +12480,6 @@
   "Dimension {count} holes": "Zwymiaruj {count} otwory",
   "app.history::SMARTDIM: Added 1 diameter dimension (Ø{dia}).": "SMARTDIM: Dodano 1 wymiar średnicy (Ø{dia}).",
   "app.history::SMARTDIM: Added {count} diameter dimensions.": "SMARTDIM: Dodano {count} wymiary średnicy.",
-  "Add Ø{dia} hole dimension": "Dodaj wymiar otworu Ø{dia}"
+  "Add Ø{dia} hole dimension": "Dodaj wymiar otworu Ø{dia}",
+  "Plot off": "Drukowanie wyłączone"
 }
