@@ -1965,8 +1965,9 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
     if (mask && !isNone(mask)) skipped.masks++;
     const clip = style['clip-path'] ?? attrs['clip-path'];
     if (clip && !isNone(clip) && !ctx.clipTarget) {
-      const ref = /^url\(\s*#([^\s)]+)\s*\)$/.exec(clip);
-      const target = ref && ids.get(ref[1]);
+      // Only CSS whitespace may precede the local fragment. Quotes must match.
+      const ref = /^url\([ \t\r\n\f]*(["']?)#([^\s"'()]+)\1[ \t\r\n\f]*\)$/i.exec(clip.trim());
+      const target = ref && ids.get(ref[2]);
       if (target && target.tag === 'clippath' && target.attrs.clipPathUnits !== 'objectBoundingBox') {
         const clipTarget: ClipTarget = { regions: [], loopCount: 0 };
         // The clip definition does not inherit visibility from its consumer.
