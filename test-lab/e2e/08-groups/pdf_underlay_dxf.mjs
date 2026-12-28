@@ -32,7 +32,7 @@ export default {
   title: 'A PDF underlay is left out of DXF, DWG and SVG, and the save says so first (PDF import or EXPLODE for its lines)',
   commands: ['PDFATTACH', 'CIRCLE', 'DXFOUT', 'SAVEAS', 'XLINE', 'SVGOUT'],
   async run(ctx) {
-    const { assert, recordStep, getActiveDoc, waitRaf, worldToPagePoint, clickRibbonTab } = ctx;
+    const { assert, recordStep, getActiveDoc, waitRaf, worldToPagePoint, clickRibbonTab, submitCli } = ctx;
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'd2d-underlay-'));
     const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 720 }, enablePreview: false });
     try {
@@ -106,7 +106,10 @@ export default {
           await clickRibbonTab(page, 'Insert');
           const [chooser] = await Promise.all([page.waitForEvent('filechooser'), tool('PDFATTACH')]);
           await chooser.setFiles(pdf);
-          await page.waitForFunction(() => window.__DESK2D_TEST__?.getStateSummary && true, null, { timeout: 5000 });
+          // billede-placering-01: the underlay hangs on the cursor; Enter twice = middle of the view at 1:1, as before.
+          await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === n, 'PDFATTACH', { timeout: 15000 });
+          await submitCli(page, '');
+          await submitCli(page, '');
           const t0 = Date.now();
           let doc = await getActiveDoc(page);
           while (!doc.entities.some((e) => e.type === 'pdfunderlay') && Date.now() - t0 < 15000) {
