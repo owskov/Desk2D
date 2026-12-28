@@ -286,25 +286,69 @@ export default {
         await props.waitFor({ state: 'visible', timeout: 5000 });
         const label = props.locator('label', { hasText: /^Closed$/ }).first();
         const box = props.getByRole('checkbox', { name: 'Closed', exact: true });
+        const prompt = props.getByTestId('props-close-gap');
+        const segment = props.getByRole('button', { name: 'Close with a segment', exact: true });
+        const row = props.locator('.prop-kv').filter({ has: page.getByText('Length', { exact: true }) });
+        const value = row.locator('strong');
+        const checkLength = async (mm) => {
+          assert(await row.isVisible() && await value.isVisible() && Number(await value.innerText()) === mm,
+            `Properties must show ${mm} mm`);
+        };
+        const joined = await summary();
         assert(await box.isChecked(), 'the joined polyline shows Closed');
         await label.click();
-        await page.waitForFunction(() => window.__DESK2D_TEST__ && true);
         await waitRaf(page);
         assert(!(await box.isChecked()), 'a click on the word clears the box');
-        assert((await getActiveDoc(page)).entities[0].closed === false, 'the polyline is open now');
+        checkOutline(await getActiveDoc(page), false, 'after opening');
+        assert(!(await prompt.isVisible()) && !(await segment.isVisible()), 'opening must not offer a closing choice');
+        const opened = await summary();
+        assert(opened.activeTabId === joined.activeTabId && opened.undoDepth === joined.undoDepth + 1,
+          'opening is one edit on the joined drawing');
+
         await label.click();
         await waitRaf(page);
         assert(!(await box.isChecked()), 'the second click must leave Closed unchecked until a choice is made');
         checkOutline(await getActiveDoc(page), false, 'before choosing a segment');
-        const gap = props.getByRole('status').filter({ hasText: /^Gap 120 mm$/ });
-        assert(await gap.isVisible(), 'Properties must show Gap 120 mm');
-        const length = props.locator('.prop-kv').filter({ has: page.getByText('Length', { exact: true }) }).locator('strong');
-        assert(Number(await length.innerText()) === 520, 'Properties must show 520 mm before closing');
-        await props.getByRole('button', { name: 'Close with a segment', exact: true }).click();
+        const gap = prompt.getByRole('status').filter({ hasText: /^Gap 120 mm$/ });
+        assert(await prompt.isVisible() && await gap.isVisible(), 'Properties must show Gap 120 mm');
+        await checkLength(520);
+
+        // Capture the state at the actual click, before the app handles it. An earlier
+        // read alone would let an automatic close during Playwright's actionability wait pass.
+        const clickState = await segment.evaluateHandle(button => {
+          const snapshot = {};
+          button.addEventListener('click', event => {
+            const api = window.__DESK2D_TEST__;
+            const panel = button.closest('aside');
+            const field = [...panel.querySelectorAll('label')].find(l => l.textContent === 'Closed')?.control;
+            const status = button.closest('[data-testid="props-close-gap"]')?.querySelector('[role="status"]');
+            snapshot.trusted = event.isTrusted;
+            snapshot.checked = field?.checked;
+            snapshot.gap = status?.checkVisibility({ visibilityProperty: true }) ? status.innerText : '';
+            snapshot.state = api.getStateSummary();
+            snapshot.drawing = JSON.parse(api.serializeActiveProject()).document;
+          }, { capture: true, once: true });
+          return snapshot;
+        });
+        let atClick;
+        try {
+          await segment.click();
+          atClick = await clickState.jsonValue();
+        } finally {
+          await clickState.dispose();
+        }
+        assert(atClick.trusted && atClick.checked === false && atClick.gap === 'Gap 120 mm',
+          'the segment click must find an unchecked contour and a visible 120 mm gap');
+        assert(atClick.state.activeTabId === opened.activeTabId && atClick.state.undoDepth === opened.undoDepth,
+          'no edit may precede the segment click');
+        checkOutline(atClick.drawing, false, 'at the segment click');
         await waitRaf(page);
         assert(await box.isChecked(), 'choosing a segment must check Closed');
         checkOutline(await getActiveDoc(page), true, 'after choosing a segment');
-        assert(Number(await length.innerText()) === 640, 'Properties must show 640 mm after closing');
+        const closed = await summary();
+        assert(closed.activeTabId === opened.activeTabId && closed.undoDepth === opened.undoDepth + 1,
+          'choosing the segment must make one edit on the same drawing');
+        await checkLength(640);
 
         await clickRibbonTab(page, 'Output');
         const [download] = await Promise.all([
@@ -315,10 +359,29 @@ export default {
         const buffer = await readFile(await download.path());
         checkOutline(JSON.parse(buffer.toString('utf8')).document, true, 'saved .f2d');
         const name = 'joined-closed.f2d';
+        const beforeOpen = await summary();
+        assert(beforeOpen.activeTabId === closed.activeTabId, 'open from the drawing just saved');
         await page.getByTestId('file-open-input').setInputFiles({ name, mimeType: 'application/json', buffer });
-        await page.locator(`.doc-tab.active[title^="${name}"]`).waitFor({ timeout: 15000 });
+        const titleStart = `${name} — `;
+        await page.locator(`.doc-tab.active[title^="${titleStart}"]`).waitFor({ timeout: 15000 });
         await waitRaf(page);
-        checkOutline(await getActiveDoc(page), true, 'reopened .f2d');
+        // Read identity and geometry together so switching back to the original cannot pass.
+        const reopened = await page.evaluate(() => {
+          const api = window.__DESK2D_TEST__;
+          const tabs = document.querySelectorAll('.cad-doc-tabs-scroll .doc-tab');
+          const active = document.querySelector('.doc-tab.active');
+          return {
+            state: api.getStateSummary(),
+            title: active?.title,
+            appended: active === tabs[tabs.length - 1],
+            drawing: JSON.parse(api.serializeActiveProject()).document,
+          };
+        });
+        const { activeTabId, tabCount, undoDepth } = reopened.state;
+        assert(activeTabId && activeTabId !== beforeOpen.activeTabId && tabCount === beforeOpen.tabCount + 1 &&
+          reopened.appended && undoDepth === 0 && reopened.title?.startsWith(titleStart),
+          'expected the saved file in a new tab with empty history');
+        checkOutline(reopened.drawing, true, 'reopened .f2d');
         return 'Closed cleared, 520 mm open until the 120 mm segment was chosen, 640 mm closed after reopening';
       });
 
