@@ -848,8 +848,14 @@ export default {
         assert(await changedScenePixels(before, { x: 0, y: 20 }, 8) > 20, 'Rail tap is invisible');
         await capture('rail-branch');
         await annotateTool(/^Wire List$/i);
-        const row = page.getByTestId('wire-report-table');
-        assert(/W001\s+L2\s+K1\s+A1/.test(await row.innerText()), 'Rail list row missing or wrong');
+        const row = page.getByTestId('wire-report-table').locator('tbody tr');
+        await row.waitFor({ state: 'visible', timeout: 3000 });
+        const cells = row.locator('td');
+        // The number and its edit pencil are separate controls in the first cell.
+        assert(await cells.first().getByRole('button', { name: 'W001', exact: true }).isVisible(), 'Rail wire number missing');
+        assert(await cells.first().getByTestId('wire-number-edit').isVisible(), 'Rail number is not editable');
+        const [, ...fields] = await cells.allInnerTexts();
+        assert(JSON.stringify(fields) === JSON.stringify(['L2', '', 'K1', 'A1', '']), `Wrong rail list fields: ${JSON.stringify(fields)}`);
         await esc();
         await clickWorld(0, 50);
         await page.keyboard.press('Delete');
