@@ -1416,7 +1416,10 @@
         "ISOPROJECT proietta geometria 2D in viste Isometrica, Dimetrica, Cabinet, Cavaliera o Cilindrica con conversione esatta da cerchi a ellissi.",
         "STDPART / GEAR inserisce bulloni, dadi, rondelle, fori e ingranaggi cilindrici ad evolvente parametrici ISO/DIN. HEA · HEB · IPE · UPN · SHS · RHS · CHS. In STDPART scegli il profilo in acciaio e le dimensioni. Per i tubi, l’ultimo numero indica lo spessore della parete. EN 10210 ed EN 10219 usano raggi di raccordo diversi. Posiziona il centro sul disegno, ruota con R e fai di nuovo clic per aggiungere una copia. Termina con Esc o Invio.",
         "LANGUAGE permette di cambiare la lingua dell'interfaccia principale mantenendo sempre attivi tutti i comandi CAD internazionali.",
-        "Un'immagine inserita con IMAGEATTACH viene attenuata sullo schermo, così le linee che disegni sopra restano visibili. Per vedere una foto o un logo a piena intensità, come viene stampato, selezionalo e deseleziona Mostra come sottoposto in Proprietà."
+        "Un'immagine inserita con IMAGEATTACH viene attenuata sullo schermo, così le linee che disegni sopra restano visibili. Per vedere una foto o un logo a piena intensità, come viene stampato, selezionalo e deseleziona Mostra come sottoposto in Proprietà.",
+        "IMAGEATTACH (Inserisci › Immagine) aggancia l’immagine al cursore. Fai clic dove va l’angolo (OSNAP attivo), poi trascina o digita la larghezza; Invio mantiene la dimensione proposta. A = angolo, S = scala, R = +90°, Esc annulla. Le immagini scelte o trascinate insieme vengono posizionate una dopo l’altra. Senza mouse, digita x,y e una larghezza, oppure premi Invio due volte per il centro della vista.",
+        "PDFATTACH posiziona la pagina PDF allo stesso modo: segue il cursore a grandezza reale, fai clic sull'angolo e trascina o digita la larghezza. Dopo Image Clip o PDF Clip, i grip e la cornice blu stanno sul bordo ritagliato.",
+        "IMPORTPOINTS mostra i primi cinque punti letti con numero, X, Y e Z e il delimitatore trovato. Se le colonne sembrano sbagliate, scegli un altro delimitatore (anche barra verticale, barra o un altro carattere) o un altro formato delle coordinate; l'elenco si aggiorna subito."
       ]
     },
     "linked-iso-views": {

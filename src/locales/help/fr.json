@@ -1516,7 +1516,10 @@
         "ISOPROJECT projette une géométrie 2D en vues isométrique, dimétrique, cavalière, cabinet ou cylindrique avec conversion exacte des cercles en ellipses.",
         "STDPART / GEAR insère des boulons, écrous, rondelles, perçages et engrenages droits à développante paramétriques ISO/DIN. HEA · HEB · IPE · UPN · SHS · RHS · CHS. Dans STDPART, choisissez un profilé en acier et ses dimensions. Pour les tubes, le dernier nombre indique l’épaisseur de paroi. Les rayons des angles diffèrent selon la norme EN 10210 ou EN 10219. Placez le centre sur le dessin, tournez avec R et cliquez à nouveau pour placer une copie. Terminez avec Échap ou Entrée.",
         "LANGUAGE change la langue de l'interface tout en gardant actives toutes les commandes CAD internationales.",
-        "Une image insérée avec IMAGEATTACH est atténuée à l'écran pour que les lignes que vous dessinez dessus restent visibles. Pour voir une photo ou un logo à pleine intensité, comme à l'impression, sélectionnez-la et décochez Afficher comme calque sous-jacent dans Propriétés."
+        "Une image insérée avec IMAGEATTACH est atténuée à l'écran pour que les lignes que vous dessinez dessus restent visibles. Pour voir une photo ou un logo à pleine intensité, comme à l'impression, sélectionnez-la et décochez Afficher comme calque sous-jacent dans Propriétés.",
+        "IMAGEATTACH (Insertion › Image) accroche l’image au curseur. Cliquez à l’emplacement du coin (OSNAP activé), puis faites glisser ou tapez la largeur ; Entrée garde la taille proposée. A = angle, S = échelle, R = +90°, Esc pour annuler. Les images choisies ou déposées ensemble sont placées l’une après l’autre. Sans souris, tapez x,y et une largeur, ou appuyez deux fois sur Entrée pour le milieu de la vue.",
+        "PDFATTACH place la page PDF de la même façon : elle suit le curseur en taille réelle, vous cliquez sur le coin puis faites glisser ou tapez la largeur. Après Image Clip ou PDF Clip, les poignées et le cadre bleu suivent le bord découpé.",
+        "IMPORTPOINTS affiche les cinq premiers points lus avec leur numéro, X, Y et Z ainsi que le délimiteur trouvé. Si les colonnes semblent fausses, choisissez un autre délimiteur (aussi barre verticale, barre oblique ou un autre caractère) ou un autre format de coordonnées ; la liste se met à jour aussitôt."
       ]
     },
     "linked-iso-views": {

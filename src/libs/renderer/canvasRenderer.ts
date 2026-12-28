@@ -129,6 +129,7 @@ import {
   tableCellInset,
   tableTextBaseline,
   leaderTextPlacement,
+  underlayVisibleOutline,
 } from '@core/index';
 import { CAD_MONO, CAD_SANS, CAD_SERIF, cadFontMetrics, cadFontPx, fillCadText, hasCjk, measureCadText, setCadFont } from './cadText';
 /** Desk2D's title block is printed in Helvetica; on screen the same metrics family. */
@@ -3997,13 +3998,28 @@ function drawEntity(
         ctx.font = '11px Inter, sans-serif';
         ctx.fillText(entity.name || 'Image', 6, -hPx + 16);
       }
-      if (dc.selected || dc.hovered) {
+      const clippedImage = Boolean(entity.clipPolygon && entity.clipPolygon.length >= 3);
+      if ((dc.selected || dc.hovered) && !clippedImage) {
         ctx.globalAlpha = 1;
         ctx.strokeStyle = '#38bdf8';
         ctx.lineWidth = 1.5;
         ctx.strokeRect(0, -hPx, wPx, hPx);
       }
       ctx.restore();
+      if ((dc.selected || dc.hovered) && clippedImage) {
+        // The frame of a clipped picture is its visible edge, where its grips are (billede-placering-01).
+        const outline = underlayVisibleOutline(entity).map(toScreen);
+        ctx.save();
+        ctx.globalAlpha = 1;
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        outline.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
+        ctx.closePath();
+        ctx.stroke();
+        ctx.restore();
+      }
       break;
     }
 

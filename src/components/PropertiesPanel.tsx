@@ -290,6 +290,12 @@ interface PropertiesPanelProps {
   onActiveTableCellChange?: (cell: { entityId: string; row: number; col: number } | null) => void;
 }
 
+/** Move a picture by dx,dy with its clip (Properties Pos X / Pos Y, billede-placering-01). */
+function moveImageCorner(c: { position: { x: number; y: number }; clipPolygon?: { x: number; y: number }[] }, dx: number, dy: number) {
+  c.position = { x: c.position.x + dx, y: c.position.y + dy };
+  if (c.clipPolygon) c.clipPolygon = c.clipPolygon.map((q) => ({ x: q.x + dx, y: q.y + dy }));
+}
+
 export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   doc,
   selectedIds,
@@ -1597,6 +1603,14 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   </>
                 )}
 
+                {single.type === 'point' && (
+                  <>
+                    {/* billede-placering-01 (User Test): an imported survey point shows where it is. */}
+                    {numField('Pos X', single.position.x, (v) => updateSingle((c) => { if (c.type === 'point') c.position.x = v; }))}
+                    {numField('Pos Y', single.position.y, (v) => updateSingle((c) => { if (c.type === 'point') c.position.y = v; }))}
+                  </>
+                )}
+
                 {single.type === 'circle' && (
                   <>
                     {numField('Center X', single.center.x, (v) => updateSingle((c) => { if (c.type === 'circle') c.center.x = v; }))}
@@ -2318,6 +2332,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                 {single.type === 'image' && (
                   <>
                     <div className="prop-kv"><span>{tr("Image")}</span><strong>{single.name}</strong></div>
+                    {/* billede-placering-01 (User Test): the corner the picture was placed at, to check or type; a clip moves with it. */}
+                    {numField('Pos X', single.position.x, (v) => updateSingle((c) => { if (c.type === 'image') moveImageCorner(c, v - c.position.x, 0); }))}
+                    {numField('Pos Y', single.position.y, (v) => updateSingle((c) => { if (c.type === 'image') moveImageCorner(c, 0, v - c.position.y); }))}
                     {numField('Width', single.width, (v) => updateSingle((c) => { if (c.type === 'image' && v > 1) c.width = v; }))}
                     {numField('Height', single.height, (v) => updateSingle((c) => { if (c.type === 'image' && v > 1) c.height = v; }))}
                     {/* A stretched picture (e.g. from an older version) is put right with one click; nothing changes by itself. */}

@@ -1418,7 +1418,10 @@
         "ISOPROJECT, 2B geometriyi tam daire-elips dönüşümüyle İzometrik, Dimetrik, Kabinet, Kavalye veya Silindirik görünümlere yansıtır.",
         "STDPART / GEAR parametrik ISO/DIN cıvatalar, somunlar, pullar, delikler ve evolvent düz dişliler ekler. HEA · HEB · IPE · UPN · SHS · RHS · CHS. STDPART içinde çelik profili ve boyutunu seçin. Borularda son sayı et kalınlığıdır. EN 10210 ve EN 10219 farklı köşe yarıçapları kullanır. Merkezi çizime yerleştirin, R ile döndürün ve bir kopya için tekrar tıklayın. Esc veya Enter ile bitirin.",
         "LANGUAGE, tüm uluslararası CAD komutlarını etkin tutarak arayüzü 13 dilden bir sonrakine geçirir.",
-        "IMAGEATTACH ile eklenen bir görüntü, üzerine çizdiğiniz çizgiler görünür kalsın diye ekranda soluk gösterilir. Bir fotoğrafı veya logoyu yazdırıldığı gibi tam güçte görmek için onu seçin ve Özellikler'de Altlık olarak göster işaretini kaldırın."
+        "IMAGEATTACH ile eklenen bir görüntü, üzerine çizdiğiniz çizgiler görünür kalsın diye ekranda soluk gösterilir. Bir fotoğrafı veya logoyu yazdırıldığı gibi tam güçte görmek için onu seçin ve Özellikler'de Altlık olarak göster işaretini kaldırın.",
+        "IMAGEATTACH (Ekle › Görüntü) resmi imlece bağlar. Köşenin geleceği yere tıklayın (OSNAP açık), ardından genişliği sürükleyin veya yazın; Enter önerilen boyutu korur. A = açı, S = ölçek, R = +90°, Esc iptal eder. Birlikte seçilen veya bırakılan resimler art arda yerleştirilir. Fare olmadan x,y ve bir genişlik yazın ya da görünümün ortası için iki kez Enter'a basın.",
+        "PDFATTACH PDF sayfasını aynı şekilde yerleştirir: gerçek boyutta imlece takılır, köşeye tıklar ve genişliği sürükler ya da yazarsınız. Image Clip veya PDF Clip sonrasında tutamaçlar ve mavi çerçeve kırpılmış kenarda durur.",
+        "IMPORTPOINTS okunan ilk beş noktayı numara, X, Y ve Z ile ve bulunan ayırıcıyla gösterir. Sütunlar yanlış görünüyorsa başka bir ayırıcı (dikey çizgi, eğik çizgi veya başka bir karakter de olur) ya da başka bir koordinat biçimi seçin; liste hemen güncellenir."
       ]
     },
     "linked-iso-views": {

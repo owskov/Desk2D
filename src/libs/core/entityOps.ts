@@ -118,6 +118,7 @@ import {
   EllipseEntity,
   GradientEntity,
   HatchEntity,
+  ImageEntity,
   InsertEntity,
   Layer,
   LeaderEntity,
@@ -146,6 +147,7 @@ import { blockInsertionScale, setBlockLinetypeScale } from './linetypeScale';
 import { peekCachedStraightDimensionNeighborLayout, resolveStraightDimensionNeighborLayout, type NeighborResolverHelpers } from './dimensionNeighbors';
 import { entityLinetypeName } from './linetypePatterns';
 import { parseRichMText } from './richMtext';
+import { distanceToOutline, outlineGripCorners, visibleUnderlayOutline } from './underlayOutline';
 import {
   CJK_TEXT_RE,
   estimateTextWidth,
@@ -714,6 +716,53 @@ export function getPdfUnderlayFrameCorners(entity: PdfUnderlayEntity): Point2D[]
     matApply(m, { x: width, y: height }),
     matApply(m, { x: 0, y: height }),
   ];
+}
+
+/** Corners of a picture's frame: lower-left (its position), lower-right, upper-right, upper-left in its own axes. */
+export function imageFrameCorners(e: ImageEntity): Point2D[] {
+  const c = Math.cos(e.rotation);
+  const s = Math.sin(e.rotation);
+  const p = e.position;
+  return [
+    p,
+    { x: p.x + e.width * c, y: p.y + e.width * s },
+    { x: p.x + e.width * c - e.height * s, y: p.y + e.width * s + e.height * c },
+    { x: p.x - e.height * s, y: p.y + e.height * c },
+  ];
+}
+
+type UnderlayLike = ImageEntity | PdfUnderlayEntity;
+const outlineCache = new WeakMap<UnderlayLike, { key: string; clip: Point2D[] | undefined; outline: Point2D[] }>();
+
+const isClipped = (e: UnderlayLike) => Boolean(e.clipPolygon && e.clipPolygon.length >= 3);
+
+/**
+ * billede-placering-01: the visible part of a picture or PDF underlay (its frame cut by IMAGECLIP / PDFCLIP). Grips,
+ * the selection frame, clicks, OSNAP and Zoom Extents use it. Cached per object; the key catches in-place changes.
+ */
+export function underlayVisibleOutline(e: UnderlayLike): Point2D[] {
+  const key = e.type === 'image'
+    ? `${e.position.x},${e.position.y},${e.width},${e.height},${e.rotation}`
+    : `${e.position.x},${e.position.y},${e.scale},${e.rotation},${e.mirrored ? 1 : 0},${e.pageNumber},${e.width},${e.height}`;
+  const hit = outlineCache.get(e);
+  if (hit && hit.key === key && hit.clip === e.clipPolygon) return hit.outline;
+  const frame = e.type === 'image' ? imageFrameCorners(e) : getPdfUnderlayFrameCorners(e);
+  const outline = visibleUnderlayOutline(frame, isClipped(e) ? e.clipPolygon : undefined);
+  outlineCache.set(e, { key, clip: e.clipPolygon, outline });
+  return outline;
+}
+
+/** Where the move grip (`anchor`) and the size grip (`far`) of a picture or PDF underlay sit: on its visible edge. */
+export function underlayGripCorners(e: UnderlayLike): { anchor: Point2D; far: Point2D; u: Point2D; v: Point2D } {
+  const frame = e.type === 'image' ? imageFrameCorners(e) : getPdfUnderlayFrameCorners(e);
+  const unit = (a: Point2D, b: Point2D) => {
+    const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    return { x: (b.x - a.x) / l, y: (b.y - a.y) / l };
+  };
+  const u = unit(frame[0], frame[1]);
+  const v = unit(frame[0], frame[3]);
+  if (!isClipped(e)) return { anchor: frame[0], far: frame[2], u, v };
+  return { ...outlineGripCorners(underlayVisibleOutline(e), frame[0], u, v), u, v };
 }
 
 const PDF_UNDERLAY_FALLBACK_DOC = {
@@ -5103,21 +5152,10 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
       return bboxFromPoints([...entity.points, ...left, ...right]);
     }
-    case 'image': {
-      const corners = [
-        entity.position,
-        { x: entity.position.x + entity.width, y: entity.position.y },
-        { x: entity.position.x + entity.width, y: entity.position.y + entity.height },
-        { x: entity.position.x, y: entity.position.y + entity.height },
-      ].map((p) => rotatePoint(p, entity.position, entity.rotation));
-      return bboxFromPoints(corners);
-    }
-    case 'pdfunderlay': {
-      if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
-        return bboxFromPoints(entity.clipPolygon);
-      }
-      return bboxFromPoints(getPdfUnderlayFrameCorners(entity));
-    }
+    case 'image':
+    case 'pdfunderlay':
+      // The visible part only: a clipped picture or PDF zooms and window-selects by what is shown (billede-placering-01).
+      return bboxFromPoints(underlayVisibleOutline(entity));
     case 'insert': {
       // Its XLINE/RAY objects never count; one with nothing else is framed by their start points (top level only).
       if (!skipSceneIndex && !inPaperSpace && depth === 0 && isLargeDocumentForIndex(doc)) {
@@ -5450,17 +5488,13 @@ export function entityDistanceToPoint(entity: CadEntity, p: Point2D, doc: CadDoc
       }
       return best;
     }
+    case 'image':
+    case 'pdfunderlay':
+      // A click on the cut-away part of a clipped picture misses it (billede-placering-01).
+      return distanceToOutline(underlayVisibleOutline(entity), p);
     case 'table': {
       const bb = entityBBox(entity, doc);
       if (bboxContainsPoint(bb, p)) return 0;
-      const cx = Math.max(bb.minX, Math.min(p.x, bb.maxX));
-      const cy = Math.max(bb.minY, Math.min(p.y, bb.maxY));
-      return Math.hypot(p.x - cx, p.y - cy);
-    }
-    case 'image':
-    case 'pdfunderlay': {
-      const bb = entityBBox(entity, doc);
-      if (bboxContainsPoint(bb, p)) return 0.5;
       const cx = Math.max(bb.minX, Math.min(p.x, bb.maxX));
       const cy = Math.max(bb.minY, Math.min(p.y, bb.maxY));
       return Math.hypot(p.x - cx, p.y - cy);
@@ -10376,9 +10410,10 @@ export function getEntityGrips(entity: CadEntity, doc?: CadDocument): EntityGrip
       if (!pts || pts.length === 0) return [];
       return [{ entityId: entity.id, gripId: 'centroid', point: polygonCentroid(pts), kind: 'center' }];
     }
+    case 'pdfunderlay':
+      return [{ entityId: entity.id, gripId: 'pos', point: underlayGripCorners(entity).anchor, kind: 'center' }];
     case 'tolerance':
     case 'xref':
-    case 'pdfunderlay':
       return [{ entityId: entity.id, gripId: 'pos', point: entity.position, kind: 'center' }];
     case 'arctext':
       return [{ entityId: entity.id, gripId: 'center', point: entity.center, kind: 'center' }];
@@ -10392,11 +10427,14 @@ export function getEntityGrips(entity: CadEntity, doc?: CadDocument): EntityGrip
         { entityId: entity.id, gripId: 'scale', point: { x: entity.position.x + w, y: entity.position.y - h }, kind: 'vertex' },
       ];
     }
-    case 'image':
+    case 'image': {
+      // On the visible edge: after IMAGECLIP the grips no longer hang at the corners of the whole picture.
+      const g = underlayGripCorners(entity);
       return [
-        { entityId: entity.id, gripId: 'pos', point: entity.position, kind: 'center' },
-        { entityId: entity.id, gripId: 'corner', point: rotatePoint({ x: entity.position.x + entity.width, y: entity.position.y + entity.height }, entity.position, entity.rotation), kind: 'vertex' },
+        { entityId: entity.id, gripId: 'pos', point: g.anchor, kind: 'center' },
+        { entityId: entity.id, gripId: 'corner', point: g.far, kind: 'vertex' },
       ];
+    }
   }
 }
 
@@ -10501,9 +10539,11 @@ export function applyEntityGripMove(entity: CadEntity, gripId: string, newPos: P
       break;
     case 'xref':
     case 'pdfunderlay': {
-      const dx = newPos.x - e.position.x;
-      const dy = newPos.y - e.position.y;
-      e.position = { ...newPos };
+      // A clipped PDF underlay's grip is on its visible corner (billede-placering-01): move by the drag.
+      const from = e.type === 'pdfunderlay' ? underlayGripCorners(entity as PdfUnderlayEntity).anchor : e.position;
+      const dx = newPos.x - from.x;
+      const dy = newPos.y - from.y;
+      e.position = { x: e.position.x + dx, y: e.position.y + dy };
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map((p) => ({ x: p.x + dx, y: p.y + dy }));
       break;
     }
@@ -10534,10 +10574,32 @@ export function applyEntityGripMove(entity: CadEntity, gripId: string, newPos: P
       break;
     case 'image':
       if (gripId === 'pos') {
-        const dx = newPos.x - e.position.x;
-        const dy = newPos.y - e.position.y;
-        e.position = { ...newPos };
+        // The grip sits on the visible corner: move picture and clip by the drag.
+        const from = underlayGripCorners(entity as ImageEntity).anchor;
+        const dx = newPos.x - from.x;
+        const dy = newPos.y - from.y;
+        e.position = { x: e.position.x + dx, y: e.position.y + dy };
         if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map((p) => ({ x: p.x + dx, y: p.y + dy }));
+      } else if (gripId === 'corner' && e.clipPolygon && e.clipPolygon.length >= 3) {
+        // Clipped: the visible part is stretched so its far corner lands on the cursor; its anchor corner stays.
+        const { anchor, far, u, v } = underlayGripCorners(entity as ImageEntity);
+        const loc = (p: Point2D) => {
+          const dx = p.x - anchor.x;
+          const dy = p.y - anchor.y;
+          return { a: dx * u.x + dy * u.y, b: dx * v.x + dy * v.y };
+        };
+        const was = loc(far);
+        const want = loc(newPos);
+        const sx = was.a > 1e-9 ? Math.max(1e-3, want.a / was.a) : 1;
+        const sy = was.b > 1e-9 ? Math.max(1e-3, want.b / was.b) : 1;
+        const map = (p: Point2D) => {
+          const l = loc(p);
+          return { x: anchor.x + u.x * l.a * sx + v.x * l.b * sy, y: anchor.y + u.y * l.a * sx + v.y * l.b * sy };
+        };
+        e.position = map(e.position);
+        e.width *= sx;
+        e.height *= sy;
+        e.clipPolygon = e.clipPolygon.map(map);
       } else if (gripId === 'corner') {
         const local = rotatePoint(newPos, e.position, -e.rotation);
         const nw = Math.max(5, local.x - e.position.x);
@@ -11395,6 +11457,9 @@ export function formatEntityListReport(entity: CadEntity, doc: CadDocument): str
           ? `Circumference=${m.perimeter.toFixed(p)}  Area=${m.area?.toFixed(p)}`
           : `ArcLen=${m.length?.toFixed(p)}`),
     );
+  } else if (entity.type === 'point') {
+    // billede-placering-01 (User Test): an imported survey point says where it is.
+    lines.push(`    At (${entity.position.x.toFixed(p)}, ${entity.position.y.toFixed(p)})`);
   } else if (entity.type === 'text' || entity.type === 'mtext') {
     lines.push(`    At (${entity.position.x.toFixed(p)}, ${entity.position.y.toFixed(p)})  Height=${entity.height.toFixed(p)}  "${entity.text}"`);
   } else if (entity.type === 'insert') {
