@@ -213,7 +213,7 @@ export function inspectRectCursorComma(
   if (commaMode === null) {
     const sample = wHasComma ? w : h;
     const acceptsPoint = Boolean(wHasComma && !h);
-    if (isAmbiguousCommaNumber(sample)) {
+    if (withInputUnits(units ?? null, () => isAmbiguousCommaNumber(sample)).result) {
       return { action: 'ask', sampleRaw: sample, acceptsPoint };
     }
     if (acceptsPoint) return { action: 'cli', raw: w };

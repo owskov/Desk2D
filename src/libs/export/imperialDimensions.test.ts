@@ -397,7 +397,9 @@ it('asks before reading a decimal comma within the inch part as a point', () => 
     expect(run('decimal').readings.some(r=>r.as==='number' && r.value===16.5)).toBe(true);
   }
   withInputUnits('in',()=>{
-    for (const text of ["1'-4 5/1","1'-4."]) expect.soft(isPartialNumberDraft(text,false,true)).toBe(true);
+    for (const text of ["1'-4 5/1","1'-4.","1'-5/","1′5/"]) expect.soft(isPartialNumberDraft(text,false,true)).toBe(true);
+    expect(commitNumberDraft("1'-5/", false, true)).toBeNull();
+    expect(commitNumberDraft("1'-5/16\"", false, true)).toBe(12.3125);
   });
 });
 
@@ -431,4 +433,49 @@ it('shows actual imperial values for both choices in the comma dialog', () => {
   expect(commaChoiceExamples("1'-4,5\"", 'in')).toMatchObject({ x: '16', y: '5', dot: '16.5' });
   expect(commaChoiceExamples("1′ 4,5″", 'ft')).toMatchObject({ x: '1.33333333333', y: '0.416666666667', dot: '1.375' });
   expect(commaChoiceExamples('12,50', 'mm')).toMatchObject({ x: '12', y: '50', dot: '12.5' });
+});
+
+it('preserves the physical length when opening a decimal drawing before switching to feet', async () => {
+  for (const opened of await reopen(sample())) {
+    const feet = apply(opened, 'UNITSWITCH', 'ft');
+    expect(dim(feet).p2.x).toBe(16);
+    // Exchange formats materialize DIMLUNIT 2. Respect that explicit choice
+    // just as when the user chose Decimal, even on a style named ANSI-IN.
+    if (opened.dimStyle.unitFormat === 2) {
+      expect(feet.dimStyle.unitFormat).toBe(2);
+      expect(Number(label(feet))).toBe(16);
+    } else {
+      expect(label(feet)).toBe("16'-0\"");
+    }
+    const arch = apply(feet, 'DIMLUNIT', '4');
+    expect(label(arch)).toBe(opened.dimStyle.zeroSuppression === 0 ? "16'" : "16'-0\"");
+    expect(label(setCurrentDimStyle(arch, { ...arch.dimStyle, zeroSuppression: 1 }))).toBe("16'-0\"");
+  }
+});
+
+it.each(['symmetrical', 'deviation', 'limits'] as const)('keeps shared %s angle bounds in degrees when length units change', async toleranceMode => {
+  const feet = apply(apply(sample(), 'DIMLUNIT', '2'), 'UNITSWITCH', 'ft');
+  const d = setCurrentDimStyle(feet, { ...feet.dimStyle, angularPrecision: 2, toleranceMode,
+    toleranceUpper: 0.01, toleranceLower: toleranceMode === 'symmetrical' ? 0.01 : 0.02, tolerancePrecision: 2 });
+  const angle: DimensionEntity = { ...dim(d), id: 'angle', dimType: 'angular', p3: { x: 0, y: 16 },
+    textPos: { x: 4, y: 4 } };
+  d.entities.push(angle);
+  const text = (doc: CadDocument) => computeDimensionGeometry(doc.entities.find((e): e is DimensionEntity =>
+    e.type === 'dimension' && e.dimType === 'angular')!, doc).label;
+  const original = text(d);
+  expect(original).toBe({ symmetrical: '90.00° ±0.01°', deviation: '90.00° +0.01°/-0.02°', limits: '90.01°/89.98°' }[toleranceMode]);
+  for (const format of [3, 4, 5]) {
+    const changed = apply(d, 'DIMLUNIT', String(format));
+    expect(changed.dimStyle.toleranceUpper).toBeCloseTo(0.12);
+    expect.soft(text(changed)).toBe(original);
+    expect.soft(text(setCurrentDimStyle(d, changed.dimStyle))).toBe(original);
+    expect.soft(text(apply(changed, 'DIMLUNIT', '2'))).toBe(original);
+    if (format === 4) for (const opened of await reopen(changed)) expect.soft(text(opened)).toBe(original);
+  }
+  expect(angle.styleOverrides).toBeUndefined();
+  // A local DIMTM alone can turn a symmetric tolerance into a deviation.
+  angle.styleOverrides = { toleranceLower: 0.03, textHeight: 0.2 };
+  const changed = apply(d, 'DIMLUNIT', '4');
+  expect(text(changed)).toBe(text(d));
+  expect(text(apply(changed, 'DIMLUNIT', '2'))).toBe(text(d));
 });

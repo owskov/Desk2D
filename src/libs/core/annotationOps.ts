@@ -1,6 +1,6 @@
 import { add, dist, dot, EPS, midpoint, scale, sub } from '@geom/index';
 import type { Point2D } from '@geom/index';
-import { computeDimensionGeometry, getEntityGrips, makeBaseProps, newLinearDimensionAxis } from './entityOps';
+import { computeDimensionGeometry, getEntityGrips, makeBaseProps, newLinearDimensionAxis, resolveDimStyle } from './entityOps';
 import { createDefaultTextStyles } from './types';
 import type { CadDocument, CadEntity, DimensionEntity, DimStyle, GdtSymbol, TextStyle, ToleranceEntity } from './types';
 import { overridesForDimStyle } from './dimensionUnits';
@@ -478,7 +478,16 @@ export function upsertDimStyle(doc: CadDocument, style: DimStyle, setCurrent = f
   const syncAnnoScale = nextCurrent && Math.abs(nextScale - prevScale) > 1e-9;
   const previous = doc.dimStyles?.find(s => s.name === saved.name) ?? (isCurrent ? doc.dimStyle : undefined);
   const adjust = (e: CadEntity): CadEntity => {
-    if (e.type !== 'dimension' || !e.styleOverrides || (e.styleName ?? doc.dimStyle.name) !== saved.name) return e;
+    if (e.type !== 'dimension' || (e.styleName ?? doc.dimStyle.name) !== saved.name) return e;
+    if (e.dimType === 'angular' && previous) {
+      // DIMTP/DIMTM belong to both kinds of dimensions. An inch conversion of
+      // the shared length bounds must not rescale the angle's effective bounds.
+      if (previous.toleranceUpper === saved.toleranceUpper && previous.toleranceLower === saved.toleranceLower) return e;
+      const { toleranceMode, toleranceUpper, toleranceLower } = resolveDimStyle(e, doc);
+      if (!toleranceMode || toleranceMode === 'none' || (toleranceUpper === undefined && toleranceLower === undefined)) return e;
+      const lower = toleranceMode === 'symmetrical' ? toleranceUpper : toleranceLower;
+      return { ...e, styleOverrides: { ...e.styleOverrides, toleranceUpper: toleranceUpper ?? 0, toleranceLower: lower ?? 0 } };
+    }
     const styleOverrides = overridesForDimStyle(e, doc, saved);
     return styleOverrides === e.styleOverrides ? e : { ...e, styleOverrides };
   };
