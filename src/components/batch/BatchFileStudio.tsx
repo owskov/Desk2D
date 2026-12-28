@@ -253,7 +253,11 @@ export interface BatchOperation<R> {
   itemVerb?: BatchItemVerb;
   reportFields?: (item: BatchItem<R>) => Record<string, string | number>;
   /** Extra metadata in the JSON report (profile, output settings…). */
-  reportMeta?: () => Record<string, unknown>;
+  reportMeta?: (items: readonly BatchItem<R>[]) => Record<string, unknown>;
+  /** Extra structured per-file data for JSON, separate from the flat CSV columns. */
+  reportItemMeta?: (item: BatchItem<R>) => Record<string, unknown>;
+  archiveName?: (names: string[]) => string;
+  compactSettings?: boolean;
   /** Operation settings (profile picker, output options) shown in a collapsible panel. */
   settingsPanel?: React.ReactNode;
   /**
@@ -516,7 +520,9 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   const [notesPending, setNotesPending] = useState(0);
   const [saving, setSaving] = useState(false);
   const [dragOver, setDragOver] = useState(false);
-  const [showSettings, setShowSettings] = useState(true);
+  const [showSettings, setShowSettings] = useState(() =>
+    !operation.compactSettings || typeof window === 'undefined' || window.innerHeight > 780,
+  );
   const [lastSaveRev, setLastSaveRev] = useState(0);
   const [editRev, setEditRev] = useState(0);
   /** Notes live only in the report: their own revision, "saved" only when a report was written/downloaded. */
@@ -1366,10 +1372,10 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         operation: op.id,
         title: op.title,
         createdAt: new Date().toISOString(),
-        ...(op.reportMeta?.() ?? {}),
+        ...(op.reportMeta?.(list) ?? {}),
         summary: summarizeBatch(list, effectiveCanSave(op)),
         ...(notSaved.length > 0 ? { notSaved } : {}),
-        items: rows,
+        items: op.reportItemMeta ? rows.map((row, i) => ({ ...row, ...op.reportItemMeta?.(list[i]) })) : rows,
       },
       null,
       2,
@@ -1671,7 +1677,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         const zipEntries: Array<{ name: string; data: Uint8Array | string }> = snap.files.map((f) => ({ name: f.fileName, data: f.bytes }));
         if (snap.reports) zipEntries.push({ name: `${reportBase}.csv`, data: snap.reports.csv }, { name: `${reportBase}.json`, data: snap.reports.json });
         const zip = createZipArchive(zipEntries);
-        const zipName = `${operation.id}-${snap.files.length}-${snap.files.length === 1 ? 'file' : 'files'}.zip`;
+        const zipName = operation.archiveName?.(snap.files.map(f => f.fileName)) ?? `${operation.id}-${snap.files.length}-${snap.files.length === 1 ? 'file' : 'files'}.zip`;
         onDownload(new Blob([zip as unknown as BlobPart], { type: 'application/zip' }), zipName);
         markSaved(snap);
         const msg = zipSavedText(snap.files.length, zipName, Boolean(snap.reports), lang);
@@ -2262,7 +2268,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   return (
     <>
     {peek && (
-      <div className="bfs-peek-bar" role="region" aria-label={operation.title} data-testid="bfs-peek-bar">
+      <div className="bfs-peek-bar" data-operation={operation.id} role="region" aria-label={operation.title} data-testid="bfs-peek-bar">
         <span className="bfs-peek-text" data-testid="bfs-peek-text">
           {lastAppliedRef.current !== null && !applied.has(lastAppliedRef.current)
             ? __tr("Undone — the drawing is back as before. Go back to the studio to apply again or pick another file.")

@@ -199,7 +199,7 @@ export const AI_LASER_PRESETS: readonly AiLaserPresetSpec[] = [
     labelEn: 'Auto Cut + Score (Recommended)',
     labelDa: 'Auto Skær + Rids (Anbefalet)',
     descEn: 'Auto-closes micro-gaps, routes internal open details to SCORE, merges overlapping cuts, bridges floating islands, and fits smooth laser arcs (<= 0.03 mm).',
-    descDa: 'Lukker mikrogab, flytter interne åbne detaljer til SCORE, samler overlappende snit, brobygger løse øer og optimerer kurver med glatte buer (<= 0,03 mm).',
+    descDa: 'Lukker små gab, flytter interne åbne detaljer til SCORE, samler overlappende snit, brobygger løse øer og optimerer kurver med glatte buer (<= 0,03 mm).',
     options: {
       preset: 'auto',
       ignoreHiddenLayers: true,
@@ -266,7 +266,7 @@ export const AI_LASER_PRESETS: readonly AiLaserPresetSpec[] = [
     labelEn: 'Preserve Exact Curves (R2000 / SVG)',
     labelDa: 'Bevar eksakte kurver (R2000 / SVG)',
     descEn: 'Keeps native NURBS splines, circles & arcs intact, routes internal open details to SCORE, closes micro-gaps, removes duplicates & warns on overlaps/islands.',
-    descDa: 'Bevarer NURBS-splines, cirkler og buer 100 % eksakt, flytter interne åbne detaljer til SCORE, lukker mikrogab, fjerner dubletter og advarer om overlap/øer.',
+    descDa: 'Bevarer NURBS-splines, cirkler og buer 100 % eksakt, flytter interne åbne detaljer til SCORE, lukker små gab, fjerner dubletter og advarer om overlap/øer.',
     options: {
       preset: 'exact-curves',
       ignoreHiddenLayers: true,
@@ -520,6 +520,8 @@ export interface AiLaserResult {
   notes: string[];
   /** Same length as `notes`: which change spots each note describes (`null` = no location, e.g. scaling). */
   noteLinks: Array<AiLaserNoteLink | null>;
+  /** Separately checked from CUT/CUT crossings, only when the plan includes both operations. */
+  engravingCheck?: 'clear' | 'risk' | 'unchecked';
   ready: boolean;
   /** Index in `notes` of the "scaled to target width" note (lets the target-width check correct it). */
   scaleNoteIdx?: number;
@@ -5343,6 +5345,66 @@ function rayFirstHitDist(
   return bestT;
 }
 
+/** A separate check on the finished paths. Never clip or move an engraving.
+ * A stroke can run all the way through a window with both endpoints on the plate.
+ * If no edge touches, one point suffices to classify the whole connected stroke. */
+function checkEngraving(
+  marks: readonly CadEntity[], loops: readonly LoopRecord[], tolerance: number,
+): NonNullable<AiLaserResult['engravingCheck']> {
+  // Allow for chord error on both paths, including the step caps in sampleEntityPoints.
+  function uncertainty(e: CadEntity): number {
+    if (e.type === 'line') return 0;
+    if (e.type === 'circle' || e.type === 'arc') return Math.max(tolerance, e.radius * (1 - Math.cos(Math.PI / 2048)));
+    if (e.type !== 'polyline') return tolerance;
+    let pad = 0;
+    for (let i = 0; i < e.vertices.length; i++) {
+      const a = e.vertices[i], b = e.vertices[(i + 1) % e.vertices.length];
+      const bulge = Math.abs(a.bulge ?? 0);
+      if (!bulge) continue;
+      const chord = dist(a, b);
+      const radius = chord * (1 + bulge * bulge) / (4 * bulge);
+      const halfStep = Math.max(0.001, 2 * Math.atan(bulge) / 1024);
+      pad = Math.max(pad, bulge <= 1e-6 ? chord * bulge / 2 : Math.max(tolerance, radius * (1 - Math.cos(halfStep))));
+    }
+    return pad;
+  }
+
+  const margins = loops.map(l => uncertainty(l.entity));
+  let budget = 2_000_000;
+  let uncertain = false;
+  for (const mark of marks) {
+    const { pts, closed, truncated } = sampleEntityPoints(mark, tolerance);
+    const box = bboxOfPts(pts);
+    if (!box || pts.length < 2 || truncated || pts.some(p => !Number.isFinite(p.x) || !Number.isFinite(p.y))) return 'unchecked';
+    const pad = uncertainty(mark);
+    let depth = -1;
+    for (let k = 0; k < loops.length; k++) {
+      if (--budget < 0) return 'unchecked';
+      const loop = loops[k];
+      const margin = pad + margins[k] + 1e-6;
+      if (!bboxesOverlap(box, loop.bbox, margin)) continue;
+      const edge = loop.pts;
+      if (pointInPolygon(pts[0], edge)) depth = Math.max(depth, loop.depth);
+      for (let i = 0; i < pts.length - (closed ? 0 : 1); i++) {
+        const a = pts[i], b = pts[(i + 1) % pts.length];
+        for (let j = 0; j < edge.length; j++) {
+          if (--budget < 0) return 'unchecked';
+          const c = edge[j], d = edge[(j + 1) % edge.length];
+          if (Math.max(a.x,b.x) + margin < Math.min(c.x,d.x) || Math.max(c.x,d.x) + margin < Math.min(a.x,b.x) ||
+              Math.max(a.y,b.y) + margin < Math.min(c.y,d.y) || Math.max(c.y,d.y) + margin < Math.min(a.y,b.y)) continue;
+          if (segIntersectPoint(a, b, c, d, true)) return 'risk';
+          const gap = Math.min(pointToSegDist(a,c,d).d, pointToSegDist(b,c,d).d, pointToSegDist(c,a,b).d, pointToSegDist(d,a,b).d);
+          if (gap <= 1e-6) return 'risk';
+          if (gap <= margin) uncertain = true;
+        }
+      }
+    }
+    if (depth % 2 === 1) return 'risk';
+    if (depth < 0) uncertain = true;
+  }
+  return uncertain ? 'unchecked' : 'clear';
+}
+
 /** Check whether an open segment `(p0, p1)` strictly crosses any edge of `poly`. */
 function segCrossesPolygonEdges(p0: Point2D, p1: Point2D, poly: readonly Point2D[]): boolean {
   const n = poly.length;
@@ -8930,7 +8992,7 @@ function prepareAiForLaserPass(
   if (microGapsClosed > 0) {
     notes.push(
       da
-        ? `Lukkede automatisk ${pl(microGapsClosed, '', '', 'mikrogab', 'mikrogab')} (≤ ${options.closeMicroGapMm} mm).`
+        ? `Lukkede automatisk ${pl(microGapsClosed, '', '', 'lille gab', 'små gab')} (≤ ${options.closeMicroGapMm} mm).`
         : `Auto-closed ${pl(microGapsClosed, 'micro-gap', 'micro-gaps', '', '')} (<= ${options.closeMicroGapMm} mm).`,
     );
     noteLinks.push({ kind: 'closed', subs: ['gap'] });
@@ -9124,7 +9186,18 @@ function prepareAiForLaserPass(
     );
   }
 
+  // Keep the CUT/CUT count and inside-first order independent of the engraving check.
+  let engravingCheck: AiLaserResult['engravingCheck'];
+  if (options.laserHeal && optEngrave.length && optCutClosed.length) {
+    engravingCheck = checkEngraving(optEngrave, finalLoops, Math.max(0.05, sampleTol));
+    if (engravingCheck === 'clear' && (finalLoops.length !== optCutClosed.length || optCutOpen.length ||
+        qaIncomplete || curveSamplingTruncated || crossingsAfter || selfIntersectionsAfter)) engravingCheck = 'unchecked';
+    if (engravingCheck === 'risk') warnings.unshift(trFmt("Engraving touches a cut or lies in a cutout. Part of it may be lost. Check the drawing before cutting.", {}, lang));
+    if (engravingCheck === 'unchecked') warnings.unshift(trFmt("Could not verify that the engraving stays on the part. Check the drawing before cutting.", {}, lang));
+  }
+
   const ready =
+    (!engravingCheck || engravingCheck === 'clear') &&
     cutEntities.length > 0 &&
     optCutOpen.length === 0 &&
     selfIntersectionsAfter === 0 &&
@@ -9139,6 +9212,7 @@ function prepareAiForLaserPass(
     layers,
     cutEntities,
     scoreEntities: optScore,
+    engravingCheck,
     engraveEntities: optEngrave,
     allEntities,
     stats,

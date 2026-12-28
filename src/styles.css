@@ -11565,6 +11565,7 @@ body {
 .ailaser-rule-hint { color: var(--text-muted); font-size: 11px; }
 .ailaser-settings input.ailaser-num { width: 58px; }
 .ailaser-settings select { max-width: 195px; font-size: 11.5px; }
+.ailaser-settings select[data-testid="ailaser-merge-overlaps"] { field-sizing: content; min-width: 12em; max-width: min(36em, 80vw); }
 .ailaser-details { gap: 4px; }
 /* Laser-Heal action plan (F-002): under the file list, the selected file's plan with its own Apply. */
 /* The plan takes the free height under the file list (no dead space below it), scrolls if it must, and keeps its
@@ -11635,6 +11636,24 @@ body {
   .bfs-modal[data-operation="ai-to-laser"] .laser-thumb { width: 34px; }
   .bfs-modal[data-operation="ai-to-laser"] .bfs-row td { padding: 3px 3px; }
   .bfs-modal[data-operation="ai-to-laser"] .bfs-sort-btn, .bfs-modal[data-operation="ai-to-laser"] .bfs-th-plain { padding-inline: 3px; }
+}
+/* Keep the eight plan rows clear of the pinned action, including after a value is edited. */
+@media (max-height: 780px) {
+  .bfs-modal[data-operation="ai-to-laser"]:has(.ailaser-heal) .bfs-side-panel { padding: 3px 6px 0; scroll-padding-bottom: 90px; }
+  .ailaser-heal { gap: 2px; font-size: 11.5px; }
+  .ailaser-heal-head { gap: 2px 6px; }
+  .ailaser-heal-title { font-size: 12px; }
+  .ailaser-heal-table td { padding-block: 1px; }
+  .ailaser-heal-foot { margin-top: auto; padding-block: 3px; }
+  .ailaser-heal-apply-what { max-width: 30em; }
+  .bfs-modal[data-operation="ai-to-laser"]:has(.ailaser-heal):not(.bfs-preview-expanded) .bfs-compare-side .bfs-canvas { height: 21vh; }
+}
+@media (max-width: 1500px) {
+  .bfs-modal[data-operation="ai-to-laser"]:has(.ailaser-heal):not(.bfs-preview-expanded) .bfs-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .bfs-modal[data-operation="ai-to-laser"]:has(.ailaser-heal) .bfs-table .bfs-file { white-space: normal; overflow-wrap: anywhere; }
+  .bfs-modal[data-operation="ai-to-laser"]:has(.ailaser-heal) .bfs-table .bfs-row td { padding-inline: 2px; }
+  .bfs-modal[data-operation="ai-to-laser"]:has(.ailaser-heal) .bfs-table .bfs-sort-btn { padding-inline: 2px; font-size: 10.5px; }
+  .bfs-modal[data-operation="ai-to-laser"]:has(.ailaser-heal) .bfs-table .bfs-th { white-space: normal; }
 }
 /* Disabled actions in the batch studio must look disabled, not only explain it in a tooltip (user test R1). */
 .bfs-modal .btn-secondary:disabled,
@@ -15657,6 +15676,8 @@ div.ribbon-smart-wide {
   font-size: 12.5px;
   color: var(--text-main);
 }
+/* Clear the three history lines above the command bar. */
+.bfs-peek-bar[data-operation="ai-to-laser"] { bottom: 124px; width: min(760px, calc(100vw - 32px)); }
 .bfs-peek-text { flex: 1 1 auto; line-height: 1.35; }
 .bfs-peek-bar .btn-primary { white-space: nowrap; }
 /* ATTEDIT with several copies selected: the dialog stands beside the drawing, so the copy it marks stays visible. */

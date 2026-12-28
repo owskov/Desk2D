@@ -12802,5 +12802,7 @@
   "+ Open drawing": "+ Disegno aperto",
   "Remove lines drawn twice or on top of others": "Togli le linee disegnate due volte o sopra altre",
   "Same as the Laser-Heal rule \"Remove lines drawn twice or on top of others\"": "Uguale alla regola Laser-Heal «Togli le linee disegnate due volte o sopra altre»",
-  "Removes lines drawn twice and joins crossing closed CUT shapes into one, so the laser never cuts the same line twice or cuts through the part.": "Toglie le linee disegnate due volte e unisce in una sola le forme CUT chiuse che si incrociano, così il laser non taglia mai due volte la stessa linea né attraverso il pezzo."
+  "Removes lines drawn twice and joins crossing closed CUT shapes into one, so the laser never cuts the same line twice or cuts through the part.": "Toglie le linee disegnate due volte e unisce in una sola le forme CUT chiuse che si incrociano, così il laser non taglia mai due volte la stessa linea né attraverso il pezzo.",
+  "Engraving touches a cut or lies in a cutout. Part of it may be lost. Check the drawing before cutting.": "L’incisione tocca una linea di taglio o si trova in un foro. Una parte potrebbe andare persa. Controlla il disegno prima di tagliare.",
+  "Could not verify that the engraving stays on the part. Check the drawing before cutting.": "Impossibile verificare se tutta l’incisione resterà sul pezzo. Controlla il disegno prima di tagliare."
 }

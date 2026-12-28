@@ -298,7 +298,7 @@ export default {
         // kontrol-foer-eksport-laser-01 / laser-heal-ux-01: "Open lines" counts lines that do not close before → after joining;
         // "In the file now" shows the file itself by the Pre-Export Check rules in plain words.
         assert(/Open lines:\s*1→0|Åbne linjer:\s*1→0/i.test(scoreText), `Expected Open lines 1->0 in scoreboard, got "${scoreText}"`);
-        assert(/(In the file now|I filen nu):\s*\d+ (loose line ends|løse linjeender) · \d+ (small gaps|små mellemrum) · \d+ (doubled lines|dobbelte linjer)/i.test(scoreText), `Expected the file check in the scoreboard, got "${scoreText}"`);
+        assert(/(In the file now|I filen nu):\s*\d+ (loose line ends|løse linjeender) · \d+ (small gaps|små gab) · \d+ (doubled lines|dobbelte linjer)/i.test(scoreText), `Expected the file check in the scoreboard, got "${scoreText}"`);
         assert(/Crossings:\s*1→0|Kryds:\s*1→0/i.test(scoreText), `Expected Crossings 1->0 in scoreboard, got "${scoreText}"`);
         assert(/Loose parts:\s*1→0|Løse dele:\s*1→0/i.test(scoreText), `Expected Loose parts 1->0 in scoreboard, got "${scoreText}"`);
         // "Show changes" is on by default: bridge tabs are drawn as change markers (filled squares) in the After view.

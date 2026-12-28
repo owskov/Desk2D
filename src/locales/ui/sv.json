@@ -12802,5 +12802,7 @@
   "+ Open drawing": "+ Öppen ritning",
   "Remove lines drawn twice or on top of others": "Ta bort linjer ritade två gånger eller ovanpå andra",
   "Same as the Laser-Heal rule \"Remove lines drawn twice or on top of others\"": "Samma som Laser-Heal-regeln ”Ta bort linjer ritade två gånger eller ovanpå andra”",
-  "Removes lines drawn twice and joins crossing closed CUT shapes into one, so the laser never cuts the same line twice or cuts through the part.": "Tar bort linjer ritade två gånger och slår ihop slutna CUT-former som korsar varandra till en, så att lasern aldrig skär samma linje två gånger eller genom delen."
+  "Removes lines drawn twice and joins crossing closed CUT shapes into one, so the laser never cuts the same line twice or cuts through the part.": "Tar bort linjer ritade två gånger och slår ihop slutna CUT-former som korsar varandra till en, så att lasern aldrig skär samma linje två gånger eller genom delen.",
+  "Engraving touches a cut or lies in a cutout. Part of it may be lost. Check the drawing before cutting.": "Gravyren vidrör en skärlinje eller ligger i ett hål. En del kan gå förlorad. Kontrollera ritningen före skärning.",
+  "Could not verify that the engraving stays on the part. Check the drawing before cutting.": "Det är oklart om hela gravyren blir kvar på delen. Kontrollera ritningen före skärning."
 }

@@ -12802,5 +12802,7 @@
   "+ Open drawing": "+ Open drawing",
   "Remove lines drawn twice or on top of others": "Remove lines drawn twice or on top of others",
   "Same as the Laser-Heal rule \"Remove lines drawn twice or on top of others\"": "Same as the Laser-Heal rule \"Remove lines drawn twice or on top of others\"",
-  "Removes lines drawn twice and joins crossing closed CUT shapes into one, so the laser never cuts the same line twice or cuts through the part.": "Removes lines drawn twice and joins crossing closed CUT shapes into one, so the laser never cuts the same line twice or cuts through the part."
+  "Removes lines drawn twice and joins crossing closed CUT shapes into one, so the laser never cuts the same line twice or cuts through the part.": "Removes lines drawn twice and joins crossing closed CUT shapes into one, so the laser never cuts the same line twice or cuts through the part.",
+  "Engraving touches a cut or lies in a cutout. Part of it may be lost. Check the drawing before cutting.": "Engraving touches a cut or lies in a cutout. Part of it may be lost. Check the drawing before cutting.",
+  "Could not verify that the engraving stays on the part. Check the drawing before cutting.": "Could not verify that the engraving stays on the part. Check the drawing before cutting."
 }

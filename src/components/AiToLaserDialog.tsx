@@ -18,7 +18,7 @@ import {
   type BatchProcessContext,
 } from './batch/BatchFileStudio';
 import { checkCutPathsAsync, prepareAiForLaserAsync } from '../libs/laser/aiLaserAsync';
-import { batchItemOutputName, createBatchItem, type BatchItem, type BatchSource } from '../libs/batch/batchModel';
+import { baseBatchReportRow, batchItemOutputName, createBatchItem, type BatchItem, type BatchSource } from '../libs/batch/batchModel';
 import { parseExternalCadFileForNesting } from './nestingFileLoader';
 import { readerUnitsMessage } from '../libs/dxf/unitsText';
 import {
@@ -49,7 +49,7 @@ import { CommitNumberInput } from './NumberInput';
 import { trFmt } from '@core/i18n';
 import { aiLaserApplySummary, plural } from './aiLaserSummary';
 import { sheetThicknessMm, type CutPathCheck } from '../libs/laser/cutPathCheck';
-import { aiLaserLeftOutCount, applyAiLaserKeepingLeftOut } from '../libs/laser/aiLaserText';
+import { type AiLaserTextResult, aiLaserLeftOutCount, applyAiLaserKeepingLeftOut } from '../libs/laser/aiLaserText';
 import { AiLaserLeftOutPanel, aiLaserKeptSummary, engraveTextFieldPatch, engraveTextLayersFrom } from './AiLaserLeftOut';
 import {
   applyLaserHealPlan,
@@ -81,7 +81,7 @@ import {
 } from '../libs/cam/kerfCutFile';
 
 interface AiLaserItemResult {
-  res: AiLaserResult;
+  res: AiLaserTextResult;
   /**
    * Laser-Heal plan counts per rule: for a rule that is on for this file, what the result really does; for a rule
    * that is off, what it would find (all-on analysis at "Your value") — so the plan never contradicts Apply.
@@ -95,6 +95,11 @@ interface AiLaserItemResult {
   check: CutPathCheck;
   /** CNC / CAM kerf toolpaths cut instead of their outlines (ailaser-kerfbaner): Apply replaces both. */
   kerf?: { consumedIds: string[]; used: number };
+}
+
+// The engine puts the safety warning first. Reader warnings may precede it in the batch row.
+function engravingWarning(r?: AiLaserResult | null): string | undefined {
+  return r?.engravingCheck === 'risk' || r?.engravingCheck === 'unchecked' ? r.warnings[0] : undefined;
 }
 
 // A successful deletion has no export geometry. Only a drawing row has originals to remove.
@@ -1142,8 +1147,11 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               {tr("Open lines:")} {s.openCutsBefore}→<b className={s.openCutsAfter > 0 ? 'bfs-err-text' : ''}>{s.openCutsAfter}</b>
             </span>
             <span title={tr("Places where two cut outlines cross, before → after. After should be 0.")}>
-              {tr("Crossings:")} {s.crossingsBefore}→<b className={s.crossingsAfter > 0 ? 'bfs-err-text' : ''}>{s.crossingsAfter}</b>
+              {heal && 'CUT/CUT · '}{tr("Crossings:")} {s.crossingsBefore}→<b className={s.crossingsAfter > 0 ? 'bfs-err-text' : ''}>{s.crossingsAfter}</b>
             </span>
+            {engravingWarning(r) && (
+              <strong className="bfs-err-text" data-testid="ailaser-engraving-warning">ENGRAVE/CUT · {engravingWarning(r)}</strong>
+            )}
             {(s.selfIntersectionsBefore > 0 || s.selfIntersectionsAfter > 0) && (
               <span title={tr("Outlines that cross themselves, before → after. After should be 0.")}>
                 {tr("Crosses itself:")} {s.selfIntersectionsBefore}→
@@ -1359,7 +1367,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
                       }}
                     >
                       <option value="auto">
-                        {tr("Auto")} ({layer.plotOff ? tr("Excluded") : layer.autoRole.toUpperCase()})
+                        {tr("Auto")} ({layer.plotOff ? tr("Excluded") : layer.autoRole === 'ignore' ? tr("Ignore") : layer.autoRole.toUpperCase()})
                       </option>
                       <option value="cut">CUT</option>
                       <option value="score">SCORE</option>
@@ -1529,6 +1537,9 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       } else if (res && res.allEntities.length === 0) {
         statusKind = 'err';
         status = tr("Nothing to cut here: this file or selection has no lines, curves or shapes (text is not cut). Select geometry in the drawing, or add another file.");
+      } else if (engravingWarning(res)) {
+        statusKind = 'err';
+        status = engravingWarning(res)!;
       } else if (total === 0 && res && otherRepairs(res) > 0) {
         // Laser-Heal found nothing, but the studio's base repairs (open paths → SCORE, joins…) still change the
         // file — never call it "already clean" next to "Open: 2→0" (UX test R2).
@@ -1775,6 +1786,10 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   const operation = useMemo<BatchOperation<AiLaserItemResult>>(
     () => ({
       id: 'ai-to-laser',
+      compactSettings: heal && staleKerfCount === 0,
+      archiveName: heal ? (names) => names.length === 1
+        ? names[0].replace(/\.[^.]+$/, '') + '.zip'
+        : `Laser-Heal-${names.length}.zip` : undefined,
       title: tr("Laser Studio"),
       subtitle: tr("Prepare DXF, DWG, .ai, SVG or PDF files as laser-ready CUT / SCORE / ENGRAVE files without losing detail."),
       saveHint: heal ? tr("Save writes the ticked files as new laser files. Your drawing is not changed.") : undefined,
@@ -1929,9 +1944,15 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       },
       reportFields: (item): Record<string, string | number> => {
         if (!item.result) return {};
-        const s = item.result.res.stats;
+        const { res } = item.result;
+        const s = res.stats;
+        const layers = Object.entries(res.options.layerRoles).map(([name, role]) => `${name}=${role}`);
+        const text = engraveTextLayersFrom(item.fields).map(name => `${name}=engrave-text`);
         return {
-          ready: item.result.res.ready ? 'yes' : 'no',
+          overrides: [baseBatchReportRow(item).overrides, ...layers, ...text].filter(Boolean).join(' '),
+          engravedTexts: res.text?.engravedTexts ?? 0,
+          engravingCheck: res.engravingCheck ?? '',
+          ready: res.ready ? 'yes' : 'no',
           leftOut: aiLaserLeftOutCount(item.result.res),
           cut: s.cutCount,
           score: s.scoreCount,
@@ -1948,7 +1969,12 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
           heightMm: s.heightMm,
         };
       },
-      reportMeta: () => (heal ? { options: planOptions, laserHeal: { kerfMm: plan.kerfMm, on: plan.on, values: plan.values } } : { options }),
+      reportItemMeta: (item) => item.result ? { effectiveOptions: item.result.res.options } : {},
+      reportMeta: (items) => ({
+        // A single report describes the actual file. A batch has shared defaults and per-file exceptions.
+        options: (items.length === 1 && items[0].result?.res.options) || (heal ? planOptions : options),
+        ...(heal ? { laserHeal: { kerfMm: plan.kerfMm, on: plan.on, values: plan.values } } : {}),
+      }),
       applyToDrawing: {
         label: heal ? tr("Apply plan to drawing") : tr("Apply to Drawing"),
         allowUploadedFiles: true,
@@ -1975,7 +2001,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
           const healNote = healedCount > 0 ? (da ? ` Laser-Heal: ${healedCount} rettet.` : ` Laser-Heal: ${healedCount} repaired.`) : '';
           // ailaser-gravyrtekst-01: Apply removes only what went into the laser file and says what stayed.
           const kept = append ? '' : aiLaserKeptSummary(r, uiLang);
-          const summary = (kept ? `${aiLaserApplySummary(s, da)} ${kept}` : aiLaserApplySummary(s, da)) + healNote;
+          const summary = [engravingWarning(r), aiLaserApplySummary(s, da), kept].filter(Boolean).join(' ') + healNote;
           if (item.source.kind === 'custom') {
             appliedDrawingRows.current.set(item.id, { snap: (item.source.data as DrawingSourceData).doc.entities, after: null, undone: false });
           }
