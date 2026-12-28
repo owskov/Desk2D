@@ -53,7 +53,7 @@ export interface CommandBarSubmitOrigin {
 
 interface CommandBarProps {
   actionsRef?: React.Ref<CommandBarActions>;
-  onDraft?: (text: string) => void;
+  onDraft?: (text: string) => string | void;
   logs: string[];
   logIds: number[];
   logReset: number;
@@ -73,12 +73,13 @@ interface CommandBarProps {
   multipleNotices?: boolean;
   onToggleHistory?: () => void;
   onClearLogs?: () => void;
-  onSubmit: (value: string, inputMeta?: CommandPointMeta, origin?: CommandBarSubmitOrigin) => void;
+  onSubmit: (value: string, inputMeta?: CommandPointMeta, origin?: CommandBarSubmitOrigin) => string | void;
   /** "Comma on the command line" choice (#252): with the decimal mark, the prompt shows points as 10,5;20. */
   commaMode?: TypedCommaMode | null;
   hatchRepair?: { label: string; onClick: () => void };
   onOptionClick: (keyword: string) => void;
-  onCancel: () => void;
+  onEscape: () => void;
+  onCancelCommand: () => void;
 }
 
 interface HistoryProps {
@@ -231,7 +232,8 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   commaMode = null,
   hatchRepair,
   onOptionClick,
-  onCancel,
+  onEscape,
+  onCancelCommand,
 }) => {
   const { tr, localeRev } = useUiI18n();
   const logs = useMemo(() => uiLang === 'en' ? rawLogs : rawLogs.map(line => commandHistoryLine(line, uiLang)), [rawLogs, uiLang, localeRev]);
@@ -266,7 +268,10 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   }, [!!peekLines]);
   const [text, setText] = useState('');
   const draft = activeCommand ? text.trim() : '';
-  React.useLayoutEffect(() => onDraft?.(draft), [onDraft, draft]);
+  React.useLayoutEffect(() => {
+    const corrected = onDraft?.(draft);
+    if (typeof corrected === 'string') setText(corrected);
+  }, [onDraft, draft]);
   const [focused, setFocused] = useState(false);
   const [cmdHistory, setCmdHistory] = useState<string[]>([]);
   const [histIdx, setHistIdx] = useState(-1);
@@ -459,9 +464,6 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     if (trimmed || !activeCommand) {
       clearCliHint();
     }
-    if (trimmed) {
-      setCmdHistory((prev) => [trimmed, ...prev.slice(0, 49)]);
-    }
     if (!activeCommand) {
       setCliPreviewCommand(null);
     }
@@ -472,7 +474,10 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     const origin: CommandBarSubmitOrigin | undefined = pasted || viaSpace
       ? { ...(pasted ? { pasted: true } : {}), ...(viaSpace ? { space: true } : {}) }
       : undefined;
-    onSubmit(val, suppressConstraints ? { suppressConstraints: true } : undefined, origin);
+    const submitted = onSubmit(val, suppressConstraints ? { suppressConstraints: true } : undefined, origin);
+    // Placement keys can be part of a word or separate actions. Recall the actual answer.
+    const recall = typeof submitted === 'string' ? submitted.trim() : trimmed;
+    if (recall) setCmdHistory((prev) => [recall, ...prev.slice(0, 49)]);
   };
 
   const pendingSelectAllRef = useRef(false);
@@ -533,7 +538,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       e.preventDefault();
       e.stopPropagation();
       clearText();
-      onCancel();
+      onEscape();
       return;
     }
     // ROOMTAG click prompt: a typed room name may hold spaces; an empty Space still finishes like Enter.
@@ -740,6 +745,13 @@ export const CommandBar: React.FC<CommandBarProps> = ({
 
       {/* Prompt + Clickable Option Chips + Input */}
       <div ref={inputRowRef} className={`cli-input-row${activeCommand ? ' cli-input-row-active' : ''}${activeCommand?.name === 'PLACEBLOCK' ? ' cli-place-block' : ''}${activeCommand?.name === 'VPLAYER' || activeCommand?.name === 'MVIEW' || activeCommand?.name === 'TCOUNT' ? ' cli-sheet-command' : ''}${activeCommand?.name === 'MEASUREGEOM' ? ' cli-measure-geom' : ''}`}>
+        {/* The FILLET prompt can sit directly over the next edge. Keep its close target off the drawing. */}
+        {activeCommand?.name === 'FILLET' && (
+          <button type="button" className="cmd-cancel-x" aria-label={tr("Cancel")} title={tr("Cancel")}
+            onClick={onCancelCommand}>
+            ✕
+          </button>
+        )}
         <span id="cli-prompt" className="cli-prompt" data-testid="cli-prompt">
           {promptText}
         </span>

@@ -10,7 +10,7 @@ export const INTRO_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)),
 
 // Every translation file must provide these keys. Nested sections are checked by the template and test:audit.
 const REQUIRED = ['htmlLang', 'hreflang', 'code', 'nativeName', 'chipClass', 'track', 'ogLocale', 'ogImageAlt', 'title',
-  'description', 'bodyClass', 'skip', 'sectionsNav', 'langNav', 'ids', 'nav', 'hero', 'guide', 'lessons', 'faqHeading', 'faq', 'footer',
+  'description', 'bodyClass', 'skip', 'sectionsNav', 'langNav', 'ids', 'nav', 'hero', 'phone', 'guide', 'lessons', 'faqHeading', 'faq', 'footer',
   'cookieBanner'];
 
 function loadIntroLanguages() {

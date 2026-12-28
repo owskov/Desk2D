@@ -68,7 +68,7 @@
     "eyebrowPre": "Desk2D {{release.version}} · Pre-release preview · Free local-first 2D CAD",
     "titleLead": "Free 2D CAD.",
     "titleAccent": "Zero subscription. No account.",
-    "ledeBoth": "Open DWG, DXF, SVG and vector PDFs. Draft with the command line and shortcuts you already know — dimensions, hatching, 2D sheet nesting, 1:1 tiled PDF printing, image tracing and vector PDF plotting, plus opt-in Preview modules for CNC joinery, 2D constraints and trades. Runs locally in Chromium browsers (Windows, macOS, Linux) or as a native Windows desktop app.",
+    "ledeBoth": "Open DWG, DXF and PDF drawings, draw to exact measurements and print to PDF. Runs in Chrome or Edge on your computer (Windows, macOS, Linux) or as a Windows app.",
     "ledeDemo": "Open DWG, DXF, SVG and vector PDFs. Draft with the command line and shortcuts you already know — dimensions, hatching, 2D sheet nesting, 1:1 tiled PDF printing, image tracing and vector PDF plotting, plus opt-in Preview modules for CNC joinery, 2D constraints and trades. Runs locally in modern Chromium browsers on Windows, macOS and Linux (Windows package in preparation).",
     "ledeDl": "Open DWG, DXF, SVG and vector PDFs. Draft with the command line and shortcuts you already know — dimensions, hatching, 2D sheet nesting, 1:1 tiled PDF printing, image tracing and vector PDF plotting, plus opt-in Preview modules for CNC joinery, 2D constraints and trades. Available now as a native Windows x64 app (browser edition in preparation).",
     "ledePre": "Open DWG, DXF, SVG and vector PDFs. Draft with the command line and shortcuts you already know — dimensions, hatching, 2D sheet nesting, 1:1 tiled PDF printing, image tracing and vector PDF plotting, plus opt-in Preview modules for CNC joinery, 2D constraints and trades. Planned for Chromium browsers (Windows, macOS, Linux) and as a native Windows x64 app.",
@@ -121,6 +121,17 @@
       "props": "Properties",
       "cmd": "Command line"
     }
+  },
+  "phone": {
+    "heading": "On your phone? Desk2D is made for drawing on a computer.",
+    "body": "Send the link to yourself and open it on your PC later.",
+    "share": "Send the link to myself",
+    "copy": "Copy link",
+    "linkLabel": "Link:",
+    "copied": "Link copied. Paste it into a message or note to yourself.",
+    "copyFailed": "The link could not be copied. Press and hold the link above and choose Copy.",
+    "film": "Watch a short film (1 min)",
+    "downloads": "See the download options"
   },
   "specs": {
     "commandsKey": "commands · {{stats.aliases}} aliases",

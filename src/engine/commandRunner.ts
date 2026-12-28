@@ -16,6 +16,8 @@ import { hasOwnNonUndoUKeyword, isFreeTextUndoStep, isRepeatingUndoCommand, STEP
 import { LIST_REPORT_HEADER, overkillScope, overkillSummary, purgeRemovedText } from '@core/commandDisplay';
 import { resolveCommandUndoLabel, sanitizeUndoLabel } from '@core/undoStepLabels';
 import { spaceEntities } from '@core/spaceEntities';
+import { checkGroupName, groupMemberCounts, groupName, nextNumberedGroupName, renameGroup, type GroupNameProblem } from '@core/drawingGroups';
+import { readAppLanguage, trUi } from '@core/i18n';
 import {
   computeMeasureGeomPreview,
   createMeasureGeomState,
@@ -224,6 +226,7 @@ import {
   attributeDefaultValues,
   newCopyValues,
   perCopyBlockFields,
+  isScriptCommaReadingActive,
   isTypedCommaModeActive,
   withTypedCommaMode,
   type TypedCommaMode,
@@ -2699,6 +2702,31 @@ export interface StartCommandOptions {
   fromScript?: boolean;
   /** F5 cycles only the three drawing planes during isocircle placement. */
   keepIsometric?: boolean;
+  /** GROUP: the name typed after the command (`GROUP Sofa`), as written. */
+  groupName?: string;
+}
+
+/** The word a new group is numbered with ("Group 3", "Gruppe 3"), in the app language (gruppe-navn-01). */
+export function defaultGroupWord(): string {
+  try {
+    return trUi('Group', readAppLanguage(), 'groupname');
+  } catch {
+    return 'Group';
+  }
+}
+
+/** The history line for a group name that cannot be used. Nothing is changed. */
+export function groupNameProblemLine(problem: GroupNameProblem): string {
+  switch (problem.kind) {
+    case 'taken':
+      return `GROUP: There is already a group named "${problem.name}". Nothing was changed. Type another name.`;
+    case 'invalid':
+      return `GROUP: A group name cannot start with * or contain these characters: ${problem.chars}. Nothing was changed.`;
+    case 'long':
+      return 'GROUP: A group name can have at most 255 characters. Nothing was changed.';
+    default:
+      return 'GROUP: Type a name for the group. Nothing was changed.';
+  }
 }
 
 function constrainPickKind(state: ActiveCommandState | undefined): string | undefined {
@@ -3004,6 +3032,37 @@ function startCommandInner(
       };
     }
     case 'GROUP': {
+      // gruppe-navn-01: one press groups as before; the name is optional (`GROUP Sofa`). Without one the group gets
+      // the next number ("Group 3"). The selected objects already being one whole group: the typed name renames it.
+      const typed = opts?.groupName?.trim() || undefined;
+      const counts = groupMemberCounts(doc);
+      const gids = new Set(selEntities.map((e) => e.groupId ?? ''));
+      const whole = gids.size === 1 && !gids.has('') ? [...gids][0] : null;
+      if (whole && counts.get(whole) === selEntities.length) {
+        const current = groupName(doc, whole);
+        if (!typed) {
+          return {
+            nextState: null,
+            logs: [current
+              ? `GROUP: The selected objects are already the group "${current}". To rename it, type GROUP and the new name, or use Properties.`
+              : 'GROUP: The selected objects are already a group. To name it, type GROUP and the name, or use Properties.'],
+          };
+        }
+        const problem = checkGroupName(doc, typed, whole);
+        if (problem) return { nextState: null, logs: [groupNameProblemLine(problem)] };
+        if (current === typed) return { nextState: null, logs: [`GROUP: The group is already named "${typed}".`] };
+        return {
+          nextState: null,
+          docPatch: (d) => renameGroup(d, whole, typed),
+          pushUndo: true,
+          selection: new Set(selEntities.map((e) => e.id)),
+          logs: [current ? `GROUP: Renamed the group "${current}" to "${typed}".` : `GROUP: Named the group "${typed}".`],
+        };
+      }
+      if (typed) {
+        const problem = checkGroupName(doc, typed);
+        if (problem) return { nextState: null, logs: [groupNameProblemLine(problem)] };
+      }
       if (selEntities.length < 2) {
         return {
           nextState: {
@@ -3011,16 +3070,27 @@ function startCommandInner(
             entityIds: selEntities.map(e => e.id),
             prompt: 'GROUP Select at least two objects, then press Enter:',
             options: [{ label: 'Done', keyword: 'DONE' }],
+            ...(typed ? { pendingText: `group:${typed}` } : {}),
           },
+          ...(typed ? { logs: [`GROUP: The new group will be named "${typed}".`] } : {}),
         };
       }
       const gid = createId('grp');
       const ids = new Set(selEntities.map((e) => e.id));
+      const groupLabel = typed ?? nextNumberedGroupName(doc, defaultGroupWord());
       return {
         nextState: null,
-        docPatch: (d) => ({ ...d, entities: d.entities.map((e) => (ids.has(e.id) ? { ...e, groupId: gid } : e)) }),
+        docPatch: (d) => ({
+          ...d,
+          entities: d.entities.map((e) => (ids.has(e.id) ? { ...e, groupId: gid } : e)),
+          groups: { ...(d.groups ?? {}), [gid]: { name: groupLabel } },
+        }),
         pushUndo: true,
-        logs: [`GROUP: Grouped ${ids.size} objects.`],
+        selection: ids,
+        logs: [
+          `GROUP: Grouped ${ids.size} objects as "${groupLabel}".`,
+          ...(typed ? [] : ['GROUP: To give it a name, type it in Properties, or type GROUP and the name.']),
+        ],
       };
     }
     case 'UNGROUP': {
@@ -3925,9 +3995,10 @@ function startCommandInner(
         nextState: {
           name: 'DONUT',
           step: 0,
+          mode: 'IN',
           numbers: [doc.settings.donutInner, doc.settings.donutOuter],
-          prompt: `DONUT Specify center point (Inner Ø=${doc.settings.donutInner}, Outer Ø=${doc.settings.donutOuter}) or [Diameters]:`,
-          options: [{ label: 'Diameters', keyword: 'D' }],
+          prompt: `DONUT Specify inside diameter <${doc.settings.donutInner}>:`,
+          options: [],
           points: [],
         },
       };
@@ -6117,27 +6188,6 @@ function handleCommandPointInner(
     if (finish) worldPt = finish.position;
     const rotation = finish?.rotation ?? (rotDeg * DEG2RAD + ucsRotation(doc.ucs));
     const placedAngle = finish ? Number(((rotation - ucsRotation(doc.ucs)) / DEG2RAD).toFixed(4)) : rotDeg;
-    // Zoomed far out, OSNAP can pull a click onto an existing stamp's insertion point — never stack an identical
-    // copy (same symbol, point, rotation and scale) there, whether it was placed now or earlier. Overlaps with a
-    // different symbol, rotation or scale, and unsnapped clicks, stay possible.
-    if (finish || pointMeta?.endSnap?.kind) {
-      const dupTol = Math.max(1e-9, pickTol * 1e-3);
-      const same = (e: CadEntity) =>
-        e.type === 'insert' &&
-        e.blockName === blockName &&
-        Math.abs(e.position.x - worldPt.x) < dupTol &&
-        Math.abs(e.position.y - worldPt.y) < dupTol &&
-        // same angle modulo a full turn (0° and 360° stack exactly)
-        Math.abs(Math.atan2(Math.sin((e.rotation ?? 0) - rotation), Math.cos((e.rotation ?? 0) - rotation))) < 1e-9 &&
-        e.scaleX === sx &&
-        e.scaleY === sy;
-      if (doc.entities.some(same)) {
-        return {
-          nextState: state,
-          logs: [`PLACEBLOCK: Skipped — OSNAP pulled this click onto an identical symbol already there. Zoom in, or press F3 to turn OSNAP off.`],
-        };
-      }
-    }
     // From the INSERT dialog the copy gets the values typed there (then the last ones typed in the value box).
     const attributes = state.blockValues ? newCopyValues(blockDef, state.blockValues.values) : attributeDefaultValues(blockDef.attDefs);
     // Electrical symbols get the next free reference designator (F1, S1, H1, H2 …) instead of "H?"
@@ -6165,6 +6215,32 @@ function handleCommandPointInner(
     const extraDefs = state.pendingBlockDefs;
     const extraLayers = state.pendingLayers;
     const placement = state.fromSymbolLibrary ? openingPlacement(doc, ins, blockDef) : undefined;
+    if (placement?.overlap) {
+      const summary = historyLine('This overlaps an existing opening. Choose another spot on the wall.');
+      return { nextState: state, logs: [summary], outcome: { cmd: state.name, summary, tone: 'warn', zero: true } };
+    }
+    // Give the wall-specific guidance first, even when OSNAP hits the exact same opening.
+    // Zoomed far out, OSNAP can pull a click onto an existing stamp's insertion point — never stack an identical
+    // copy (same symbol, point, rotation and scale) there, whether it was placed now or earlier. Overlaps with a
+    // different symbol, rotation or scale, and unsnapped clicks, stay possible.
+    if (finish || pointMeta?.endSnap?.kind) {
+      const dupTol = Math.max(1e-9, pickTol * 1e-3);
+      const same = (e: CadEntity) =>
+        e.type === 'insert' &&
+        e.blockName === blockName &&
+        Math.abs(e.position.x - worldPt.x) < dupTol &&
+        Math.abs(e.position.y - worldPt.y) < dupTol &&
+        // same angle modulo a full turn (0° and 360° stack exactly)
+        Math.abs(Math.atan2(Math.sin((e.rotation ?? 0) - rotation), Math.cos((e.rotation ?? 0) - rotation))) < 1e-9 &&
+        e.scaleX === sx &&
+        e.scaleY === sy;
+      if (doc.entities.some(same)) {
+        return {
+          nextState: state,
+          logs: [`PLACEBLOCK: Skipped — OSNAP pulled this click onto an identical symbol already there. Zoom in, or press F3 to turn OSNAP off.`],
+        };
+      }
+    }
     if (placement && (isEntityLocked(placement.ins,doc) || !isEntityVisible(placement.ins,doc))) {
       return { nextState: state, logs: ['WALLOPENING: That door/window is on a locked layer — unlock it first.'] };
     }
@@ -7285,6 +7361,38 @@ function handleCommandPointInner(
     case 'DONUT': {
       const innerD = state.numbers?.[0] ?? doc.settings.donutInner;
       const outerD = state.numbers?.[1] ?? doc.settings.donutOuter;
+      if (state.mode === 'IN' || state.mode === 'OUT') {
+        // Legacy point-first scripts / LISP: a point at the initial inside-diameter prompt places immediately with the remembered diameters.
+        if (state.mode === 'IN' && (isScriptCommaReadingActive() || pointMeta?.typedPoint)) {
+          const ent: CadEntity = {
+            ...base(),
+            type: 'donut',
+            center: worldPt,
+            innerRadius: Math.min(innerD, outerD) * 0.5,
+            outerRadius: Math.max(innerD, outerD) * 0.5,
+          };
+          return {
+            nextState: {
+              ...state,
+              step: 1,
+              mode: undefined,
+              numbers: [innerD, outerD],
+              prompt: `DONUT Specify center point (Inner Ø=${innerD}, Outer Ø=${outerD}) or [Diameters]:`,
+              options: [{ label: 'Diameters', keyword: 'D' }],
+            },
+            docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
+            pushUndo: true,
+          };
+        }
+        return {
+          nextState: state,
+          logs: [
+            state.mode === 'IN'
+              ? `DONUT: Enter inside diameter or press Enter for ${innerD}.`
+              : `DONUT: Enter outside diameter or press Enter for ${outerD}.`,
+          ],
+        };
+      }
       const ent: CadEntity = {
         ...base(),
         type: 'donut',
@@ -10374,6 +10482,10 @@ function handleCommandInputInner(
         return { nextState: { ...state, prompt }, logs: [prompt] };
       }
       if (state.scriptDashAfterSelect) return scriptDashObjectsPicked(state, doc, chosen);
+      if (state.name === 'GROUP') {
+        const named = state.pendingText?.startsWith('group:') ? state.pendingText.slice('group:'.length) : undefined;
+        return startCommand('GROUP', doc, chosen, named ? { groupName: named } : undefined);
+      }
       const minNeeded = state.name === 'JOIN' ? 2 : 1;
       if (state.name === 'JOIN' && chosen.size === 1) {
         const pickedEnt = doc.entities.filter((e) => chosen.has(e.id));
@@ -10691,6 +10803,36 @@ function handleCommandInputInner(
       return {
         nextState: offsetStep0State(state, defDist, layerMode, 'select'),
         docPatch: (d) => ({ ...d, settings: { ...d.settings, offsetDist: defDist } }),
+      };
+    }
+    if (state.name === 'DONUT' && state.mode === 'IN') {
+      const curIn = state.numbers?.[0] ?? doc.settings.donutInner;
+      const rawOut = state.numbers?.[1] ?? doc.settings.donutOuter;
+      const defaultOut = rawOut >= curIn && rawOut > 0 ? rawOut : curIn + (doc.settings.units === 'in' ? 0.25 : 10);
+      return {
+        nextState: {
+          ...state,
+          mode: 'OUT',
+          numbers: [curIn, defaultOut],
+          prompt: `DONUT Specify outside diameter <${defaultOut}>:`,
+          options: [],
+        },
+      };
+    }
+    if (state.name === 'DONUT' && state.mode === 'OUT') {
+      const curInner = state.numbers?.[0] ?? doc.settings.donutInner;
+      const rawOut = state.numbers?.[1] ?? doc.settings.donutOuter;
+      const curOuter = rawOut >= curInner && rawOut > 0 ? rawOut : curInner + (doc.settings.units === 'in' ? 0.25 : 10);
+      return {
+        nextState: {
+          ...state,
+          step: 1,
+          mode: undefined,
+          numbers: [curInner, curOuter],
+          prompt: `DONUT Specify center point (Inner Ø=${curInner}, Outer Ø=${curOuter}) or [Diameters]:`,
+          options: [{ label: 'Diameters', keyword: 'D' }],
+        },
+        docPatch: (d) => ({ ...d, settings: { ...d.settings, donutInner: curInner, donutOuter: curOuter } }),
       };
     }
     if (state.name === 'POLYGON' && state.step === 0 && state.mode === 'I') {
@@ -11664,37 +11806,69 @@ function handleCommandInputInner(
     }
   }
 
-  // DONUT diameters (supports both [D] keyword and AutoCAD-style direct inside/outside diameter numbers at step 0!)
+  // DONUT diameters (asks inside -> outside before placement; keeps [D] for mid-placement edits & legacy scripts)
   if (state.name === 'DONUT') {
+    const curIn = state.numbers?.[0] ?? doc.settings.donutInner;
+    const curOut = state.numbers?.[1] ?? doc.settings.donutOuter;
+    const stepBump = doc.settings.units === 'in' ? 0.25 : 10;
     if (upper === 'D') {
-      return { nextState: { ...state, mode: 'IN', prompt: 'DONUT Enter inside diameter:', options: [] } };
-    }
-    if (!state.mode && parsed.kind === 'number' && parsed.value >= 0) {
-      const curOut = state.numbers?.[1] ?? doc.settings.donutOuter;
       return {
         nextState: {
           ...state,
-          mode: 'OUT',
-          numbers: [parsed.value, curOut],
-          prompt: `DONUT Enter outside diameter (current ${curOut}):`,
+          mode: 'IN',
+          numbers: [curIn, curOut],
+          prompt: `DONUT Specify inside diameter <${curIn}>:`,
           options: [],
         },
       };
     }
-    if (state.mode === 'IN' && parsed.kind === 'number' && parsed.value >= 0) {
-      return { nextState: { ...state, mode: 'OUT', numbers: [parsed.value, state.numbers?.[1] ?? doc.settings.donutOuter], prompt: 'DONUT Enter outside diameter:' } };
-    }
-    if (state.mode === 'OUT' && parsed.kind === 'number' && parsed.value > 0) {
-      const dIn = state.numbers?.[0] ?? doc.settings.donutInner;
+    if (state.mode === 'IN' && parsed.kind === 'number') {
+      if (parsed.value < 0) {
+        return { nextState: state, logs: ['DONUT: Inside diameter must be 0 or greater.'] };
+      }
+      const nextOut = curOut >= parsed.value && curOut > 0 ? curOut : parsed.value + stepBump;
       return {
         nextState: {
           ...state,
+          mode: 'OUT',
+          numbers: [parsed.value, nextOut],
+          prompt: `DONUT Specify outside diameter <${nextOut}>:`,
+          options: [],
+        },
+      };
+    }
+    if (state.mode === 'OUT' && parsed.kind === 'number') {
+      if (parsed.value <= 0) {
+        return { nextState: state, logs: ['DONUT: Outside diameter must be greater than 0.'] };
+      }
+      if (parsed.value < curIn) {
+        return {
+          nextState: state,
+          logs: [`DONUT: Outside diameter must be at least the inside diameter (${curIn}).`],
+        };
+      }
+      return {
+        nextState: {
+          ...state,
+          step: 1,
           mode: undefined,
-          numbers: [dIn, parsed.value],
-          prompt: `DONUT Specify center point (Inner Ø=${dIn}, Outer Ø=${parsed.value}):`,
+          numbers: [curIn, parsed.value],
+          prompt: `DONUT Specify center point (Inner Ø=${curIn}, Outer Ø=${parsed.value}) or [Diameters]:`,
           options: [{ label: 'Diameters', keyword: 'D' }],
         },
-        docPatch: (d) => ({ ...d, settings: { ...d.settings, donutInner: dIn, donutOuter: parsed.value } }),
+        docPatch: (d) => ({ ...d, settings: { ...d.settings, donutInner: curIn, donutOuter: parsed.value } }),
+      };
+    }
+    if (!state.mode && parsed.kind === 'number' && parsed.value >= 0) {
+      const nextOut = curOut >= parsed.value && curOut > 0 ? curOut : parsed.value + stepBump;
+      return {
+        nextState: {
+          ...state,
+          mode: 'OUT',
+          numbers: [parsed.value, nextOut],
+          prompt: `DONUT Specify outside diameter <${nextOut}>:`,
+          options: [],
+        },
       };
     }
   }
@@ -12358,6 +12532,7 @@ function handleCommandInputInner(
       !isTypedCommaModeActive() &&
       (state.name === 'OFFSET' ||
         state.name === 'POLYGON' ||
+        (state.name === 'DONUT' && state.mode === 'IN') ||
         (state.name === 'LENGTHEN' && !state.mode?.startsWith('WAIT_')));
     if (!scriptPickAllowed) {
       return { nextState: state, logs: [`Invalid input "${trimmed}" for ${state.name}.`] };
@@ -12781,6 +12956,22 @@ export function computeCommandPreview(
     case 'RAY':
       if (state.points.length === 1) {
         entities.push({ ...base(), type: 'ray', origin: state.points[0], dir: unitDir(state.points[0], cursor) });
+      }
+      break;
+
+    case 'DONUT':
+      if (!state.mode) {
+        const innerD = state.numbers?.[0] ?? doc.settings.donutInner;
+        const outerD = state.numbers?.[1] ?? doc.settings.donutOuter;
+        if (outerD > 0) {
+          entities.push({
+            ...base(),
+            type: 'donut',
+            center: cursor,
+            innerRadius: Math.min(innerD, outerD) * 0.5,
+            outerRadius: Math.max(innerD, outerD) * 0.5,
+          });
+        }
       }
       break;
 

@@ -29,6 +29,8 @@ export interface RecentEntry {
   /** Local copy of the file as last opened or saved in Desk2D. */
   copy?: Blob;
   copyAt?: number;
+  /** Disk timestamp of a copy read through a handle, for comparing later reads of that same file. */
+  fileTime?: number;
   /** Fingerprint of the local copy (see duplicateOpen.fileFingerprint). */
   hash?: string | null;
 }
@@ -47,7 +49,7 @@ export const COPY_MAX_BYTES = 10 * 1024 * 1024;
 export const COPIES_MAX_BYTES = 50 * 1024 * 1024;
 /** Space the browser must still have free after a local copy is written, so autosave always has room. */
 export const STORAGE_RESERVE_BYTES = 200 * 1024 * 1024;
-/** A file whose time is within this of a local copy counts as the same save. */
+/** File timestamps this close cannot reliably establish which version is newer. */
 const SAME_TIME_MS = 2000;
 
 export function recentKindOf(name: string): RecentKind | null {
@@ -84,17 +86,17 @@ async function sameHandle(a?: FileSystemFileHandle, b?: FileSystemFileHandle): P
 /** The entry this file replaces: the same file on disk, or (when either has no handle) the same name and kind. */
 export async function findSameRecent(entries: readonly RecentEntry[], kind: RecentKind, name: string,
   handle?: FileSystemFileHandle): Promise<RecentEntry | undefined> {
+  let byName: RecentEntry | undefined;
   for (const entry of entries) {
     if (entry.kind !== kind) continue;
     const same = await sameHandle(entry.handle, handle);
     if (same === true) return entry;
-    if (same === null && entry.name.toLowerCase() === name.toLowerCase()) return entry;
+    // Prefer a confirmed identity over a name, even if a download was listed first.
+    if (same === null && entry.name.toLowerCase() === name.toLowerCase() && (!byName || entry.at > byName.at)) {
+      byName = entry;
+    }
   }
-  for (const entry of entries) {
-    // Two handles that are different files, but with the same name: keep only the newest line.
-    if (entry.kind === kind && entry.name.toLowerCase() === name.toLowerCase()) return entry;
-  }
-  return undefined;
+  return byName;
 }
 
 export interface StorageRoom { quota?: number; usage?: number }
@@ -158,6 +160,7 @@ export function trimRecent(entries: readonly RecentEntry[]): { keep: RecentEntry
       const without = { ...entry };
       delete without.copy;
       delete without.copyAt;
+      delete without.fileTime;
       delete without.hash;
       stripped.push(without);
       total -= entry.copy.size;
@@ -185,9 +188,21 @@ export async function rememberRecent(backend: RecentBackend, input: RememberInpu
     }
   }
   const previous = await findSameRecent(entries, kind, input.name, input.handle);
-  if (previous && input.how === 'opened' && !input.handle && previous.copy && previous.hash && input.hash &&
-      previous.hash !== input.hash && typeof input.fileTime === 'number' && (previous.copyAt ?? 0) > input.fileTime + SAME_TIME_MS) {
-    return { newer: previous };
+  // Reopening a picked file from Recents retains its original "how", but also supplies fileTime.
+  const opening = input.how === 'opened' || input.fileTime !== undefined;
+  if (opening && previous?.copy) {
+    if (!previous.hash || !input.hash) return {};
+    if (previous.hash !== input.hash) {
+      // Two reads through matching handles share a clock. A later disk edit can be only milliseconds apart.
+      const diskTime = previous.handle && input.handle ? previous.fileTime : undefined;
+      const previousTime = diskTime ?? previous.copyAt;
+      if (previousTime === undefined || input.fileTime === undefined) return {};
+      const difference = input.fileTime - previousTime;
+      if (!Number.isFinite(difference)) return {};
+      if (difference < -SAME_TIME_MS) return { newer: previous };
+      // Keep the copy without claiming it is newer if the timestamps are inconclusive.
+      if (difference <= (diskTime === undefined ? SAME_TIME_MS : 0)) return {};
+    }
   }
   const entry: RecentEntry = {
     id: previous?.id ?? newId(),
@@ -207,6 +222,12 @@ export async function rememberRecent(backend: RecentBackend, input: RememberInpu
     entry.copy = previous.copy;
     entry.copyAt = previous.copyAt;
     entry.hash = previous.hash;
+  }
+  if (entry.copy && input.handle && input.fileTime !== undefined) {
+    // Reading identical bytes from an older file must not backdate a saved copy.
+    entry.fileTime = previous?.hash && previous.hash === input.hash
+      ? Math.max(input.fileTime, previous.fileTime ?? previous.copyAt ?? 0)
+      : input.fileTime;
   }
   await backend.put(entry);
   const others = entries.filter((e) => e.id !== entry.id);

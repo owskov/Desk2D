@@ -361,6 +361,14 @@ export default {
           await page.keyboard.press('Enter');
           await waitRaf(page);
           await page.keyboard.press('r');
+          await page.keyboard.type('ANGLE');
+          await waitRaf(page);
+          assert(await page.getByTestId('cli-input').inputValue() === 'ANGLE', 'The previous R leaked into ANGLE');
+          await page.keyboard.press('Enter');
+          await waitRaf(page);
+          assert(/rotation angle.*<90>/i.test((await summary(page)).activeCommand?.prompt), 'ANGLE must keep the turn');
+          await page.keyboard.press('Enter');
+          await waitRaf(page);
           await page.keyboard.type('@10,0');
           await page.keyboard.press('Enter');
           await waitRaf(page);
@@ -369,6 +377,13 @@ export default {
           assert(near(ins[0].position.x, 30) && near(ins[0].position.y, 30), `INSERT first copy at 30,30, got ${JSON.stringify(ins[0].position)}`);
           assert(near(ins[1].position.x, 40) && near(ins[1].position.y, 30), `INSERT @10,0 at 40,30, got ${JSON.stringify(ins[1].position)}`);
           assert(near(ins[1].rotation, ins[0].rotation + Math.PI / 2, 1e-6), 'INSERT: R must rotate the next copy 90°');
+          await page.keyboard.type('FOO');
+          await waitRaf(page);
+          assert(await page.getByTestId('cli-input').inputValue() === 'FOO', 'Show the full rejected draft');
+          await page.keyboard.press('Enter');
+          await waitRaf(page);
+          const rejected = await logsSince(page, 5);
+          assert(/Flipped/.test(rejected) && /"FOO" is not a point/.test(rejected), `Missing flip or rejection: ${rejected}`);
           await page.keyboard.press('Enter');
           await waitRaf(page);
           const logs = await logsSince(page, 4);

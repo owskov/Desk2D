@@ -1,8 +1,64 @@
 import { describe, expect, it, vi } from 'vitest';
 import { bindOpenedDrawing, basenameFromPath, downloadBlobFile, fileSaveOrigin, refreshSaveBinding, type SaveOrigin, uint8ArrayToBase64 } from './fileDownload';
 import { extractDroppedFiles } from './appPreferences';
+import * as recent from './recentDrawings';
 
 describe('fileDownload cross-platform save helper', () => {
+  it('has committed the local copy when a download can trigger an immediate reload', async () => {
+    const events: string[] = [];
+    let committed = 'one line';
+    const click = () => events.push('download sees ' + committed);
+    const anchor = { click };
+    const url = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:plate');
+    vi.stubGlobal('document', { createElement: () => anchor, body: { appendChild() {}, removeChild() {} } });
+    vi.stubGlobal('window', { indexedDB: {}, setTimeout: vi.fn() });
+    let begin!: () => void, finish!: () => void;
+    const started = new Promise<void>(resolve => { begin = resolve; });
+    const writing = new Promise<void>(resolve => { finish = resolve; });
+    const store = vi.spyOn(recent, 'rememberRecentDrawing').mockImplementation(async input => {
+      events.push('write started');
+      begin();
+      await writing;
+      committed = await input.bytes!.text();
+      events.push('write committed');
+      return {};
+    });
+    try {
+      const saving = downloadBlobFile(new Blob(['two lines']), 'Plate.f2d');
+      await started;
+      expect(committed).toBe('one line');
+      finish();
+      await saving;
+      await store.mock.results[0].value;
+      expect(events).toEqual(['write started', 'write committed', 'download sees two lines']);
+      expect(store).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ name: 'Plate.f2d', how: 'downloaded' }));
+    } finally {
+      finish();
+      url.mockRestore();
+      store.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('still downloads when local storage fails and skips Recents for unrelated formats', async () => {
+    const click = vi.fn();
+    const url = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:plate');
+    vi.stubGlobal('document', { createElement: () => ({ click }), body: { appendChild() {}, removeChild() {} } });
+    vi.stubGlobal('window', { indexedDB: {}, setTimeout: vi.fn() });
+    const store = vi.spyOn(recent, 'rememberRecentDrawing').mockRejectedValue(new Error('blocked'));
+    try {
+      for (const name of ['Plate.f2d', 'Plate.pdf']) {
+        expect(await downloadBlobFile(new Blob(['content']), name)).toMatchObject({ via: 'browser', saved: true });
+      }
+      expect(click).toHaveBeenCalledTimes(2);
+      await vi.waitFor(() => expect(store).toHaveBeenCalledOnce());
+    } finally {
+      url.mockRestore();
+      store.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('protects existing drawings even when the picker returns the original for a static copy', async () => {
     const abort = vi.fn().mockResolvedValue(undefined);
     const close = vi.fn();

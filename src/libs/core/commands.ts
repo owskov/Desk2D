@@ -64,7 +64,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'ARRAY', aliases: ['AR', 'ARRAYRECT', 'ARRAYPOLAR', 'ARRAYPATH'], label: 'Array', category: 'modify', description: 'Create Rectangular, Polar, or Path pattern array of selected objects' },
   { name: 'LENGTHEN', aliases: ['LEN'], label: 'Lengthen', category: 'modify', description: 'Change length of lines & arcs by Delta, Percent, or Total' },
   { name: 'OVERKILL', aliases: ['OV'], label: 'Overkill', category: 'modify', description: 'Remove duplicate overlapping geometry and merge collinear lines' },
-  { name: 'GROUP', aliases: ['G'], label: 'Group', category: 'modify', description: 'Group selected objects so they select together' },
+  { name: 'GROUP', aliases: ['G'], label: 'Group', category: 'modify', description: 'Group selected objects so they select together, and give the group a name' },
   { name: 'UNGROUP', aliases: ['UG'], label: 'Ungroup', category: 'modify', description: 'Ungroup selected grouped objects' },
   { name: 'BREAK', aliases: ['BR'], label: 'Break', category: 'modify', description: 'Break line, circle, or arc between two picked points' },
   { name: 'JOIN', aliases: ['J'], label: 'Join', category: 'modify', description: 'Join connected lines, arcs & open polylines into a single polyline' },
@@ -431,6 +431,8 @@ export function resolveCommandName(input: string, customAliases?: Record<string,
   if (key === 'ZE' || key === 'ZA' || key === 'ZW') return key;
   if (key === 'LTSCALE' || key === 'LTS' || key === 'SETVAR') return 'UNITS';
   const parts = key.split(/\s+/);
+  // GROUP with a name: `GROUP Sofa`, `G Living room` (gruppe-navn-01). The name may have spaces.
+  if (parts.length >= 2 && ALIAS_MAP.get(parts[0]) === 'GROUP') return 'GROUP';
   if (parts.length >= 2 && parts.length <= 3) {
     const first =
       ALIAS_MAP.get(parts[0]) ??
