@@ -173,6 +173,29 @@ const DL_ICON = `<svg class="btn__icon" viewBox="0 0 20 20" aria-hidden="true"><
 const STORE_ICON = `<svg class="btn__icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3" width="6" height="6" rx="0.8" fill="currentColor"/><rect x="11" y="3" width="6" height="6" rx="0.8" fill="currentColor"/><rect x="3" y="11" width="6" height="6" rx="0.8" fill="currentColor"/><rect x="11" y="11" width="6" height="6" rx="0.8" fill="currentColor"/></svg>`;
 const PLATFORM_DL_ICON = `<svg class="platform-link__icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9m0 0-3.5-3.5M10 12l3.5-3.5M4 15.5h12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const APP_ICON = `<svg class="btn__icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8.5 6.8v4.4L12.3 9z" fill="currentColor"/><path d="M6.5 17h7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`;
+const SHARE_ICON = `<svg class="btn__icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 12.5V3m0 0L6.5 6.5M10 3l3.5 3.5M5.5 9.5h-1v7h11v-7h-1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+// Phone visitors: Desk2D is drawn on a computer. The box gives them a way on: send or copy this page's
+// address to themselves, watch a short film, see the downloads. CSS shows it only on phone-sized screens;
+// main.js wires the buttons (the phone's own share sheet when there is one, copy always). No form, no
+// e-mail, no outside service and no tracking. `p` holds reviewed text from the repository (may contain HTML).
+function renderPhonePath(p, { url, filmHref, downloadHref, downloadHreflang = '' }) {
+  const shown = url.replace(/^https?:\/\//, '');
+  return `<section class="phone-path" aria-labelledby="phone-path-title" data-phone-path>
+              <h2 class="phone-path__title" id="phone-path-title">${p.heading}</h2>
+              <p class="phone-path__body">${p.body}</p>
+              <div class="phone-path__actions">
+                <button class="btn btn--primary" type="button" data-phone-share hidden>${SHARE_ICON} ${esc(p.share)}</button>
+                <button class="btn btn--primary" type="button" data-phone-copy data-msg-copied="${esc(p.copied)}" data-msg-failed="${esc(p.copyFailed)}">${esc(p.copy)}</button>
+              </div>
+              <p class="phone-path__url">${esc(p.linkLabel)} <a class="mono" href="${esc(url)}" data-phone-link>${esc(shown)}</a></p>
+              <p class="phone-path__status" role="status" data-phone-status></p>
+              <ul class="phone-path__links">
+                <li><a href="${esc(filmHref)}">${p.film}</a></li>
+                <li><a href="${esc(downloadHref)}"${downloadHreflang ? ` hreflang="${esc(downloadHreflang)}"` : ''}>${p.downloads}</a></li>
+              </ul>
+            </section>`;
+}
 const MENU_ICON = `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5.5h14M3 10h14M3 14.5h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`;
 const GLOBE_ICON = `<svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="7.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M2.75 10h14.5M10 2.75c2 2 3 4.4 3 7.25s-1 5.25-3 7.25c-2-2-3-4.4-3-7.25s1-5.25 3-7.25z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>`;
 
@@ -1248,6 +1271,7 @@ ${renderHeader({ t, lang, slug: '', config })}
             <p class="hero-copy__eyebrow mono"><span class="hero-copy__dot" aria-hidden="true"></span> <span>${I(isLive ? t.hero.eyebrowLive : t.hero.eyebrowPre)}</span></p>
             <h1 id="hero-title" class="hero-copy__title">${I(t.hero.titleLead)}<br><span class="hero-copy__accent">${I(t.hero.titleAccent)}</span></h1>
             <p class="hero-copy__lede">${I(heroLede)}</p>
+            ${renderPhonePath(t.phone, { url: `${config.siteUrl}${pageUrl(lang, '')}`, filmHref: ytVideos.length ? '#videos' : videosHref, downloadHref: '#download' })}
             <div class="hero-copy__actions">${heroActions}</div>
             <ul class="hero-copy__facts mono" aria-label="${esc(t.a11y.releaseFacts)}">
               ${heroMeta.map((m) => `<li>${I(m)}</li>`).join('')}
@@ -2385,4 +2409,4 @@ ${renderHeader({ t, lang, slug, config, otherSlug: '' })}
 ${renderFooter({ t, lang, slug, config, vars, includeLightbox: false, otherSlug: '' })}`;
 }
 
-export { esc, BRAND_SVG, APP_ICON, DL_ICON, renderHead, renderLanguageMenu };
+export { esc, BRAND_SVG, APP_ICON, DL_ICON, renderHead, renderLanguageMenu, renderPhonePath };

@@ -93,12 +93,13 @@ export interface ScriptConsolePanelProps {
     redoStack: CadDocument[],
     undoMeta?: UndoMeta,
     onOutcome?: (applied: boolean, rejected?: boolean) => void,
+    undoLabel?: string,
   ) => void;
   onUpdateUndoMeta: (undoMeta: UndoMeta) => void;
   onCommitDoc: (
     patch: (d: CadDocument) => CadDocument,
     pushUndo?: boolean,
-    opts?: { preFinalized?: boolean; onOutcome?: (applied: boolean, rejected?: boolean, finalDoc?: CadDocument) => void },
+    opts?: { preFinalized?: boolean; undoLabel?: string; onOutcome?: (applied: boolean, rejected?: boolean, finalDoc?: CadDocument) => void },
   ) => void;
   onLog: (lines: string[]) => void;
   /** Save unsaved work right away (autosave) before running code that could exhaust memory and crash the tab. */
@@ -138,6 +139,7 @@ export function commitScriptMutationAndReportSuccess(params: {
   singleUndoStep?: boolean;
   /** Needed with `singleUndoStep`: the drawing before the run. */
   baseDoc?: CadDocument;
+  undoLabel?: string;
 }): void {
   const {
     hasError,
@@ -153,6 +155,7 @@ export function commitScriptMutationAndReportSuccess(params: {
     onRunSuccess,
     singleUndoStep,
     baseDoc,
+    undoLabel,
   } = params;
   const notifySuccess = hasError ? undefined : onRunSuccess;
   if (singleUndoStep) {
@@ -160,6 +163,7 @@ export function commitScriptMutationAndReportSuccess(params: {
     if (docChanged || (hostHistoryMutated && baseDoc !== undefined && nextDoc !== baseDoc)) {
       onCommitDoc(() => nextDoc, true, {
         preFinalized: true,
+        undoLabel,
         onOutcome: (applied, rejected) => {
           if (applied && !rejected) notifySuccess?.();
         },
@@ -170,14 +174,22 @@ export function commitScriptMutationAndReportSuccess(params: {
     return;
   }
   if (hostHistoryMutated && undoStack && redoStack) {
-    onApplyScriptHistory(nextDoc, undoStack, redoStack, undoMeta, (applied, rejected) => {
-      if (applied && !rejected) notifySuccess?.();
-    });
+    onApplyScriptHistory(
+      nextDoc,
+      undoStack,
+      redoStack,
+      undoMeta,
+      (applied, rejected) => {
+        if (applied && !rejected) notifySuccess?.();
+      },
+      undoLabel,
+    );
     return;
   }
   if (docChanged) {
     onCommitDoc(() => nextDoc, true, {
       preFinalized: true,
+      undoLabel,
       onOutcome: (applied, rejected) => {
         if (applied && !rejected) notifySuccess?.();
       },
@@ -623,6 +635,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
       onRunSuccess: props.onRunSuccess,
       singleUndoStep: aiCode,
       baseDoc: doc,
+      undoLabel: 'CAD LISP Console',
     });
     const cmdMap: Record<string, string> = {};
     for (const c of res.registeredCommands) cmdMap[c.toUpperCase()] = c;
@@ -721,6 +734,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
         onRunSuccess: props.onRunSuccess,
         singleUndoStep: aiCode,
         baseDoc: doc,
+        undoLabel: 'Run Script',
       });
       if (res.lispEnv) {
         const cmdMap: Record<string, string> = {};
@@ -817,6 +831,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
         if (mountedRef.current) setOutput([...res.logs.map((t) => ({ kind: 'info' as const, text: t })), appLine('info', (l) => trIn(l, 'Applying the result…'))], 'js');
         // Report success only once the commit has really been applied (TRACE, constraints… can still reject it).
         props.onCommitDoc((d) => applyJsPluginDelta(d, res, snapDoc), true, {
+          undoLabel: 'JS Plugin Console',
           onOutcome: (applied, rejected, finalDoc) => {
             if (applied && !rejected) succeed(finalDoc ?? check.doc);
             else

@@ -1376,3 +1376,64 @@
     window.addEventListener('touchcancel', endTouch, { passive: true });
   }
 })();
+
+// ---- Phone visitors (renderPhonePath): send this page's address to yourself with the phone's own share
+// sheet, or copy it. Copy always works: Clipboard API, then a selected text field, then the visible link to
+// press and hold. No outside service, no storage and no tracking.
+(() => {
+  'use strict';
+  const box = document.querySelector('[data-phone-path]');
+  if (!box) return;
+  const shareBtn = box.querySelector('[data-phone-share]');
+  const copyBtn = box.querySelector('[data-phone-copy]');
+  const status = box.querySelector('[data-phone-status]');
+  const link = box.querySelector('[data-phone-link]');
+  if (!copyBtn || !status || !link) return;
+  const url = link.href;
+
+  const say = (text) => {
+    // Clear first so the same message is announced again on a second press.
+    status.textContent = '';
+    window.setTimeout(() => { status.textContent = text; }, 50);
+  };
+
+  const copyWithField = () => {
+    const field = document.createElement('textarea');
+    field.value = url;
+    field.setAttribute('readonly', '');
+    field.className = 'sr-only';
+    document.body.appendChild(field);
+    field.select();
+    field.setSelectionRange(0, url.length);
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch { ok = false; }
+    field.remove();
+    return ok;
+  };
+
+  const copy = async () => {
+    let ok = false;
+    if (navigator.clipboard && window.isSecureContext) {
+      try { await navigator.clipboard.writeText(url); ok = true; } catch { ok = false; }
+    }
+    if (!ok) ok = copyWithField();
+    say(ok ? copyBtn.dataset.msgCopied : copyBtn.dataset.msgFailed);
+    if (!ok) link.focus();
+  };
+
+  copyBtn.addEventListener('click', copy);
+
+  if (shareBtn && typeof navigator.share === 'function') {
+    shareBtn.hidden = false;
+    copyBtn.classList.replace('btn--primary', 'btn--quiet');
+    shareBtn.addEventListener('click', async () => {
+      try {
+        await navigator.share({ title: document.title, url });
+      } catch (err) {
+        // The visitor closed the share sheet: nothing to do. Any other failure falls back to copying.
+        if (err && err.name === 'AbortError') return;
+        await copy();
+      }
+    });
+  }
+})();

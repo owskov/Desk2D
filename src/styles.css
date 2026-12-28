@@ -10915,6 +10915,94 @@ body {
   font-size: 11px;
   color: var(--amber);
 }
+.symlib-tile-warn {
+  font-size: 10px;
+  line-height: 1.2;
+  color: var(--amber);
+}
+.insert-fetch {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.insert-fetch-choice {
+  margin: 0;
+  padding: 4px 8px 6px;
+  border: 1px solid var(--amber);
+  border-radius: 6px;
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+}
+.block-checklist {
+  margin: 0;
+  padding: 4px 6px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  min-width: 0;
+}
+.block-checklist legend {
+  padding: 0 4px;
+  font-size: 12px;
+}
+.block-checklist-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+.block-checklist-filter {
+  flex: 1 1 120px;
+  min-width: 0;
+}
+.block-checklist-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 220px;
+  overflow-y: auto;
+  display: grid;
+  gap: 2px;
+}
+/* Inside a dialog `.modal-body label` stacks label content; a row keeps box, picture and name side by side. */
+.block-checklist .block-checklist-row {
+  display: grid;
+  grid-template-columns: auto 32px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12px;
+}
+.block-checklist-row:hover {
+  background: var(--hover, rgba(127, 127, 127, 0.12));
+}
+.block-checklist-row.disabled {
+  cursor: default;
+  opacity: 0.75;
+}
+.block-checklist-nopreview {
+  width: 28px;
+  height: 28px;
+}
+.block-checklist-text {
+  display: grid;
+  min-width: 0;
+}
+.block-checklist-text strong {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.block-checklist-meta,
+.block-checklist-note,
+.block-checklist-empty {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+.block-checklist-note.warn {
+  color: var(--amber);
+}
 .symlib-my-actions {
   display: flex;
   justify-content: center;
@@ -13044,10 +13132,10 @@ div.ribbon-smart-wide {
   display: flex;
   gap: 2px;
 }
-/* Four text tools need two short columns above the Annotate caption. */
+/* Keep the five text and markup tools in two columns above the Annotate caption. */
 .ribbon-col:has(> [data-ribbon-cmd="ARCTEXT"]) {
   display: grid;
-  grid-template-rows: repeat(2, auto);
+  grid-template-rows: repeat(3, auto);
   grid-auto-flow: column;
 }
 .cad-header:has([data-ribbon-tab="annotate"].active) .cad-tool-btn.large {
@@ -13208,7 +13296,7 @@ div.ribbon-smart-wide {
     & .ribbon-col:has(> [data-ribbon-cmd="DIMBREAK"]) { --annotate-column: var(--annotate-break); }
     & .ribbon-col:has(> [data-ribbon-cmd="MLEADERALIGN"]) { --annotate-column: var(--annotate-align); }
     & .ribbon-col:has(> [data-ribbon-cmd="WIRECONNECT"]) { --annotate-column: var(--annotate-wire); }
-    & .ribbon-col:has(> [data-ribbon-cmd="ARCTEXT"], > [data-ribbon-cmd="ROOMTAG"]) {
+    & .ribbon-col:has(> [data-ribbon-cmd="ROOMTAG"]) {
       --annotate-column: var(--annotate-pair);
       & .cad-tool-btn.compact { min-height: 35px; }
     }
@@ -14636,6 +14724,24 @@ div.ribbon-smart-wide {
 /* Fit Home (before adding scroll buttons), Output and Insert. Ribbon.tsx sets data-home-fit and --home-width
    (measured, with a lower limit per tab) when the groups are slightly wider than the strip. */
 @supports (width: calc-size(max-content, size * .88)) {
+  /* Pair the tall Home tools in column order. The three-button columns and
+     their keyboard order stay intact, as does the height above the canvas. */
+  .ribbon-row[data-home-pairs] .ribbon-group-body:has(> [data-ribbon-cmd="LINE"], > [data-ribbon-cmd="DIMLINEAR"]) {
+    display: grid;
+    grid-auto-flow: column;
+    grid-template-rows: repeat(2, 33px);
+    gap: 0;
+    & > .ribbon-col { grid-row: span 2; }
+    & > .cad-tool-btn.large {
+      min-height: 0;
+      height: 33px;
+      padding: 0 1px;
+      gap: 0;
+      max-width: none;
+      white-space: nowrap;
+    }
+    & > .cad-tool-btn.large svg { height: 18px; }
+  }
   .ribbon-row[data-home-fit] {
     & .ribbon-group {
       min-width: 0;
@@ -14910,8 +15016,10 @@ div.ribbon-smart-wide {
     clip-path: inset(50%);
     white-space: nowrap;
   }
+  /* Leave room for a long focused or active layout between Model and Add sheet. */
   .cad-statusbar .status-toggles { gap: 1px; }
-  .cad-statusbar .st-btn, .cad-statusbar .space-tab { padding-inline: 4px; }
+  .cad-statusbar .status-toggles .st-btn,
+  .cad-statusbar .space-tab { padding-inline: 2px; }
   .cad-statusbar .status-coords { min-width: 0; }
 }
 /* Keep focus inside the bar, including the bottom edge of the active tab. */
@@ -15573,6 +15681,19 @@ div.ribbon-smart-wide {
   pointer-events: auto;
 }
 
+/* Templates flyout beside File → New from Template (skabelon-indgange-01): same list as + ▾, on screen at 1366×768. */
+.cad-file-menu.file-menu-flyout {
+  z-index: 1201;
+}
+.cad-file-menu > button.is-open {
+  background: var(--bg-hover);
+}
+.template-menu-item-mark {
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
 /* skravering-maal-i-mm-01: a rejected or very large hatch size, said where the user is typing. */
 .hatch-size-problem {
   display: block;
