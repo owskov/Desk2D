@@ -1295,18 +1295,64 @@ function* inlineDeclarations(style: string): Generator<string> {
   yield prefix + style.slice(start);
 }
 
-function inlineGroupTransform(style: string, ctx: WalkCtx, dpi: number, fontSize?: string): Matrix2D | undefined {
+// SVG groups use the current viewport as their default transform reference box.
+// A single coordinate centres the other axis. Only presentation attributes
+// accept non-zero unitless lengths.
+function groupOrigin(value: string, ctx: WalkCtx, dpi: number, attribute = false): Point2D | undefined {
+  const parts = value.trim().toLowerCase().split(/\s+/, 4);
+  if (parts.length > 3) return;
+  const length = (s: string, horizontal: boolean) => {
+    const token = /^([+-]?(?:\d+|\d*\.\d+)(?:e[+-]?\d+)?)(%|mm|cm|in|pt|pc|px|em|ex)?$/.exec(s);
+    if (!token || (!attribute && !token[2] && Number(token[1]) !== 0)) throw INVALID_LENGTH;
+    return resolveLength(s, horizontal ? ctx.width : ctx.height, horizontal ? ctx.widthPhysical : ctx.heightPhysical,
+      ctx.fontSize ?? INITIAL_EM, ctx.fontSizePhysical, ctx.dpiCoupled, dpi).value;
+  };
+  const z = parts[2];
+  let [x, y = 'center'] = parts;
+  if (parts.length === 1 && (x === 'initial' || x === 'unset')) x = 'center';
+  if (x === 'top' || x === 'bottom' || y === 'left' || y === 'right') {
+    if (!/^(top|bottom|center)$/.test(x) || !/^(left|right|center)$/.test(y)) return;
+    [x, y] = [y, x];
+  }
+  try {
+    // The third coordinate has no effect on a 2D matrix, but must be a length.
+    if (z !== undefined && (z.endsWith('%') || !Number.isFinite(length(z, true)))) return;
+    const horizontal = x === 'left' ? '0' : x === 'center' ? '50%' : x === 'right' ? '100%' : x;
+    const vertical = y === 'top' ? '0' : y === 'center' ? '50%' : y === 'bottom' ? '100%' : y;
+    return pt(length(horizontal, true), length(vertical, false));
+  } catch (error) {
+    if (error !== INVALID_LENGTH) throw error;
+    return;
+  }
+}
+
+function groupTransform(attrs: Record<string, string>, ctx: WalkCtx, dpi: number, fontSize?: string): Matrix2D | undefined {
+  const style = attrs.style ?? '';
   let selected: Matrix2D | undefined;
   let important = false;
-  if (fontSize && /(?:em|ex)\b/i.test(style)) {
+  let originImportant = false;
+  const attrOrigin = attrs['transform-origin'];
+  if (fontSize && (/(?:em|ex)\b/i.test(style) || (attrOrigin && /(?:em|ex)\b/i.test(attrOrigin)))) {
     const font = computedFontSize(fontSize, ctx.fontSize, ctx.fontSizePhysical, ctx.dpiCoupled, dpi);
     ctx = { ...ctx, fontSize: font.value, fontSizePhysical: font.physical };
   }
+  let origin = attrOrigin ? groupOrigin(attrOrigin, ctx, dpi, true) : undefined;
   for (const decl of inlineDeclarations(style)) {
     const colon = decl.indexOf(':');
-    if (colon < 0 || decl.slice(0, colon).trim().toLowerCase() !== 'transform') continue;
+    if (colon < 0) continue;
+    const key = decl.slice(0, colon).trim().toLowerCase();
+    if (key !== 'transform' && key !== 'transform-origin') continue;
     const value = decl.slice(colon + 1).trim();
     const plain = value.replace(/!\s*important$/i, '').trimEnd();
+    if (key === 'transform-origin') {
+      if (originImportant && plain === value) continue;
+      const point = groupOrigin(plain, ctx, dpi);
+      if (point) {
+        origin = point;
+        originImportant = plain !== value;
+      }
+      continue;
+    }
     if (!plain || (important && plain === value)) continue;
     const matrix = cssGroupMatrix(plain, ctx, dpi);
     if (matrix) {
@@ -1314,7 +1360,13 @@ function inlineGroupTransform(style: string, ctx: WalkCtx, dpi: number, fontSize
       important = plain !== value;
     }
   }
-  return selected;
+  const matrix = selected ?? (attrs.transform ? parseSvgTransform(attrs.transform) : undefined);
+  if (!matrix || !origin || (!origin.x && !origin.y)) return matrix;
+  // Apply the pivot once to the complete local list, before the parent matrix.
+  const { x, y } = origin;
+  const e = matrix.e + (1 - matrix.a) * x - matrix.c * y;
+  const f = matrix.f + (1 - matrix.d) * y - matrix.b * x;
+  return Number.isFinite(e) && Number.isFinite(f) ? { ...matrix, e, f } : matrix;
 }
 
 function resolveStrokeWidth(raw: string | undefined, ctx: WalkCtx, dpi: number): { value: number | undefined; physical: boolean } {
@@ -1695,9 +1747,9 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
       return;
     }
     const style = attrs.style ? parseInlineStyle(attrs.style) : emptyStyle;
-    const groupMat = tag === 'g' && attrs.style && /transform/i.test(attrs.style)
-      ? inlineGroupTransform(attrs.style, parent, dpi, style['font-size'] ?? attrs['font-size']) : undefined;
-    const localMat = groupMat ?? (attrs.transform ? parseSvgTransform(attrs.transform) : undefined);
+    const localMat = tag === 'g' && (attrs['transform-origin'] || (attrs.style && /transform/i.test(attrs.style)))
+      ? groupTransform(attrs, parent, dpi, style['font-size'] ?? attrs['font-size'])
+      : attrs.transform ? parseSvgTransform(attrs.transform) : undefined;
     let mat = localMat ? matMultiply(parent.matrix, localMat) : parent.matrix;
     const display = (style.display ?? attrs.display)?.trim().toLowerCase();
     if (display === 'none') return;
