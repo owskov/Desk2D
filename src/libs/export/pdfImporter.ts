@@ -12,6 +12,7 @@ import {
   matInvert,
   matMultiply,
   Point2D,
+  pointInsideOrOnPolygon,
   pointInPolygon,
   polygonSignedArea,
   PolylineVertex,
@@ -1795,19 +1796,19 @@ function fillBoundary(path: VectorSubPath, tolerance: number): Point2D[] {
   return subPathToSampledPoints(path, tolerance);
 }
 
-function subPathToSampledPoints(path: VectorSubPath, toleranceMm: number): Point2D[] {
+function subPathToSampledPoints(path: VectorSubPath, toleranceMm: number, limit = MAX_CLIP_VERTICES): Point2D[] {
   const pts: Point2D[] = [];
   for (const s of path.segments) {
-    if (pts.length >= MAX_CLIP_VERTICES) break;
+    if (pts.length >= limit) break;
     if (pts.length === 0 || !samePoint(pts[pts.length - 1], s.p0, 1e-6)) {
       pts.push(s.p0);
     }
     if (s.kind === 'line') {
       if (!samePoint(pts[pts.length - 1], s.p1, 1e-6)) pts.push(s.p1);
     } else {
-      const sub = subdivideCubicAdaptive(s.p0, s.p1, s.p2, s.p3, toleranceMm, Math.max(4, MAX_CLIP_VERTICES - pts.length));
+      const sub = subdivideCubicAdaptive(s.p0, s.p1, s.p2, s.p3, toleranceMm, Math.max(4, limit - pts.length));
       for (const q of sub) {
-        if (pts.length >= MAX_CLIP_VERTICES) break;
+        if (pts.length >= limit) break;
         if (!samePoint(pts[pts.length - 1], q, 1e-6)) pts.push(q);
       }
     }
@@ -1828,6 +1829,18 @@ function isAxisAlignedRectLoop(loops: readonly Point2D[][]): boolean {
     const onX = Math.abs(p.x - bb.minX) <= 0.1 || Math.abs(p.x - bb.maxX) <= 0.1;
     const onY = Math.abs(p.y - bb.minY) <= 0.1 || Math.abs(p.y - bb.maxY) <= 0.1;
     if (!onX || !onY) return false;
+  }
+  return true;
+}
+
+// A Bézier stays in the convex hull of its controls. A whole paint operation
+// inside the initial page rectangle needs no sampling or polygon intersection.
+function pathsInsidePage(paths: readonly VectorSubPath[], page: SimpleBBox): boolean {
+  const inside = (p: Point2D) => p.x >= page.minX && p.x <= page.maxX && p.y >= page.minY && p.y <= page.maxY;
+  for (const path of paths) {
+    for (const s of path.segments) {
+      if (!inside(s.p0) || !inside(s.p1) || (s.kind === 'cubic' && (!inside(s.p2) || !inside(s.p3)))) return false;
+    }
   }
   return true;
 }
@@ -2433,7 +2446,12 @@ function totalLoopVertices(loops: readonly Point2D[][]): number {
   return n;
 }
 
-/** Clip an open polyline against even-odd clip loops, returning surviving open chains strictly inside. */
+/** Keep strokes on either edge of a rectangular mask, independent of winding. */
+function strokeInside(p: Point2D, loops: readonly Point2D[][]): boolean {
+  return loops.length === 1 ? pointInsideOrOnPolygon(p, loops[0], 1e-9) : pointInLoopsEvenOdd(p, loops);
+}
+
+/** Clip an open polyline against even-odd clip loops, returning surviving open chains. */
 export function clipOpenPolylineToLoops(pts: readonly Point2D[], clipLoops: readonly Point2D[][]): Point2D[][] {
   const chains: Point2D[][] = [];
   let activeChain: Point2D[] | null = null;
@@ -2465,17 +2483,18 @@ export function clipOpenPolylineToLoops(pts: readonly Point2D[], clipLoops: read
         if (Math.abs(denom) < 1e-12) continue;
         const t = ((c.x - a.x) * ey - (c.y - a.y) * ex) / denom;
         const u = ((c.x - a.x) * dy - (c.y - a.y) * dx) / denom;
-        if (t > 1e-6 && t < 1 - 1e-6 && u >= -1e-6 && u <= 1 + 1e-6) ts.push(t);
+        if (t > 0 && t < 1 && u >= -1e-9 && u <= 1 + 1e-9) ts.push(t);
       }
     }
     ts.sort((p, q) => p - q);
     for (let s = 0; s < ts.length - 1; s++) {
       const t0 = ts[s];
       const t1 = ts[s + 1];
-      if (t1 - t0 < 1e-6) continue;
+      // Measure in drawing units. A tiny fraction of a long line can span the whole page.
+      if ((t1 - t0) * Math.max(Math.abs(dx), Math.abs(dy)) < 1e-9) continue;
       const tm = (t0 + t1) * 0.5;
       const mid = { x: a.x + dx * tm, y: a.y + dy * tm };
-      if (pointInLoopsEvenOdd(mid, clipLoops)) {
+      if (strokeInside(mid, clipLoops)) {
         const p0 = { x: a.x + dx * t0, y: a.y + dy * t0 };
         const p1 = { x: a.x + dx * t1, y: a.y + dy * t1 };
         if (activeChain && samePoint(activeChain[activeChain.length - 1], p0, 1e-4)) {
@@ -2764,10 +2783,13 @@ class ContentInterpreter {
     layerOverride: string | null,
     fillRule: 'nonzero' | 'evenodd' = 'nonzero',
   ): void {
+    // Explicit masks get their own bbox, even when it has the same extents.
+    const clipBB = gs.clipBBox;
+    const clipPolys = clipBB && clipBB === this.artboard && pathsInsidePage(paths, clipBB) ? null : gs.clipPolygons;
     if (fill && !this.outlinesOnly) {
       if (gs.fillAlpha <= 1e-3) this.fills.skipped++;
       else if (gs.patternFill) this.fills.gradients++;
-      else if (gs.clipPolygons?.length !== 0) {
+      else if (clipPolys?.length !== 0) {
         const raw: Point2D[][] = [];
         let count = 0;
         for (const path of paths) {
@@ -2777,7 +2799,7 @@ class ContentInterpreter {
           if (count >= MAX_CLIP_VERTICES || raw.length >= 256) break;
           raw.push(points);
         }
-        const loops = count >= MAX_CLIP_VERTICES || raw.length >= 256 ? null : paintedLoops(raw, fillRule, gs.clipPolygons);
+        const loops = count >= MAX_CLIP_VERTICES || raw.length >= 256 ? null : paintedLoops(raw, fillRule, clipPolys);
         if (!loops) this.fills.skipped++;
         else if (loops.length) {
           if (!stroke && gs.fillColor === '#ffffff' && isTrivialArtboardClip(loops, this.artboard)) {
@@ -2808,8 +2830,6 @@ class ContentInterpreter {
     const targetLayer = layerOverride ?? this.defaultGeometryLayer;
     if (layerOverride) this.recordLayerColor(layerOverride, color);
 
-    const clipPolys = gs.clipPolygons;
-    const clipBB = gs.clipBBox;
     // Empty active clip (e.g. disjoint nested clipping masks): suppress all painting until Q restores state.
     if (clipPolys !== null && (clipPolys.length === 0 || !clipBB)) return;
 
@@ -3045,7 +3065,10 @@ class ContentInterpreter {
           // Stroke-only (or open/unverified `B` subpath) under active clip: clip centerline as open chain(s)
           // (with wraparound when closed, including explicit `l`-closed paths whose duplicate end vertex was stripped!),
           // NEVER area-intersecting with the clip mask (which would invent fake strokes along the mask border).
-          const sampled = subPathToSampledPoints(path, this.curveToleranceMm);
+          // A stroke can be longer than a mask. Never clip a truncated prefix or
+          // let the unseen tail pass through as part of a supposedly inside path.
+          const sampled = subPathToSampledPoints(path, this.curveToleranceMm, MAX_PATH_VERTICES + 2);
+          if (sampled.length > MAX_PATH_VERTICES) throw new Error('PDF stroke exceeds the clipping vertex limit.');
           const sbb = ptsBBox(sampled);
           if (!sbb) continue;
           if (sbb.maxX < clipBB.minX - 1e-4 || sbb.minX > clipBB.maxX + 1e-4 || sbb.maxY < clipBB.minY - 1e-4 || sbb.minY > clipBB.maxY + 1e-4) {
@@ -3062,12 +3085,14 @@ class ContentInterpreter {
               : sampled;
           let needsClip = false;
           for (let i = 0; i < chainPts.length; i++) {
-            if (!pointInLoopsEvenOdd(chainPts[i], clipPolys)) {
+            if (!strokeInside(chainPts[i], clipPolys)) {
               needsClip = true;
               break;
             }
           }
-          if (!needsClip) {
+          // The initial page rectangle is convex. A chord between two visible
+          // points stays visible, even when it touches the edge at an endpoint.
+          if (!needsClip && clipBB !== this.artboard) {
             for (let i = 0; i < chainPts.length - 1; i++) {
               if (segCrossesAnyClipEdge(chainPts[i], chainPts[i + 1], clipPolys)) {
                 needsClip = true;
@@ -3256,7 +3281,7 @@ class ContentInterpreter {
             // Explicitly applied degenerate clip with zero filled area (e.g. single line or zero-width rect) -> empty clip!
             gs.clipPolygons = [];
             gs.clipBBox = null;
-          } else if (!isTrivialArtboardClip(nextLoops, artboardBBox)) {
+          } else if (!this.outlinesOnly || !isTrivialArtboardClip(nextLoops, artboardBBox)) {
             if (gs.clipPolygons !== null && gs.clipPolygons.length === 0) {
               // Already empty clip intersection: stays empty until Q restores graphics state.
               gs.clipPolygons = [];
@@ -3784,7 +3809,7 @@ class ContentInterpreter {
 
 // ---------- IMPORT ENTRY POINT ----------
 
-function initialState(ctm: Matrix2D): GraphicsState {
+function initialState(ctm: Matrix2D, crop: SimpleBBox | null = null): GraphicsState {
   return {
     ctm,
     strokeColor: '#000000',
@@ -3804,34 +3829,46 @@ function initialState(ctm: Matrix2D): GraphicsState {
     rise: 0,
     renderMode: 0,
     activeLayer: null,
-    clipPolygons: null,
-    clipBBox: null,
+    clipPolygons: crop ? [[
+      { x: crop.minX, y: crop.minY }, { x: crop.maxX, y: crop.minY },
+      { x: crop.maxX, y: crop.maxY }, { x: crop.minX, y: crop.maxY },
+    ]] : null,
+    clipBBox: crop,
   };
 }
 
-function readPageBox(file: PdfFile, page: PdfDict): [number, number, number, number] {
-  const parseBox = (key: string): [number, number, number, number] | null => {
+function readPageBox(file: PdfFile, page: PdfDict) {
+  const parseBox = (key: string): SimpleBBox | null => {
     const raw = file.arrayOf(page.get(key));
     if (!raw || raw.length < 4) return null;
     const nums = raw.slice(0, 4).map((v) => file.numberOf(v));
     if (nums.some((n) => n === undefined || !Number.isFinite(n))) return null;
     const [a, b, c, d] = nums as [number, number, number, number];
     if (Math.abs(c - a) < 1e-6 || Math.abs(d - b) < 1e-6) return null;
-    return [a, b, c, d];
+    return { minX: Math.min(a, c), minY: Math.min(b, d), maxX: Math.max(a, c), maxY: Math.max(b, d) };
   };
-  return parseBox('CropBox') ?? parseBox('MediaBox') ?? [0, 0, 612, 792];
+  const media = parseBox('MediaBox');
+  const crop = parseBox('CropBox');
+  if (!crop && page.get('CropBox') != null) throw new Error('Invalid PDF CropBox.');
+  if (!crop) return media ?? { minX: 0, minY: 0, maxX: 612, maxY: 792 };
+  if (!media) return crop;
+  const box = {
+    minX: Math.max(media.minX, crop.minX), minY: Math.max(media.minY, crop.minY),
+    maxX: Math.min(media.maxX, crop.maxX), maxY: Math.min(media.maxY, crop.maxY),
+  };
+  if (box.maxX <= box.minX || box.maxY <= box.minY) throw new Error('PDF CropBox does not overlap the MediaBox.');
+  return box;
 }
 
 /** Page space (points * UserUnit, any CropBox/MediaBox origin, /Rotate) to CAD millimetres with lower-left at (offsetX, 0) */
-function pageTransform(file: PdfFile, page: PdfDict, offsetX: number): { ctm: Matrix2D; width: number; height: number } {
+function pageTransform(file: PdfFile, page: PdfDict, offsetX: number) {
   const box = readPageBox(file, page);
   const rawUserUnit = file.numberOf(page.get('UserUnit'));
   const userUnit = rawUserUnit !== undefined && Number.isFinite(rawUserUnit) && rawUserUnit > 0 ? rawUserUnit : 1;
   const scaleToMm = PT_TO_MM * userUnit;
-  const x0 = Math.min(box[0], box[2]);
-  const y0 = Math.min(box[1], box[3]);
-  const w = Math.abs(box[2] - box[0]) * scaleToMm;
-  const h = Math.abs(box[3] - box[1]) * scaleToMm;
+  const { minX: x0, minY: y0 } = box;
+  const w = (box.maxX - x0) * scaleToMm;
+  const h = (box.maxY - y0) * scaleToMm;
   const rotate = (((file.numberOf(page.get('Rotate')) ?? 0) % 360) + 360) % 360;
 
   // /Rotate turns the displayed page clockwise
@@ -3894,8 +3931,10 @@ async function readPdfDrawing(
     }
     const artboardBBox: SimpleBBox = { minX: offsetX, minY: 0, maxX: offsetX + width, maxY: height };
     interpreter.artboard = artboardBBox;
-    // Content arrays form one logical stream
-    await interpreter.run(chunks.join('\n'), file.dictOf(page.get('Resources')), initialState(ctm), 0, artboardBBox);
+    // The MediaBox bounds the paper even without a smaller CropBox. Install
+    // the displayed rectangle after rotation and offset so Q restores it too.
+    const state = initialState(ctm, artboardBBox);
+    await interpreter.run(chunks.join('\n'), file.dictOf(page.get('Resources')), state, 0, artboardBBox);
     offsetX += width * 1.1;
   }
 
