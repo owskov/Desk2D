@@ -215,12 +215,20 @@ function parseInlineStyle(styleStr: string | undefined): Record<string, string> 
   const out: Record<string, string> = Object.create(null) as Record<string, string>;
   if (!styleStr) return out;
   let fontImportant = false;
+  let visibilityImportant = false;
   for (const decl of inlineDeclarations(styleStr)) {
     const colon = decl.indexOf(':');
     if (colon <= 0) continue;
     const k = decl.slice(0, colon).trim().toLowerCase();
     const v = decl.slice(colon + 1).trim();
-    if (k === 'font-size') {
+    if (k === 'visibility') {
+      const value = v.replace(/!\s*important$/i, '').trimEnd();
+      const important = value !== v;
+      if (visibilityImportant && !important) continue;
+      if (!/^(visible|hidden|collapse|inherit|initial|unset|revert|revert-layer)$/i.test(value)) continue;
+      out[k] = value;
+      visibilityImportant = important;
+    } else if (k === 'font-size') {
       // Relative translations use the winning size on this element or its
       // ancestors. Ignore invalid overrides before applying CSS priority.
       const plain = v.replace(/!\s*important$/i, '').trimEnd();
@@ -1177,7 +1185,23 @@ function unionClipRegions(regions: Point2D[][][]): Point2D[][] | null {
   return [];
 }
 
+function displayNone(attrs: SvgNode['attrs'], style: SvgNode['attrs']): boolean {
+  const display = (style.display ?? attrs.display)?.trim().toLowerCase();
+  return display === 'none' || (!!style.display && /^none\s*!\s*important$/i.test(style.display));
+}
+
+function visibilityHidden(value: string | undefined, inherited: boolean): boolean {
+  switch (value?.trim().toLowerCase()) {
+    case 'visible':
+    case 'initial': return false;
+    case 'hidden':
+    case 'collapse': return true;
+    default: return inherited;
+  }
+}
+
 interface WalkCtx extends Paint {
+  hidden: boolean;
   /** Intersection of explicit hidden SVG viewports in final CAD coordinates. */
   viewport?: Point2D[];
   clip?: Point2D[][];
@@ -1295,18 +1319,64 @@ function* inlineDeclarations(style: string): Generator<string> {
   yield prefix + style.slice(start);
 }
 
-function inlineGroupTransform(style: string, ctx: WalkCtx, dpi: number, fontSize?: string): Matrix2D | undefined {
+// SVG groups use the current viewport as their default transform reference box.
+// A single coordinate centres the other axis. Only presentation attributes
+// accept non-zero unitless lengths.
+function groupOrigin(value: string, ctx: WalkCtx, dpi: number, attribute = false): Point2D | undefined {
+  const parts = value.trim().toLowerCase().split(/\s+/, 4);
+  if (parts.length > 3) return;
+  const length = (s: string, horizontal: boolean) => {
+    const token = /^([+-]?(?:\d+|\d*\.\d+)(?:e[+-]?\d+)?)(%|mm|cm|in|pt|pc|px|em|ex)?$/.exec(s);
+    if (!token || (!attribute && !token[2] && Number(token[1]) !== 0)) throw INVALID_LENGTH;
+    return resolveLength(s, horizontal ? ctx.width : ctx.height, horizontal ? ctx.widthPhysical : ctx.heightPhysical,
+      ctx.fontSize ?? INITIAL_EM, ctx.fontSizePhysical, ctx.dpiCoupled, dpi).value;
+  };
+  const z = parts[2];
+  let [x, y = 'center'] = parts;
+  if (parts.length === 1 && (x === 'initial' || x === 'unset')) x = 'center';
+  if (x === 'top' || x === 'bottom' || y === 'left' || y === 'right') {
+    if (!/^(top|bottom|center)$/.test(x) || !/^(left|right|center)$/.test(y)) return;
+    [x, y] = [y, x];
+  }
+  try {
+    // The third coordinate has no effect on a 2D matrix, but must be a length.
+    if (z !== undefined && (z.endsWith('%') || !Number.isFinite(length(z, true)))) return;
+    const horizontal = x === 'left' ? '0' : x === 'center' ? '50%' : x === 'right' ? '100%' : x;
+    const vertical = y === 'top' ? '0' : y === 'center' ? '50%' : y === 'bottom' ? '100%' : y;
+    return pt(length(horizontal, true), length(vertical, false));
+  } catch (error) {
+    if (error !== INVALID_LENGTH) throw error;
+    return;
+  }
+}
+
+function groupTransform(attrs: Record<string, string>, ctx: WalkCtx, dpi: number, fontSize?: string): Matrix2D | undefined {
+  const style = attrs.style ?? '';
   let selected: Matrix2D | undefined;
   let important = false;
-  if (fontSize && /(?:em|ex)\b/i.test(style)) {
+  let originImportant = false;
+  const attrOrigin = attrs['transform-origin'];
+  if (fontSize && (/(?:em|ex)\b/i.test(style) || (attrOrigin && /(?:em|ex)\b/i.test(attrOrigin)))) {
     const font = computedFontSize(fontSize, ctx.fontSize, ctx.fontSizePhysical, ctx.dpiCoupled, dpi);
     ctx = { ...ctx, fontSize: font.value, fontSizePhysical: font.physical };
   }
+  let origin = attrOrigin ? groupOrigin(attrOrigin, ctx, dpi, true) : undefined;
   for (const decl of inlineDeclarations(style)) {
     const colon = decl.indexOf(':');
-    if (colon < 0 || decl.slice(0, colon).trim().toLowerCase() !== 'transform') continue;
+    if (colon < 0) continue;
+    const key = decl.slice(0, colon).trim().toLowerCase();
+    if (key !== 'transform' && key !== 'transform-origin') continue;
     const value = decl.slice(colon + 1).trim();
     const plain = value.replace(/!\s*important$/i, '').trimEnd();
+    if (key === 'transform-origin') {
+      if (originImportant && plain === value) continue;
+      const point = groupOrigin(plain, ctx, dpi);
+      if (point) {
+        origin = point;
+        originImportant = plain !== value;
+      }
+      continue;
+    }
     if (!plain || (important && plain === value)) continue;
     const matrix = cssGroupMatrix(plain, ctx, dpi);
     if (matrix) {
@@ -1314,7 +1384,13 @@ function inlineGroupTransform(style: string, ctx: WalkCtx, dpi: number, fontSize
       important = plain !== value;
     }
   }
-  return selected;
+  const matrix = selected ?? (attrs.transform ? parseSvgTransform(attrs.transform) : undefined);
+  if (!matrix || !origin || (!origin.x && !origin.y)) return matrix;
+  // Apply the pivot once to the complete local list, before the parent matrix.
+  const { x, y } = origin;
+  const e = matrix.e + (1 - matrix.a) * x - matrix.c * y;
+  const f = matrix.f + (1 - matrix.d) * y - matrix.b * x;
+  return Number.isFinite(e) && Number.isFinite(f) ? { ...matrix, e, f } : matrix;
 }
 
 function resolveStrokeWidth(raw: string | undefined, ctx: WalkCtx, dpi: number): { value: number | undefined; physical: boolean } {
@@ -1679,7 +1755,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
   const visitNode = (
     node: SvgNode,
     parent: WalkCtx,
-    viewportOverride?: { w?: ResolvedLength; h?: ResolvedLength; symbol: boolean },
+    viewportOverride?: { w?: ResolvedLength; h?: ResolvedLength },
     next?: SvgNode,
   ): void => {
     if (stopped) return;
@@ -1695,12 +1771,15 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
       return;
     }
     const style = attrs.style ? parseInlineStyle(attrs.style) : emptyStyle;
-    const groupMat = tag === 'g' && attrs.style && /transform/i.test(attrs.style)
-      ? inlineGroupTransform(attrs.style, parent, dpi, style['font-size'] ?? attrs['font-size']) : undefined;
-    const localMat = groupMat ?? (attrs.transform ? parseSvgTransform(attrs.transform) : undefined);
+    const localMat = tag === 'g' && (attrs['transform-origin'] || (attrs.style && /transform/i.test(attrs.style)))
+      ? groupTransform(attrs, parent, dpi, style['font-size'] ?? attrs['font-size'])
+      : attrs.transform ? parseSvgTransform(attrs.transform) : undefined;
     let mat = localMat ? matMultiply(parent.matrix, localMat) : parent.matrix;
-    const display = (style.display ?? attrs.display)?.trim().toLowerCase();
-    if (display === 'none') return;
+    if (displayNone(attrs, style)) return;
+    // Unlike display:none, visibility is inherited and a descendant can override it.
+    // Filter hidden leaves before the fast path for solid rectangles.
+    const hidden = visibilityHidden(style.visibility ?? attrs.visibility, parent.hidden);
+    if (hidden && tag !== 'g' && tag !== 'a' && tag !== 'svg' && tag !== 'switch' && tag !== 'use') return;
 
     // Many plotted files consist of tens of thousands of simple paint cells.
     // Avoid constructing an intermediate stroke and re-sampling it as a fill.
@@ -1724,7 +1803,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
       }
     }
     const paint = paints(parent, attrs, style);
-    if (!paint.opacity || (style.visibility ?? attrs.visibility) === 'hidden') return;
+    if (!paint.opacity) return;
     // Skip only explicitly identified glyph outlines. Unmarked artwork may
     // be a part, regardless of how small it is or how much it resembles text.
     if (!options.outlinesOnly && (tag === 'path' || tag === 'use') && !isNone(paint.fill) &&
@@ -1743,6 +1822,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
     const font = computedFontSize(rawFontSize, parent.fontSize, parent.fontSizePhysical, parent.dpiCoupled, dpi);
     const ctx: WalkCtx = {
       ...parent,
+      hidden,
       hasDpiTransform: parent.hasDpiTransform || (parent.dpiCoupled && !!localMat && (localMat.e !== 0 || localMat.f !== 0)),
       matrix: mat,
       layer,
@@ -1783,7 +1863,8 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
       const target = ref && ids.get(ref[1]);
       if (target && target.tag === 'clippath' && target.attrs.clipPathUnits !== 'objectBoundingBox') {
         const clipTarget: ClipTarget = { regions: [], loopCount: 0 };
-        walk(target, { ...ctx, clipTarget, matrix: matMultiply(mat, parseSvgTransform(target.attrs.transform)),
+        // The clip definition does not inherit visibility from its consumer.
+        walk(target, { ...ctx, hidden: false, clipTarget, matrix: matMultiply(mat, parseSvgTransform(target.attrs.transform)),
           rule: target.attrs['clip-rule'] === 'evenodd' ? 'evenodd' : 'nonzero' });
         const loops = clipTarget.loopCount <= 256 ? unionClipRegions(clipTarget.regions) : null;
         if (!loops) { skipped.clipPaths++; return; }
@@ -1848,7 +1929,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
         if (!x.physical || !y.physical) ctx.hasDpiTransform = true;
         // The viewport is in parent units, before viewBox alignment or scaling.
         // A visible child still inherits any clipping imposed by its ancestors.
-        if (!viewportOverride?.symbol && hidesOverflow(attrs, style)) {
+        if (hidesOverflow(attrs, style)) {
           if (!(w.value > 0 && h.value > 0) || mat.a * mat.d === mat.b * mat.c) return;
           const frame = [pt(0, 0), pt(w.value, 0), pt(w.value, h.value), pt(0, h.value)].map(p => toCad(p, mat));
           ctx.viewport = parent.viewport ? booleanLoops2D([parent.viewport], [frame], 'intersect')[0] : frame;
@@ -1911,7 +1992,8 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
           const overrideW = attrs.width !== undefined && attrs.width !== 'auto' ? xLength(attrs.width) : undefined;
           const overrideH = attrs.height !== undefined && attrs.height !== 'auto' ? yLength(attrs.height) : undefined;
           const targetStyle = ctx.unitless && target.attrs.style ? parseInlineStyle(target.attrs.style) : emptyStyle;
-          if (ctx.unitless && !(target.tag === 'svg' && hidesOverflow(target.attrs, targetStyle))) {
+          if (ctx.unitless && !hidesOverflow(target.attrs, targetStyle)) {
+            if (displayNone(target.attrs, targetStyle)) return;
             // Unitless instances historically applied the referenced transform inside the viewBox.
             const box = viewBox(target.attrs);
             const w = overrideW ?? xLength(target.attrs.width);
@@ -1920,6 +2002,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
             const tMat = parseSvgTransform(target.attrs.transform);
             walk(target, {
               ...inner,
+              hidden: visibilityHidden(targetStyle.visibility ?? target.attrs.visibility, inner.hidden),
               dpiCoupled: box && w.value > 0 && h.value > 0 ? (inner.dpiCoupled && !(w.physical && h.physical)) : inner.dpiCoupled,
               hasDpiTransform: inner.hasDpiTransform || (inner.dpiCoupled && (tMat.e !== 0 || tMat.f !== 0)),
               matrix: matMultiply(viewport, tMat),
@@ -1927,7 +2010,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
               ...paints(inner, target.attrs, targetStyle),
             });
           } else {
-            visitNode({ ...target, tag: 'svg' }, inner, { w: overrideW, h: overrideH, symbol: target.tag === 'symbol' });
+            visitNode({ ...target, tag: 'svg' }, inner, { w: overrideW, h: overrideH });
           }
         } else {
           visitNode(target, inner);
@@ -2165,6 +2248,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
   };
 
   const rootCtx: WalkCtx = {
+    hidden: false,
     unitless,
     dpiCoupled: vp.dpiCoupled,
     hasDpiTransform: false,
@@ -2190,8 +2274,9 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
       rootCtx.fontSize = vp.fontSize;
       const rootMat = parseSvgTransform(svgAttrs?.transform);
       const rootSw = resolveStrokeWidth(rootStyle['stroke-width'] ?? svgAttrs?.['stroke-width'], rootCtx, dpi);
-      walk(svgNode, {
+      if (!displayNone(svgNode.attrs, rootStyle)) walk(svgNode, {
         ...rootCtx,
+        hidden: visibilityHidden(rootStyle.visibility ?? svgNode.attrs.visibility, false),
         hasDpiTransform: vp.dpiCoupled && (rootMat.e !== 0 || rootMat.f !== 0),
         matrix: rootMat,
         color: sanitizeColor(rootStyle.stroke) ?? sanitizeColor(svgAttrs?.stroke) ?? 'BYLAYER',

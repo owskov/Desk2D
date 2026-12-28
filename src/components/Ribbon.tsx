@@ -695,8 +695,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
 
   const scrollButton = (side: 'left' | 'right') => {
     const left = side === 'left';
-    const label = left ? (da ? 'Rul båndet til venstre' : 'Scroll ribbon left')
-      : (da ? 'Rul båndet til højre' : 'Scroll ribbon right');
+    const label = left ? tr('Scroll ribbon left') : tr('Scroll ribbon right');
     return (
       <button type="button" className="home-scroll" data-testid={'home-scroll-' + side}
         aria-label={label} title={label} aria-disabled={!scrollEdges[side]}
@@ -1086,6 +1085,16 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <ToolBtn cmd="ALIGN" label="Align" icon="ROTATE" title={trBi('Align objects using two pairs of points', 'Juster objekter med to punktpar', props.uiLang)} />
                   <ToolBtn cmd="DIVIDE" label="Divide" icon="POINT" title="Place evenly spaced points along a curve without cutting it" />
                 </div>
+                {/* MEASURE beside DIVIDE, and UNION / SUBTRACT with the other Modify tools (K6, tegn-pline-ellipse-01). */}
+                <div className="ribbon-col">
+                  <ToolBtn cmd="MEASURE" label={trUi('Measure', props.uiLang, 'ribbon')} icon="POINT" title={trUi('Place points at fixed intervals along an object', props.uiLang, 'cmdDesc')} />
+                  {feat('regions_boolean_curves') && (
+                    <>
+                      <ToolBtn cmd="UNION" label="Union" icon="JOIN" title="Union: combine closed shapes into one region (UNION)" />
+                      <ToolBtn cmd="SUBTRACT" label="Subtract" icon="TRIM" title="Subtract: pick the shape to cut FROM first, then the hole(s) (SUBTRACT)" />
+                    </>
+                  )}
+                </div>
                 <div className="ribbon-col">
                   <ToolBtn cmd="TRIM" label="Trim" />
                   <ToolBtn cmd="EXTEND" label="Extend" />
@@ -1106,8 +1115,11 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <ToolBtn cmd="OVERKILL" label="Overkill" icon="TRIM" />
                   <ToolBtn cmd="ERASE" label="Erase" />
                 </div>
+                <div className="ribbon-col">
+                  <ToolBtn cmd="DRAWORDER" label="Draw Order" title="Put the selected objects in front of or behind other objects: Front, Back, Above objects or Under objects (DRAWORDER). Also on the right-click menu." />
+                </div>
               </div>
-              <RibbonSlideOut title={tr("Modify · Calibrate Scale")} testId="ribbon-powerscale" hint={da ? 'Vælg to punkter, og angiv den faktiske afstand mellem dem' : 'Pick two points and enter their true distance'}>
+              <RibbonSlideOut title={tr("Modify · Calibrate Scale")} testId="ribbon-powerscale" hint={tr('Pick two points and enter their true distance')}>
                 <ToolBtn cmd="CALIBRATE" label="Calibrate Scale" icon="SCALE" title="Scale selected objects using two reference points and a known distance (CALIBRATE)" />
               </RibbonSlideOut>
             </div>

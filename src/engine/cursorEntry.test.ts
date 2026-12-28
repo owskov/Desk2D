@@ -71,6 +71,8 @@ const rows: Row[] = [
   { prompt: 'ELLIPSE (ISO) Specify radius or [Diameter]:', kind: 'length', start: startIsoEllipse, flow: [I('I'), P(0, 0)] },
   { prompt: 'ELLIPSE (ISO) Specify diameter of circle:', kind: 'length', start: startIsoEllipse, flow: [I('I'), P(0, 0), I('D')] },
   { prompt: 'ELLIPSE Specify distance to other axis:', kind: 'length', start: 'ELLIPSE', flow: [P(0, 0), P(10, 0)] },
+  { prompt: 'ELLIPSE Specify start angle:', kind: 'angle', start: 'ELLIPSE', flow: [I('A'), P(0, 0), P(10, 0), P(0, 5)] },
+  { prompt: 'ELLIPSE Specify end angle:', kind: 'angle', start: 'ELLIPSE', flow: [I('A'), P(0, 0), P(10, 0), P(0, 5), I('30')] },
   // Rectangular box steps: the two fields are Width and Height (rektangel-dyn-felter-01).
   { prompt: 'RECTANG Specify opposite corner or [Dimensions/Rotation]:', kind: 'rect', start: 'RECTANG', flow: [P(0, 0)] },
   // Point steps: a typed number is a distance along the cursor direction, as before.
@@ -117,6 +119,7 @@ const rows: Row[] = [
   { prompt: 'XLINE Enter angle in degrees:', kind: 'none', start: 'XLINE', flow: [I('A')] },
   { prompt: 'PEDIT Specify new global width (0 = default):', kind: 'none', start: 'PEDIT', select: 'rect', flow: [I('W')] },
   { prompt: 'SYMOFFSET (distance * to each side, open ends): Type a new distance, choose ends, or click the line to offset:', kind: 'none', start: 'SYMOFFSET' },
+  { prompt: 'FILLETRAD: Type a radius for the next FILLET <*>, or pick a fillet arc to change its radius:', kind: 'none', start: 'FILLETRAD' },
   { prompt: 'FILLETRAD: Enter new fillet radius:', kind: 'none', untested: 'Needs a remembered smart fillet arc; its state has no base point (v4Commands FILLETRAD).' },
   { prompt: 'SLOTEQUAL (* slots): Enter target slot width:', kind: 'none', untested: 'Needs SLOT polylines; its state has no base point (v4Commands SLOTEQUAL).' },
   { prompt: 'CALIBRATE (measured *', kind: 'none', start: 'CALIBRATE', select: 'line', flow: [P(0, 0), P(10, 0)] },

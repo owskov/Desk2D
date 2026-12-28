@@ -46,7 +46,9 @@
       "tips": [
         "Ctrl+1 viser eller skjuler Egenskaper; paneloppsettet ditt (side, festet eller autoskjul) huskes på denne datamaskinen.",
         "Trykk Enter eller mellomromstasten når ingen kommando er aktiv for å gjenta den siste CAD-kommandoen.",
-        "Trykk Esc når som helst for å avbryte den aktive kommandoen eller fjerne gjeldende utvalg."
+        "Trykk Pil opp på kommandolinjen for å gå tilbake gjennom de tidligere kommandoene dine én om gangen (inne i en kommando går den gjennom de tidligere svarene dine, for eksempel punkter). Pil ned går frem igjen og henter det du holdt på å skrive.",
+        "Trykk Esc når som helst for å avbryte den aktive kommandoen eller fjerne gjeldende utvalg.",
+        "Innstillinger (⚙ Innstillinger eller OPTIONS) har tre valg for hvordan du arbeider: Behold merkinger etter en kommando (PERSISTSEL) lar objektene være valgt etter Flytt, Skaler og lignende kommandoer; Angre endrer bare tegningen (GRANULARUNDO) beholder visningen, gjeldende lag og objektsnap når du angrer; Punktstørrelse (PDSIZE) bestemmer hvor store punkter tegnes. Du kan også skrive PDSIZE, PERSISTSEL eller GRANULARUNDO, og de to siste sier om de nå er på eller av."
       ]
     },
     "new-open-save": {
@@ -166,6 +168,7 @@
         "Klikk direkte på et objekt for å velge det. Hold inne Shift mens du klikker for å legge til eller fjerne objekter fra utvalget.",
         "Klikk i tomt område og dra fra venstre mot høyre for en blå vindusramme (velger bare objekter som ligger helt inne i rammen).",
         "Klikk i tomt område og dra fra høyre mot venstre for en grønn kryssingsramme (velger objekter som ligger inne i eller berører rammen).",
+        "På et trinn der du velger ett objekt, for eksempel i FILLET, CHAMFER, OFFSET, TRIM eller EXTEND, kan du skrive L for det siste objektet, P for det forrige valget eller x,y for et punkt på objektet i stedet for å klikke. ALL avvises der med en forklaring, fordi trinnet trenger ett objekt. Har kommandoen et eget valg med samme bokstav, gjelder det: FILLET P er Polylinje, OFFSET L er Lag og LENGTHEN P er Prosent.",
         "Bruk QSELECT for å filtrere objekter etter type, lag eller farge.",
         "Bruk SELECTSIMILAR for å velge tilsvarende objekter automatisk.",
         "Bruk GROUP for å holde objekter som hører sammen, samlet (UNGROUP oppløser gruppen). En ny gruppe får et nummer eller navnet du skriver etter GROUP (GROUP Sofa). Egenskaper viser navnet og antall objekter, og du kan endre navnet der. Vil du bare velge ett objekt i en valgt gruppe, klikker du på det igjen eller dobbeltklikker på det.",
@@ -285,9 +288,9 @@
         "punkt"
       ],
       "steps": [
-        "LINE (L) tegner enkeltstående linjesegmenter; PLINE (PL) tegner en sammenhengende polylinje med støtte for buesegmenter og fast bredde.",
+        "LINE (L) tegner enkelte linjestykker; PLINE (PL) tegner én sammenhengende polylinje av linjer og buer. Etter første punkt setter Bredde (W) eller Halv bredde (H) start- og sluttbredden for de neste stykkene (en bred pil: W 2 2 og deretter W 6 0 for spissen). Bue (A) tegner buer som fortsetter linjen; i buemodus former Radius (R), Sentrum (CE), Vinkel (AN) og Andre punkt (S) den neste buen. U fjerner det siste stykket.",
         "CIRCLE (C) støtter Sentrum–Radius, Diameter, 2P, 3P og TTR; ARC (A) tegner trepunkts- eller sentrumsbaserte sirkelbuer.",
-        "RECTANG (REC) viser feltene Bredde og Høyde ved markøren etter første hjørne (Tab bytter felt, Enter tegner, tall uten fortegn følger markøren og minus bestemmer retningen); POLYGON (POL), ELLIPSE (EL) og SPLINE oppretter lukkede profiler og jevne NURBS-kurver.",
+        "RECTANG (REC) viser feltene Bredde og Høyde ved markøren etter første hjørne (Tab bytter felt, Enter tegner, tall uten fortegn følger markøren og minus bestemmer retningen); POLYGON (POL), ELLIPSE (EL) og SPLINE oppretter lukkede profiler og jevne NURBS-kurver. ELLIPSE starter i sentrum; skriv E for å starte fra enden av en akse, eller A for en elliptisk bue som deretter spør om start- og sluttvinkel.",
         "SPLINECV tegner splines ved å plassere kontrollpunkter (CV).",
         "HATCH (H, BH) fyller lukkede avgrensninger med standard CAD-mønstre (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX osv.) og forblir assosiativ når avgrensningen flyttes. Hvis du sletter en del av en sammensatt kant eller bare kopierer en del av kanten sammen med skravuren, beholder skravuren formen. Bare denne kanten mister koblingen. OOPS gjenoppretter koblingen sammen med de slettede delene. Søk etter navn under Byggematerialer i HATCH-innstillingene. Ved standardskala og null vinkel tilpasses mineralull til rektangulære lag på opptil 600 mm med lengde minst to ganger tykkelsen. Hvis en valgt skala er for tett for en stor flate, vises mønsteret jevnt uttynnet over hele flaten mens den valgte skalaen beholdes, og HATCH foreslår en passende skala.",
         "HATCHLEAKS (Sett inn › Fyll og regioner › Skraveringsgap) merker åpne konturgap direkte på tegningen med størrelsen i tegningens enhet og lar deg gå til neste med zoom; frie ender som senterlinjer utelates, og hvis noe er valgt, sjekkes bare utvalget. Trykk Esc, rediger tegningen eller start en ny kommando for å fjerne merkene.",
@@ -375,7 +378,14 @@
         "matchprop",
         "fjern duplikater",
         "overkill",
-        "pedit"
+        "pedit",
+        "tegnerekkefølge",
+        "draworder",
+        "fremst",
+        "bakerst",
+        "bak",
+        "over",
+        "under"
       ],
       "steps": [
         "Transformer valgte objekter med MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) og STRETCH (S). MIRROR, COPY og ROTATE med kopi viser hvor mange kopier som ligger nøyaktig oppå eksisterende objekter på samme lag. Kopiene blir i tegningen til du angrer med Ctrl+Z.",
@@ -388,9 +398,10 @@
         "Lag parallell geometri med OFFSET (O) — kopier legges på kildeobjektets lag som standard (bytt til Gjeldende lag på kommandolinjen ved behov; valget ditt huskes) — eller lag mønsterkopier med ARRAY (rektangulær, polar eller langs bane). I ARRAY går Angre, Ctrl+Z eller U tilbake gjennom endringene i panelet og fjerner deretter markeringen. Lukk panelet for å angre tidligere arbeid. OFFSET og SYMOFFSET viser en gul advarsel hvis det mangler plass på en side eller siden deles i flere deler.",
         "Velg et objekt når ingen kommando er aktiv for å vise blå grep; klikk på et grep for å strekke endepunkter, sentrum eller radier direkte.",
         "Bruk MATCHPROP (MA) for å overføre lag, farge og linjetype mellom objekter, og OVERKILL for å fjerne dupliserte overlappende linjer.",
+        "Velg hvilket objekt som ligger øverst med Tegnerekkefølge (DRAWORDER): velg objektene, høyreklikk og velg Legg fremst, Legg bakerst, Legg over objekter… eller Legg under objekter…, eller klikk Hjem → Endre → Tegnerekkefølge. Over og Under ber deg klikke på objektene det skal sammenlignes med, og trykke Enter. Eksempel: velg en skravering som dekker en tekst, og velg Legg bakerst.",
         "ERASE (E) fungerer begge veier: velg objekter først og trykk Delete eller ERASE, eller start ERASE først, klikk eller dra en vindus- eller kryssramme for å legge til (hold Shift nede når du klikker eller drar en ramme for å fjerne), og trykk deretter Enter, høyreklikk eller klikk Slett for å slette dem samlet i ett Angre-trinn (Esc avbryter). Bruk OOPS for å gjenopprette de sist slettede objektene. Etter PURGE gjenoppretter OOPS også manglende blokker og lag. Hvis en blokk med samme navn har et annet innhold, får den gjenopprettede blokken et nytt navn.",
         "Ctrl+V og Lim inn i høyreklikkmenyen setter de kopierte objektene på markøren med objektsnap: klikk eller skriv x,y for kopiens nedre venstre hjørne, eller trykk Esc for ikke å lime inn noe. PASTEORIG limer inn objekter som er kopiert i en annen tegning, på koordinatene de ble kopiert fra. Innsatte mål bruker tallformatet i måltegningen. UNITSWITCH regner om størrelser og toleranser. Kontroller tekst du skrev selv. I Innstillinger kan du regne om hele tegningen. Har du allerede brukt SCALE, tilpasser du bare størrelsene.",
-        "FILLET og CHAMFER virker også på et rektangel eller en lukket polylinje: velg to av kantene for å avrunde eller fase av hjørnet mellom dem (radius 0 gjør det skarpt igjen).",
+        "FILLET og CHAMFER virker også på et rektangel eller en lukket polylinje: velg to av kantene for å avrunde eller fase av hjørnet mellom dem (radius 0 gjør det skarpt igjen). FILLETRAD med et tall setter radiusen for de neste FILLET; velg i stedet en avrundingsbue for å endre bare den buen.",
         "FILLET avrunder også mellom en linje og en sirkel, to buer, en bue og en sirkel eller to sirkler (sirkler trimmes ikke; linjer og buer trimmes eller forlenges til tangeringspunktet).",
         "Objekter på låste lag endres ikke. Ligger alt du valgte på et låst lag, nevner kommandoen laget og tilbyr å låse det opp; er bare noen objekter låst, virker den på resten og sier hvor mange den hoppet over.",
         "I SCALE kan du velge Referanse (R) for å skrive den gamle lengden eller klikke to punkter for å måle den (også selve basispunktet), og deretter skrive den nye lengden, klikke fra basispunktet eller velge Punkter (P) for å måle den nye lengden mellom to punkter. Angre (U eller Ctrl+Z) går ett trinn tilbake inne i kommandoen."
@@ -1313,7 +1324,7 @@
         "Bla gjennom listen med ↑/↓ (eller Forrige/Neste) og sammenlign Før/Etter side ved side eller med skyveknappen; fjernede objekter vises stiplet i farge per kategori, og røde prikker markerer åpne konturer.",
         "Skriv et notat i Notat-kolonnen, fjern avmerkingen for Lagre på filer du vil hoppe over, og bruk Unntak for å slå en regel av eller på for bare én fil.",
         "Under Regler og utdata velger du en profil, slår regler av/på, angir Behold lag / Fjern også lag / farger, kontursammenslåing og utdata (DXF R12 eller R2000, ett lag og én farge); lagre din egen profil.",
-        "Trykk Save (Lagre) for å laste ned en ZIP-fil som inneholder de ryddede DXF-filene med suffikset _laser. Pakk den ut til utdatamappen din. Den valgfrie CSV-/JSON-rapporten viser hva som ble fjernet fra hver fil.",
+        "Lagre én DXF direkte med endelsen _laser. Flere filer eller en CSV/JSON-rapport gir en ZIP. Bytt fra markering til hele tegningen over listen. Etter bruk på tegningen kan du lagre en laser-DXF uten ubrukte blokker og lag fra resultatlinjen.",
         "Hvis en fil har feil enhetsangivelse mens koordinatene allerede er i millimeter, velger du Korriger kildeenheter til mm under Unntak for den filen.",
         "Klikk Bruk på tegning på den åpne tegningen for å fjerne rensede objekter i ett Angre-trinn (Ctrl+Z), eller på en opplastet bunkefil for å legge dens rensede geometri til den åpne tegningen i ett Angre-trinn. Avkryssede filer som ikke kan lagres, vises med årsak både før og etter Lagre."
       ],
