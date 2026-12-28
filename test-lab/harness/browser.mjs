@@ -458,3 +458,98 @@ export function buildIsolatedWindowsEnv(overrides = {}) {
   }
   return out;
 }
+
+/**
+ * Academy uses navigator.onLine, which can be false even with a working loopback server.
+ * Keep requests local from the first navigation. Change only this page's reported network
+ * state, and require Chromium itself to notify the app on every transition.
+ */
+export async function academyNetwork(page, baseUrl) {
+  const context = page.context();
+  const origin = new URL(baseUrl).origin;
+  if (!['127.0.0.1', 'localhost', '[::1]'].includes(new URL(baseUrl).hostname)) {
+    throw new Error('Academy requires a loopback server');
+  }
+  const external = (url) => /^https?:$/.test(url.protocol) && url.origin !== origin;
+  let requests = 0;
+  context.on('request', (req) => {
+    if (external(new URL(req.url()))) requests++;
+  });
+  await context.route(external, (route) => route.abort());
+  await context.routeWebSocket('**/*', (socket) => {
+    requests++;
+    return socket.close();
+  });
+
+  const session = await context.newCDPSession(page);
+  const expected = [];
+  let events;
+  async function change(online) {
+    const type = online ? 'online' : 'offline';
+    expected.push(type);
+    await session.send('Network.overrideNetworkState', {
+      offline: !online, latency: 0, downloadThroughput: -1, uploadThroughput: -1,
+    });
+    await page.waitForFunction(({ log, count }) => log.length >= count,
+      { log: events, count: expected.length }, { timeout: 5000 });
+    const actual = await events.evaluate((log) => ({ log, online: navigator.onLine }));
+    if (actual.online !== online || actual.log.join() !== expected.join()) {
+      throw new Error(`Academy expected ${expected}, observed ${JSON.stringify(actual)}`);
+    }
+    console.log(`Academy: browser ${type}, navigator.onLine=${actual.online}`);
+  }
+
+  async function checkPoster() {
+    await page.waitForFunction(() => {
+      const img = document.querySelector('[data-testid="academy-play"] img');
+      return img && img.complete && img.naturalWidth > 0;
+    }, null, { timeout: 6000 });
+    const img = await page.locator('[data-testid="academy-play"] img').evaluate((el) => ({
+      src: el.src, w: el.naturalWidth, h: el.naturalHeight,
+    }));
+    if (!img.src || new URL(img.src).origin !== origin || new URL(page.url()).origin !== origin) throw new Error('Poster must be self-hosted');
+    if (img.w < 320 || img.h < 180) throw new Error('Poster must be a real image');
+    if (await page.locator('iframe').count()) throw new Error('No embedded player before a click');
+  }
+
+  return {
+    async start() {
+      // Install after the last reload. Even a machine starting online must prove a real transition.
+      events = await page.evaluateHandle(() => {
+        const log = [];
+        for (const type of ['offline', 'online']) {
+          window.addEventListener(type, (event) => {
+            if (event.isTrusted && navigator.onLine === (type === 'online')) log.push(type);
+          });
+        }
+        return log;
+      });
+      if (await page.evaluate(() => navigator.onLine)) await change(false);
+      await change(true);
+    },
+    async checkLine() {
+      await page.getByTestId('academy-play').waitFor({ state: 'visible', timeout: 5000 });
+      if (await page.getByTestId('academy-offline').count()) throw new Error('Unexpected offline message online');
+      await checkPoster();
+      const title = await page.getByTestId('academy-film-title').innerText();
+      if (!/LINE/.test(title)) throw new Error('Expected the LINE film');
+      await change(false);
+      await page.getByTestId('academy-offline').waitFor();
+      if (!(await page.getByTestId('academy-exercise').isVisible()) ||
+          !(await page.getByTestId('academy-film-title').isVisible()) ||
+          (await page.getByTestId('academy-film-title').innerText()) !== title ||
+          await page.getByTestId('academy-play').count() ||
+          await page.locator('.academy-poster img').count()) {
+        throw new Error('Offline LINE must keep its title and exercise without Play or a poster');
+      }
+      await change(true);
+      await page.getByTestId('academy-offline').waitFor({ state: 'detached', timeout: 5000 });
+      await page.getByTestId('academy-play').waitFor();
+      await checkPoster();
+    },
+    verify() {
+      console.log(`Academy: external requests=${requests}`);
+      if (requests) throw new Error('Academy must not contact external services');
+    },
+  };
+}

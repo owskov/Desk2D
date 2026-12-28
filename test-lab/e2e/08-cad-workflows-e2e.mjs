@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  academyNetwork,
   attachDesk2dPageGuards,
   launchEdgeBrowser,
   submitCli,
@@ -65,16 +66,17 @@ async function ensurePreviewFeaturesEnabled(page) {
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 }
 
-async function openWorkflowPage(browser, baseUrl, viewport = { width: 1440, height: 900 }, { enablePreview = true } = {}) {
-  const context = await browser.newContext({ viewport, acceptDownloads: true });
+async function openWorkflowPage(browser, baseUrl, viewport = { width: 1440, height: 900 }, { enablePreview = true, academy = false } = {}) {
+  const context = await browser.newContext({ viewport, acceptDownloads: true, serviceWorkers: academy ? 'block' : undefined });
   const page = await context.newPage();
   const guards = await attachDesk2dPageGuards(page);
+  const network = academy ? await academyNetwork(page, baseUrl) : undefined;
   await page.goto(baseUrl + '/', { waitUntil: 'load' });
   await waitForDesk2dReady(page, { requireTestHooks: true });
   if (enablePreview) {
     await ensurePreviewFeaturesEnabled(page);
   }
-  return { context, page, guards };
+  return { context, page, guards, network };
 }
 
 /**
@@ -2510,7 +2512,7 @@ export async function runCadWorkflowsSuite({
       submitCli,
       recordStep,
       openWorkflowPage: async (opts = {}) =>
-        evidence.watch(await openWorkflowPage(browser, srv.baseUrl, opts.viewport, { enablePreview: opts.enablePreview ?? true })),
+        evidence.watch(await openWorkflowPage(browser, srv.baseUrl, opts.viewport, { enablePreview: opts.enablePreview ?? true, academy: opts.academy })),
       ensurePreviewFeaturesEnabled,
       startBlankViaRibbon,
       startSampleViaQuickSetup,

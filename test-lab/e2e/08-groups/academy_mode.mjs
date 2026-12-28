@@ -24,7 +24,7 @@ export default {
 
     // Use the standard workspace at the smaller size and check Preview compatibility at the larger one.
     for (const viewport of [{ width: 1280, height: 800 }, { width: 1920, height: 1080 }]) {
-      const { page, context, guards } = await ctx.openWorkflowPage({ viewport, enablePreview: viewport.width === 1920 });
+      const { page, context, guards, network } = await ctx.openWorkflowPage({ academy: true, viewport, enablePreview: viewport.width === 1920 });
       const external = [];
       page.on('request', (req) => {
         try {
@@ -66,6 +66,7 @@ export default {
         await waitRaf(page);
       };
       try {
+        await network.start();
         await ctx.startBlankViaRibbon(page);
         await ctx.recordStep('Academy Mode', 'Settings > Academy Mode', `Off by default (${viewport.width})`, async () => {
           await clickRibbonTab(page, 'Home');
@@ -137,25 +138,7 @@ export default {
           assert((await panel.getAttribute('data-academy-cmd')) === 'LINE', 'Panel must belong to LINE');
           assert((await panel.getAttribute('data-academy-slug')) === 'cmd-line', 'LINE must show the LINE film');
           assert(/LINE/.test(await page.getByTestId('academy-film-title').innerText()), 'Title must name LINE');
-          await page.waitForFunction(() => {
-            const img = document.querySelector('[data-testid="academy-play"] img');
-            return img && img.complete && img.naturalWidth > 0;
-          }, null, { timeout: 6000 });
-          const img = await page.locator('[data-testid="academy-play"] img').evaluate((el) => ({
-            src: el.src, w: el.naturalWidth, h: el.naturalHeight,
-          }));
-          assert(new URL(img.src).origin === new URL(page.url()).origin, `Poster must be self-hosted: ${img.src}`);
-          assert(img.w >= 320 && img.h >= 180, 'Poster must be a real image');
-          assert((await page.locator('iframe').count()) === 0, 'No embedded player before a click');
-          await context.setOffline(true);
-          try {
-            await page.getByTestId('academy-offline').waitFor();
-            assert(await page.getByTestId('academy-exercise').isVisible(), 'The LINE exercise must remain available offline');
-            assert(!(await page.getByTestId('academy-play').count()), 'No unusable Play button offline');
-          } finally {
-            await context.setOffline(false);
-          }
-          await page.getByTestId('academy-play').waitFor();
+          await network.checkLine();
           // The command keeps the focus and works normally.
           assert((await state()).activeCommand?.name === 'LINE', 'LINE must be running');
           const focusInPanel = await page.evaluate(() => Boolean(document.activeElement?.closest('[data-testid="academy-panel"]')));
@@ -666,6 +649,7 @@ export default {
           `Console/page errors (${viewport.width}): ${[...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors].join(' | ')}`);
       } finally {
         await context.close();
+        network.verify();
       }
     }
     return { ok: true };

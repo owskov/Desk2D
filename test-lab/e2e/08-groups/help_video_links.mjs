@@ -92,7 +92,7 @@ export default {
       return id;
     };
 
-    const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 800 }, enablePreview: true });
+    const { page, context, guards, network } = await ctx.openWorkflowPage({ academy: true, viewport: { width: 1280, height: 800 }, enablePreview: true });
     // No network for films: the address is resolved below with the repository's own function, never fetched.
     const blocked = [];
     await context.route(/^https:\/\/((www\.)?youtube\.com\/|desk2d\.com\/v\/)/, async (route) => {
@@ -135,6 +135,7 @@ export default {
     };
 
     try {
+      await network.start();
       await ctx.startBlankViaRibbon(page);
       await ctx.recordStep('Film links', 'Settings > Preview > Academy Mode', 'Turn Academy on', async () => {
         await page.locator('[data-testid="ribbon-settings"]').click();
@@ -148,6 +149,7 @@ export default {
 
       await ctx.recordStep('Film links', 'Ribbon > command > Academy poster', `All ${films.size} command films`, async () => {
         const panel = page.locator('[data-testid="academy-panel"]');
+        assert(films.get('cmd-line') === 'LINE', 'LINE must exercise the offline transition');
         const checked = [];
         for (const [slug, cmd] of films) {
           const via = RIBBON[cmd];
@@ -175,6 +177,7 @@ export default {
             if (await closeBtn.isVisible().catch(() => false)) await closeBtn.click();
             await waitRaf(page);
           }
+          if (cmd === 'LINE') await network.checkLine();
           const { asked, landed } = await followClick(page.getByTestId('academy-play'));
           assert(asked === `https://desk2d.com/v/${slug}`, `${cmd}: the poster opened ${asked}, expected https://desk2d.com/v/${slug}`);
           const id = checkLanding(slug, landed, { cmd, duration: bySlug.get(slug).duration });
@@ -267,6 +270,7 @@ export default {
         `Console/page errors: ${[...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors].join(' | ')}`);
     } finally {
       await context.close();
+      network.verify();
     }
     return { ok: true };
   },

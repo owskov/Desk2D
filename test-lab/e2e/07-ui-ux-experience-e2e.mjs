@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  academyNetwork,
   attachDesk2dPageGuards,
   launchEdgeBrowser,
   submitCli,
@@ -143,13 +144,14 @@ export const SUITE07_UI_VERIFIED_COMMANDS = Array.from(
   ]),
 );
 
-async function openUiPage(browser, baseUrl, viewport = { width: 1440, height: 900 }) {
-  const context = await browser.newContext({ viewport });
+async function openUiPage(browser, baseUrl, viewport = { width: 1440, height: 900 }, { academy = false } = {}) {
+  const context = await browser.newContext({ viewport, serviceWorkers: academy ? 'block' : undefined });
   const page = await context.newPage();
   const guards = await attachDesk2dPageGuards(page);
+  const network = academy ? await academyNetwork(page, baseUrl) : undefined;
   await page.goto(baseUrl + '/', { waitUntil: 'load' });
   await waitForDesk2dReady(page, { requireTestHooks: true });
-  return { context, page, guards };
+  return { context, page, guards, network };
 }
 
 /**
@@ -2407,7 +2409,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
     await runner.test('7.29 Academy Mode panel: WCAG AA contrast (Dark/Light), names, aria-expanded, 24px targets, focus ring, Esc & fit at 1280x720', async () => {
       const failures = [];
       for (const theme of ['dark', 'light']) {
-        const { context, page, guards } = await openUiPage(browser, srv.baseUrl, { width: 1280, height: 720 });
+        const { context, page, guards, network } = await openUiPage(browser, srv.baseUrl, { width: 1280, height: 720 }, { academy: true });
         try {
           await page.evaluate(() => {
             localStorage.setItem('desk2d_show_preview_features_v1', '1');
@@ -2546,11 +2548,14 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           if (!grip.focused || !grip.ring) failures.push(`${theme}: width grip has no visible keyboard focus ring`);
           await page.locator('[data-testid="cli-input"]').focus();
 
+          await network.start();
           await submitCli(page, 'LINE');
           await page.getByTestId('academy-play').waitFor({ state: 'visible', timeout: 5000 });
           const focusInPanel = await page.evaluate(() => Boolean(document.activeElement?.closest('[data-testid="academy-panel"]')));
           if (focusInPanel) failures.push(`${theme}: the panel took focus from the command`);
           failures.push(...(await runAudit(theme, ['.academy-kicker', '.academy-cmd-chip', '.academy-film-title', '.academy-note', '.academy-duration', '.academy-icon-btn'])));
+
+          await network.checkLine();
 
           // Keyboard: focus ring on Tab, Esc closes the panel only and returns focus to the command line.
           await page.getByTestId('academy-collapse').focus();
@@ -2592,6 +2597,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           }
         } finally {
           await context.close();
+          network.verify();
         }
       }
       assert(failures.length === 0, `Academy panel accessibility: ${failures.join(' | ')}`);
