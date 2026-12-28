@@ -1,6 +1,6 @@
 import { loadAppLanguage } from '@core/i18n';
 import { commandHistoryLine } from '@core/commandDisplay';
-import { autoNumberWireNets, buildOrthogonalRoute, connectBlockPinsWithWire, selectedWireConnection, wireReportToTableEntity } from '@niche/index';
+import { duplicateWireNumbers, setWireNumber, autoNumberWireNets, buildOrthogonalRoute, connectBlockPinsWithWire, selectedWireConnection, wireReportToTableEntity } from '@niche/index';
 import { bboxIntersects } from '@geom/index';
 import { prepareSelectionCopy } from './copySelection';
 import { computeSymbolDomainPreview } from './symbolDomainCommands';
@@ -80,6 +80,50 @@ describe('Electrical rails', () => {
       expect(labels[0].position.y).toBeGreaterThan(10);
       expect(labels[1].position.y).toBeLessThan(-10);
       expect(railMarks(wired).filter(e => e.type === 'hatch')).toHaveLength(1);
+    }
+  });
+
+  it('treats different taps of one rail as one potential but keeps different rails distinct', () => {
+    const { doc, line, k1, k2 } = fixture();
+    line.rail = { key: 'r1', name: 'L1' };
+    doc.entities.push({ ...line, id: 'rail2', rail: { key: 'r2', name: 'N' },
+      p1: { x: 0, y: 150 }, p2: { x: 100, y: 150 } });
+    const first = connectBlockPinsWithWire(doc, { kind: 'rail', railKey: 'r1', t: 0.1 },
+      { insertId: k1.id, pinId: 'A1' }, { wireNumber: '7' }).doc;
+    const second = connectBlockPinsWithWire(first, { kind: 'rail', railKey: 'r1', t: 0.3 },
+      { insertId: k2.id, pinId: 'A1' }, { wireNumber: '7' }).doc;
+    expect(second.wireNets).toHaveLength(2);
+    expect(duplicateWireNumbers(second)).toEqual([]);
+    const third = connectBlockPinsWithWire(second, { kind: 'rail', railKey: 'r2', t: 0.9 },
+      { insertId: k2.id, pinId: 'A2' });
+    expect(third.wireNet?.wireNumber).toBe('8');
+    expect(duplicateWireNumbers(setWireNumber(third.doc, third.wireNet!.id, '7')!)).toEqual(['7']);
+  });
+
+  it('keeps an edited contact terminal and a user-set automatic-looking number on a rail', async () => {
+    const { doc, line, k1, pin } = fixture();
+    const { block } = getAllBuiltInSymbols().find(x => x.id === 'ELEC-CONTACT-NO')!;
+    doc.blocks[block.name] = block;
+    k1.blockName = block.name;
+    k1.attributes = { TAG: 'K1', TERMINAL1: '23', TERMINAL2: '24' };
+    line.rail = { key: 'r', name: 'L1' };
+    const tap = { x: 20, y: 0 };
+    const terminal = pin(k1.id, '13');
+    for (const result of [connect(doc, tap, terminal), connect(doc, terminal, tap)]) {
+      expect(commandHistoryLine(result.logs![0], 'en')).toContain('L1 → K1:23');
+    }
+    const wired = connect(doc, terminal, tap).docPatch!(doc);
+    const edited = setWireNumber(wired, wired.wireNets![0].id, 'W009')!;
+    for (const back of [edited, deserializeProject(serializeProject(edited)), parseDxf(writeDxf(edited)),
+      (await parseDwg(writeDwgR2000(edited), 'Contact.dwg')).doc]) {
+      const net = back.wireNets![0];
+      expect(net.to.pinId).toBe('13');
+      expect(selectedWireConnection(back, new Set([net.entityId]))).toMatchObject({ from: 'L1', to: 'K1:23' });
+      const report = generateElectricalCrossRefReport(back, 'en');
+      expect(report.csv).toContain('W009,L1,,K1,23,Rail,');
+      expect(wireReportToTableEntity(report, back, tap).cells[1].slice(0, 5)).toEqual(['W009', 'L1', '', 'K1', '23']);
+      expect(autoNumberWireNets(back).kept).toBe(1);
+      expect(autoNumberWireNets(back, undefined, 1, undefined, { all: true }).doc.wireNets![0].wireNumber).toBe('W001');
     }
   });
 

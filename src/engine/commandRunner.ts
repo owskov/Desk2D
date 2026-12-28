@@ -1,7 +1,10 @@
+import { paperViewLayoutId } from '@core/paperSpaceView';
 import { availableSiteBlock, displayNorthAngle, siteAnnotation, siteBlockLabel, siteScale } from '@core/siteSymbols';
 import { isMaterial } from '@geom/index';
 import { materialLimited, materialUnitScale, placedHatch } from '@core/hatchSize';
 import { acceptsPaperHeight, setPaperHeight } from '@core/paperHeight';
+import { surfacePlacement } from './surfacePlacement';
+import { isSurfaceFinish } from '@core/surfaceFinish';
 import { createDefaultSettings } from '@core/types';
 import { appendWall } from '@core/wallJoints';
 import { prepareExplosion } from './explodeTransfer';
@@ -15,6 +18,8 @@ import { spaceEntities } from '@core/spaceEntities';
 import {
   computeMeasureGeomPreview,
   createMeasureGeomState,
+  fmtMeasureNum,
+  safeMeasurePrecision,
   formatAreaLog,
   formatDistanceLog,
   handleMeasureGeomInput,
@@ -24,6 +29,7 @@ import {
   measurePolygonPoints,
 } from './measureGeom';
 import {
+  analyzeHatchDensity,
   angleBetweenPoints,
   angleOf,
   Arc2D,
@@ -61,6 +67,7 @@ import {
   intersectSegments,
   isBBoxValid,
   filletPolylineCorner,
+  formatHatchScale,
   nearestPolylineSegment,
   normalizeAngle,
   normalizeAngleSigned,
@@ -84,8 +91,7 @@ import {
   formatGapDistance,
   getDesignatorPrefix,
   resolveBlockAttributeTexts,
-  isAuxiliaryContact,
-  relayReferences,
+  contactReference,
   schematicRotation,
   nextFreeDesignator,
   detectFillArea,
@@ -120,6 +126,7 @@ import {
   DimensionalConstraintKind,
   DimensionEntity,
   directDistancePoint,
+  trackUnlinkedDimensionsInPatch,
   divideOrMeasureEntity,
   divideOrMeasureWithBlock,
   effectiveLinearRotation,
@@ -270,6 +277,8 @@ import {
   pickAngularTarget,
   pickCurveTarget,
   polylineSegmentRefs,
+  polylineTessCurveRefs,
+  regionCurveRefs,
   sameAngularEdge,
   type AngularArc,
   type AngularEdge,
@@ -302,6 +311,9 @@ import {
   adaptBoundStretch,
 } from '@parametric/index';
 
+
+/** EXPLODE on arc text (svg-folie-uden-ark-01): it stays one object; Text to Lines turns it into strokes. */
+export const ARC_TEXT_EXPLODE_LINE = 'EXPLODE: Arc text cannot be exploded. Use Text to Lines (TXTEXP) to turn it into lines.';
 export {
   getConstraintEntityBounds,
   getRequiredConstraintEntityCount,
@@ -470,6 +482,8 @@ export interface ActiveCommandState {
   dimFigurePart?: { part: 'height' | 'width'; pointIndices: [number, number] };
   /** Temporary numeric parameters */
   numbers?: number[];
+  /** Started from a `.scr` script, AutoLISP or an AI script: no extra confirmation steps (SIMPLIFYCURVES applies at once). */
+  fromScript?: boolean;
   /** LAYMRG: the layers being merged away and, once chosen, the layer that stays (layerMergeCommand.ts). */
   layerMerge?: { sources: string[]; target?: string };
   /** Pending text content for TEXT/LEADER */
@@ -968,6 +982,7 @@ function buildCenterBasedArcFromPoint(
 }
 
 export interface CommandPointMeta {
+  pointer?: Point2D;
   startSnap?: SnapResult | null;
   endSnap?: SnapResult | null;
   centerSnap?: SnapResult | null;
@@ -1517,9 +1532,32 @@ export interface CommandActionOutcome {
   dimLayerMove?: { layer: string };
   /** Everything chosen is on these locked layers: the app offers one button that unlocks them (laast-lag-besked-01). */
   lockedLayers?: string[];
+  /** ROOMTAG closed a narrow door opening to a neighbor room: the banner offers one click to include the next room. */
+  roomTagIncludeNeighbor?: {
+    seedPt: Point2D;
+    roomName: string;
+    decimalComma: boolean;
+    maxOpening: number;
+    replacedIds: string[];
+    openingWidths: string;
+    openingCount: number;
+    excludedBridges: Array<{ a: Point2D; b: Point2D; width: number; single?: boolean; collinear?: boolean }>;
+  };
+  /**
+   * A DIST / AREA result (stregtype-indgang-01): the bar offers Copy with `copyText`, the number exactly as shown, and
+   * keeps clear of the measured `points`.
+   */
+  measure?: { copyText: string; points: Point2D[] };
+}
+
+/** The result bar for a finished DIST / AREA: the same line as the history, plus Copy. */
+function measureOutcome(cmd: 'DIST' | 'AREA', line: string, copyText: string, points: Point2D[]): CommandActionOutcome {
+  return { cmd, summary: line, tone: 'info', measure: { copyText, points } };
 }
 
 export interface CommandActionResult {
+  /** Target for the pattern picker after hatching preselected boundaries, even without a density notice. */
+  hatchPatternTarget?: { id: string; pattern: string };
   /** An explicit PURE2D choice, independent of the drawing and its undo stack. */
   pure2DImports?: boolean;
   nextState: ActiveCommandState | null;
@@ -1663,7 +1701,8 @@ export interface CommandActionResult {
   wblockRequest?: WBlockRequest;
   /** What -PLOT in a script writes (page, area, file name). */
   plotRequest?: ScriptPlotRequest;
-  togglePanel?: 'properties' | 'layers';
+  /** `linetype`: open Home › Linetype (stregtype-indgang-01). */
+  togglePanel?: 'properties' | 'layers' | 'linetype';
   textScreenAction?: 'open' | 'close' | 'toggle';
   undoRedo?: 'undo' | 'redo';
   /** Explicitly marks a log-only command (e.g. REGEN, LIST, AUDIT) as having executed cleanly rather than rejecting. */
@@ -1672,6 +1711,10 @@ export interface CommandActionResult {
   rejected?: boolean;
   /** For commands asking for a simple text string (TEXT / LEADER) */
   expectText?: boolean;
+  /** Focus the command line immediately (e.g. MTEXT waiting for placement point). */
+  focusCli?: boolean;
+  /** Placement point picked for MTEXT before opening its text dialog. */
+  mtextPoint?: Point2D;
   /** A panel or dialog point pick (UX_PICK) got a typed point: the host uses it exactly like a click there. */
   uxPickPoint?: Point2D;
   /** Enter alone at a panel or dialog point pick: the pick ends and the point in the fields stays (like Esc). */
@@ -2198,7 +2241,8 @@ function pickEntityAt(
 
 /**
  * The associative refs of a DIMRADIUS / DIMDIAMETER / DIMARC on what `pickCurveTarget` found: the picked circle or
- * arc, or the polyline segment (`state.numbers[0]`). A curve picked inside a block gives a plain dimension.
+ * arc, a curved polyline segment, a region circular curve, or a tessellated polyline circle/arc. A curve picked
+ * inside a block gives a plain dimension.
  */
 function curveDimensionBinding(
   dim: DimensionEntity, doc: CadDocument, state: ActiveCommandState, kind: 'radial' | 'arcLength',
@@ -2206,8 +2250,44 @@ function curveDimensionBinding(
   const entityId = state.entityIds?.[0];
   if (!entityId) return dim;
   const segment = state.numbers?.[0];
-  if (segment === undefined) return bindDimensionAssociations(dim, doc, 1e-2, entityId);
-  return { ...dim, ...polylineSegmentRefs(entityId, segment, kind, angleBetweenPoints(dim.p1, dim.p2)) };
+  const rimAng = angleBetweenPoints(dim.p1, dim.p2);
+  if (segment !== undefined) {
+    if (state.mode === 'regionCurve') return { ...dim, ...regionCurveRefs(entityId, segment, kind, rimAng) };
+    if (state.mode === 'polylineTess') return { ...dim, ...polylineTessCurveRefs(entityId, segment, kind, rimAng) };
+    return { ...dim, ...polylineSegmentRefs(entityId, segment, kind, rimAng) };
+  }
+  return bindDimensionAssociations(dim, doc, 1e-2, entityId);
+}
+
+/** Actionable message explaining why a clicked spot cannot be measured by DIMRADIUS / DIMDIAMETER / DIMARC and what to do. */
+function curvePickFailureMessage(cmd: string, kind: Exclude<ReturnType<typeof pickCurveTarget>['kind'], 'curve'>): string {
+  const arcOnly = cmd === 'DIMARC';
+  switch (kind) {
+    case 'straight':
+      return arcOnly
+        ? 'DIMARC: That polyline segment is straight. Click an arc or a curved segment.'
+        : `${cmd}: That polyline segment is straight. Click a circle, an arc or a curved segment.`;
+    case 'regionStraight':
+      return arcOnly
+        ? 'DIMARC: That region edge is straight. Click a curved edge or a rounded corner, or use DIMLINEAR.'
+        : `${cmd}: That region edge is straight. Click a round hole, a curved edge or a rounded corner, or use DIMLINEAR.`;
+    case 'regionInterior':
+      return arcOnly
+        ? 'DIMARC: You clicked inside the region, not on a curved edge. Click directly on a curved outer edge or a rounded corner.'
+        : `${cmd}: You clicked inside the region, not on a curved edge. Click directly on the rim of a round hole, a curved outer edge or a rounded corner.`;
+    case 'nonCircular':
+      return arcOnly
+        ? 'DIMARC: That curve is not circular (e.g. an ellipse, spline or stretched edge). Click a circular arc or rounded corner, or measure it with DIMLINEAR.'
+        : `${cmd}: That curve is not circular (e.g. an ellipse, spline or stretched edge). Click a circle, circular arc or round hole, or measure it with DIMLINEAR.`;
+    case 'lineStraight':
+      return arcOnly
+        ? 'DIMARC: A straight line has no arc length. Click an arc or a rounded corner, or use DIMLINEAR.'
+        : `${cmd}: A straight line has no radius or diameter. Click a circle, arc, round hole or rounded corner, or use DIMLINEAR.`;
+    case 'circleOnly':
+      return 'DIMARC: A full circle has no arc endpoints. Click an open arc or a rounded corner, or use DIMDIAMETER.';
+    default:
+      return arcOnly ? 'DIMARC: Click an Arc entity.' : `${cmd}: Click a Circle or Arc.`;
+  }
 }
 
 function makeRectVerts(p1: Point2D, p2: Point2D): PolylineVertex[] {
@@ -2385,22 +2465,6 @@ function framedSheetsInDoc(d: CadDocument): Set<string> {
   return out;
 }
 
-// Transformed axis and size rules cannot be applied to only part of a fixed figure.
-// Keep independent selections editable. Copies have no rules and never move the source.
-function holdFixedFigures(doc: CadDocument, ids: Set<string>, copy = false): string[] {
-  if (copy || !doc.constraints?.length) return [];
-  const anchors = doc.constraints.filter(isWholeEntityFix).flatMap(c => c.entityIds);
-  if (!anchors.length) return [];
-  const held = extractConstraintComponent(doc, anchors).entityIds;
-  const before = ids.size;
-  for (const id of held) ids.delete(id);
-  for (const e of doc.entities) {
-    if (e.type !== 'dimension' || !ids.has(e.id)) continue;
-    if ([e.assocRef1, e.assocRef2, e.assocRef3].some(ref => ref && held.has(ref.entityId))) ids.delete(e.id);
-  }
-  return before === ids.size ? [] : [paramMsg('fixKept') + ' (' + (before - ids.size) + ')'];
-}
-
 /**
  * ROTATE / SCALE of the selection (not the Copy variant): the moved objects' axis and size rules follow the edit
  * (`transformRules.ts`), so the re-solve after the commit does not pull the objects back. `logs` says what changed.
@@ -2451,6 +2515,44 @@ function shouldMirrorAssociatedDim(e: DimensionEntity, d: CadDocument, ids: Read
     default:
       return false;
   }
+}
+
+/**
+ * Filter before changing dimension frames, arc ends, axis/size rules or connected wires. The final Fix
+ * guard cannot undo those side effects by restoring the source geometry alone. A pin allows a turn about
+ * the pinned point. With mixed anchors keep the frame and let associative sync update the free end.
+ */
+function movableSelection(
+  doc: CadDocument, selected: Set<string>, transform: (e: CadEntity) => CadEntity,
+  partialEdit = false,
+): { ids: Set<string>; logs: string[] } {
+  const fixes = doc.constraints?.filter(c => c.kind === 'fix');
+  if (!fixes?.length) return { ids: selected, logs: [] };
+  const stationary = new Set<string>();
+  const pinned = new Set<string>();
+  for (const c of fixes) {
+    for (const id of c.entityIds) (isWholeEntityFix(c) || !selected.has(id) ? stationary : pinned).add(id);
+  }
+  if (pinned.size) {
+    for (const e of doc.entities) {
+      if (pinned.has(e.id) && movesPinnedPoint(fixes, transform(e), undefined, { entity: e, constraints: fixes })) {
+        stationary.add(e.id);
+      }
+    }
+  }
+  // A fixed edge holds its connected outline. Moving or stretching a free edge on its own
+  // is a local edit: the solver can still adjust the figure around the unselected anchor.
+  const seeds = [...stationary].filter(id => !partialEdit || selected.has(id));
+  const held = extractConstraintComponent(doc, seeds).entityIds;
+  for (const id of stationary) held.add(id);
+  const ids = new Set(selected);
+  for (const id of held) ids.delete(id);
+  for (const e of doc.entities) {
+    if (e.type !== 'dimension' || !ids.has(e.id)) continue;
+    if ([e.assocRef1, e.assocRef2, e.assocRef3].some(ref => ref && held.has(ref.entityId))) ids.delete(e.id);
+  }
+  const n = selected.size - ids.size;
+  return { ids, logs: n ? [paramMsg('fixedCount', { n })] : [] };
 }
 
 /** MIRROR with "erase source": transforms in place keeping entity IDs, groups, handles, and live links. */
@@ -2550,18 +2652,18 @@ function executeRotate(state: ActiveCommandState, doc: CadDocument, angle: numbe
   const center = state.points[0];
   const ids = new Set(state.entityIds ?? []);
   const isCopy = state.pendingText === 'COPY';
-  const held = holdFixedFigures(doc, ids, isCopy);
-  if (held.length && !ids.size) return { nextState: null, logs: held };
-  const logs = rotateResultLogs(doc, ids, isCopy, degrees);
+  const move = isCopy ? { ids, logs: [] } : movableSelection(doc, ids, e => rotateEntity(e, center, angle));
+  if (!move.ids.size && move.logs.length) return { nextState: null, logs: move.logs };
+  const logs = rotateResultLogs(doc, move.ids, isCopy, degrees);
   const copy = isCopy
     ? prepareSelectionCopy(doc, doc.entities.filter((e) => ids.has(e.id)), { action: 'rotate', center, radians: angle })
     : null;
   if (copy) logs[0] = copyResultLine('ROTATE', doc, copy.copies, logs[0]);
-  else logs.push(...rotateSelection(doc, ids, center, angle).logs);
-  logs.push(...held);
+  else logs.push(...rotateSelection(doc, move.ids, center, angle).logs);
+  logs.push(...move.logs);
   return {
     nextState: null,
-    docPatch: copy ? copy.apply : (d) => rotateSelection(d, ids, center, angle).doc,
+    docPatch: copy ? copy.apply : (d) => trackUnlinkedDimensionsInPatch(d, rotateSelection(d, move.ids, center, angle).doc, 'ROTATE'),
     pushUndo: true,
     selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
     logs,
@@ -2642,7 +2744,7 @@ function startCommandInner(
   if (renameStart) return renameStart;
   const sheetStart = tryStartSheetCommand(name, doc, selectedIds);
   if (sheetStart) return sheetStart;
-  const powerStart = tryStartPowerEditCommand(name, doc, selectedIds);
+  const powerStart = tryStartPowerEditCommand(name, doc, selectedIds, opts);
   if (powerStart) return powerStart;
   const sketchDimStart = tryStartSketchDim(name, doc, selectedIds);
   if (sketchDimStart) return sketchDimStart;
@@ -2751,6 +2853,8 @@ function startCommandInner(
       return { nextState: null, togglePanel: 'layers', logs: ['Layer Properties Manager opened.'] };
     case 'PROPERTIES':
       return { nextState: null, togglePanel: 'properties', logs: ['Properties Inspector opened.'] };
+    case 'LINETYPE':
+      return { nextState: null, togglePanel: 'linetype', executed: true };
     case 'UNITS': return { nextState: null, openDialog: 'units', dialogTab: 'drawingUnits' };
     case 'OPTIONS':
       return { nextState: null, openDialog: 'units' };
@@ -2813,7 +2917,18 @@ function startCommandInner(
     case 'BEDIT':
       return { nextState: null, openDialog: 'bedit' };
     case 'MTEXT':
-      return { nextState: null, openDialog: 'mtext' };
+      // Sheets already place through the paper-mm dialog and its canvas picker.
+      if (opts?.fromScript || paperViewLayoutId(doc)) return { nextState: null, openDialog: 'mtext' };
+      return {
+        nextState: {
+          name: 'MTEXT',
+          step: 0,
+          prompt: 'MTEXT Specify start point:',
+          options: [],
+          points: [],
+        },
+        focusCli: true,
+      };
     case 'TABLE':
       return { nextState: null, openDialog: 'table' };
     case 'FIND':
@@ -3217,7 +3332,8 @@ function startCommandInner(
         outcome: width ? { cmd: 'EXPLODE', summary: editConflict.width, tone: 'warn', persistent: true } : undefined,
         pushUndo: true,
         selection: new Set(added.filter((e) => isEntityVisible(e, doc)).map((e) => e.id)),
-        logs: [`EXPLODE: Exploded ${replacements.size} object(s) into ${added.length} entities.`, ...(width ? [editConflict.width] : []), ...nestedBlockNotes(nested)],
+        logs: [`EXPLODE: Exploded ${replacements.size} object(s) into ${added.length} entities.`, ...(width ? [editConflict.width] : []), ...nestedBlockNotes(nested),
+          ...(selEntities.some((e) => e.type === 'arctext') ? [ARC_TEXT_EXPLODE_LINE] : [])],
       };
     }
 
@@ -3863,14 +3979,28 @@ function startCommandInner(
           ...(hasAnyGroupAssoc ? { associativeLoopGroups: assocLoopGroups } : {}),
           ...(exactLoops ? { exactLoops } : {}),
         };
+        const density = analyzeHatchDensity(selLoops, hEntity.pattern, hEntity.angle, hEntity.scale);
+        const denseLog = density.isThinned
+          ? historyLine(
+              'HATCH: Scale {scale} is too dense for this area — shown thinned. Scale {suggested} fits this area.',
+              { scale: formatHatchScale(hEntity.scale), suggested: formatHatchScale(density.suggestedScale) },
+            )
+          : null;
         return {
           nextState: null,
           docPatch: (d) => ({ ...d, entities: insertFillInDrawOrder(d, hEntity, assocIds) }),
-          outcome: { cmd: 'HATCH', summary: hEntity.pattern, changedIds: [hEntity.id] },
+          ...(denseLog || isMaterial(hEntity.pattern)
+            ? { outcome: {
+                cmd: 'HATCH', changedIds: [hEntity.id],
+                summary: denseLog ? denseLog.replace(/^HATCH:\s*/, '') : hEntity.pattern,
+                tone: denseLog ? 'info' as const : 'success' as const,
+              } }
+            : { hatchPatternTarget: { id: hEntity.id, pattern: hEntity.pattern } }),
           pushUndo: true,
           logs: [historyLineCount(selLoops.length, 'HATCH: Filled 1 selected boundary loop with {pattern}{assoc}.',
             'HATCH: Filled {count} selected boundary loops with {pattern}{assoc}.',
             { pattern: doc.settings.hatchPattern, assoc: hasAnyAssoc ? historyPart(' (associative)') : '' }), ...openNote,
+            ...(denseLog ? [denseLog] : []),
             ...(materialLimited(hEntity) ? [historyLine('Too many hatch lines. The pattern was enlarged to cover the area.', {})] : [])],
         };
       }
@@ -4129,7 +4259,9 @@ function startCommandInner(
 
     // ---- ANNOTATE COMMANDS ----
     case 'TEXT': {
-      const defTextH = doc.settings.textHeight || defaultTextHeightForUnits(doc.settings.units);
+      const style = doc.textStyles?.find((s) => s.name === doc.currentTextStyle);
+      const defTextH = style?.annotative ? defaultTextHeightForUnits(doc.settings.units)
+        : doc.settings.textHeight || defaultTextHeightForUnits(doc.settings.units);
       return {
         nextState: {
           name: 'TEXT',
@@ -4491,8 +4623,8 @@ function executeScale(
   const center = state.points[0];
   const ids = new Set(state.entityIds ?? []);
   const isCopy = state.pendingText === 'COPY';
-  const held = holdFixedFigures(doc, ids, isCopy);
-  if (held.length && !ids.size) return { nextState: null, logs: held };
+  const move = isCopy ? { ids, logs: [] } : movableSelection(doc, ids, e => scaleEntity(e, center, factor));
+  if (!move.ids.size && move.logs.length) return { nextState: null, logs: move.logs };
   return {
     nextState: null,
     docPatch: (d) => {
@@ -4500,11 +4632,11 @@ function executeScale(
         const src = d.entities.filter((e) => ids.has(e.id));
         return prepareSelectionCopy(d, src, { action: 'scale', center, factor }).apply(d);
       }
-      return scaleSelection(d, ids, center, factor).doc;
+      return trackUnlinkedDimensionsInPatch(d, scaleSelection(d, move.ids, center, factor).doc, 'SCALE');
     },
     pushUndo: true,
     selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-    logs: [`SCALE: ${isCopy ? 'Copied & scaled' : 'Scaled'} ${ids.size} object(s) by ${factor.toFixed(factorDecimals)}x.`, ...(isCopy ? [] : scaleSelection(doc, ids, center, factor).logs), ...held],
+    logs: [`SCALE: ${isCopy ? 'Copied & scaled' : 'Scaled'} ${move.ids.size} object(s) by ${factor.toFixed(factorDecimals)}x.`, ...(isCopy ? [] : scaleSelection(doc, move.ids, center, factor).logs), ...move.logs],
   };
 }
 
@@ -4996,7 +5128,7 @@ function polygonFromTypedRadius(center: Point2D, sides: number, radius: number, 
 
 /** A failed pick can be retried immediately. A completed selection keeps the notice until dismissed. */
 function explodeRefusal(state: ActiveCommandState | null, objects: readonly CadEntity[], lockedCount = 0): CommandActionResult {
-  const isText = (e: CadEntity) => e.type === 'text' || e.type === 'mtext';
+  const isText = (e: CadEntity) => e.type === 'text' || e.type === 'mtext' || e.type === 'arctext';
   const guidance = objects.every(isText)
     ? historyPart('Text cannot be exploded here. Use TXTEXP to convert text to lines.')
     : objects.some(isText)
@@ -5008,7 +5140,7 @@ function explodeRefusal(state: ActiveCommandState | null, objects: readonly CadE
   return {
     nextState: state,
     outcome: { cmd: 'EXPLODE', summary, tone: 'warn', zero: true, persistent: state === null },
-    logs: [historyLine('{cmd}: {guidance}', { cmd: 'EXPLODE', guidance }),
+    logs: [objects.some((e) => e.type === 'arctext') ? ARC_TEXT_EXPLODE_LINE : historyLine('{cmd}: {guidance}', { cmd: 'EXPLODE', guidance }),
       ...(objects.some((e) => isIsoLinkMember(e)) ? [isoLinkText('explodeHint')] : [])],
   };
 }
@@ -5085,6 +5217,7 @@ function captureCommandProgress(state: ActiveCommandState): CommandUndoProgress 
     case 'SKETCH':
       return {
         step: state.step,
+        numbers: state.numbers?.slice(),
         prompt: state.prompt,
         options: state.options,
         roomTagMarks: state.roomTagMarks,
@@ -5161,9 +5294,10 @@ function applyCommandProgress(state: ActiveCommandState, p: CommandUndoProgress)
       return {
         ...state,
         ...(p.step !== undefined ? { step: p.step } : {}),
+        ...(p.numbers ? { numbers: p.numbers.slice() } : {}),
         ...(p.prompt !== undefined ? { prompt: p.prompt } : {}),
         ...(p.options !== undefined ? { options: p.options } : {}),
-        ...(p.roomTagMarks !== undefined ? { roomTagMarks: p.roomTagMarks } : {}),
+        ...(state.name === 'ROOMTAG' ? { roomTagMarks: p.roomTagMarks } : {}),
       };
     case 'MVIEW': {
       const curScale = state.numbers?.[0] ?? 0;
@@ -5497,14 +5631,14 @@ function withCommandUndoTracking(prevState: ActiveCommandState, res: CommandActi
 }
 
 /** Record an externally committed step (e.g. PowerTrim drag in App.tsx) on a repeating command's undo stack. */
-export function recordRepeatingCommandStep(state: ActiveCommandState | null, repairedHatchId?: string): ActiveCommandState | null {
+export function recordRepeatingCommandStep(state: ActiveCommandState | null, update?: string | ActiveCommandState | null): ActiveCommandState | null {
   if (!state || !isRepeatingUndoCommand(state)) return state;
   const before = captureCommandProgress(state);
   const next = state.name === 'TRIM' || state.name === 'EXTEND'
     ? { ...state, step: state.step + 1 }
-    : state.name === 'HATCH' && repairedHatchId
-      ? { ...state, lastHatchId: repairedHatchId, pendingHatchGap: undefined }
-      : state;
+    : state.name === 'HATCH' && typeof update === 'string'
+      ? { ...state, lastHatchId: update, pendingHatchGap: undefined }
+      : state.name === 'ROOMTAG' && update && typeof update !== 'string' ? update : state;
   const entry: CommandUndoEntry = { before, after: captureCommandProgress(next) };
   return {
     ...next,
@@ -5925,19 +6059,23 @@ function handleCommandPointInner(
     const sx = state.numbers?.[0] ?? 1;
     const sy = state.numbers?.[1] ?? sx;
     const rotDeg = state.numbers?.[2] ?? 0;
+    const finish = isSurfaceFinish(blockDef) && !pointMeta?.typedPoint
+      ? surfacePlacement(doc, worldPt, pickTol, pointMeta?.pointer) : undefined;
+    if (finish) worldPt = finish.position;
+    const rotation = finish?.rotation ?? (rotDeg * DEG2RAD + ucsRotation(doc.ucs));
+    const placedAngle = finish ? Number(((rotation - ucsRotation(doc.ucs)) / DEG2RAD).toFixed(4)) : rotDeg;
     // Zoomed far out, OSNAP can pull a click onto an existing stamp's insertion point — never stack an identical
     // copy (same symbol, point, rotation and scale) there, whether it was placed now or earlier. Overlaps with a
     // different symbol, rotation or scale, and unsnapped clicks, stay possible.
-    if (pointMeta?.endSnap?.kind) {
+    if (finish || pointMeta?.endSnap?.kind) {
       const dupTol = Math.max(1e-9, pickTol * 1e-3);
-      const rotRad = rotDeg * DEG2RAD + ucsRotation(doc.ucs);
       const same = (e: CadEntity) =>
         e.type === 'insert' &&
         e.blockName === blockName &&
         Math.abs(e.position.x - worldPt.x) < dupTol &&
         Math.abs(e.position.y - worldPt.y) < dupTol &&
         // same angle modulo a full turn (0° and 360° stack exactly)
-        Math.abs(Math.atan2(Math.sin((e.rotation ?? 0) - rotRad), Math.cos((e.rotation ?? 0) - rotRad))) < 1e-9 &&
+        Math.abs(Math.atan2(Math.sin((e.rotation ?? 0) - rotation), Math.cos((e.rotation ?? 0) - rotation))) < 1e-9 &&
         e.scaleX === sx &&
         e.scaleY === sy;
       if (doc.entities.some(same)) {
@@ -5951,8 +6089,8 @@ function handleCommandPointInner(
     const attributes = state.blockValues ? newCopyValues(blockDef, state.blockValues.values) : attributeDefaultValues(blockDef.attDefs);
     // Electrical symbols get the next free reference designator (F1, S1, H1, H2 …) instead of "H?"
     const designatorPrefix = attributes && attributes.TAG?.endsWith('?') ? getDesignatorPrefix(blockDef) : null;
-    const shared = state.relayTag && isAuxiliaryContact(blockName) && relayReferences(doc).includes(state.relayTag);
-    const designator = shared ? state.relayTag : designatorPrefix ? nextFreeDesignator(doc, designatorPrefix) : null;
+    const shared = designatorPrefix && contactReference(doc, blockName, state.relayTag);
+    const designator = shared || (designatorPrefix ? nextFreeDesignator(doc, designatorPrefix) : null);
     if (attributes && designator) attributes.TAG = designator;
     const ins: InsertEntity = {
       ...makeBaseProps(doc),
@@ -5961,15 +6099,16 @@ function handleCommandPointInner(
       position: { x: worldPt.x, y: worldPt.y },
       scaleX: sx,
       scaleY: sy,
-      // The rotation shown and typed is from the UCS X axis (tekst-i-drejet-ucs-01).
-      rotation: rotDeg * DEG2RAD + ucsRotation(doc.ucs),
+      rotation,
       ...(attributes ? { attributes } : {}),
     };
     if (state.fromSymbolLibrary && designator) orientLibraryTag(ins, blockDef);
     const placedCount = (state.step ?? 0) + 1;
     const pendingDef = state.pendingBlockDef;
     // insert-feltvaerdier-01: the first copy has the dialog's values; each further copy gets a value box at it.
-    const askNow = Boolean(state.blockValues?.ask) && placedCount > 1 && perCopyBlockFields(blockDef).length > 0;
+    const surface = state.fromSymbolLibrary && isSurfaceFinish(blockDef);
+    const blockValues = state.blockValues ?? (surface ? { ask: true, values: {} } : undefined);
+    const askNow = blockValues?.ask && (surface || placedCount > 1) && perCopyBlockFields(blockDef).length > 0;
     const extraDefs = state.pendingBlockDefs;
     const extraLayers = state.pendingLayers;
     const placement = state.fromSymbolLibrary ? openingPlacement(doc, ins, blockDef) : undefined;
@@ -5995,6 +6134,7 @@ function handleCommandPointInner(
       nextState: {
         ...state,
         step: placedCount,
+        blockValues,
         mode: askNow ? PLACEBLOCK_FIELD_VALUES : 'PLACE',
         entityIds: askNow ? [ins.id] : undefined,
         basePoint: worldPt,
@@ -6008,7 +6148,7 @@ function handleCommandPointInner(
       selection: new Set([ins.id]),
       ...(placed?.failed
         ? { logs: [historyLine('Symbol placed. No opening cut. Check the wall or use Wall Opening.', {})] }
-        : { logs: [`PLACEBLOCK: Placed "${siteBlockLabel(blockName)}"${designator ? ` ${designator}` : ''} at (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}), rot ${displayNorthAngle(blockName, rotDeg)}°, scale ${formatScaleLabel(sx, sy)}.`] }),
+        : { logs: [`PLACEBLOCK: Placed "${siteBlockLabel(blockName)}"${designator ? ` ${designator}` : ''} at (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}), rot ${displayNorthAngle(blockName, placedAngle)}°, scale ${formatScaleLabel(sx, sy)}.`] }),
     };
   }
 
@@ -7170,6 +7310,15 @@ function handleCommandPointInner(
         ...(hasAnyGroupAssoc ? { associativeLoopGroups: assocLoopGroups } : {}),
         ...(detected.exactLoops ? { exactLoops: detected.exactLoops } : {}),
       };
+      const density = !customPatName
+        ? analyzeHatchDensity(loops, ent.pattern, ent.angle, ent.scale)
+        : null;
+      const denseLog = density?.isThinned
+        ? historyLine(
+            'HATCH: Scale {scale} is too dense for this area — shown thinned. Scale {suggested} fits this area.',
+            { scale: formatHatchScale(ent.scale), suggested: formatHatchScale(density.suggestedScale) },
+          )
+        : null;
       return {
         nextState: {
           ...state,
@@ -7185,7 +7334,18 @@ function handleCommandPointInner(
             detected.usedGapBridge ? ', gap-bridged' : ''
           }${hasAnyAssoc ? ', associative' : ''}).`,
           ...(materialLimited(ent) ? [historyLine('Too many hatch lines. The pattern was enlarged to cover the area.', {})] : []),
+          ...(denseLog ? [denseLog] : []),
         ],
+        ...(denseLog
+          ? {
+              outcome: {
+                cmd: 'HATCH',
+                summary: denseLog.replace(/^HATCH:\s*/, ''),
+                tone: 'info' as const,
+                changedIds: [ent.id],
+              },
+            }
+          : {}),
       };
     }
 
@@ -7229,20 +7389,22 @@ function handleCommandPointInner(
       const dx = worldPt.x - state.points[0].x;
       const dy = worldPt.y - state.points[0].y;
       const ids = new Set(state.entityIds ?? []);
+      const move = movableSelection(doc, ids, e => translateEntity(e, dx, dy), true);
+      if (!move.ids.size && move.logs.length) return { nextState: null, logs: move.logs };
       return {
         nextState: null,
         docPatch: (d) => {
-          const move = sheetTranslation(d, ids, dx, dy, false);
+          const translate = sheetTranslation(d, move.ids, dx, dy, false);
           const moved: CadDocument = {
             ...d,
-            entities: d.entities.map((e) => (ids.has(e.id) ? move(e) : e)),
+            entities: d.entities.map((e) => (move.ids.has(e.id) ? translate(e) : e)),
           };
           const healed = healSmartWallOpenings(moved).doc;
-          return rerouteConnectedWires(healed, ids).doc;
+          return trackUnlinkedDimensionsInPatch(d, rerouteConnectedWires(healed, move.ids).doc, 'MOVE');
         },
         pushUndo: true,
         selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-        logs: [`MOVE: Displaced ${ids.size} object(s) by (${dx.toFixed(prec)}, ${dy.toFixed(prec)}).`],
+        logs: [`MOVE: Displaced ${move.ids.size} object(s) by (${dx.toFixed(prec)}, ${dy.toFixed(prec)}).`, ...move.logs],
       };
     }
 
@@ -8220,24 +8382,30 @@ function handleCommandPointInner(
       const delta = sub(worldPt, state.points[2]);
       const affectedIds =
         state.entityIds && state.entityIds.length > 0 ? state.entityIds : findStretchAffectedIds(doc, [box]);
+      const move = movableSelection(doc, new Set(affectedIds), e => stretchEntity(e, box, delta), true);
+      if (!move.ids.size && move.logs.length) return { nextState: null, logs: move.logs };
       const stretchDoc = (d: CadDocument): CadDocument => {
         const stretched: CadDocument = {
           ...d,
-          entities: d.entities.map((e) => (isEntityVisible(e, d) && !isEntityLocked(e, d) ? stretchEntity(e, box, delta) : e)),
+          entities: d.entities.map((e) => (move.ids.has(e.id) && isEntityVisible(e, d) && !isEntityLocked(e, d) ? stretchEntity(e, box, delta) : e)),
         };
-        return rerouteConnectedWires(healSmartWallOpenings(stretched).doc).doc;
+        return trackUnlinkedDimensionsInPatch(d, rerouteConnectedWires(healSmartWallOpenings(stretched).doc).doc, 'STRETCH');
       };
       const rawStretched = stretchDoc(doc);
-      const boundStretch = adaptBoundStretch(doc, rawStretched, new Set(affectedIds), 'STRETCH');
+      const boundStretch = adaptBoundStretch(doc, rawStretched, move.ids, 'STRETCH');
       if (boundStretch.kind === 'blocked') {
         return {
           nextState: null,
           selection: doc.settings.persistentSelection ? new Set(affectedIds) : new Set(),
-          logs: [boundStretch.message],
+          logs: [boundStretch.message, ...move.logs],
         };
       }
       if (boundStretch.kind === 'applied') {
-        const solvedDoc = rerouteConnectedWires(healSmartWallOpenings(boundStretch.doc).doc).doc;
+        const solvedDoc = trackUnlinkedDimensionsInPatch(
+          doc,
+          rerouteConnectedWires(healSmartWallOpenings(boundStretch.doc).doc).doc,
+          'STRETCH',
+        );
         return {
           nextState: null,
           docPatch: () => solvedDoc,
@@ -8245,7 +8413,8 @@ function handleCommandPointInner(
           pushUndo: true,
           selection: doc.settings.persistentSelection ? new Set(affectedIds) : new Set(),
           logs: [
-            `STRETCH: Stretched ${affectedIds.length} object(s) by (${delta.x.toFixed(prec)}, ${delta.y.toFixed(prec)}).`,
+            `STRETCH: Stretched ${move.ids.size} object(s) by (${delta.x.toFixed(prec)}, ${delta.y.toFixed(prec)}).`,
+            ...move.logs,
             ...(boundStretch.message ? [boundStretch.message] : []),
           ],
         };
@@ -8255,7 +8424,7 @@ function handleCommandPointInner(
         docPatch: stretchDoc,
         pushUndo: true,
         selection: doc.settings.persistentSelection ? new Set(affectedIds) : new Set(),
-        logs: [`STRETCH: Stretched ${affectedIds.length} object(s) by (${delta.x.toFixed(prec)}, ${delta.y.toFixed(prec)}).`],
+        logs: [`STRETCH: Stretched ${move.ids.size} object(s) by (${delta.x.toFixed(prec)}, ${delta.y.toFixed(prec)}).`, ...move.logs],
       };
     }
 
@@ -8355,6 +8524,9 @@ function handleCommandPointInner(
       updated.colorAci = src.colorAci;
       updated.colorTrueColor = src.colorTrueColor;
       updated.linetype = src.linetype;
+      // The file's own linetype (linjetyper-bevares-01) comes along, or the destination's old one goes.
+      if (src.linetypeName !== undefined) updated.linetypeName = src.linetypeName;
+      else delete updated.linetypeName;
       updated.lineweight = src.lineweight;
       updated.ltscale = src.ltscale;
       if (acceptsPaperHeight(src) && acceptsPaperHeight(updated)) {
@@ -8423,6 +8595,14 @@ function handleCommandPointInner(
       }
       return { nextState: state };
     }
+
+    case 'MTEXT':
+      return {
+        nextState: null,
+        openDialog: 'mtext',
+        mtextPoint: worldPt,
+        logs: [`MTEXT: Placement point set to (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}).`],
+      };
 
     case 'DIMLINEAR':
     case 'DIMALIGNED': {
@@ -8655,12 +8835,10 @@ function handleCommandPointInner(
     case 'DIMRADIUS':
     case 'DIMDIAMETER': {
       if (state.points.length === 0) {
-        // A circle, an arc or a curved polyline segment (a rounded RECTANG corner), also in a block.
+        // A circle, an arc, a curved polyline segment, a region circular hole/edge/corner, or a tessellated circle/arc, also in a block.
         const pick = pickCurveTarget(doc, worldPt, pickTol);
         if (pick.kind !== 'curve') {
-          return { nextState: state, logs: [pick.kind === 'straight'
-            ? `${state.name}: That polyline segment is straight. Click a circle, an arc or a curved segment.`
-            : `${state.name}: Click a Circle or Arc.`] };
+          return { nextState: state, logs: [curvePickFailureMessage(state.name, pick.kind)] };
         }
         const hit = pick.target;
         const rimAng = angleBetweenPoints(hit.center, worldPt);
@@ -8672,6 +8850,7 @@ function handleCommandPointInner(
           nextState: {
             ...state,
             step: 1,
+            mode: hit.targetKind,
             entityIds: hit.entityId ? [hit.entityId] : [],
             numbers: hit.segment !== undefined ? [hit.segment] : undefined,
             points: [hit.center, rimPt],
@@ -8727,7 +8906,7 @@ function handleCommandPointInner(
       return {
         nextState: null,
         logs: [reading],
-        outcome: { cmd: 'DIST', summary: reading, tone: 'info', persistent: true },
+        outcome: { ...measureOutcome('DIST', reading, fmtMeasureNum(dist(state.points[0], worldPt), safeMeasurePrecision(doc)), [state.points[0], worldPt]), persistent: true },
       };
     }
 
@@ -8736,10 +8915,8 @@ function handleCommandPointInner(
         const picked = measureClosedObjectAt(doc, worldPt, pickTol);
         if (picked.kind === 'none') return { nextState: state, logs: ['AREA: Click a closed circle, polyline, ellipse, region or hatch.'] };
         if (picked.kind === 'notClosed') return { nextState: state, logs: ['AREA: Object is not a closed boundary.'] };
-        return {
-          nextState: null,
-          logs: [formatAreaLog('AREA (Object)', picked.area, picked.perimeter, doc, picked.isRegion ? picked.loopCount : undefined)],
-        };
+        const line = formatAreaLog('AREA (Object)', picked.area, picked.perimeter, doc, picked.isRegion ? picked.loopCount : undefined);
+        return { nextState: null, logs: [line], outcome: measureOutcome('AREA', line, fmtMeasureNum(picked.area, safeMeasurePrecision(doc)), [worldPt]) };
       }
       const pts = [...state.points, worldPt];
       return {
@@ -9089,15 +9266,15 @@ function handleCommandPointInner(
       if (state.points.length === 0) {
         const pick = pickCurveTarget(doc, worldPt, pickTol, { circle: false });
         if (pick.kind !== 'curve' || !pick.target.start || !pick.target.end) {
-          return { nextState: state, logs: [pick.kind === 'straight'
-            ? 'DIMARC: That polyline segment is straight. Click an arc or a curved segment.'
-            : 'DIMARC: Click an Arc entity.'] };
+          const reason = pick.kind === 'curve' ? 'circleOnly' : pick.kind;
+          return { nextState: state, logs: [curvePickFailureMessage('DIMARC', reason)] };
         }
         const hit = pick.target;
         return {
           nextState: {
             ...state,
             step: 1,
+            mode: hit.targetKind,
             entityIds: hit.entityId ? [hit.entityId] : [],
             numbers: hit.segment !== undefined ? [hit.segment] : undefined,
             points: [hit.center, hit.start!, hit.end!],
@@ -9642,6 +9819,8 @@ function handleCommandInputInner(
       position: state.points[0],
       text: trimmed,
       height: (activeStyle?.height && activeStyle.height > 0 ? activeStyle.height : state.numbers?.[0]) ?? doc.settings.textHeight,
+      ...(!state.textHeightEntered && !activeStyle?.height && !activeStyle?.annotative
+        ? { standardHeight: state.numbers?.[0] } : {}),
       // The rotation is typed from the UCS X axis (0 = along the UCS), as in AutoCAD LT (tekst-i-drejet-ucs-01).
       rotation: (state.numbers?.[1] ?? 0) * DEG2RAD + ucsRotation(doc.ucs),
       align: state.textCentered ? 'center' : 'left',
@@ -9683,6 +9862,7 @@ function handleCommandInputInner(
       points: state.points,
       text: trimmed || 'NOTE',
       textHeight: activeStyle?.height && activeStyle.height > 0 ? activeStyle.height : leaderTextH,
+      ...(!activeStyle?.height && !activeStyle?.annotative ? { standardHeight: leaderTextH } : {}),
       // In a rotated UCS the text runs along the UCS X axis, as in AutoCAD LT (tekst-i-drejet-ucs-01).
       ...(ucsRotation(doc.ucs) !== 0 ? { textRotation: ucsRotation(doc.ucs) } : {}),
       arrowSize: leaderArrowSz,
@@ -10163,7 +10343,7 @@ function handleCommandInputInner(
         };
       }
       if (state.name === ARRAY_CLI_CMD) return arrayObjectsPicked(state, doc, chosen);
-      return startCommand(state.name, doc, chosen);
+      return startCommand(state.name, doc, chosen, state.fromScript ? { fromScript: true } : undefined);
     }
     const pickCoord = parseCadInput(trimmed, state.basePoint, cursorWorld, doc.ucs);
     if (pickCoord.kind === 'point') {
@@ -10379,7 +10559,7 @@ function handleCommandInputInner(
       if (pickedIds.length === 0) {
         return { nextState: null, logs: [`${state.name}: No unlocked visible objects found.`] };
       }
-      return startCommand(state.name, doc, new Set(pickedIds));
+      return startCommand(state.name, doc, new Set(pickedIds), state.fromScript ? { fromScript: true } : undefined);
     }
   }
 
@@ -10553,10 +10733,8 @@ function handleCommandInputInner(
     }
     if (state.name === 'AREA' && state.points.length >= 3) {
       const { area, perimeter } = measurePolygonPoints(state.points);
-      return {
-        nextState: null,
-        logs: [formatAreaLog('AREA', area, perimeter, doc)],
-      };
+      const line = formatAreaLog('AREA', area, perimeter, doc);
+      return { nextState: null, logs: [line], outcome: measureOutcome('AREA', line, fmtMeasureNum(area, safeMeasurePrecision(doc)), [...state.points]) };
     }
     if (state.name === 'STRETCH' && state.points.length === 2) {
       return {
@@ -12099,10 +12277,8 @@ function handleCommandInputInner(
     }
     if (upper === 'CALC' && state.points.length >= 3) {
       const { area, perimeter } = measurePolygonPoints(state.points);
-      return {
-        nextState: null,
-        logs: [formatAreaLog('AREA', area, perimeter, doc)],
-      };
+      const line = formatAreaLog('AREA', area, perimeter, doc);
+      return { nextState: null, logs: [line], outcome: measureOutcome('AREA', line, fmtMeasureNum(area, safeMeasurePrecision(doc)), [...state.points]) };
     }
   }
 
@@ -12200,13 +12376,15 @@ function executeMirror(state: ActiveCommandState, doc: CadDocument, eraseSource:
   const [p1, p2] = state.points;
   const ids = new Set(state.entityIds ?? []);
   if (eraseSource) {
-    const count = doc.entities.reduce((n, e) => n + (ids.has(e.id) ? 1 : 0), 0);
+    const move = movableSelection(doc, ids, e => mirrorEntity(e, p1, p2));
+    const count = doc.entities.reduce((n, e) => n + (move.ids.has(e.id) ? 1 : 0), 0);
+    if (!count && move.logs.length) return { nextState: null, logs: move.logs };
     return {
       nextState: null,
-      docPatch: (d) => mirrorSelection(d, ids, p1, p2).doc,
+      docPatch: (d) => mirrorSelection(d, move.ids, p1, p2).doc,
       pushUndo: true,
       selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-      logs: [`MIRROR: Mirrored ${count} object(s) (source erased).`, ...mirrorSelection(doc, ids, p1, p2).logs],
+      logs: [`MIRROR: Mirrored ${count} object(s) (source erased).`, ...mirrorSelection(doc, move.ids, p1, p2).logs, ...move.logs],
     };
   }
   const srcEntities = doc.entities.filter((e) => ids.has(e.id));
@@ -12223,19 +12401,20 @@ function executeMirror(state: ActiveCommandState, doc: CadDocument, eraseSource:
 function executeAlign(state: ActiveCommandState, doc: CadDocument, doScale: boolean): CommandActionResult {
   const [s1, d1, s2, d2] = state.points;
   const ids = new Set(state.entityIds ?? []);
-  const held = holdFixedFigures(doc, ids);
-  if (held.length && !ids.size) return { nextState: null, logs: held };
   const srcList = doc.entities.filter((e) => ids.has(e.id));
   const aligned = alignEntities2Point(srcList, s1, d1, s2, d2, doScale);
   const byId = new Map(aligned.map((e) => [e.id, e]));
+  const move = movableSelection(doc, ids, e => byId.get(e.id) ?? e);
+  if (!move.ids.size && move.logs.length) return { nextState: null, logs: move.logs };
+  for (const id of byId.keys()) if (!move.ids.has(id)) byId.delete(id);
   const srcLen = Math.hypot(s2.x - s1.x, s2.y - s1.y);
   const alignFactor = doScale && srcLen > 1e-9 ? Math.hypot(d2.x - d1.x, d2.y - d1.y) / srcLen : 1;
   return {
     nextState: null,
-    docPatch: (d) => alignSelection(d, byId, ids, alignFactor).doc,
+    docPatch: (d) => alignSelection(d, byId, move.ids, alignFactor).doc,
     pushUndo: true,
     selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-    logs: [`ALIGN: Aligned ${aligned.length} object(s)${doScale ? ' with scaling' : ''}.`, ...alignSelection(doc, byId, ids, alignFactor).logs, ...held],
+    logs: [`ALIGN: Aligned ${byId.size} object(s)${doScale ? ' with scaling' : ''}.`, ...alignSelection(doc, byId, move.ids, alignFactor).logs, ...move.logs],
   };
 }
 
@@ -12306,6 +12485,7 @@ export function computeCommandPreview(
   viewZoom?: number,
   /** A value typed at the cursor that the preview must show instead of the cursor's own value. */
   typed?: {
+    pointer?: Point2D;
     scaleFactor?: number;
     newLength?: number;
     deltaRad?: number;
@@ -12914,6 +13094,10 @@ export function computeCommandPreview(
           ...(attributes ? { attributes } : {}),
         };
         if (state.fromSymbolLibrary && blockDef) orientLibraryTag(ghost, blockDef);
+        if (isSurfaceFinish(blockDef)) {
+          const finish = surfacePlacement(doc, cursor, 10 / (viewZoom ?? doc.camera.zoom), typed?.pointer);
+          if (finish) Object.assign(ghost, finish);
+        }
         entities.push(state.fromSymbolLibrary && blockDef ? openingPlacement(doc,ghost,blockDef)?.ins ?? ghost : ghost);
       }
       break;

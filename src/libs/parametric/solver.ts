@@ -797,6 +797,26 @@ export function isWholeEntityFix(c: ParametricConstraint): boolean {
   return c.kind === 'fix' && !isPointFix(c);
 }
 
+/** Preserve non-geometric edits (layer/color/visibility) while restoring geometry of a `fix`-constrained entity. */
+export function restoreFixedEntityGeometry(prev: CadEntity, next: CadEntity): CadEntity {
+  if (prev.type !== next.type) return prev;
+  return {
+    ...prev,
+    layer: next.layer,
+    color: next.color,
+    linetype: next.linetype,
+    linetypeName: next.linetypeName,
+    lineweight: next.lineweight,
+    ltscale: next.ltscale,
+    visible: next.visible,
+    transparency: next.transparency,
+    annotative: next.annotative,
+    url: next.url,
+    groupId: next.groupId,
+    arrayMeta: next.arrayMeta,
+  };
+}
+
 /** True when an edit moved a point that a point-level Fix pins (the edit must then be rejected). */
 export function movesPinnedPoint(
   constraints: readonly ParametricConstraint[],

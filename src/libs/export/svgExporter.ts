@@ -137,6 +137,13 @@ export interface SvgExportOptions {
    * dashed: a cutter would cut the dashes as dashes. Only bend, score and engrave layers keep their pattern.
    */
   cutFile?: boolean;
+  /** Vinyl cutters follow even the dashes on marking layers. Nest exports keep their marking patterns. */
+  solidMarks?: boolean;
+  /**
+   * A margin around the drawing (default true: 5 % of the larger side). False for a file for a cutter or plotter: the
+   * frame is the drawing's own extent, so width, height and viewBox give its true size.
+   */
+  margin?: boolean;
 }
 
 const SAFE_SVG_COLOR_RE =
@@ -211,6 +218,7 @@ type RenderOptions = Required<Pick<SvgExportOptions, 'theme' | 'monochrome' | 'p
   plot?: SheetPlotColorContext;
   underlays?: boolean;
   cutFile?: boolean;
+  solidMarks?: boolean;
   autoFrame?: BBox;
   /** Height of the exported frame (drawing units): the window that relative point sizes refer to. */
   frameHeight?: number;
@@ -374,7 +382,7 @@ function renderEntitySvg(
   const lw = Math.max(0.15, secStyle?.lineweight ?? resolveEntityLineweight(entity, doc)) * strokeScale;
   // linjetype-skala-03: a DXF/DWG drawing's own pattern for the linetype (file name through ByLayer).
   // A cutting file draws every cut solid (laser-keep-felt-01); a bend or engrave layer may stay dashed.
-  const dashes = opts.cutFile && !isMarkLayerName(entity.layer) ? [] : entityLinetypeDashes(entity, doc, lt);
+  const dashes = opts.cutFile && (opts.solidMarks || !isMarkLayerName(entity.layer)) ? [] : entityLinetypeDashes(entity, doc, lt);
   // linjetype-skala-02: the pattern in drawing units, the same length as on screen.
   const dashUnit = dashes.length > 0 ? linetypeUnitLength(doc, MODEL_LINETYPE_SPACE) * entityLinetypeFactor(entity, doc.settings) : 0;
   const dashAttr =
@@ -1273,6 +1281,7 @@ export function exportDocumentToSvg(doc: CadDocument, options: SvgExportOptions 
     background: options.background ?? true,
     underlays: options.underlays ?? false,
     cutFile: options.cutFile ?? options.constructionLines === false,
+    solidMarks: options.solidMarks,
   };
   if (opts.cutFile) doc = withoutIsoIllustrations(doc);
   const usePhysicalUnits = options.physicalUnits ?? true;
@@ -1295,7 +1304,7 @@ export function exportDocumentToSvg(doc: CadDocument, options: SvgExportOptions 
   }
   const sz = bboxSize(bb);
   const span = Math.max(sz.width, sz.height);
-  const pad = options.viewportBBox
+  const pad = options.viewportBBox || options.margin === false
     ? 0
     : options.padding !== undefined
       ? Math.max(options.padding, span * 0.05)

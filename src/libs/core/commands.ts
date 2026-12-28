@@ -1,5 +1,6 @@
 import { type AppLanguage, trUi } from './i18n';
 import { isCommandVisibleInUi } from './featureRegistry';
+import { isLinetypeWord } from './linetypeWords';
 
 /**
  * Complete AutoCAD-compatible 2D Command Registry & Aliases
@@ -78,7 +79,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
 
   // ANNOTATE
   { name: 'TEXT', aliases: ['DT', 'DTEXT'], label: 'Single Text', category: 'annotate', description: 'Create single-line CAD text annotation' },
-  { name: 'MTEXT', aliases: ['MT', 'T'], label: 'Multiline Text', category: 'annotate', description: 'Create multiline text annotation block' },
+  { name: 'MTEXT', aliases: ['MT', 'T'], label: 'Multiline Text', category: 'annotate', description: 'Pick a placement point, then write multiline text' },
   { name: 'DIMLINEAR', aliases: ['DLI'], label: 'Linear Dim', category: 'annotate', description: 'Create horizontal or vertical linear dimension' },
   { name: 'DIMEDIT', aliases: ['DED', 'DIMOBLIQUE'], label: 'Oblique', category: 'annotate', description: 'Set the extension line direction of linear and aligned dimensions' },
   { name: 'DIMALIGNED', aliases: ['DAL'], label: 'Aligned Dim', category: 'annotate', description: 'Create aligned distance dimension between any two points' },
@@ -243,6 +244,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'LAYMRG', aliases: ['LMRG'], label: 'Layer Merge', category: 'layers', description: 'Merge layers into a layer you choose' },
   { name: 'LAYDEL', aliases: ['LDEL'], label: 'Layer Delete Force', category: 'layers', description: 'Delete layer and all entities on it' },
   { name: 'LAYERSTATE', aliases: ['LAS'], label: 'Layer States', category: 'layers', description: 'Save and restore named Layer State snapshots' },
+  { name: 'LINETYPE', aliases: ['LT', 'LTYPE'], label: 'Linetype', category: 'layers', description: 'Make lines dashed, dotted or centre lines: choose a linetype for the selected objects, or for the next lines you draw' },
   { name: 'CETRANSPARENCY', aliases: ['TRANSP'], label: 'Transparency', category: 'layers', description: 'Set default object transparency (0-90%)' },
 
   // BLOCKS, ATTRIBUTES & XREFS v3
@@ -298,7 +300,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
     ? [{ name: 'AISCRIPT', aliases: ['SCRIPTAI'], label: 'AI Script', category: 'express' as const, description: 'Describe a script or macro in your own words; a local AI writes it in the Script Console for you to check and run' }]
     : []),
   { name: 'ALIASEDIT', aliases: ['CUI'], label: 'Custom Aliases', category: 'settings', description: 'Customize command aliases and shortcuts' },
-  { name: 'TXTEXP', aliases: ['TEXTEXPLODE'], label: 'Text to Lines', category: 'express', description: 'Convert selected TEXT/MTEXT into pure vector polyline strokes' },
+  { name: 'TXTEXP', aliases: ['TEXTEXPLODE'], label: 'Text to Lines', category: 'express', description: 'Convert selected text (TEXT, MTEXT, arc text) into pure vector polyline strokes' },
   { name: 'BURST', aliases: ['BURST'], label: 'Burst Block', category: 'express', description: 'Explode block while keeping attribute values as standalone text' },
   { name: 'TCASE', aliases: ['TC'], label: 'Text Case', category: 'express', description: 'Change case (UPPER/lower/Title) of selected text objects' },
   { name: 'ARCTEXT', aliases: ['ATXT'], label: 'Arc-Aligned Text', category: 'express', description: 'Place text curved along a selected Arc' },
@@ -519,6 +521,9 @@ export function searchCommands(
       trUi(cmd.label, lang, 'cmdLabel').toUpperCase().includes(q) ||
       previousCommandLabels(cmd.name, lang).some(label => label.toUpperCase().includes(q))
     ) {
+      labels.push(cmd);
+    } else if (cmd.name === 'LINETYPE' && isLinetypeWord(q, lang)) {
+      // "stiplet", "dashed", "centerline" … lead to the Linetype choice (stregtype-indgang-01).
       labels.push(cmd);
     } else if (
       cmd.name.includes(q) ||

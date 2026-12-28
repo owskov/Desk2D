@@ -1,5 +1,6 @@
 import { isoCutNotice } from '@core/isoLinkText';
 import { useStudioWindow } from './StudioWindow';
+import { withoutSurfaceMarks } from '@core/cutAnnotations';
 import { usePanelState } from './panelUndo';
 import { useFillPrompt } from './FillChoice';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -2812,7 +2813,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         ext: 'dxf',
       });
       const name = builtItems.length > 1 ? allocateUniqueNestFileName(rawName, zipEntryUsed) : rawName;
-      return { name, data: writeDxf(built.exportDoc) };
+      return { name, data: writeDxf(withoutSurfaceMarks(built.exportDoc)) };
     });
 
     let fileName: string;

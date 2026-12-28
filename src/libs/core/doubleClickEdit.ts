@@ -1,3 +1,4 @@
+import { isSurfaceFinish } from './surfaceFinish';
 import type { Point2D } from '@geom/index';
 import type { CadDocument, CadEntity, InsertEntity, TableEntity } from './types';
 import { getInsertAttributeRows } from './blockOps';
@@ -132,7 +133,8 @@ export function doubleClickEditFor(entity: CadEntity, doc: CadDocument, at: Poin
       edit = tableTarget(entity, at, tol);
       break;
     case 'insert':
-      edit = attributeTarget(entity, doc, at, tol) ?? blockTextTarget(entity, doc, at, tol);
+      edit = attributeTarget(entity, doc, at, tol)
+        ?? (isSurfaceFinish(doc.blocks[entity.blockName]) ? { kind: 'attribute', key: 'ROUGHNESS' } : blockTextTarget(entity, doc, at, tol));
       break;
     default:
       return null;

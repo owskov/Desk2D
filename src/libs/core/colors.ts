@@ -202,6 +202,18 @@ export const ALL_LINETYPES: Exclude<LinetypeName, 'BYLAYER'>[] = [
 
 export const STANDARD_LINEWEIGHTS = [0.09, 0.13, 0.18, 0.25, 0.35, 0.5, 0.7, 1.0, 1.4, 2.0];
 
+/**
+ * The lineweights a list offers for `value` (mm): the standard ones, plus `value` in its place by size when a file
+ * gave another (0.05, 0.30, 0.53 …), so the list shows the object's or layer's own value and leaves it as it is.
+ * ByLayer, ByBlock and Default (negative) and anything not a lineweight add nothing.
+ */
+export function lineweightChoices(value: unknown): number[] {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 10 || STANDARD_LINEWEIGHTS.includes(value)) {
+    return STANDARD_LINEWEIGHTS;
+  }
+  return [...STANDARD_LINEWEIGHTS, value].sort((a, b) => a - b);
+}
+
 /** An object's lineweight that follows its layer (DXF 370 = -1, DWG 29). */
 export const LINEWEIGHT_BYLAYER = -1;
 /** An object's lineweight that follows the block copy it is drawn in (DXF -2, DWG 30). */
@@ -808,32 +820,61 @@ export function freezeNonDefaultTableHandles<T extends { name: string; handle?: 
   return changed ? out : (records as T[]);
 }
 
-/**
- * Wave 1B: Darken bright/pastel colors (e.g. ACI yellow `#facc15`, bright cyan, lime, light gray)
- * so colored CAD plots remain legible on white paper while keeping distinct hues.
- * Near-white ink (`luma > 215`, e.g. ACI 7 `#e6edf3`) maps cleanly to `#111827`.
- */
-export function darkenLightPlotColor(hex: string): string {
-  const rgb = hexToRgb(hex);
-  if (!rgb) return hex;
-  const [r, g, b] = rgb;
-  const luma = 0.299 * r + 0.587 * g + 0.114 * b;
-  if (luma > 215) return '#111827';
-  if (luma <= 165) return hex;
-  const targetLuma = 112;
-  const k = targetLuma / Math.max(1, luma);
-  const toHex = (v: number) => Math.max(0, Math.min(255, Math.round(v * k))).toString(16).padStart(2, '0');
-  return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+/** White paper background that auto-darkened PDF/print strokes & text are held against. */
+export const PLOT_INK_WHITE_BG = '#ffffff';
+/** WCAG 2 non-text graphics contrast threshold below which pale strokes & text are darkened (leaves >= 3:1 colors like pure red, blue & magenta byte-exact). */
+export const PLOT_INK_TRIGGER_CONTRAST = 3.0;
+/** WCAG 2 AA normal-text contrast target that darkened pale strokes & text are brought to. */
+export const PLOT_INK_MIN_CONTRAST = 4.5;
+const PLOT_INK_TARGET_Y = (1 + 0.05) / PLOT_INK_MIN_CONTRAST - 0.05;
+const PLOT_DARKEN_CACHE_MAX = 4096;
+const plotDarkenCache = new Map<string, string>();
+
+function isNeutralPaperWhite(hex: string): boolean {
+  const [r, g, b] = hexToRgb(hex);
+  const spread = Math.max(r, g, b) - Math.min(r, g, b);
+  return isNearWhiteRgb(r, g, b, spread);
 }
 
-/** Count visible layers / explicit entity colors that would print very pale on white paper (excluding near-white ACI 7 and area fills). */
+function neutralPaperInk(normHex: string): string {
+  return normHex === '#ffffff' ? '#000000' : '#111827';
+}
+
+/**
+ * Darken any stroke or text color whose WCAG 2 contrast against white paper is below 3.0 : 1
+ * (the graphics legibility floor) to >= 4.5 : 1, preserving its OKLCh hue so cyan stays cyan,
+ * green stays green, and yellow stays ochre. Colors that already meet >= 3.0 : 1 (including
+ * pure laser/cutter red `#ff0000`, blue `#0000ff`, magenta `#ff00ff`, and ACI 1/5/6) are returned
+ * byte-exact. Neutral near-white ink (`#e6edf3`, `#f8fafc`, `#ffffff`) maps cleanly to dark ink.
+ */
+export function darkenLightPlotColor(hex: string): string {
+  const hit = plotDarkenCache.get(hex);
+  if (hit !== undefined) return hit;
+  if (!HEX_COLOR_RE.test(hex)) return hex;
+  const norm = normalizeHexColor(hex);
+  let out: string;
+  if (isNeutralPaperWhite(norm)) {
+    out = neutralPaperInk(norm);
+  } else if (contrastRatio(norm, PLOT_INK_WHITE_BG) >= PLOT_INK_TRIGGER_CONTRAST) {
+    out = norm;
+  } else {
+    const [, chroma, h] = hexToOklch(norm);
+    const C = chroma < 0.01 ? 0 : chroma; // neutral greys stay grey
+    out = oklchAtLuminance(C, h, PLOT_INK_TARGET_Y, false);
+  }
+  if (plotDarkenCache.size >= PLOT_DARKEN_CACHE_MAX) plotDarkenCache.clear();
+  plotDarkenCache.set(hex, out);
+  return out;
+}
+
+/** Count visible layers / explicit entity colors that would print below 3:1 on white paper (excluding near-white ACI 7 and area fills). */
 export function countPalePlotColors(doc: CadDocument): number {
   let count = 0;
   const isPaleColor = (hex: string): boolean => {
-    const rgb = hexToRgb(hex);
-    if (!rgb) return false;
-    const luma = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
-    return luma > 165 && luma <= 215;
+    if (!HEX_COLOR_RE.test(hex)) return false;
+    const norm = normalizeHexColor(hex);
+    if (isNeutralPaperWhite(norm)) return false;
+    return contrastRatio(norm, PLOT_INK_WHITE_BG) < PLOT_INK_TRIGGER_CONTRAST;
   };
   const layerHasAny = new Set<string>();
   const layerHasNonFill = new Set<string>();
@@ -942,10 +983,14 @@ export function resolvePlotEntityColorAndWeight(
       } else {
         out = ctx.monochrome ? toGrayscaleHex(normRaw) : normRaw;
       }
+    } else if (ctx.monochrome) {
+      out = '#000000';
+    } else if (entity.colorTrueColor && entity.colorAci === 255) {
+      out = '#fefefe';
+    } else if (ctx.autoDarken) {
+      out = darkenLightPlotColor(normRaw);
     } else {
-      const base = ctx.autoDarken && !ctx.monochrome ? darkenLightPlotColor(normRaw) : normRaw;
-      if (ctx.monochrome) out = '#000000';
-      else out = colorLuma(base) > 215 ? '#111827' : base;
+      out = isColor7 || isNeutralPaperWhite(normRaw) ? neutralPaperInk(normRaw) : normRaw;
     }
     if ((matchedStb?.grayscale || ctx.grayscale) && !ctx.monochrome) {
       out = toGrayscaleHex(out);
@@ -975,34 +1020,34 @@ export function resolvePlotEntityColorAndWeight(
     return { color: out, lineweight };
   }
 
-  // Non-fill entities (strokes, text, pattern hatches, dimensions, leaders): preserve existing plot rules.
+  // Non-fill entities (strokes, text, pattern hatches, dimensions, arrows, leaders, tables, block text & attributes):
+  // - CTB / STB explicit output color & monochrome always take precedence.
+  // - Auto-darken enforces >= 4.5:1 contrast against white paper while preserving hue.
+  // - When auto-darken is OFF, colors stay exact as on screen (except adaptive Color 7 / near-white -> #111827).
   const isExplicitTrueColor = Boolean(entity.colorTrueColor);
   if (isExplicitTrueColor && !ctx.monochrome && !hasExplicitCtbOut) {
-    const base = ctx.autoDarken && !matchedCtb ? darkenLightPlotColor(normRaw) : normRaw;
     let out: string;
     if (entity.colorAci === 255) {
       out = '#fefefe';
-    } else if (colorLuma(base) / 255 > 0.88) {
-      out = '#000000';
+    } else if (ctx.autoDarken && !matchedCtb) {
+      out = darkenLightPlotColor(normRaw);
     } else {
-      out = base;
+      out = isColor7 || isNeutralPaperWhite(normRaw) ? neutralPaperInk(normRaw) : normRaw;
     }
+    if (matchedCtb) out = applyScreening(out, matchedCtb.screening);
     if (grayscale) out = toGrayscaleHex(out);
     return { color: out, lineweight };
   }
 
-  const inputHex = ctx.autoDarken && !matchedCtb && !ctx.monochrome ? darkenLightPlotColor(normRaw) : normRaw;
   let out: string;
-  if (hasExplicitCtbOut) {
-    out = normalizeHexColor(matchedCtb!.outputColor);
-  } else if (colorLuma(inputHex) > 215) {
-    out = '#111827';
-  } else {
-    out = inputHex;
-  }
-  if (ctx.monochrome) out = '#000000';
-  if (!ctx.monochrome && !hasExplicitCtbOut && colorLuma(inputHex) / 255 > 0.88) {
+  if (ctx.monochrome) {
     out = '#000000';
+  } else if (hasExplicitCtbOut) {
+    out = normalizeHexColor(matchedCtb!.outputColor);
+  } else if (ctx.autoDarken && !matchedCtb) {
+    out = darkenLightPlotColor(normRaw);
+  } else {
+    out = isColor7 || isNeutralPaperWhite(normRaw) ? neutralPaperInk(normRaw) : normRaw;
   }
   if (matchedCtb) out = applyScreening(out, matchedCtb.screening);
   if (grayscale && !ctx.monochrome) out = toGrayscaleHex(out);
@@ -1042,12 +1087,8 @@ export function inlineRunObject(entity: CadEntity, colorBy: 'layer' | 'block'): 
 }
 
 /**
- * Paper/PDF colour of a coloured run inside MTEXT (mtext-farver-udskrift-01), for Plot, Publish, sheet sets, tiled
- * and batch PDF and the sheet previews. Whenever a plot rule reaches the run (a CTB pen for its colour, the text's
- * named STB style, a Grayscale or Monochrome sheet) it prints exactly like an ordinary object of that colour on the
- * text's layer: `resolvePlotEntityColorAndWeight`. Otherwise it keeps its own colour, with near-white ink black on
- * paper, as it always has. A `\C256;` or `\C0;` run always prints like the text with that colour (mtext-lagfarve-01);
- * `parentColor` is the colour of the block copy being drawn, as for any object in it.
+ * Apply the same plot rules and paper contrast to MTEXT runs as to individual objects.
+ * ByLayer and ByBlock runs inherit their colour from the layer or block being drawn.
  */
 export function resolvePlotInlineTextColor(
   entity: CadEntity,
@@ -1062,13 +1103,13 @@ export function resolvePlotInlineTextColor(
     return resolvePlotEntityColorAndWeight(obj, doc, ctx, resolveEntityColor(obj, doc, 'dark', parentColor), 0, parentColor, parentIsColor7).color;
   }
   const raw = normalizeHexColor(run.color ?? '');
-  const styled = ctx.useStb && Boolean(entity.plotStyleName ?? getLayer(doc, entity.layer)?.plotStyleName);
-  const pen = !styled && Boolean(ctx.ctb?.some((e) => normalizeHexColor(e.sourceColor) === raw));
-  if (!styled && !pen && !ctx.grayscale && !ctx.monochrome) {
-    return raw === '#e6edf3' || raw === '#ffffff' ? '#000000' : raw;
-  }
   const asObject = { ...entity, color: raw, colorAci: run.colorAci, colorTrueColor: run.colorTrueColor } as CadEntity;
-  return resolvePlotEntityColorAndWeight(asObject, doc, ctx, raw, 0).color;
+  const ink = resolvePlotEntityColorAndWeight(asObject, doc, ctx, raw, 0).color;
+  // Inline ACI 7 uses black on white paper. Never replace ink selected by a pen or named style.
+  if (run.colorAci === 7 && ink === '#111827' &&
+      !(ctx.useStb && (entity.plotStyleName ?? getLayer(doc, entity.layer)?.plotStyleName)) &&
+      !ctx.ctb?.some((pen) => normalizeHexColor(pen.sourceColor) === raw)) return '#000000';
+  return ink;
 }
 
 /**
