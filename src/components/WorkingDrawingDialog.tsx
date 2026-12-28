@@ -3,7 +3,7 @@ import { PlotPreview } from './PlotPreview';
 import { useStudioWindow } from './StudioWindow';
 import React, {useCallback,useMemo,useState,useSyncExternalStore} from 'react';
 import {createWorkingDrawing,defaultSheet,denominators,papers,scaleLabel,workingSheetId} from '@core/workingDrawing';
-import {readSheetProfiles,storeSheetProfile} from '@core/sheetProfiles';
+import {initialSheetLanguage,readSheetProfiles,rememberSheetLanguage,storeSheetProfile} from '@core/sheetProfiles';
 import {drawingBaseName} from '@core/paperSheet';
 import {getRasterImageReadyRev,renderPlotPreview,subscribeRasterImageReady} from '../libs/renderer/canvasRenderer';
 import type {CadDocument} from '@core/types';
@@ -50,7 +50,7 @@ export function WorkingDrawingDialog({doc,otherDocs,otherTabIds,selectedIds,onCl
     return Object.hasOwn(options,value)?options[value]:value;
   };
   const [profiles,setProfiles]=useState(readSheetProfiles);
-  const [profile,setProfile]=usePanelState({...defaultSheet,precision:doc.dimStyle.precision});
+  const [profile,setProfile]=usePanelState(()=>({...defaultSheet,precision:doc.dimStyle.precision,language:initialSheetLanguage(lang)}));
   const [name,setName]=useState('');
   const [message,setMessage]=useState('');
   const [fields,setFields]=usePanelState({title:drawingBaseName(doc.name.split(/[\\/]/).pop()||''),drawingNumber:'',revision:''});
@@ -68,7 +68,7 @@ export function WorkingDrawingDialog({doc,otherDocs,otherTabIds,selectedIds,onCl
   const existing=doc.layouts.find(l=>l.id.startsWith(workingSheetId));
   const check=useMemo(()=>reviewDrawing(doc,profile.standards,existing),[doc,profile.standards,existing]);
   const studio=useStudioWindow('workingDrawing');
-  const rasterImageRev=useSyncExternalStore(subscribeRasterImageReady,getRasterImageReadyRev);
+  const rasterImageRev=useSyncExternalStore(subscribeRasterImageReady,getRasterImageReadyRev,getRasterImageReadyRev);
   const plan=useMemo<ReturnType<typeof createWorkingDrawing> | {doc?:undefined;error:string}>(()=>{
     try {
       if(activeBeditBlock || doc.activeTraceId) return {error:tr('Close the block or trace editor first.')};
@@ -95,7 +95,10 @@ export function WorkingDrawingDialog({doc,otherDocs,otherTabIds,selectedIds,onCl
     }});
   };
   const select=(key:keyof typeof profile,values:readonly (string|number)[])=>(
-    <label>{styleLabel[key]}<select value={profile[key]} onChange={e=>setProfile({...profile,[key]:typeof profile[key]==='number'?Number(e.target.value):e.target.value})}>
+    <label>{styleLabel[key]}<select value={profile[key]} onChange={e=>{
+      if(key==='language')rememberSheetLanguage(e.target.value);
+      setProfile({...profile,[key]:typeof profile[key]==='number'?Number(e.target.value):e.target.value});
+    }}>
       {values.map(v=><option key={v} value={v}>{optionLabel(key,v)}</option>)}
     </select></label>);
   return <>
@@ -108,7 +111,7 @@ export function WorkingDrawingDialog({doc,otherDocs,otherTabIds,selectedIds,onCl
           <option value="part">{tr("Selection (")}{selectedIds.size})</option><option value="all">{tr("Whole model")}</option></select></label>}
         <label>{tr("Sheet profile","workingDrawing")}<select value={profiles.some(p=>p.name===name)?name:''} onChange={e=>{
           const p=profiles.find(item=>item.name===e.target.value);
-          setProfile(p?.settings??defaultSheet);setName(p?.name??'');setMessage('');
+          setProfile(p?.settings??{...defaultSheet,language:initialSheetLanguage(lang)});setName(p?.name??'');setMessage('');
         }}><option value="">{tr("Default")}</option>{profiles.map(p=><option key={p.name}>{p.name}</option>)}</select></label>
         <div className="sheet-fields">
           {select('paper',['auto',...papers])}{select('orientation',['auto','landscape','portrait'])}
