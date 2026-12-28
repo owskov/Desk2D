@@ -9,7 +9,7 @@ import { mmPerUnit } from './v4SymbolLibrary';
 type Features = NonNullable<AutoDimensionResult['sheetFeatures']>;
 export interface Coordinate { ref:string; point:Point2D; group:string }
 /** A line on a bend layer. axis is the drawing axis it runs along, or null when it is diagonal. */
-export interface BendLine { ref:string; id:string; p1:Point2D; p2:Point2D; length:number; axis:'x'|'y'|null }
+export interface BendLine { ref:string; id:string; p1:Point2D; p2:Point2D; length:number; axis:'x'|'y'|null; hasReferenceEdge:boolean }
 
 export function locateFeatures(doc:CadDocument,f:Features,b:BBox,datum:SheetOrigin) {
   const size=Math.max(b.maxX-b.minX,b.maxY-b.minY);
@@ -20,6 +20,7 @@ export function locateFeatures(doc:CadDocument,f:Features,b:BBox,datum:SheetOrig
     {x:name.endsWith('left')?b.minX:b.maxX,y:name.startsWith('upper')?b.maxY:b.minY};
   if (f.circular !== (name==='centre')) throw new Error('Use Centre for round stock and a corner for straight reference edges.');
   let xEdge=false,yEdge=false;
+  let horizontalDatum=false,verticalDatum=false;
   const coordinates:Coordinate[]=[];
   const warnings:string[]=[];
   const bendLines:BendLine[]=[];
@@ -32,11 +33,14 @@ export function locateFeatures(doc:CadDocument,f:Features,b:BBox,datum:SheetOrig
       // Two inserts of one block share child IDs. Keep each bend's own key.
       const same=bendLines.filter(b=>b.id===e.id||b.id.startsWith(e.id+'#')).length;
       bendLines.push({ref:'B'+(bendLines.length+1),id:same?e.id+'#'+same:e.id,p1:{...e.p1},p2:{...e.p2},
-        length:Math.hypot(e.p2.x-e.p1.x,e.p2.y-e.p1.y),axis});
+        length:Math.hypot(e.p2.x-e.p1.x,e.p2.y-e.p1.y),axis,hasReferenceEdge:false});
       continue;
     }
     for(const p of entityToPrimitives(e,doc)) {
       if(p.kind!=='segment') continue;
+      // A straight datum can remain on one side of a rounded or clipped corner.
+      if(near(p.p1.y,origin.y)&&near(p.p2.y,origin.y)&&!near(p.p1.x,p.p2.x)) horizontalDatum=true;
+      if(near(p.p1.x,origin.x)&&near(p.p2.x,origin.x)&&!near(p.p1.y,p.p2.y)) verticalDatum=true;
       for(const [u,v] of [[p.p1,p.p2],[p.p2,p.p1]]) {
         if(!near(u.x,origin.x)||!near(u.y,origin.y)) continue;
         if(near(v.y,origin.y)&&!near(v.x,origin.x)) xEdge=true;
@@ -87,6 +91,9 @@ export function locateFeatures(doc:CadDocument,f:Features,b:BBox,datum:SheetOrig
   if (virtual) {
     if (datum!=='auto') throw new Error('The selected corner lacks two meeting straight edges. Choose another corner or Auto.');
     warnings.push('Virtual lower-left origin. Verify the reference edges before machining.');
+  }
+  for(const bend of bendLines) {
+    bend.hasReferenceEdge=!f.circular && (bend.axis==='x'?horizontalDatum:bend.axis==='y' && verticalDatum);
   }
   if (bendLines.length) warnings.push('One row per bend line: distance from the reference edge, extent and length. Bend allowance is not calculated.');
   if (bendLines.some(b=>!b.axis)) warnings.push('A bend line that is not parallel to X or Y shows ? for its position. Check it on the drawing.');

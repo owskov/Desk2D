@@ -48,6 +48,18 @@ describe('Working drawing bend list',()=>{
     expect(createWorkingDrawing(part).report.warnings.join(' ')).toMatch(/not parallel/);
   });
 
+  it('does not present an offset from the tip of a curved end as an edge distance',()=>{
+    const outline=[0,'LWPOLYLINE',8,'0',90,4,70,1,10,20,20,0,10,140,20,0,42,1,10,140,20,40,10,20,20,40,42,1];
+    const part=raw(outline,[0,'CIRCLE',8,'0',10,20,20,20,40,3],bend(50,0,50,40));
+    const sheet=texts(part);
+    expect(sheet).toContain('XY / virtual lower left / mm');
+    const row=sheet.indexOf('B1');
+    expect(sheet.slice(row,row+4)).toEqual(['B1','?','0–40','L40 ? ?° IR ?']);
+    const across=raw(outline,[0,'CIRCLE',8,'0',10,20,20,20,40,3],bend(20,10,140,10));
+    const other=texts(across);
+    expect(other.slice(other.indexOf('B1'),other.indexOf('B1')+4)).toEqual(['B1','20–140','10','L120 ? ?° IR ?']);
+  });
+
   it('keeps the geometry, the drawing unit and the sheet after F2D, DXF and PDF',()=>{
     const part=raw([0,'LWPOLYLINE',8,'0',90,4,70,1,10,0,20,0,10,4,20,0,10,4,20,2,10,0,20,2],bend(0,0.75,4,0.75));
     part.settings.units='in';

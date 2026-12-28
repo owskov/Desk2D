@@ -86,8 +86,8 @@ function bendRow(b:BendLine,spec:BendSpec|undefined,origin:{x:number;y:number},f
     const [lo,hi]=[a,c].sort((m,n)=>m-n);
     return fmt(lo)+'–'+fmt(hi);
   };
-  const x=b.axis==='x'?span(b.p1.x-origin.x,b.p2.x-origin.x):b.axis==='y'?fmt(b.p1.x-origin.x):'?';
-  const y=b.axis==='y'?span(b.p1.y-origin.y,b.p2.y-origin.y):b.axis==='x'?fmt(b.p1.y-origin.y):'?';
+  const x=b.axis==='x'?span(b.p1.x-origin.x,b.p2.x-origin.x):b.hasReferenceEdge?fmt(b.p1.x-origin.x):'?';
+  const y=b.axis==='y'?span(b.p1.y-origin.y,b.p2.y-origin.y):b.hasReferenceEdge?fmt(b.p1.y-origin.y):'?';
   const direction=spec?.direction==='up'?(da?'OP':'UP'):spec?.direction==='down'?(da?'NED':'DOWN'):'?';
   const angle=spec?.angle===undefined?'?':String(Number(spec.angle.toFixed(2)));
   const radius=spec?.innerRadius===undefined?'?':fmt(spec.innerRadius);
