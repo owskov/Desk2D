@@ -147,6 +147,29 @@ describe('LINETYPE log windows', () => {
     return openSweepLinetype(page);
   }
 
+  it.each([1, 2, 3, 4, 5, 6, 7, 8])('cannot date a visible diagnostic followed by %i new lines', async count => {
+    const old = [...Array.from({ length: 7 }, (_, i) => 'entry ' + i), ...cycle.slice(0, 2)];
+    const tail = Array.from({ length: count }, (_, i) => 'status ' + i);
+    const shifted = [...old, ...tail].slice(-10);
+    // A wholly new batch can reproduce the same prefix as the retained old entries.
+    const replaced = [...old, ...old.slice(count - 10), ...tail].slice(-10);
+    expect(replaced).toEqual(shifted);
+    for (const final of [shifted, replaced]) {
+      await expect(openWithLogs(old, old, final)).rejects.toThrow(/inconclusive.*LINETYPE/i);
+    }
+  });
+
+  it('cannot date a shifted diagnostic already visible at submission', async () => {
+    const shifted = [...full, ...cycle, 'status'].slice(-10);
+    await expect(openWithLogs(full, shifted, Array(10).fill('ready'))).rejects.toThrow(/inconclusive.*LINETYPE/i);
+  });
+
+  it('allows a shifted window when the previous diagnostic has left it', async () => {
+    const old = [cycle[1], ...Array(9).fill('ready')];
+    const next = [...old.slice(1), cycle[0]];
+    await expect(openWithLogs(old, next)).resolves.toMatchObject({ usable: true });
+  });
+
   it('rejects repeat-window even when the new error leaves the same ten lines', async () => {
     const repeated = [...full, ...cycle].slice(-10);
     expect(repeated).toEqual(full);
@@ -161,9 +184,10 @@ describe('LINETYPE log windows', () => {
   });
 
   it.each(['Unknown command "OLD". Did you mean LINETYPE?', 'Unknown command LINETYPE2'])(
-    'ignores an unrelated old error in a full unchanged window (%s)', async (old) => {
+    'ignores an unrelated old error in full unchanged and shifted windows (%s)', async (old) => {
       const logs = full.map(line => line === cycle[1] ? old : line);
       await expect(openWithLogs(logs, [...logs])).resolves.toMatchObject({ usable: true });
+      await expect(openWithLogs(logs, [...logs.slice(1), '> LINETYPE'])).resolves.toMatchObject({ usable: true });
     },
   );
 

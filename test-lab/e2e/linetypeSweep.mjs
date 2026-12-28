@@ -24,20 +24,20 @@ export function checkLinetypeTransition(before, after) {
   assert.ok(after.usable, 'LINETYPE did not open a usable list');
 }
 
-// lastLogs is a sliding window. Keep earlier commands out of the check, but
-// don't let a later status message hide an error from this submission.
+// getStateSummary returns the last ten strings without their event IDs.
 function checkLinetypeLogs(before, after) {
-  let retained = Math.min(before.length, after.length);
-  while (retained && !before.slice(-retained).every((line, i) => line === after[i])) retained--;
-  // getStateSummary exposes only the last ten strings, without event IDs.
-  // An identical full window can hide a whole new cycle. Fail closed for
-  // this command, without blaming it for an unrelated old diagnostic.
-  if (retained === 10 && before.length === after.length) {
-    for (const line of after) {
-      assert.doesNotMatch(line, /unknown command\s*:?\s*["']?LINETYPE(?=["'\s.]|$)/i);
+  let overlap = Math.min(before.length, after.length);
+  while (overlap && !before.slice(-overlap).every((line, i) => line === after[i])) overlap--;
+  for (const line of after.slice(overlap)) assert.doesNotMatch(line, /unknown command/i);
+
+  // Only an untruncated, append-only sample proves the prefix is old.
+  // A new batch can reproduce any matching prefix of a full window.
+  if (after.length < 10 && overlap === before.length) return;
+  for (const line of after.slice(0, overlap)) {
+    if (/unknown command\s*:?\s*["']?LINETYPE(?=["'\s.]|$)/i.test(line)) {
+      assert.fail(`Inconclusive LINETYPE log order. Cannot date the unknown command diagnostic "${line}".`);
     }
   }
-  for (const line of after.slice(retained)) assert.doesNotMatch(line, /unknown command/i);
 }
 
 export async function openSweepLinetype(page) {
