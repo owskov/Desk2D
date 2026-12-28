@@ -4116,10 +4116,10 @@ export function detectDrawingScale(lines: readonly string[], page?: PageSize): P
   const matching = new Set<number>();
   let hasUnqualifiedScale = false;
   let hasScaleLabel = false;
-  // Remove a separate print percentage before reading digit groups:
-  // "1:2 500 100%" means 1:2500, and "1:50 100 %" means 1:50.
+  // Separate a trailing dimension or print percentage before reading thousands:
+  // "1:2 500 200 mm" means 1:2500, and "1:50 200 mm" means 1:50.
   const text = lines.map((s) => s.replaceAll('″', '"').normalize('NFKC')
-    .replace(/(?<=\d)\s+\d+(?:[.,]\d+)?\s*%/gu, ' ').trim());
+    .replace(/(?<=\d)\s+\d+(?:[.,]\d+)?\s*(?:%|(?:mm|cm|dm|m|km|in|ft)(?![\p{L}\d]))/giu, ' ').trim());
   for (const [i, line] of text.entries()) {
     let end = 0;
     let inScaleList = false;
