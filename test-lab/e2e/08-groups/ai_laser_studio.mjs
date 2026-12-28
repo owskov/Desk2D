@@ -520,6 +520,10 @@ export default {
         // Uncheck Report + leave 1 file included -> verify direct single-file .svg download (NOT a ZIP!)
         await formatSel.selectOption('svg');
         await page.locator('[data-testid="bfs-include-report"]').uncheck();
+        // Return the space to the file list before aiming at the second checkbox.
+        const settingsToggle = page.getByTestId('bfs-toggle-settings');
+        if ((await settingsToggle.getAttribute('aria-expanded')) === 'true') await settingsToggle.click();
+        await ctx.waitRaf(page);
         const secondRow = page.getByTestId('bfs-row').nth(1);
         const secondTick = secondRow.getByTestId('bfs-include');
         assert((await secondRow.getAttribute('aria-selected')) === 'false', 'Second file should not be selected yet');
@@ -532,7 +536,9 @@ export default {
           await page.mouse.up();
         }
         await ctx.waitRaf(page);
-        assert(!(await secondTick.isChecked()) && (await secondRow.getAttribute('aria-selected')) === 'true', 'One click excludes the second file and selects its row');
+        const included = await secondTick.isChecked();
+        const selected = await secondRow.getAttribute('aria-selected');
+        assert(!included && selected === 'true', `One click excludes the second file and selects its row (included=${included}, selected=${selected})`);
         const [directSvgDl] = await Promise.all([
           page.waitForEvent('download', { timeout: 8000 }),
           page.locator('[data-testid="bfs-save"]').click(),
