@@ -78,7 +78,8 @@ interface CommandBarProps {
   commaMode?: TypedCommaMode | null;
   hatchRepair?: { label: string; onClick: () => void };
   onOptionClick: (keyword: string) => void;
-  onCancel: () => void;
+  onEscape: () => void;
+  onCancelCommand: () => void;
 }
 
 interface HistoryProps {
@@ -231,7 +232,8 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   commaMode = null,
   hatchRepair,
   onOptionClick,
-  onCancel,
+  onEscape,
+  onCancelCommand,
 }) => {
   const { tr, localeRev } = useUiI18n();
   const logs = useMemo(() => uiLang === 'en' ? rawLogs : rawLogs.map(line => commandHistoryLine(line, uiLang)), [rawLogs, uiLang, localeRev]);
@@ -533,7 +535,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       e.preventDefault();
       e.stopPropagation();
       clearText();
-      onCancel();
+      onEscape();
       return;
     }
     // ROOMTAG click prompt: a typed room name may hold spaces; an empty Space still finishes like Enter.
@@ -740,6 +742,13 @@ export const CommandBar: React.FC<CommandBarProps> = ({
 
       {/* Prompt + Clickable Option Chips + Input */}
       <div ref={inputRowRef} className={`cli-input-row${activeCommand ? ' cli-input-row-active' : ''}${activeCommand?.name === 'PLACEBLOCK' ? ' cli-place-block' : ''}${activeCommand?.name === 'VPLAYER' || activeCommand?.name === 'MVIEW' || activeCommand?.name === 'TCOUNT' ? ' cli-sheet-command' : ''}${activeCommand?.name === 'MEASUREGEOM' ? ' cli-measure-geom' : ''}`}>
+        {/* The FILLET prompt can sit directly over the next edge. Keep its close target off the drawing. */}
+        {activeCommand?.name === 'FILLET' && (
+          <button type="button" className="cmd-cancel-x" aria-label={tr("Cancel")} title={tr("Cancel")}
+            onClick={onCancelCommand}>
+            ✕
+          </button>
+        )}
         <span id="cli-prompt" className="cli-prompt" data-testid="cli-prompt">
           {promptText}
         </span>

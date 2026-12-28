@@ -1589,6 +1589,13 @@ body {
 .cmd-cancel-x:hover {
   color: var(--red);
 }
+.cli-input-row > .cmd-cancel-x {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
 
 /* Context Menu */
 .cad-context-menu {
@@ -15213,8 +15220,9 @@ div.ribbon-smart-wide {
     /* Tabs that scroll under Model stay hidden in the padding and the gap beside it. */
     box-shadow: -4px 0 0 var(--bg-topbar), 2px 0 0 var(--bg-topbar);
   }
-  /* The focused tab and its ring are drawn above Model, also next to it at the start of the strip. */
-  .cad-statusbar .space-tab:not([data-testid="space-tab-model"]):focus-visible { position: relative; z-index: 2; }
+  .cad-statusbar .space-tab:not(:first-child) { max-width: calc(100% - var(--sheet-pinned-width) - 6px); }
+  .cad-statusbar .space-tab > span { display: block; overflow: hidden; text-overflow: ellipsis; }
+  .cad-app .space-tabs > button:focus-visible { outline-offset: -2px; }
 }
 
 /* Academy Mode (Preview): short command video in a slim column docked beside the canvas (never over the drawing),
