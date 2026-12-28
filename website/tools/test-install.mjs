@@ -4,9 +4,33 @@ import { chromium } from '../../test-lab/node_modules/playwright-core/index.mjs'
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { onRequest as startRequest } from '../functions/start/index.js';
 
 const root = fileURLToPath(new URL('../dist/', import.meta.url));
+const { demo } = JSON.parse(readFileSync(new URL('../site.config.json', import.meta.url), 'utf8'));
+
+// Check the configured route independently of the page renderer. The Store panel
+// also has a browser link outside its help section, which cannot stand in for this one.
+async function checkBrowserLink(help, { url, startUrl }) {
+  assert.match(url, /^\/[\w-]+\/$/);
+  const expected = startUrl || url;
+  const link = help.locator('a[data-track-label="win-store-fallback-browser"]');
+  assert.equal(await link.count(), 1);
+  assert.ok(await link.isVisible());
+  assert.equal(await link.getAttribute('href'), expected);
+  assert.equal(await link.evaluate(a => a.href), `https://localhost${expected}`);
+
+  if (startUrl) {
+    assert.equal(startUrl, '/start/');
+    assert.equal(url, '/app/');
+    // Exercise the local Pages Function without opening the app or sending a request.
+    const response = startRequest({ request: new Request(`https://localhost${startUrl}`) });
+    assert.equal(response.status, 302);
+    assert.equal(response.headers.get('Location'), url);
+  }
+}
+
 const browser = await chromium.launch(process.platform === 'win32' ? { channel: 'msedge' } : {});
 try {
   for (const [platform, expected, bits, arch] of [
@@ -61,7 +85,7 @@ try {
         ));
         assert.equal(await exe.evaluate(el => getComputedStyle(el).backgroundColor), await store.evaluate(el => getComputedStyle(el).backgroundColor));
         assert.match(await help.locator('.download-rec__fallback-body').innerText(), /åbn filen|open it/);
-        assert.ok(await help.locator('a[href="/app/"]').count());
+        await checkBrowserLink(help, demo);
         await help.locator('[data-store-fallback-close]').dispatchEvent('click');
         assert.equal(await open(), false);
         await store.dispatchEvent('click');

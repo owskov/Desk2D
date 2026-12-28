@@ -27,6 +27,7 @@ import {
   isLargeDocumentForIndex,
   CadDocument,
   CadEntity,
+  type DynamicBlockParam,
   computeBlockLocalBounds,
   createId,
   detectEnclosedLoops,
@@ -58,6 +59,8 @@ import {
   transformLocalBlockPoint,
   WireNet,
   WirePinRef,
+  WireEndpoint,
+  readAppLanguage,
   type AppLanguage,
   TEXT_DISPLAY_FONT_SCALE,
   trFmt,
@@ -67,6 +70,8 @@ import {
 import { csvDelimiterForLang, decimalMarkForLang } from '@cam/nestSheetOverview';
 import { exportDocumentToSvg } from '@export/index';
 import { getSingleEntityContourTree, isCamPartCandidate } from '@cam/index';
+import { railAxis, railIndex, railPoint } from '@core/wireRails';
+import { routeAround, wireObstacles } from './wireRoute';
 import { jointOutlines } from '@core/wallJoints';
 import {
   DEFAULT_ROOM_OPENING_MM,
@@ -1267,7 +1272,11 @@ export function isOpeningBlockInsert(doc: CadDocument, e: CadEntity): boolean {
   return blk.wallCenterY !== undefined || OPENING_NAME_RE.test(e.blockName);
 }
 
-/** The cursor marks the opening centre on a wall, but keeps the symbol's own base point elsewhere. */
+/**
+ * The cursor (or a typed point) is the symbol's own base point, the hinge of a door, on a wall as elsewhere: the ghost,
+ * a click and a typed point put it in the same place (vaeg-doer-maal-01). On a wall the symbol is turned along the
+ * wall and set on its centre line, and the opening is cut around it. Doors already drawn never move.
+ */
 export function openingPlacement(doc: CadDocument, raw: InsertEntity, block: BlockDefinition) {
   const name = raw.blockName;
   if (block.connectionPins?.length || (block.wallCenterY === undefined && !OPENING_NAME_RE.test(name))) return;
@@ -1326,10 +1335,20 @@ export function openingPlacement(doc: CadDocument, raw: InsertEntity, block: Blo
   if (!face) return { ins };
   if (wall && isEntityLocked(wall,doc)) return { ins, failed:true };
   const ctx = doc.blocks[name] === block ? doc : { ...doc, blocks: { ...doc.blocks, [name]: block } };
-  const aligned = alignInsertOnLine(ins,ctx,face.a,face.b,target);
+  const centred = alignInsertOnLine(ins,ctx,face.a,face.b,target);
+  // Slide it along the wall until its base point is level with the point given.
+  const flen = dist(face.a,face.b);
+  const fu = pt((face.b.x-face.a.x)/flen,(face.b.y-face.a.y)/flen);
+  const slide = (p.x-centred.position.x)*fu.x+(p.y-centred.position.y)*fu.y;
+  const aligned = { ...centred, position: pt(centred.position.x+fu.x*slide, centred.position.y+fu.y*slide) };
   if (wall) {
     const span = computeOpeningSpan(aligned,ctx,face.a,face.b);
-    if (span && wall.joints?.length) {
+    if (!span) return { ins, failed:true };
+    if (wall.openings?.some(o => o.segmentIndex === face!.index &&
+        Math.abs(o.offsetAlong-span.center) < (o.width+span.width)/2-1e-7)) {
+      return { ins: aligned, overlap: true };
+    }
+    if (wall.joints?.length) {
       const { outlines, cuts } = jointOutlines(wall,doc);
       const clear = mlineClearRange(wall,outlines,face.index);
       const start = span.center - span.width/2, end = span.center + span.width/2;
@@ -1341,8 +1360,6 @@ export function openingPlacement(doc: CadDocument, raw: InsertEntity, block: Blo
         if (Math.max(along(u),along(v)) > start && Math.min(along(u),along(v)) < end) return { ins, failed:true };
       }
     }
-    if (!span || wall.openings?.some(o => o.segmentIndex === face!.index &&
-        Math.abs(o.offsetAlong-span.center) < (o.width+span.width)/2-1e-7)) return { ins, failed:true };
   }
   return { ins: aligned, wall, face };
 }
@@ -1370,6 +1387,21 @@ export function isInsertInLineWallOpening(doc: CadDocument, insertId: string): b
   if (ops.length === 0) return false;
   const c = currentOpeningCenter(ins, doc);
   return ops.some((op) => pointInLineWallOpening(c, op));
+}
+
+/** Edit the Properties copy. Only a fitted door changes hinge about its jamb midpoint. */
+export function setInsertFlip(doc: CadDocument, ins: InsertEntity, param: DynamicBlockParam, checked: boolean): void {
+  const isY = param.axis === 'y';
+  const hinge = !isY && param.id === 'flip_x' && param.name === 'Flip Hinge Side';
+  const fitted = hinge && (doc.entities.some(e => e.type === 'mline' && e.openings?.some(o => o.insertId === ins.id))
+    || isInsertInLineWallOpening(doc, ins.id));
+  const before = fitted && currentOpeningCenter(ins, doc);
+  ins.dynamicValues = { ...ins.dynamicValues, ...(isY ? { flipY: checked } : { flipX: checked }) };
+  if (before) {
+    // Measure both transformed jambs so stretch, negative scale and wall angle are already included.
+    const after = currentOpeningCenter(ins, doc);
+    ins.position = pt(ins.position.x + (before.x - after.x), ins.position.y + (before.y - after.y));
+  }
 }
 
 /**
@@ -3503,9 +3535,13 @@ function stampRoomTag(
 
 export function resolveBlockPinWorldPosition(
   doc: CadDocument,
-  ref: WirePinRef,
+  ref: WireEndpoint,
   strictPinLookup = true,
 ): { point: Point2D; direction?: 'left' | 'right' | 'up' | 'down' } | null {
+  if (ref.kind === 'rail') {
+    const rail = railIndex(doc).rails.get(ref.railKey);
+    return rail ? { point: railPoint(rail, ref.t) } : null;
+  }
   const ins = doc.entities.find((e): e is InsertEntity => e.id === ref.insertId && e.type === 'insert');
   if (!ins) return null;
   return resolvePinOnInsert(doc, ins, ref.pinId, strictPinLookup);
@@ -3596,6 +3632,7 @@ export function buildOrthogonalRoute(
   dirA?: 'left' | 'right' | 'up' | 'down',
   dirB?: 'left' | 'right' | 'up' | 'down',
   units: CadDocument['settings']['units'] = 'mm',
+  obstacles?: readonly BBox[],
 ): Point2D[] {
   const perMm = mmPerUnit(units);
   const stub = Math.min(12 / perMm, Math.max(2 / perMm, dist(a, b) * 0.15));
@@ -3610,6 +3647,16 @@ export function buildOrthogonalRoute(
   const sB = stepOut(b, dirB);
   const p0 = sA ?? a;
   const p1 = sB ?? b;
+  if (obstacles) {
+    if (!dirA || !dirB || dist(a, b) < 1e-9) return [];
+    // Shorten the initial leads in tight gaps, never jump across a blocking body.
+    for (const factor of [1, 0.25, 0.02]) {
+      const lead = (p: Point2D, q: Point2D) => pt(p.x + (q.x - p.x) * factor, p.y + (q.y - p.y) * factor);
+      const route = routeAround(a, lead(a, p0), lead(b, p1), b, obstacles, 2 / perMm);
+      if (route.length) return route;
+    }
+    return [];
+  }
   const pts: Point2D[] = [a];
   if (sA) pts.push(sA);
   if (Math.abs(p0.x - p1.x) > 1e-4 && Math.abs(p0.y - p1.y) > 1e-4) {
@@ -3638,8 +3685,8 @@ export function findPinNearPoint(
   tol: number,
   /** only pins of these inserts (a noun-first pair): others never hide them */
   only?: readonly string[] | null,
-): { insertId: string; pinId: string; point: Point2D } | null {
-  let best: { insertId: string; pinId: string; point: Point2D } | null = null;
+): { insertId: string; pinId: string; point: Point2D; tied?: boolean } | null {
+  let best: { insertId: string; pinId: string; point: Point2D; tied?: boolean } | null = null;
   let bestD = tol;
   for (const e of doc.entities) {
     if (e.type !== 'insert' || (only && !only.includes(e.id))) continue;
@@ -3664,8 +3711,11 @@ export function findPinNearPoint(
       if (!r) continue;
       const d = dist(r.point, p);
       if (d <= bestD) {
+        const tied: boolean = best !== null && Math.abs(bestD - d) <= 1e-9;
         bestD = d;
-        best = { insertId: e.id, pinId: pinDef.id, point: r.point };
+        best = { insertId: e.id, pinId: pinDef.id, point: r.point, tied };
+      } else if (best && Math.abs(bestD - d) <= 1e-9) {
+        best.tied = true;
       }
     }
   }
@@ -3692,6 +3742,7 @@ export function chooseBestPinPair(
   for (const n of doc.wireNets ?? []) {
     used.add(`${n.from.insertId}|${n.from.pinId}`);
     used.add(`${n.to.insertId}|${n.to.pinId}`);
+    if (n.from.kind === 'rail') continue;
     const forward = n.from.insertId === insertIdA;
     const a = forward ? n.from : n.to;
     const b = forward ? n.to : n.from;
@@ -3831,9 +3882,31 @@ function placeWireLabel(
   return fallback ?? midpointLabel ?? label;
 }
 
+// Number only the part that identifies the branch. Routes from a common tap
+// may share several bends or split partway along a straight segment.
+function branchForLabel(route: Point2D[], siblings: Point2D[][]): Point2D[] {
+  let index = 0, split = route[0];
+  for (const other of siblings) {
+    if (other === route) continue;
+    for (let i = 1; i < Math.min(route.length, other.length); i++) {
+      const a = route[i - 1], b = route[i], c = other[i];
+      if ((b.x - a.x) * (c.x - a.x) + (b.y - a.y) * (c.y - a.y) <= 0) break;
+      const end = dist(a, b) <= dist(a, c) ? b : c;
+      if (i - 1 > index || (i - 1 === index && dist(a, end) > dist(a, split))) {
+        index = i - 1;
+        split = end;
+      }
+      if (b.x !== c.x || b.y !== c.y) break;
+    }
+  }
+  if (split === route[0]) return route;
+  const branch = split === route[index + 1] ? route.slice(index + 1) : [split, ...route.slice(index + 1)];
+  return branch.length > 1 ? branch : route;
+}
+
 /**
  * The connections in `nets` plus those whose number a wire in `nets` now runs through: a new or moved wire moves only
- * the numbers it touches, never the rest of the drawing.
+ * the numbers it touches and those sharing its tap, never the rest of the drawing.
  */
 function withLabelsCrossedBy(doc: CadDocument, nets: ReadonlySet<string>): Set<string> {
   const out = new Set(nets);
@@ -3841,14 +3914,21 @@ function withLabelsCrossedBy(doc: CadDocument, nets: ReadonlySet<string>): Set<s
   const all = doc.wireNets ?? [];
   const byId = new Map(doc.entities.map((e) => [e.id, e]));
   const segments: { net: string; box: BBox }[] = [];
+  const changedTaps = new Set<string>();
   for (const n of all) {
     if (!nets.has(n.id)) continue;
+    if (n.from.kind === 'rail') changedTaps.add(JSON.stringify([n.from.railKey, n.from.t]));
     const w = byId.get(n.entityId);
     if (w?.type !== 'polyline') continue;
     for (let i = 1; i < w.vertices.length; i++) segments.push({ net: n.id, box: bboxFromPoints([w.vertices[i - 1], w.vertices[i]]) });
   }
   for (const n of all) {
     if (out.has(n.id) || !n.labelEntityId) continue;
+    // A branch added at the same tap can turn an existing label's segment into a shared run.
+    if (n.from.kind === 'rail' && changedTaps.has(JSON.stringify([n.from.railKey, n.from.t]))) {
+      out.add(n.id);
+      continue;
+    }
     const label = byId.get(n.labelEntityId);
     if (label?.type !== 'text') continue;
     const box = entityBBox(label, doc);
@@ -3865,7 +3945,8 @@ function layoutWireLabels(doc: CadDocument, only?: ReadonlySet<string>): CadDocu
   const nets = doc.wireNets ?? [];
   if (nets.length === 0 || only?.size === 0) return doc;
   const entitiesById = new Map(doc.entities.map((entity) => [entity.id, entity]));
-  const wires: { label: TextEntity; route: PolylineEntity['vertices'] }[] = [];
+  const taps = new Map<string, Point2D[][]>();
+  const wires: { label: TextEntity; route: Point2D[]; siblings?: Point2D[][] }[] = [];
   const wireSegments: BBox[] = [];
   const fixed: BBox[] = [];
   for (const net of nets) {
@@ -3877,8 +3958,15 @@ function layoutWireLabels(doc: CadDocument, only?: ReadonlySet<string>): CadDocu
       wireSegments.push(bboxFromPoints([a, b]));
     }
     const label = net.labelEntityId ? entitiesById.get(net.labelEntityId) : undefined;
+    let siblings: Point2D[][] | undefined;
+    if (net.from.kind === 'rail') {
+      const key = JSON.stringify([net.from.railKey, net.from.t]);
+      siblings = taps.get(key) ?? [];
+      siblings.push(wire.vertices);
+      taps.set(key, siblings);
+    }
     if (label?.type !== 'text') continue;
-    if (!only || only.has(net.id)) wires.push({ label, route: wire.vertices });
+    if (!only || only.has(net.id)) wires.push({ label, route: wire.vertices, siblings });
     else fixed.push(entityBBox(label, doc));
   }
   // el-numre-01 (fund 3): numbers sit clear of the symbols too, not only of each other
@@ -3887,8 +3975,9 @@ function layoutWireLabels(doc: CadDocument, only?: ReadonlySet<string>): CadDocu
   }
   const occupied: BBox[] = fixed;
   const updates = new Map<string, TextEntity>();
-  for (const { label, route } of wires) {
-    const placed = placeWireLabel(doc, route, label, wireSegments, occupied);
+  for (const { label, route, siblings } of wires) {
+    const branch = siblings && siblings.length > 1 ? branchForLabel(route, siblings) : route;
+    const placed = placeWireLabel(doc, branch, label, wireSegments, occupied);
     occupied.push(entityBBox(placed, doc));
     if (placed.position.x !== label.position.x || placed.position.y !== label.position.y || placed.align !== label.align) {
       updates.set(placed.id, placed);
@@ -3897,27 +3986,58 @@ function layoutWireLabels(doc: CadDocument, only?: ReadonlySet<string>): CadDocu
   return updates.size === 0 ? doc : { ...doc, entities: doc.entities.map((e) => updates.get(e.id) ?? e) };
 }
 
+type PinPosition = NonNullable<ReturnType<typeof resolvePinOnInsert>>;
+
+function routeToPin(doc: CadDocument, a: PinPosition, b: PinPosition, rail?: LineEntity) {
+  if (!rail) return buildOrthogonalRoute(a.point, b.point, a.direction, b.direction, doc.settings.units);
+  const vertical = railAxis(rail) === 'vertical';
+  const side = vertical ? b.point.x >= a.point.x : b.point.y >= a.point.y;
+  const { bodies, withTags } = wireObstacles(doc);
+  for (const boxes of withTags === bodies ? [bodies] : [withTags, bodies]) {
+    for (const positive of [side, !side]) {
+      const dir = vertical ? (positive ? 'right' : 'left') : (positive ? 'up' : 'down');
+      const route = buildOrthogonalRoute(a.point, b.point, dir, b.direction, doc.settings.units, boxes);
+      if (route.length) return route;
+    }
+  }
+  return [];
+}
+
+export function wireRoute(doc: CadDocument, from: WireEndpoint, to: WireEndpoint): Point2D[] {
+  if (to.kind === 'rail') return from.kind === 'rail' ? [] : wireRoute(doc, to, from).reverse();
+  const b = resolveBlockPinWorldPosition(doc, to);
+  if (!b) return [];
+  if (from.kind === 'rail') {
+    const rail = railIndex(doc).rails.get(from.railKey);
+    if (!rail || !(from.t >= 0 && from.t <= 1) || !b.direction) return [];
+    return routeToPin(doc, { point: railPoint(rail, from.t) }, b, rail);
+  }
+  const a = resolveBlockPinWorldPosition(doc, from);
+  return a ? routeToPin(doc, a, b) : [];
+}
+
 export function connectBlockPinsWithWire(
   doc: CadDocument,
-  from: WirePinRef,
-  to: WirePinRef,
+  first: WireEndpoint,
+  second: WireEndpoint,
   options?: { wireNumber?: string; signalName?: string; gauge?: string },
 ): { doc: CadDocument; wireNet: WireNet | null; existingWire?: WireNet } {
-  const samePin = (a: WirePinRef, b: WirePinRef) => a.insertId === b.insertId && a.pinId === b.pinId;
+  const [from, to] = second.kind === 'rail' ? [second, first] : [first, second];
+  if (to.kind === 'rail') return { doc, wireNet: null };
+  const samePin = (a: WireEndpoint, b: WireEndpoint) => a.kind === 'rail'
+    ? b.kind === 'rail' && a.railKey === b.railKey
+    : a.insertId === b.insertId && a.pinId === b.pinId;
   if (samePin(from, to)) return { doc, wireNet: null };
   const existingWire = (doc.wireNets ?? []).find((net) =>
     (samePin(net.from, from) && samePin(net.to, to)) || (samePin(net.from, to) && samePin(net.to, from)),
   );
   if (existingWire) return { doc, wireNet: null, existingWire };
-
-  const rA = resolveBlockPinWorldPosition(doc, from, true);
-  const rB = resolveBlockPinWorldPosition(doc, to, true);
-  if (!rA || !rB) return { doc, wireNet: null };
+  const route = wireRoute(doc, from, to);
+  if (route.length < 2) return { doc, wireNet: null };
 
   const target = wireLayerFor(doc).layer;
   const layers = target.toUpperCase() === WIRE_LAYER ? ensureNamedLayer(doc.layers, WIRE_LAYER, '#38bdf8') : doc.layers;
   const layer = resolveLayerName(layers, target);
-  const route = buildOrthogonalRoute(rA.point, rB.point, rA.direction, rB.direction, doc.settings.units);
   const wireEnt: PolylineEntity = {
     ...makeBaseProps(doc),
     layer,
@@ -3926,7 +4046,7 @@ export function connectBlockPinsWithWire(
     vertices: route.map((p) => ({ x: p.x, y: p.y })),
   };
   const nextNum = options?.wireNumber ?? nextWireNumber(doc);
-  const h = wireNumberHeight(doc, from);
+  const h = wireNumberHeight(doc, from.kind === 'rail' ? to : from);
   const labelEnt: TextEntity = {
     ...makeBaseProps(doc),
     layer,
@@ -3950,7 +4070,7 @@ export function connectBlockPinsWithWire(
   };
 
   const next: CadDocument = { ...doc, layers, entities: [...doc.entities, wireEnt, labelEnt], wireNets: [...(doc.wireNets ?? []), net] };
-  // Only the new number is placed, and a number the new wire runs through: the others stay where they are.
+  // Reposition only the new label and those affected by the new route.
   return { doc: layoutWireLabels(next, withLabelsCrossedBy(next, new Set([net.id]))), wireNet: net };
 }
 
@@ -3961,7 +4081,7 @@ export function connectBlockPinsWithWire(
 export function rerouteConnectedWires(
   doc: CadDocument,
   movedInsertIds?: ReadonlySet<string>,
-): { doc: CadDocument; reroutedCount: number; prunedCount: number; removedWithComponentCount: number } {
+): { doc: CadDocument; reroutedCount: number; prunedCount: number; removedWithComponentCount: number; blocked?: boolean } {
   const nets = doc.wireNets ?? [];
   if (nets.length === 0) return { doc, reroutedCount: 0, prunedCount: 0, removedWithComponentCount: 0 };
 
@@ -3978,12 +4098,15 @@ export function rerouteConnectedWires(
   let removedWithComponentCount = 0; // wires that still existed but lost a component (not erased wires)
   let renamedCount = 0;
 
+  const { rails } = railIndex(doc);
   for (const net of nets) {
     const wireExists = entitiesById.has(net.entityId);
-    const insA = wireExists ? entitiesById.get(net.from.insertId) : undefined;
-    const insB = insA?.type === 'insert' ? entitiesById.get(net.to.insertId) : undefined;
-    const rA = insA?.type === 'insert' ? resolvePinOnInsert(doc, insA, net.from.pinId, true) : null;
-    const rB = rA && insB?.type === 'insert' ? resolvePinOnInsert(doc, insB, net.to.pinId, true) : null;
+    const rail = net.from.kind === 'rail' ? rails.get(net.from.railKey) : undefined;
+    const insA = net.from.kind !== 'rail' ? entitiesById.get(net.from.insertId) : undefined;
+    const insB = entitiesById.get(net.to.insertId);
+    const rA = net.from.kind === 'rail' ? rail && { point: railPoint(rail, net.from.t) }
+      : insA?.type === 'insert' ? resolvePinOnInsert(doc, insA, net.from.pinId, true) : null;
+    const rB = insB?.type === 'insert' ? resolvePinOnInsert(doc, insB, net.to.pinId, true) : null;
     if (!rA || !rB || !wireExists) {
       prunedCount++;
       if (net.labelEntityId) removeLabels.add(net.labelEntityId);
@@ -4000,8 +4123,9 @@ export function rerouteConnectedWires(
     const shown = label?.type === 'text' ? label.text.trim() : '';
     if (shown && shown !== net.wireNumber) renamedCount++;
     keptNets.push(shown && shown !== net.wireNumber ? { ...net, wireNumber: shown, numberSetByUser: true } : net);
-    if (movedInsertIds && !movedInsertIds.has(net.from.insertId) && !movedInsertIds.has(net.to.insertId)) continue;
-    const route = buildOrthogonalRoute(rA.point, rB.point, rA.direction, rB.direction, doc.settings.units);
+    if (movedInsertIds && net.from.kind !== 'rail' && !movedInsertIds.has(net.from.insertId) && !movedInsertIds.has(net.to.insertId)) continue;
+    const route = routeToPin(doc, rA, rB, rail);
+    if (!route.length) return { doc, reroutedCount: 0, prunedCount: 0, removedWithComponentCount: 0, blocked: true };
     routeMap.set(net.entityId, route);
     netOfWire.set(net.entityId, net.id);
     reroutedCount++;
@@ -4083,7 +4207,7 @@ export function autoNumberWireNets(
     // Wire from an older drawing without a visible number: add the label now
     if (wire?.type !== 'polyline' || wire.vertices.length < 2) return { ...n, wireNumber, numberSetByUser: false };
     layers = ensureNamedLayer(layers, WIRE_LAYER, '#38bdf8');
-    const h = wireNumberHeight(doc, n.from);
+    const h = wireNumberHeight(doc, n.from.kind === 'rail' ? n.to : n.from);
     const label: TextEntity = {
       ...makeBaseProps(doc),
       layer: wire.layer,
@@ -4130,7 +4254,7 @@ export function setWireNumber(doc: CadDocument, netId: string, value: string): C
       type: 'text',
       position: wire.vertices[0],
       text: wireNumber,
-      height: wireNumberHeight(doc, net.from),
+      height: wireNumberHeight(doc, net.from.kind === 'rail' ? net.to : net.from),
       rotation: 0,
       align: 'left',
     };
@@ -4148,7 +4272,10 @@ export function setWireNumber(doc: CadDocument, netId: string, value: string): C
 export function duplicateWireNumbers(doc: Pick<CadDocument, 'wireNets'>): string[] {
   const byNumber = new Map<string, WireNet[]>();
   for (const n of doc.wireNets ?? []) byNumber.set(n.wireNumber, [...(byNumber.get(n.wireNumber) ?? []), n]);
-  const pinKey = (p: WirePinRef) => `${p.insertId}\u0000${p.pinId}`;
+  // Taps at different positions along the same rail carry one potential.
+  const pinKey = (p: WireEndpoint) => p.kind === 'rail'
+    ? JSON.stringify(['rail', p.railKey])
+    : JSON.stringify(['pin', p.insertId, p.pinId]);
   const out: string[] = [];
   for (const [number, nets] of byNumber) {
     if (nets.length < 2) continue;
@@ -4289,9 +4416,15 @@ export interface ElectricalWireRow {
   toBlock: string;
 }
 
-function symbolLabel(doc: CadDocument, ins: InsertEntity | undefined): string {
+let symbolNames: Map<string, string> | undefined;
+function symbolLabel(doc: CadDocument, ins: InsertEntity | undefined, lang: AppLanguage): string {
   if (!ins) return '';
   const blk = doc.blocks[ins.blockName];
+  if (lang !== 'en' && blk?.description) {
+    symbolNames ??= new Map(getAllBuiltInSymbols().map(s => [s.description, s.name]));
+    const title = symbolNames.get(blk.description);
+    if (title) return trUi(title, lang, 'symbol');
+  }
   return blk?.description || ins.blockName;
 }
 
@@ -4327,48 +4460,64 @@ export function selectedWireConnection(doc: CadDocument, ids: ReadonlySet<string
   const { entityId, labelEntityId, wireNumber, from, to } = wire;
   if (!doc.entities.some(e => e.id === entityId && e.type === 'polyline')) return null;
   if (ids.size === 2 && !doc.entities.some(e => e.id === labelEntityId && e.type === 'text')) return null;
-  const source = doc.entities.find(e => e.id === from.insertId);
   const target = doc.entities.find(e => e.id === to.insertId);
-  if (source?.type !== 'insert' || target?.type !== 'insert') return null;
-  const start = resolvePinOnInsert(doc, source, from.pinId);
-  const end = resolvePinOnInsert(doc, target, to.pinId);
-  if (!start || !end) return null;
+  if (target?.type !== 'insert') return null;
   const tags = resolveComponentDesignators(doc);
-  const fromPin = pinTerminalLabel(doc, source, from.pinId);
+  const end = resolvePinOnInsert(doc, target, to.pinId);
+  if (!end) return null;
+  let point: Point2D;
+  let fromPin: string;
+  let fromLabel: string;
+  if (from.kind === 'rail') {
+    const rail = railIndex(doc).rails.get(from.railKey);
+    if (!rail) return null;
+    point = railPoint(rail, from.t);
+    fromLabel = fromPin = rail.rail.name;
+  } else {
+    const source = doc.entities.find(e => e.id === from.insertId);
+    if (source?.type !== 'insert') return null;
+    const start = resolvePinOnInsert(doc, source, from.pinId);
+    if (!start) return null;
+    point = start.point;
+    fromPin = pinTerminalLabel(doc, source, from.pinId);
+    fromLabel = `${tags.get(source.id) ?? source.blockName}:${fromPin}`;
+  }
   const toPin = pinTerminalLabel(doc, target, to.pinId);
   return {
     number: wireNumber,
     terminals: [
-      { point: start.point, label: fromPin },
+      { point, label: fromPin },
       { point: end.point, label: toPin },
     ],
-    from: `${tags.get(source.id) ?? source.blockName}:${fromPin}`,
+    from: fromLabel,
     to: `${tags.get(target.id) ?? target.blockName}:${toPin}`,
   };
 }
 
-export function generateElectricalCrossRefReport(doc: CadDocument): {
+export function generateElectricalCrossRefReport(doc: CadDocument, lang: AppLanguage = readAppLanguage()): {
   wires: ElectricalWireRow[];
   csv: string;
 } {
   const inserts = new Map<string, InsertEntity>();
   for (const e of doc.entities) if (e.type === 'insert') inserts.set(e.id, e);
   const designators = resolveComponentDesignators(doc);
+  const { rails } = railIndex(doc);
   const wires: ElectricalWireRow[] = (doc.wireNets ?? [])
     .map((n) => {
-      const fromIns = inserts.get(n.from.insertId);
+      const rail = n.from.kind === 'rail' ? rails.get(n.from.railKey) : null;
+      const fromIns = n.from.kind === 'rail' ? undefined : inserts.get(n.from.insertId);
       const toIns = inserts.get(n.to.insertId);
-      const fromComponent = designators.get(n.from.insertId) ?? fromIns?.blockName ?? n.from.insertId;
+      const fromComponent = n.from.kind === 'rail' ? rail?.rail.name ?? '' : designators.get(n.from.insertId) ?? fromIns?.blockName ?? n.from.insertId;
       const toComponent = designators.get(n.to.insertId) ?? toIns?.blockName ?? n.to.insertId;
       return {
         netId: n.id,
         wireNumber: n.wireNumber,
         fromComponent,
-        fromPin: pinTerminalLabel(doc, fromIns, n.from.pinId),
+        fromPin: n.from.kind === 'rail' ? '' : pinTerminalLabel(doc, fromIns, n.from.pinId),
         toComponent,
         toPin: pinTerminalLabel(doc, toIns, n.to.pinId),
-        fromSymbol: symbolLabel(doc, fromIns),
-        toSymbol: symbolLabel(doc, toIns),
+        fromSymbol: rail ? trUi('Rail', lang) : symbolLabel(doc, fromIns, lang),
+        toSymbol: symbolLabel(doc, toIns, lang),
         signal: n.signalName ?? '',
         fromBlock: fromComponent,
         toBlock: toComponent,
@@ -4376,7 +4525,8 @@ export function generateElectricalCrossRefReport(doc: CadDocument): {
     })
     .sort((a, b) => naturalWireCompare(a.wireNumber, b.wireNumber));
   const csv = [
-    'Wire,From,FromPin,To,ToPin,FromSymbol,ToSymbol,Signal',
+    ['Wire', 'From', 'FromPin', 'To', 'ToPin', 'FromSymbol', 'ToSymbol', 'Signal']
+      .map(key => csvSafeCell(trUi(key, lang))).join(','),
     ...wires.map((w) =>
       [w.wireNumber, w.fromComponent, w.fromPin, w.toComponent, w.toPin, w.fromSymbol, w.toSymbol, w.signal]
         .map(csvSafeCell)
@@ -4391,11 +4541,13 @@ export function wireReportToTableEntity(
   report: ReturnType<typeof generateElectricalCrossRefReport>,
   doc: CadDocument,
   position: Point2D,
+  lang: AppLanguage = readAppLanguage(),
 ): TableEntity {
-  const firstIns = (doc.wireNets ?? [])[0]?.from;
+  const first = doc.wireNets?.[0];
+  const firstIns = first?.from.kind === 'rail' ? first.to : first?.from;
   const h = firstIns ? wireNumberHeight(doc, firstIns) : doc.settings.textHeight || 3.5;
   const cells: string[][] = [
-    ['Wire', 'From', 'Pin', 'To', 'Pin', 'Signal'],
+    ['Wire', 'From', 'Pin', 'To', 'Pin', 'Signal'].map(key => trUi(key, lang)),
     ...report.wires.map((w) => [w.wireNumber, w.fromComponent, w.fromPin, w.toComponent, w.toPin, w.signal]),
   ];
   // Never drop the list on a hidden layer: E-WIRE when it is shown, else the current layer.
@@ -4405,11 +4557,12 @@ export function wireReportToTableEntity(
     ...makeBaseProps(doc),
     layer,
     type: 'table',
-    title: `WIRE LIST (${report.wires.length})`,
+    title: `${trUi('Wire List', lang)} (${report.wires.length})`,
     position: { ...position },
     rows: cells.length,
     cols: 6,
-    colWidths: [h * 5, h * 5, h * 4, h * 5, h * 4, h * 7],
+    colWidths: [5, 5, 4, 5, 4, 7].map((min, col) => h * cells.reduce(
+      (width, row) => Math.max(width, 1 + Array.from(row[col]).length * 0.85), min)),
     rowHeights: cells.map(() => h * 2),
     cells,
     textHeight: h,

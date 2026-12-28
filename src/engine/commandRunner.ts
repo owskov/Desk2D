@@ -12,9 +12,15 @@ import { editConflict, referencedEdges, transferJoinedEdges } from './contourTra
 import { prepareSplitTransfer, splitWarnings } from '@core/splitTransfer';
 import { resolveSplitPair } from '@parametric/splitPair';
 import { isMutantActive } from '@core/testHooks';
+import { isBoundaryOptionInput } from './curveEditOptions';
+import { ellipseAfterAxes, ellipseArcAngle, ellipseArcEntity, ellipseAxisPoint, ellipseChoiceInput, ellipseFirstStep, ellipseOf, ellipsePolarOfPoint } from './ellipseSteps';
 import { hasOwnNonUndoUKeyword, isFreeTextUndoStep, isRepeatingUndoCommand, STEP_UNDO_CMDS } from './commandUndoGuard';
 import { LIST_REPORT_HEADER, overkillScope, overkillSummary, purgeRemovedText } from '@core/commandDisplay';
+import { resolveCommandUndoLabel, sanitizeUndoLabel } from '@core/undoStepLabels';
 import { spaceEntities } from '@core/spaceEntities';
+import { PICK_WORD_COMMANDS, pickPointsOn, readPickWord } from './pickWords';
+import { checkGroupName, groupMemberCounts, groupName, nextNumberedGroupName, renameGroup, type GroupNameProblem } from '@core/drawingGroups';
+import { readAppLanguage, trUi } from '@core/i18n';
 import {
   computeMeasureGeomPreview,
   createMeasureGeomState,
@@ -70,6 +76,7 @@ import {
   formatHatchScale,
   nearestPolylineSegment,
   normalizeAngle,
+  normalizePolylineWidths,
   normalizeAngleSigned,
   Point2D,
   type PolylineCornerRefusal,
@@ -120,6 +127,7 @@ import {
   defaultTextHeightForUnits,
   createCenterMark,
   createId,
+  createJoggedRadiusDim,
   detectEnclosedBoundary,
   detectEnclosedLoops,
   detectEnclosedLoopsWithGapTol,
@@ -200,6 +208,7 @@ import {
   findCornerFilletArcs,
   findFilletArcOtherLine,
   SnapResult,
+  TrackingGuideAnchor,
   findStretchAffectedIds,
   entityHasStretchPointInBoxes,
   stretchEntity,
@@ -222,6 +231,7 @@ import {
   attributeDefaultValues,
   newCopyValues,
   perCopyBlockFields,
+  isScriptCommaReadingActive,
   isTypedCommaModeActive,
   withTypedCommaMode,
   type TypedCommaMode,
@@ -232,7 +242,8 @@ import {
   spacedFractionRefusal,
   withInputUnits,
 } from '@core/index';
-import { commandStepCommaRole, resolveCommandComma } from './commandStepComma';
+import { acceptsDirectFilletRadius, commandStepCommaRole, resolveCommandComma } from './commandStepComma';
+import { drawOrderOptionState, drawOrderSelectState, handleDrawOrderInput, handleDrawOrderPick, isDrawOrderRefStep } from './drawOrder';
 import {
   LENGTHEN_MESSAGES,
   lengthenModeKeyword,
@@ -377,7 +388,16 @@ import {
   tryStartEngraveCommand,
 } from './engraveCommands';
 import { tryComputeAnnotatePreview, tryComputeCursorFreeAnnotatePreview, tryHandleAnnotateInput, tryHandleAnnotatePoint } from './annotateDispatch';
+import type { UnderlayPlacement } from './underlayPlacement';
 import type { PastePlacement } from './pastePlacement';
+import {
+  plineAngleBulge,
+  plineCenterArc,
+  plinePendingArc,
+  plineTangentBulge,
+  type PlineArcData,
+  type PlineAsk,
+} from './plineArc';
 import {
   tryComputeBlockXrefPreview,
   tryHandleBlockXrefInput,
@@ -436,6 +456,8 @@ export interface CommandUndoProgress {
 export interface CommandUndoEntry {
   before: CommandUndoProgress;
   after: CommandUndoProgress;
+  /** How many items this step made for the done line (FILLET Polyline rounds several corners in one step). Default 1. */
+  count?: number;
 }
 
 export interface CommandStepUndoEntry<T = ActiveCommandState> {
@@ -448,6 +470,7 @@ export interface CommandStepUndoEntry<T = ActiveCommandState> {
 }
 
 export interface ActiveCommandState {
+  wireStart?: import('@core/types').WireEndpoint;
   name: string;
   step: number;
   prompt: string;
@@ -468,6 +491,8 @@ export interface ActiveCommandState {
   lastHatchId?: string;
   /** A repair belongs to this HATCH run, independently of the most recent outcome banner. */
   pendingHatchGap?: HatchGapRepairOffer;
+  /** DRAWORDER Above / Under objects: the reference objects clicked so far. */
+  refIds?: string[];
   /** Applies only to the current REGION or boolean operation. */
   keepBooleanSources?: boolean;
   /** Extra click locations (e.g., fillet click1) */
@@ -483,6 +508,8 @@ export interface ActiveCommandState {
   numbers?: number[];
   /** Started from a `.scr` script, AutoLISP or an AI script: no extra confirmation steps (SIMPLIFYCURVES applies at once). */
   fromScript?: boolean;
+  /** DIMRADIUS / DIMDIAMETER: the picked arc's extent (radians, counter-clockwise) for the extension arc (maal-hjaelpebue). */
+  arcExtent?: { start: number; end: number };
   /** LAYMRG: the layers being merged away and, once chosen, the layer that stays (layerMergeCommand.ts). */
   layerMerge?: { sources: string[]; target?: string };
   /** Pending text content for TEXT/LEADER */
@@ -519,11 +546,15 @@ export interface ActiveCommandState {
    * the last ones typed), and whether the value box asks for them at each further copy.
    */
   blockValues?: { values: Record<string, string>; ask: boolean };
+  /** IMAGEATTACH / PDFATTACH: the picture or PDF on the cursor and the files still to place (underlayPlacement.ts). */
+  underlay?: UnderlayPlacement;
   /** Payload for Block Editor / Attributes / XREF canvas flows (blockXrefCommands.ts). */
   blockXref?: BlockXrefPayload;
   /** PLACEENTITIES: prepared annotation entities that follow the cursor as a ghost until clicked.
    *  PLACEENTS (sheets): ready-made entities for one-shot canvas placement (e.g. Sheet Set Index Table). */
   pendingEntities?: CadEntity[];
+  /** A sheet index must never land in another space if the user switches tabs mid-command. */
+  placementSpace?: string;
   /** ROOMTAG: openings closed for the last room (green) and where the last click found the room open (amber). */
   roomTagMarks?: { closed: Array<[Point2D, Point2D]>; gaps: Array<[Point2D, Point2D]>; ends: Point2D[] };
   previewDimStyles?: Pick<CadDocument, 'dimStyle' | 'dimStyles'>;
@@ -577,6 +608,14 @@ export interface ActiveCommandState {
   plineExactAxisSegments?: number[];
   /** Polyline vertex indices entered via explicit typed coordinates (line or arc mode; exact 1e-6 ambient tolerance) */
   plineTypedVertices?: number[];
+  /** PLINE Width / Halfwidth: start and end width of the next segment (unset = no width, as before). */
+  plineWidth?: [number, number];
+  /** PLINE: the value or point a Width, Halfwidth or arc choice is waiting for (plineArc.ts). */
+  plineAsk?: PlineAsk;
+  /** PLINE arc choice: the radius, center, included angle or second point given so far. */
+  plineArcData?: PlineArcData;
+  /** ELLIPSE Arc (A): the axes are followed by a start and an end angle (ellipseSteps.ts). */
+  ellipseArc?: boolean;
   /** True when the initial start/center point was entered via explicit typed coordinates (tightens ambient start coincidence to 1e-6). */
   startWasTyped?: boolean;
   /** True when an explicit ARC center pick was entered via typed coordinates. */
@@ -726,6 +765,15 @@ function orientLibraryTag(ins: InsertEntity, block: BlockDefinition): void {
       align: tag.align === 'left' ? 'right' : tag.align === 'right' ? 'left' : 'center',
     },
   };
+}
+
+/**
+ * CENTERLINE: the first picked line (or straight polyline segment, or line in a block) as a line the canvas marks as
+ * selected while the second line is picked. Before, nothing showed which line was taken (K6, tegn-pline-ellipse-01).
+ */
+export function centerLineFirstPick(state: ActiveCommandState | null | undefined, doc: CadDocument): CadEntity | null {
+  if (state?.name !== 'CENTERLINE' || state.step !== 1 || state.points.length < 3) return null;
+  return { ...makeBaseProps(doc), id: 'CENTERLINE#first', type: 'line', p1: state.points[0], p2: state.points[1] } as CadEntity;
 }
 
 export function createPlaceBlockCommandState(
@@ -1021,6 +1069,8 @@ export interface CommandPointMeta {
   skipAutoDimLength?: boolean;
   /** Dynamic Input hint: omit cursor-derived angle from Auto-Dim when user did not type angle. */
   skipAutoDimAngle?: boolean;
+  /** Active OTRACK or POLAR tracking ray for Direct Distance Entry (including first point / CIRCLE center). */
+  trackingAnchor?: TrackingGuideAnchor | null;
 }
 
 function buildArcPointMeta(
@@ -1374,6 +1424,7 @@ export function isCommandTextStep(state: ActiveCommandState | null, typed = ''):
   if (state.name === 'GOTOURL' || state.mode === 'TEXT') return true;
   // Room names may hold spaces ("Living Room"): the NAME prompt is always free text;
   // WIDTH also allows a space before a unit ("1200 mm") once the user has started typing.
+  if (state.name === 'MAKERAIL' && state.mode === 'NAME') return true;
   if (state.name === 'ROOMTAG' && (state.mode === 'NAME' || (state.mode === 'WIDTH' && typed.trim().length > 0))) return true;
   // CUTLIST material & thickness ("Birch 9", "Oak 0.5") holds a space between name and thickness.
   if (state.name === 'CUTLIST' && state.mode === 'MATERIAL') return true;
@@ -1397,6 +1448,7 @@ export function isObjectPickStep(state: ActiveCommandState | null): boolean {
   if (state.name === 'UX_PICK' && state.mode === 'array-path') return true;
   if (isArrayPromptPickStep(state)) return true;
   if (state.mode === 'SELECT' || state.mode === 'PICKOBJ') return true;
+  if (isDrawOrderRefStep(state)) return true;
   if (isLayerMergePickStep(state) || isXrefLayerPickStep(state)) return true;
   if (isLayerPickStep(state)) return true;
   const powerPick = powerEditObjectPick(state);
@@ -1435,6 +1487,8 @@ export function isObjectPickStep(state: ActiveCommandState | null): boolean {
     case 'WALLOPENING':
     case 'WIRECONNECT':
       return true;
+    case 'MAKERAIL':
+      return state.mode !== 'DRAW';
     // A click INSIDE a room must stay where it is (OSNAP would pull it onto a wall and miss the room)
     case 'ROOMTAG':
       return state.mode !== 'NAME' && state.mode !== 'WIDTH';
@@ -1478,6 +1532,64 @@ export function isObjectPickStep(state: ActiveCommandState | null): boolean {
     default:
       return false;
   }
+}
+
+const PICK_ALL_ONE = '{cmd}: ALL takes every object, but this step needs one. Type L for the last object, P for the previous selection, or x,y, or click the object.';
+const PICK_PREVIOUS_MANY = '{cmd}: The previous selection has {count} objects, but this step needs one. Click the object, or type L or x,y.';
+const PICK_NO_PREVIOUS = '{cmd}: There is no previous selection. Click the object, or type L or x,y.';
+const PICK_NO_OBJECTS = '{cmd}: No unlocked visible objects in this space.';
+const PICK_NOT_ALONE = '{cmd}: That object lies under another one here. Click it, or type x,y on it.';
+const PICK_USED_LAST = '{cmd}: Took the last object ({type}) at {point}.';
+const PICK_USED_PREVIOUS = '{cmd}: Took the previous selection ({type}) at {point}.';
+
+/**
+ * L / P / ALL at a step that picks one object (FILLET, CHAMFER, OFFSET, TRIM, EXTEND … see pickWords.ts). The word
+ * chooses the object by the same rules as ERASE and MOVE (visible, unlocked, in this space; locked layers are named),
+ * and a point on it is handed to the step as a typed click. A word the command has as its own option is left to it.
+ */
+function tryHandlePickWordInput(
+  state: ActiveCommandState,
+  rawInput: string,
+  doc: CadDocument,
+  pickTol: number,
+  prevSelectionIds?: Set<string>,
+): CommandActionResult | null {
+  const word = readPickWord(rawInput);
+  if (!word || !PICK_WORD_COMMANDS.has(state.name) || !isObjectPickStep(state)) return null;
+  if (state.mode === 'SELECT' || state.mode === 'SELECT_W' || state.mode === 'SELECT_C' || isPowerEditSelectState(state)) return null;
+  const up = rawInput.trim().toUpperCase();
+  // The command's own option wins: FILLET P = Polyline, LENGTHEN P = Percent, OFFSET L = Layer, and any option chip.
+  if (state.options?.some((o) => o.keyword.toUpperCase() === up)) return null;
+  if (state.name === 'FILLET' && (up === 'P' || up === 'POLYLINE')) return null;
+  if (state.name === 'LENGTHEN' && lengthenModeKeyword(rawInput)) return null;
+  if (state.name === 'OFFSET' && (isOffsetLayerOptionKeyword(rawInput) || offsetLayerKeyword(rawInput))) return null;
+  const cmd = state.name;
+  if (word === 'ALL') return { nextState: state, logs: [historyLine(PICK_ALL_ONE, { cmd })] };
+  const visible = spaceEntities(doc).filter((e) => isEntityVisible(e, doc));
+  let target: CadEntity | undefined;
+  if (word === 'LAST') {
+    target = [...visible].reverse().find((e) => !isEntityLocked(e, doc));
+    if (!target) {
+      const split = splitLocked(doc, visible);
+      return split.locked.length > 0 ? lockedRefusal(state, cmd, split) : { nextState: state, logs: [historyLine(PICK_NO_OBJECTS, { cmd })] };
+    }
+  } else {
+    const chosen = visible.filter((e) => prevSelectionIds?.has(e.id));
+    const usable = chosen.filter((e) => !isEntityLocked(e, doc));
+    if (usable.length === 0) {
+      return chosen.length > 0 ? lockedRefusal(state, cmd, splitLocked(doc, chosen)) : { nextState: state, logs: [historyLine(PICK_NO_PREVIOUS, { cmd })] };
+    }
+    if (usable.length > 1) return { nextState: state, logs: [historyLine(PICK_PREVIOUS_MANY, { cmd, count: usable.length })] };
+    target = usable[0];
+  }
+  const chosenTarget = target;
+  const at = pickPointsOn(chosenTarget).find((p) => pickEntityAt(doc, p, pickTol)?.id === chosenTarget.id);
+  if (!at) return { nextState: state, logs: [historyLine(PICK_NOT_ALONE, { cmd })] };
+  const res = handleCommandPoint(state, at, doc, pickTol, { typedPoint: true });
+  const prec = Math.max(0, Math.min(6, doc.settings.precision ?? 2));
+  const point = `${Number(at.x.toFixed(prec))},${Number(at.y.toFixed(prec))}`;
+  const said = historyLine(word === 'LAST' ? PICK_USED_LAST : PICK_USED_PREVIOUS, { cmd, type: chosenTarget.type, point });
+  return { ...res, logs: [said, ...(res.logs ?? [])] };
 }
 
 export interface HatchGapRepairOffer {
@@ -1572,6 +1684,8 @@ export interface CommandActionResult {
   amendsLastStep?: boolean;
   /** Descriptive label recorded on the Undo stack so Ctrl+Z / UNDO reports what was undone. */
   undoLabel?: string;
+  /** How many items this committed step counts as on the done line (e.g. corners rounded by FILLET Polyline). Default 1. */
+  stepCount?: number;
   /** Structured post-action feedback for the Outcome Strip and PASS 2 canvas flash. */
   outcome?: CommandActionOutcome;
   /** True when the result came from in-command step undo so undo tracking never pushes it back onto stepUndoStack. */
@@ -1747,32 +1861,6 @@ function tryHandleUxPointPickInput(state: ActiveCommandState, rawInput: string, 
       historyLine('{cmd}: Click the point on the drawing, or type x,y, @dx,dy from the point in the fields, or distance<angle. Esc cancels.', { cmd }),
     ],
   };
-}
-
-const TRIM_BOUNDARY_KEYWORDS = new Set([
-  'B', 'BOUNDARY',
-  // Localized boundary/edge words across all supported UI languages
-  'GRÆNSE', 'SKÆREKANT', 'AFGRÆNSNING', 'VÆLG GRÆNSE', 'VÆLG SKÆREKANT',
-  'BEGRENZUNG', 'UMGRENZUNG', 'SCHNITTKANTE', 'GRENZE', 'KANTE',
-  'LÍMITE', 'LIMITE', 'CONTORNO', 'BORDE',
-  'FRONTIÈRE', 'FRONTIERE', 'ARÊTE', 'ARETE',
-  'BORDO',
-  'GRENS', 'OMTREK', 'SNIJLIJN',
-  'GRENSE', 'SKJÆREKANT', 'AVGRENSNING',
-  'GRANICA', 'OBWIEDNIA', 'KRAWĘDŹ', 'KRAWEDZ',
-  'ARESTA',
-  'GRÄNS', 'GRANS', 'SKÄRKANT', 'SKARKANT', 'KONTUR',
-  'SINIR', 'SINIR SEÇ', 'KESME',
-  '边界', '选择边界', '剪切边',
-]);
-
-function isBoundaryOptionInput(raw: string): boolean {
-  const key = raw.trim().toLocaleUpperCase('en-US');
-  if (!key) return false;
-  if (TRIM_BOUNDARY_KEYWORDS.has(key)) return true;
-  // Turkish dotted/dotless İ/I normalization ("Sınır" -> "SINIR")
-  const folded = key.replace(/İ/g, 'I').replace(/I\u0307/g, 'I');
-  return TRIM_BOUNDARY_KEYWORDS.has(folded);
 }
 
 export function curveEditPreview(doc: CadDocument, state: ActiveCommandState, id: string) {
@@ -2328,10 +2416,11 @@ export function applyDraftingToggle(
     case 'ORTHO': {
       const next = resolveBool(doc.settings.ortho);
       if (next === null) return { nextState: null, logs: [`Invalid input "${rawArg}" for ORTHO (use ON or OFF).`] };
+      const turnedPolarOff = next && doc.settings.polar;
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, settings: { ...d.settings, ortho: next, polar: next ? false : d.settings.polar } }),
-        logs: [`ORTHO: ${next ? 'ON' : 'OFF'}.`],
+        logs: [turnedPolarOff ? 'ORTHO: ON (POLAR OFF).' : `ORTHO: ${next ? 'ON' : 'OFF'}.`],
       };
     }
     case 'GRID': {
@@ -2356,10 +2445,11 @@ export function applyDraftingToggle(
     case 'POLAR': {
       const next = resolveBool(doc.settings.polar);
       if (next === null) return { nextState: null, logs: [`Invalid input "${rawArg}" for POLAR (use ON or OFF).`] };
+      const turnedOrthoOff = next && doc.settings.ortho;
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, settings: { ...d.settings, polar: next, ortho: next ? false : d.settings.ortho } }),
-        logs: [`POLAR: ${next ? 'ON' : 'OFF'}.`],
+        logs: [turnedOrthoOff ? 'POLAR: ON (ORTHO OFF).' : `POLAR: ${next ? 'ON' : 'OFF'}.`],
       };
     }
     case 'OSNAP': {
@@ -2505,7 +2595,11 @@ function shouldMirrorAssociatedDim(e: DimensionEntity, d: CadDocument, ids: Read
     case 'radius':
     case 'diameter':
     case 'jogged':
-      return inSet(e.assocRef1) && (!e.assocRef2 || inSet(e.assocRef2));
+      return (
+        inSet(e.assocRef1) &&
+        (!e.assocRef2 || inSet(e.assocRef2)) &&
+        (!e.holeCountRefs?.length || e.holeCountRefs.every((id) => ids.has(id)))
+      );
     case 'arcLength':
       return Boolean(e.p3) && inSet(e.assocRef1) && inSet(e.assocRef2) && inSet(e.assocRef3);
     default:
@@ -2684,6 +2778,59 @@ export interface StartCommandOptions {
   fromScript?: boolean;
   /** F5 cycles only the three drawing planes during isocircle placement. */
   keepIsometric?: boolean;
+  /** GROUP: the name typed after the command (`GROUP Sofa`), as written. */
+  groupName?: string;
+}
+
+/** The word a new group is numbered with ("Group 3", "Gruppe 3"), in the app language (gruppe-navn-01). */
+export function defaultGroupWord(): string {
+  try {
+    return trUi('Group', readAppLanguage(), 'groupname');
+  } catch {
+    return 'Group';
+  }
+}
+
+/** The history line for a group name that cannot be used. Nothing is changed. */
+export function groupNameProblemLine(problem: GroupNameProblem): string {
+  switch (problem.kind) {
+    case 'taken':
+      return `GROUP: There is already a group named "${problem.name}". Nothing was changed. Type another name.`;
+    case 'invalid':
+      return `GROUP: A group name cannot start with * or contain these characters: ${problem.chars}. Nothing was changed.`;
+    case 'long':
+      return 'GROUP: A group name can have at most 255 characters. Nothing was changed.';
+    default:
+      return 'GROUP: Type a name for the group. Nothing was changed.';
+  }
+}
+
+function constrainPickKind(state: ActiveCommandState | undefined): string | undefined {
+  if (state?.name !== 'CONSTRAIN_PICK' || !state.pendingText) return undefined;
+  try {
+    const spec = JSON.parse(state.pendingText) as { kind?: unknown };
+    return typeof spec.kind === 'string' ? spec.kind : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Ensures every undo-pushing command result carries a sanitized human-readable undoLabel (or undefined on unknown). */
+function withDefaultUndoLabel(
+  cmdName: string,
+  res: CommandActionResult,
+  state?: ActiveCommandState,
+): CommandActionResult {
+  if (!res.pushUndo || !res.docPatch) return res;
+  const existing = sanitizeUndoLabel(res.undoLabel);
+  if (existing) {
+    return existing === res.undoLabel ? res : { ...res, undoLabel: existing };
+  }
+  const resolved = resolveCommandUndoLabel(res.outcome?.cmd ?? cmdName, {
+    pendingText: state?.pendingText,
+    constraintKind: constrainPickKind(state),
+  });
+  return resolved ? { ...res, undoLabel: resolved } : res;
 }
 
 export function startCommand(
@@ -2701,11 +2848,11 @@ export function startCommand(
     const split = splitLocked(doc, selectedIds);
     if (split.locked.length > 0) {
       if (split.editable.length === 0) return lockedRefusal(null, name, split);
-      const res = startCommandInner(name, doc, new Set(split.editable.map((e) => e.id)), opts, split.locked.length);
+      const res = withDefaultUndoLabel(name, startCommandInner(name, doc, new Set(split.editable.map((e) => e.id)), opts, split.locked.length));
       return { ...res, logs: [lockedSkippedLine(name, split.locked.length), ...(res.logs ?? [])] };
     }
   }
-  return startCommandInner(cmdName, doc, selectedIds, opts);
+  return withDefaultUndoLabel(name, startCommandInner(cmdName, doc, selectedIds, opts));
 }
 
 function startCommandInner(
@@ -2961,6 +3108,37 @@ function startCommandInner(
       };
     }
     case 'GROUP': {
+      // gruppe-navn-01: one press groups as before; the name is optional (`GROUP Sofa`). Without one the group gets
+      // the next number ("Group 3"). The selected objects already being one whole group: the typed name renames it.
+      const typed = opts?.groupName?.trim() || undefined;
+      const counts = groupMemberCounts(doc);
+      const gids = new Set(selEntities.map((e) => e.groupId ?? ''));
+      const whole = gids.size === 1 && !gids.has('') ? [...gids][0] : null;
+      if (whole && counts.get(whole) === selEntities.length) {
+        const current = groupName(doc, whole);
+        if (!typed) {
+          return {
+            nextState: null,
+            logs: [current
+              ? `GROUP: The selected objects are already the group "${current}". To rename it, type GROUP and the new name, or use Properties.`
+              : 'GROUP: The selected objects are already a group. To name it, type GROUP and the name, or use Properties.'],
+          };
+        }
+        const problem = checkGroupName(doc, typed, whole);
+        if (problem) return { nextState: null, logs: [groupNameProblemLine(problem)] };
+        if (current === typed) return { nextState: null, logs: [`GROUP: The group is already named "${typed}".`] };
+        return {
+          nextState: null,
+          docPatch: (d) => renameGroup(d, whole, typed),
+          pushUndo: true,
+          selection: new Set(selEntities.map((e) => e.id)),
+          logs: [current ? `GROUP: Renamed the group "${current}" to "${typed}".` : `GROUP: Named the group "${typed}".`],
+        };
+      }
+      if (typed) {
+        const problem = checkGroupName(doc, typed);
+        if (problem) return { nextState: null, logs: [groupNameProblemLine(problem)] };
+      }
       if (selEntities.length < 2) {
         return {
           nextState: {
@@ -2968,16 +3146,27 @@ function startCommandInner(
             entityIds: selEntities.map(e => e.id),
             prompt: 'GROUP Select at least two objects, then press Enter:',
             options: [{ label: 'Done', keyword: 'DONE' }],
+            ...(typed ? { pendingText: `group:${typed}` } : {}),
           },
+          ...(typed ? { logs: [`GROUP: The new group will be named "${typed}".`] } : {}),
         };
       }
       const gid = createId('grp');
       const ids = new Set(selEntities.map((e) => e.id));
+      const groupLabel = typed ?? nextNumberedGroupName(doc, defaultGroupWord());
       return {
         nextState: null,
-        docPatch: (d) => ({ ...d, entities: d.entities.map((e) => (ids.has(e.id) ? { ...e, groupId: gid } : e)) }),
+        docPatch: (d) => ({
+          ...d,
+          entities: d.entities.map((e) => (ids.has(e.id) ? { ...e, groupId: gid } : e)),
+          groups: { ...(d.groups ?? {}), [gid]: { name: groupLabel } },
+        }),
         pushUndo: true,
-        logs: [`GROUP: Grouped ${ids.size} objects.`],
+        selection: ids,
+        logs: [
+          `GROUP: Grouped ${ids.size} objects as "${groupLabel}".`,
+          ...(typed ? [] : ['GROUP: To give it a name, type it in Properties, or type GROUP and the name.']),
+        ],
       };
     }
     case 'UNGROUP': {
@@ -3683,22 +3872,13 @@ function startCommandInner(
     }
 
     case 'DRAWORDER': {
+      // Verb-first: with nothing selected the Ribbon button and the typed command let you select first. A script keeps
+      // its old answer, so a script without a selection does the same as before.
       if (selEntities.length === 0) {
-        return { nextState: null, logs: ['DRAWORDER: Select objects first.'] };
+        if (opts?.fromScript) return { nextState: null, logs: ['DRAWORDER: Select objects first.'] };
+        return { nextState: drawOrderSelectState() };
       }
-      return {
-        nextState: {
-          name: 'DRAWORDER',
-          step: 0,
-          prompt: 'DRAWORDER Enter option [Front/Back]:',
-          options: [
-            { label: 'Front', keyword: 'F' },
-            { label: 'Back', keyword: 'B' },
-          ],
-          points: [],
-          entityIds: selEntities.map((e) => e.id),
-        },
-      };
+      return { nextState: drawOrderOptionState(selEntities.map((e) => e.id)) };
     }
 
     case 'LIST': {
@@ -3818,15 +3998,7 @@ function startCommandInner(
       };
 
     case 'ELLIPSE':
-      return {
-        nextState: {
-          name: 'ELLIPSE',
-          step: 0,
-          prompt: doc.settings.isometricSnap ? 'ELLIPSE Specify center point or [Isocircle]:' : 'ELLIPSE Specify center point:',
-          options: doc.settings.isometricSnap ? [{ label: 'Isocircle', keyword: 'I' }] : [],
-          points: [],
-        },
-      };
+      return { nextState: ellipseFirstStep({ name: 'ELLIPSE', step: 0, prompt: '', options: [], points: [] }, false, false, doc.settings.isometricSnap) };
 
     case 'SPLINE':
       return {
@@ -3882,9 +4054,10 @@ function startCommandInner(
         nextState: {
           name: 'DONUT',
           step: 0,
+          mode: 'IN',
           numbers: [doc.settings.donutInner, doc.settings.donutOuter],
-          prompt: `DONUT Specify center point (Inner Ø=${doc.settings.donutInner}, Outer Ø=${doc.settings.donutOuter}) or [Diameters]:`,
-          options: [{ label: 'Diameters', keyword: 'D' }],
+          prompt: `DONUT Specify inside diameter <${doc.settings.donutInner}>:`,
+          options: [],
           points: [],
         },
       };
@@ -4011,6 +4184,7 @@ function startCommandInner(
             { label: 'Island: Normal', keyword: 'NORMAL' },
             { label: 'Island: Outer', keyword: 'OUTER' },
             { label: 'Island: Ignore', keyword: 'IGNORE' },
+            { label: 'Pattern', keyword: 'P' },
           ],
           points: [],
         },
@@ -4476,16 +4650,130 @@ function polylineGuidance(count: number, mode: string | undefined) {
   const canClose = count >= 3;
   const finish = count >= 2;
   const toggle = arc ? { label: 'Line', labelDa: 'Linje', keyword: 'L' } : { label: 'Arc', labelDa: 'Bue', keyword: 'A' };
+  // Arc choices (tegn-pline-ellipse-01): A stays the arc toggle, so Angle is AN and Center is CE.
+  const arcChoices = arc
+    ? [
+        { label: 'Radius', labelDa: 'Radius', keyword: 'R' },
+        { label: 'Center', labelDa: 'Centrum', keyword: 'CE' },
+        { label: 'Angle', labelDa: 'Vinkel', keyword: 'AN' },
+        { label: 'Second pt', labelDa: 'Andet punkt', keyword: 'S' },
+      ]
+    : [];
+  const options = [
+    toggle,
+    ...arcChoices,
+    { label: 'Width', labelDa: 'Bredde', keyword: 'W' },
+    { label: 'Halfwidth', labelDa: 'Halv bredde', keyword: 'H' },
+    ...(canClose ? [{ label: 'Close', labelDa: 'Luk', keyword: 'C' }] : []),
+    { label: 'Undo', labelDa: 'Fortryd', keyword: 'U' },
+  ];
   return {
     step: count,
-    prompt: `PLINE ${arc ? 'Specify arc endpoint' : 'Specify next point'} [${toggle.label}${canClose ? '/Close' : ''}/Undo]${finish ? ' (Enter to finish)' : ''}:`,
+    prompt: `PLINE ${arc ? 'Specify arc endpoint' : 'Specify next point'} [${options.map((o) => o.label).join('/')}]${finish ? ' (Enter to finish)' : ''}:`,
     promptDa: undefined,
-    options: [
-      toggle,
-      ...(canClose ? [{ label: 'Close', labelDa: 'Luk', keyword: 'C' }] : []),
-      { label: 'Undo', labelDa: 'Fortryd', keyword: 'U' },
-    ],
+    options,
+    plineAsk: undefined,
+    plineArcData: undefined,
   };
+}
+
+/** PLINE: the prompt for a Width, Halfwidth or arc choice that waits for a value or point. */
+function polylineAskState(state: ActiveCommandState, ask: PlineAsk, data?: PlineArcData, startWidth?: number): ActiveCommandState {
+  const cur = state.plineWidth ?? [0, 0];
+  const fmt = (v: number) => String(Number(v.toFixed(6)));
+  const prompts: Record<PlineAsk, string> = {
+    W0: `PLINE Specify starting width <${fmt(cur[1])}>:`,
+    W1: `PLINE Specify ending width <${fmt(startWidth ?? cur[1])}>:`,
+    H0: `PLINE Specify starting half-width <${fmt(cur[1] / 2)}>:`,
+    H1: `PLINE Specify ending half-width <${fmt((startWidth ?? cur[1]) / 2)}>:`,
+    R: 'PLINE Specify radius of arc:',
+    R_END: `PLINE Specify endpoint of arc (R=${fmt(data?.radius ?? 0)}):`,
+    CE: 'PLINE Specify center point of arc:',
+    CE_END: 'PLINE Specify endpoint of arc, or type the included angle:',
+    AN: 'PLINE Specify included angle:',
+    AN_END: `PLINE Specify endpoint of arc (angle=${fmt(data?.angleDeg ?? 0)}°):`,
+    S2: 'PLINE Specify second point on arc:',
+    S_END: 'PLINE Specify end point of arc:',
+  };
+  return {
+    ...state,
+    prompt: prompts[ask],
+    promptDa: undefined,
+    options: [],
+    plineAsk: ask,
+    plineArcData: data,
+    numbers: startWidth !== undefined ? [startWidth] : undefined,
+  };
+}
+
+const PLINE_ARC_ONLY = new Set(['R', 'RADIUS', 'CE', 'CENTER', 'AN', 'ANGLE', 'S', 'SECOND']);
+
+/**
+ * PLINE Width, Halfwidth and the arc choices (tegn-pline-ellipse-01). Typed values are read here; a point the
+ * choice waits for goes on to handleCommandPoint. Returns null for everything PLINE already handled before.
+ */
+function tryHandlePlineChoiceInput(state: ActiveCommandState, rawInput: string, doc: CadDocument): CommandActionResult | null {
+  if (state.name !== 'PLINE' || !(state.polyVerts?.length)) return null;
+  const trimmed = rawInput.trim();
+  const upper = trimmed.toUpperCase();
+  const back = () => ({ ...state, ...polylineGuidance(state.polyVerts!.length, state.mode), numbers: undefined });
+  const ask = state.plineAsk;
+  if (!ask) {
+    if (upper === 'W' || upper === 'WIDTH') return { nextState: polylineAskState(state, 'W0') };
+    if (upper === 'H' || upper === 'HALFWIDTH') return { nextState: polylineAskState(state, 'H0') };
+    if (!PLINE_ARC_ONLY.has(upper)) return null;
+    if (state.mode !== 'arc') {
+      return { nextState: state, logs: ['PLINE: Radius, Center, Angle and Second point are arc choices. Type A for arc first.'] };
+    }
+    const first = upper[0] === 'R' ? 'R' : upper.startsWith('C') ? 'CE' : upper.startsWith('A') ? 'AN' : 'S2';
+    return { nextState: polylineAskState(state, first) };
+  }
+  // A choice waiting for its value: Enter keeps the shown default for widths; U goes back to the PLINE step.
+  if (upper === 'U') return { nextState: back() };
+  const isWidth = ask === 'W0' || ask === 'W1' || ask === 'H0' || ask === 'H1';
+  const half = ask === 'H0' || ask === 'H1';
+  if (isWidth) {
+    const cur = state.plineWidth ?? [0, 0];
+    const first = ask === 'W0' || ask === 'H0';
+    const shown = first ? cur[1] : (state.numbers?.[0] ?? cur[1]);
+    let value: number;
+    if (trimmed === '') value = shown;
+    else {
+      const parsed = parseCommandNumber(trimmed);
+      if (parsed === null || !Number.isFinite(parsed) || parsed < 0) {
+        return { nextState: state, logs: ['PLINE: Enter a width of 0 or more.'] };
+      }
+      value = half ? parsed * 2 : parsed;
+    }
+    if (first) return { nextState: polylineAskState(state, half ? 'H1' : 'W1', undefined, value) };
+    const start = state.numbers?.[0] ?? cur[1];
+    return { nextState: { ...back(), plineWidth: [start, value] } };
+  }
+  if (ask === 'R' || ask === 'AN' || ask === 'CE_END') {
+    if (trimmed === '') return { nextState: back() };
+    // After Center, x,y is the endpoint direction and one number the included angle.
+    if (ask === 'CE_END' && parseCadInput(trimmed, state.basePoint, null, doc.ucs).kind !== 'number') return null;
+    const parsed = parseCommandNumber(trimmed);
+    if (parsed === null || !Number.isFinite(parsed)) {
+      if (ask === 'CE_END') return null; // a point
+      return { nextState: state, logs: [ask === 'R' ? 'PLINE: Enter a radius greater than 0.' : 'PLINE: Enter an included angle between -360 and 360, not 0.'] };
+    }
+    if (ask === 'R') {
+      if (parsed <= 0) return { nextState: state, logs: ['PLINE: Enter a radius greater than 0.'] };
+      return { nextState: polylineAskState(state, 'R_END', { radius: parsed }) };
+    }
+    if (plineAngleBulge(parsed) === null) {
+      return { nextState: state, logs: ['PLINE: Enter an included angle between -360 and 360, not 0.'] };
+    }
+    if (ask === 'AN') return { nextState: polylineAskState(state, 'AN_END', { angleDeg: parsed }) };
+    const verts = state.polyVerts!;
+    const arc = state.plineArcData?.center ? plineCenterArc(verts[verts.length - 1], state.plineArcData.center, null, parsed) : null;
+    if (!arc) return { nextState: state, logs: ['PLINE: Enter an included angle between -360 and 360, not 0.'] };
+    // The typed angle fixes the endpoint; the point step draws it like a clicked endpoint.
+    return handleCommandPoint({ ...state, plineArcData: { ...state.plineArcData, angleDeg: parsed } }, arc.end, doc, 0);
+  }
+  if (trimmed === '') return { nextState: back() };
+  return null;
 }
 
 function rotationFromDirection(state: ActiveCommandState, target: Point2D): number {
@@ -4647,9 +4935,15 @@ export function cursorValueKind(state: ActiveCommandState | null | undefined): C
   if (state.name === 'DIMEDIT' && state.step === 1) return 'angle';
   if (state.name === 'RECTANG' && state.mode === 'WAIT_R') return 'angle';
   if (state.name === 'TEXT' && state.step === TEXT_ROTATION_STEP) return 'angle';
+  if (state.name === 'ELLIPSE' && state.step >= 3) return 'angle';
   if (state.name === 'MLINE' && state.mode === 'WAIT_W') return 'width';
   if (state.name === 'SLOT' && (state.mode === 'WAIT_W' || state.mode === 'WAIT_W_ARC')) return 'width';
   if (state.name === 'SPIRAL' && state.mode === 'TURNS') return 'count';
+  if ((state.name === 'IMAGEATTACH' || state.name === 'PDFATTACH') && state.underlay) {
+    if (state.mode === 'ROTATE_INPUT') return 'angle';
+    if (state.mode === 'SCALE_INPUT') return 'factor';
+    if (state.step === 1) return 'width';
+  }
   return null;
 }
 
@@ -5425,6 +5719,7 @@ function describeStepUndoLog(prev: ActiveCommandState, next: ActiveCommandState)
     case 'ELLIPSE':
     case 'ELLIPSEARC':
     case 'SPIRAL':
+      if (cmd === 'ELLIPSE' && next.mode === 'AXIS' && prev.points.length === 0 && next.points.length === 1) return 'ELLIPSE: Axis endpoint cleared.';
       if (prev.points.length === 0 && next.points.length === 1) return `${cmd}: Center point cleared.`;
       break;
     case 'POLYGON':
@@ -5510,7 +5805,10 @@ export function commandEscapeSummary(state: ActiveCommandState | null): string |
   const n = state.commandUndoHistory?.length ?? 0;
   if (n <= 0) return null;
   switch (state.name) {
-    case 'FILLET': return `FILLET: Done (${n} ${n === 1 ? 'corner' : 'corners'} rounded).`;
+    case 'FILLET': {
+      const corners = state.commandUndoHistory!.reduce((sum, e) => sum + (e.count ?? 1), 0);
+      return `FILLET: Done (${corners} ${corners === 1 ? 'corner' : 'corners'} rounded).`;
+    }
     case 'CHAMFER': return `CHAMFER: Done (${n} ${n === 1 ? 'corner' : 'corners'} chamfered).`;
     case 'OFFSET':
     case 'SYMOFFSET': return `${state.name}: Done (${n} ${n === 1 ? 'offset' : 'offsets'} created).`;
@@ -5570,6 +5868,7 @@ function withCommandUndoTracking(prevState: ActiveCommandState, res: CommandActi
     const entry: CommandUndoEntry = {
       before: captureCommandProgress(prevState),
       after: captureCommandProgress(next),
+      ...(res.stepCount !== undefined && res.stepCount !== 1 ? { count: res.stepCount } : {}),
     };
     const nextHistory = prevUndo ? [...prevUndo, entry] : [entry];
     // Repeating tools that stay anchored at step > 0 (COPY base point, RAY start, MATCHPROP source)
@@ -5952,9 +6251,13 @@ export function handleCommandPoint(
 ): CommandActionResult {
   // A click while HATCH asks for the pattern's scale or angle keeps the values and picks the area.
   if (state.name === 'HATCH' && isHatchPatternSizeMode(state.mode)) state = { ...state, mode: undefined, prompt: hatchPickPrompt(state) };
-  return withCommandUndoTracking(
+  return withDefaultUndoLabel(
+    state.name,
+    withCommandUndoTracking(
+      state,
+      withEraseSession(state, checkEditedEdges(state, doc, withCornerNotice(state, handleCommandPointInner(state, worldPt, doc, pickTol, pointMeta)))),
+    ),
     state,
-    withEraseSession(state, checkEditedEdges(state, doc, withCornerNotice(state, handleCommandPointInner(state, worldPt, doc, pickTol, pointMeta)))),
   );
 }
 
@@ -5981,6 +6284,10 @@ function handleCommandPointInner(
   pickTol: number,
   pointMeta?: CommandPointMeta,
 ): CommandActionResult {
+  if (isDrawOrderRefStep(state)) {
+    const picked = pickEntityAt(doc, worldPt, pickTol, (e) => isEntityVisible(e, doc));
+    return handleDrawOrderPick(state, picked)!;
+  }
   const layerMergePt = tryHandleLayerMergePoint(state, worldPt, doc, pickTol);
   if (layerMergePt) return layerMergePt;
   const xrefLayerPt = tryHandleXrefLayerPickPoint(state, worldPt, doc, pickTol);
@@ -6033,7 +6340,8 @@ function handleCommandPointInner(
   const sheetPt = tryHandleSheetCommandPoint(state, worldPt, doc);
   if (sheetPt) return sheetPt;
   // Interactive Symbol & Block Canvas Placement (click to stamp, OSNAP + live ghost preview!)
-  if (state.name === 'PLACEBLOCK') {
+  // While FROM or M2P is building the point, the shared modifier handling below takes the click first.
+  if (state.name === 'PLACEBLOCK' && !state.pointModifier) {
     if (doc.activeSpace !== 'model') {
       return { nextState: null, logs: ['PLACEBLOCK: Switch to Model Space before placing blocks or symbols.'] };
     }
@@ -6060,27 +6368,6 @@ function handleCommandPointInner(
     if (finish) worldPt = finish.position;
     const rotation = finish?.rotation ?? (rotDeg * DEG2RAD + ucsRotation(doc.ucs));
     const placedAngle = finish ? Number(((rotation - ucsRotation(doc.ucs)) / DEG2RAD).toFixed(4)) : rotDeg;
-    // Zoomed far out, OSNAP can pull a click onto an existing stamp's insertion point — never stack an identical
-    // copy (same symbol, point, rotation and scale) there, whether it was placed now or earlier. Overlaps with a
-    // different symbol, rotation or scale, and unsnapped clicks, stay possible.
-    if (finish || pointMeta?.endSnap?.kind) {
-      const dupTol = Math.max(1e-9, pickTol * 1e-3);
-      const same = (e: CadEntity) =>
-        e.type === 'insert' &&
-        e.blockName === blockName &&
-        Math.abs(e.position.x - worldPt.x) < dupTol &&
-        Math.abs(e.position.y - worldPt.y) < dupTol &&
-        // same angle modulo a full turn (0° and 360° stack exactly)
-        Math.abs(Math.atan2(Math.sin((e.rotation ?? 0) - rotation), Math.cos((e.rotation ?? 0) - rotation))) < 1e-9 &&
-        e.scaleX === sx &&
-        e.scaleY === sy;
-      if (doc.entities.some(same)) {
-        return {
-          nextState: state,
-          logs: [`PLACEBLOCK: Skipped — OSNAP pulled this click onto an identical symbol already there. Zoom in, or press F3 to turn OSNAP off.`],
-        };
-      }
-    }
     // From the INSERT dialog the copy gets the values typed there (then the last ones typed in the value box).
     const attributes = state.blockValues ? newCopyValues(blockDef, state.blockValues.values) : attributeDefaultValues(blockDef.attDefs);
     // Electrical symbols get the next free reference designator (F1, S1, H1, H2 …) instead of "H?"
@@ -6108,6 +6395,32 @@ function handleCommandPointInner(
     const extraDefs = state.pendingBlockDefs;
     const extraLayers = state.pendingLayers;
     const placement = state.fromSymbolLibrary ? openingPlacement(doc, ins, blockDef) : undefined;
+    if (placement?.overlap) {
+      const summary = historyLine('This overlaps an existing opening. Choose another spot on the wall.');
+      return { nextState: state, logs: [summary], outcome: { cmd: state.name, summary, tone: 'warn', zero: true } };
+    }
+    // Give the wall-specific guidance first, even when OSNAP hits the exact same opening.
+    // Zoomed far out, OSNAP can pull a click onto an existing stamp's insertion point — never stack an identical
+    // copy (same symbol, point, rotation and scale) there, whether it was placed now or earlier. Overlaps with a
+    // different symbol, rotation or scale, and unsnapped clicks, stay possible.
+    if (finish || pointMeta?.endSnap?.kind) {
+      const dupTol = Math.max(1e-9, pickTol * 1e-3);
+      const same = (e: CadEntity) =>
+        e.type === 'insert' &&
+        e.blockName === blockName &&
+        Math.abs(e.position.x - worldPt.x) < dupTol &&
+        Math.abs(e.position.y - worldPt.y) < dupTol &&
+        // same angle modulo a full turn (0° and 360° stack exactly)
+        Math.abs(Math.atan2(Math.sin((e.rotation ?? 0) - rotation), Math.cos((e.rotation ?? 0) - rotation))) < 1e-9 &&
+        e.scaleX === sx &&
+        e.scaleY === sy;
+      if (doc.entities.some(same)) {
+        return {
+          nextState: state,
+          logs: [`PLACEBLOCK: Skipped — OSNAP pulled this click onto an identical symbol already there. Zoom in, or press F3 to turn OSNAP off.`],
+        };
+      }
+    }
     if (placement && (isEntityLocked(placement.ins,doc) || !isEntityVisible(placement.ins,doc))) {
       return { nextState: state, logs: ['WALLOPENING: That door/window is on a locked layer — unlock it first.'] };
     }
@@ -6126,6 +6439,8 @@ function handleCommandPointInner(
       };
     };
     const placed = placement ? cutPlacedOpening(addCopy(doc), placement) : undefined;
+    // Where the copy really is (on a wall: on its centre line), for the message and for the next @dx,dy.
+    const at = placement?.ins.position ?? worldPt;
     return {
       nextState: {
         ...state,
@@ -6133,7 +6448,7 @@ function handleCommandPointInner(
         blockValues,
         mode: askNow ? PLACEBLOCK_FIELD_VALUES : 'PLACE',
         entityIds: askNow ? [ins.id] : undefined,
-        basePoint: worldPt,
+        basePoint: at,
         prompt: placeBlockPrompt(blockName, sx, sy, rotDeg, placedCount),
       },
       docPatch: (d) => {
@@ -6144,7 +6459,7 @@ function handleCommandPointInner(
       selection: new Set([ins.id]),
       ...(placed?.failed
         ? { logs: [historyLine('Symbol placed. No opening cut. Check the wall or use Wall Opening.', {})] }
-        : { logs: [`PLACEBLOCK: Placed "${siteBlockLabel(blockName)}"${designator ? ` ${designator}` : ''} at (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}), rot ${displayNorthAngle(blockName, placedAngle)}°, scale ${formatScaleLabel(sx, sy)}.`] }),
+        : { logs: [`PLACEBLOCK: Placed "${siteBlockLabel(blockName)}"${designator ? ` ${designator}` : ''} at (${at.x.toFixed(2)}, ${at.y.toFixed(2)}), rot ${displayNorthAngle(blockName, placedAngle)}°, scale ${formatScaleLabel(sx, sy)}.`] }),
     };
   }
 
@@ -6319,6 +6634,10 @@ function handleCommandPointInner(
     if (!hit && state.name === 'SMARTDIM') {
       return { nextState: { ...state, mode: 'SELECT_W', points: [worldPt],
         prompt: 'Click the opposite corner to select objects fully inside the box.' } };
+    }
+    if (!hit && state.name === 'TCOUNT') {
+      return { nextState: { ...state, mode: 'SELECT_W', points: [worldPt],
+        prompt: 'TCOUNT (Window) Specify opposite corner:' } };
     }
     if (!hit && state.name === 'LIST') {
       return {
@@ -6541,27 +6860,46 @@ function handleCommandPointInner(
         };
       }
       const lastIdx = verts.length - 1;
+      const ask = state.plineAsk;
+      // Arc choices that wait for a point first: the center or the second point on the arc.
+      if (ask === 'CE' || ask === 'S2') {
+        if (dist(verts[lastIdx], worldPt) < 1e-6) {
+          return { nextState: state, logs: [ask === 'CE' ? 'PLINE: The center must be away from the current point.' : 'PLINE: Pick the second point away from the current point.'] };
+        }
+        return { nextState: polylineAskState(state, ask === 'CE' ? 'CE_END' : 'S_END', ask === 'CE' ? { center: worldPt } : { second: worldPt }) };
+      }
+      if (ask && ask !== 'R_END' && ask !== 'CE_END' && ask !== 'AN_END' && ask !== 'S_END') {
+        // Width, radius or angle: a click is no answer here.
+        return { nextState: state, logs: [ask === 'R' ? 'PLINE: Enter a radius greater than 0.' : ask === 'AN' ? 'PLINE: Enter an included angle between -360 and 360, not 0.' : 'PLINE: Enter a width of 0 or more.'] };
+      }
+      const pending = ask ? plinePendingArc(ask, state.plineArcData, verts, worldPt) : null;
+      if (ask && !pending) {
+        return {
+          nextState: state,
+          logs: [ask === 'R_END'
+            ? 'PLINE: That endpoint is more than twice the radius away. Pick a nearer point or type R for a larger radius.'
+            : ask === 'S_END' ? 'PLINE: The three points are on one line. Pick an end point off that line.'
+              : 'PLINE: Zero-length segment ignored — specify a distinct next point.'],
+        };
+      }
+      if (pending && dist(pending.end, worldPt) > 1e-6) {
+        // The arc choice moved the endpoint (Center): a snap at the clicked point must not tie the new vertex.
+        worldPt = pending.end;
+        pointMeta = { suppressConstraints: true };
+      }
       // Same rule as LINE: a point on top of the last vertex would add a zero-length segment (gns-tegn-01).
       if (dist(verts[lastIdx], worldPt) < 1e-6) {
         return { nextState: state, logs: ['PLINE: Zero-length segment ignored — specify a distinct next point.'] };
       }
-      if (state.mode === 'arc') {
-        // Compute smooth tangent arc bulge from previous direction or 90-deg curve
-        const prev = verts[lastIdx];
-        let bulge = 0.41421356; // 90 deg CCW default
-        if (verts.length >= 2) {
-          const before = verts[lastIdx - 1];
-          // If the previous segment was an arc, its exit tangent is chordAngle + 2 * atan(bulge)!
-          const tanAngle = angleBetweenPoints(before, prev) + 2 * Math.atan(before.bulge ?? 0);
-          const chordAngle = angleBetweenPoints(prev, worldPt);
-          let delta = chordAngle - tanAngle;
-          while (delta > Math.PI) delta -= Math.PI * 2;
-          while (delta < -Math.PI) delta += Math.PI * 2;
-          bulge = Math.tan(delta * 0.5);
-          if (!Number.isFinite(bulge) || Math.abs(bulge) > 10) bulge = 0.41421356;
-          if (Math.abs(bulge) < 1e-6) bulge = 0;
-        }
-        verts[lastIdx] = { ...prev, bulge };
+      if (pending) {
+        verts[lastIdx] = { ...verts[lastIdx], bulge: Math.abs(pending.bulge) < 1e-9 ? 0 : pending.bulge };
+      } else if (state.mode === 'arc') {
+        // Smooth tangent arc from the previous direction, or a 90° counter-clockwise curve to start with.
+        verts[lastIdx] = { ...verts[lastIdx], bulge: plineTangentBulge(verts, worldPt) };
+      }
+      // Width / Halfwidth: the segment gets the set start and end width; the end width carries on (as AutoCAD).
+      if (state.plineWidth) {
+        verts[lastIdx] = { ...verts[lastIdx], startWidth: state.plineWidth[0], endWidth: state.plineWidth[1] };
       }
       verts.push({ x: worldPt.x, y: worldPt.y });
       const newVertIdx = verts.length - 1;
@@ -6577,7 +6915,7 @@ function handleCommandPointInner(
         !nextPreviews.some(
           (p) =>
             p.kind === 'coincident' &&
-            p.targetEntityId === pointMeta.endSnap?.entityId &&
+            p.targetEntityId === pointMeta?.endSnap?.entityId &&
             p.sourcePointIndex === newVertIdx,
         )
       ) {
@@ -6648,6 +6986,8 @@ function handleCommandPointInner(
         nextState: {
           ...state,
           ...polylineGuidance(verts.length, state.mode),
+          numbers: undefined,
+          ...(state.plineWidth ? { plineWidth: [state.plineWidth[1], state.plineWidth[1]] as [number, number] } : {}),
           polyVerts: verts,
           basePoint: worldPt,
           inferredPreviews: nextPreviews,
@@ -7119,6 +7459,8 @@ function handleCommandPointInner(
         };
         return finishIso(state, isoEllipse(doc, state.points[0], worldPt, state.mode === 'ISO_D'));
       }
+      if (state.step >= 3) return ellipseArcAngle(state, ellipsePolarOfPoint(state, worldPt), base(), prec);
+      if (state.mode === 'AXIS' && state.step < 2) return ellipseAxisPoint(state, worldPt);
       if (state.points.length === 0) {
         return { nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: 'ELLIPSE Specify endpoint of major axis:', options: [] } };
       }
@@ -7132,17 +7474,7 @@ function handleCommandPointInner(
       const center = state.points[0];
       const rx = dist(center, state.points[1]);
       const ry = dist(center, worldPt);
-      if (rx < 1e-4 || ry < 1e-4) {
-        return { nextState: state, logs: ['ELLIPSE: Major and minor axis radii must be greater than 0.'] };
-      }
-      const rotation = angleBetweenPoints(center, state.points[1]);
-      const ent: CadEntity = { ...base(), type: 'ellipse', center, rx, ry, rotation };
-      return {
-        nextState: null,
-        docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
-        pushUndo: true,
-        logs: [`ELLIPSE created (rx=${rx.toFixed(prec)}, ry=${ry.toFixed(prec)}).`],
-      };
+      return ellipseAfterAxes(state, ry, base(), `ELLIPSE created (rx=${rx.toFixed(prec)}, ry=${ry.toFixed(prec)}).`);
     }
 
     case 'SPLINE': {
@@ -7222,6 +7554,38 @@ function handleCommandPointInner(
     case 'DONUT': {
       const innerD = state.numbers?.[0] ?? doc.settings.donutInner;
       const outerD = state.numbers?.[1] ?? doc.settings.donutOuter;
+      if (state.mode === 'IN' || state.mode === 'OUT') {
+        // Legacy point-first scripts / LISP: a point at the initial inside-diameter prompt places immediately with the remembered diameters.
+        if (state.mode === 'IN' && (isScriptCommaReadingActive() || pointMeta?.typedPoint)) {
+          const ent: CadEntity = {
+            ...base(),
+            type: 'donut',
+            center: worldPt,
+            innerRadius: Math.min(innerD, outerD) * 0.5,
+            outerRadius: Math.max(innerD, outerD) * 0.5,
+          };
+          return {
+            nextState: {
+              ...state,
+              step: 1,
+              mode: undefined,
+              numbers: [innerD, outerD],
+              prompt: `DONUT Specify center point (Inner Ø=${innerD}, Outer Ø=${outerD}) or [Diameters]:`,
+              options: [{ label: 'Diameters', keyword: 'D' }],
+            },
+            docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
+            pushUndo: true,
+          };
+        }
+        return {
+          nextState: state,
+          logs: [
+            state.mode === 'IN'
+              ? `DONUT: Enter inside diameter or press Enter for ${innerD}.`
+              : `DONUT: Enter outside diameter or press Enter for ${outerD}.`,
+          ],
+        };
+      }
       const ent: CadEntity = {
         ...base(),
         type: 'donut',
@@ -7793,6 +8157,7 @@ function handleCommandPointInner(
           nextState: filletFirstPick(state, radius),
           docPatch: applyFilletPoly,
           pushUndo: true,
+          stepCount: sharpZero ? sharpZero.sharpened : refillet!.rounded,
           logs: [
             sharpZero
               ? `FILLET (Polyline): Made ${sharpZero.sharpened} rounded corner(s) sharp` +
@@ -8383,7 +8748,7 @@ function handleCommandPointInner(
       const stretchDoc = (d: CadDocument): CadDocument => {
         const stretched: CadDocument = {
           ...d,
-          entities: d.entities.map((e) => (move.ids.has(e.id) && isEntityVisible(e, d) && !isEntityLocked(e, d) ? stretchEntity(e, box, delta) : e)),
+          entities: d.entities.map((e) => (move.ids.has(e.id) && isEntityVisible(e, d) && !isEntityLocked(e, d) ? stretchEntity(e, box, delta, d) : e)),
         };
         return trackUnlinkedDimensionsInPatch(d, rerouteConnectedWires(healSmartWallOpenings(stretched).doc).doc, 'STRETCH');
       };
@@ -8849,6 +9214,7 @@ function handleCommandPointInner(
             mode: hit.targetKind,
             entityIds: hit.entityId ? [hit.entityId] : [],
             numbers: hit.segment !== undefined ? [hit.segment] : undefined,
+            arcExtent: hit.arcExtent,
             points: [hit.center, rimPt],
             basePoint: hit.center,
             prompt: `${state.name} Specify dimension label location:`,
@@ -8865,6 +9231,8 @@ function handleCommandPointInner(
         p2: state.points[1],
         textPos: worldPt,
         ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}),
+        // The picked arc's extent: an arc in a block gives no binding, so the dimension keeps it (maal-hjaelpebue-02).
+        ...(state.arcExtent ? { arcExtent: state.arcExtent } : {}),
       };
       const ent = curveDimensionBinding(rawDim, doc, state, 'radial');
       return {
@@ -9546,9 +9914,13 @@ export function handleCommandInput(
   // asks for an angle reads degrees the same way in every unit: 45-1/2 is 44.5 (vinkel-broek-og-valg-01).
   const { result: res, readings } = withInputUnits(units, () =>
     handleCommandInputInner(state, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta), angleStep);
-  const out = withCommandUndoTracking(
+  const out = withDefaultUndoLabel(
+    state.name,
+    withCommandUndoTracking(
+      state,
+      withEraseSession(state, withCornerNotice(state, isPowerEditSelectState(state) ? filterPowerEditSelection(state, res, doc) : res)),
+    ),
     state,
-    withEraseSession(state, withCornerNotice(state, isPowerEditSelectState(state) ? filterPowerEditSelection(state, res, doc) : res)),
   );
   // Let the command parse lengths and points first. Only explain a rejected expression.
   const trimmed = rawInput.trim();
@@ -9621,6 +9993,20 @@ function handleCommandInputInner(
 ): CommandActionResult {
   const uxPointIn = tryHandleUxPointPickInput(state, rawInput, doc, cursorWorld);
   if (uxPointIn) return uxPointIn;
+  // DRAWORDER Front / Back / Above objects / Under objects (drawOrder.ts). The compare step takes clicks, x,y, L, P,
+  // ALL and Enter; any other text keeps the step and says what to do.
+  if (state.name === 'DRAWORDER' && ((state.step === 0 && !state.mode) || isDrawOrderRefStep(state))) {
+    const drawOrder = handleDrawOrderInput(state, rawInput, {
+      visible: spaceEntities(doc).filter((e) => isEntityVisible(e, doc)),
+      previous: prevSelectionIds ?? null,
+    });
+    if (drawOrder) return drawOrder;
+    if (isDrawOrderRefStep(state)) {
+      const typed = parseCadInput(rawInput.trim(), null, cursorWorld, doc.ucs);
+      if (typed.kind === 'point') return handleCommandPoint(state, typed.point, doc, pickTol);
+      return { nextState: state, logs: [historyLine('DRAWORDER: Click the objects to compare with, type x,y, L, P or ALL, then press Enter.')] };
+    }
+  }
   const trimmedUndoWord = rawInput.trim().toUpperCase();
   if (trimmedUndoWord === 'U') {
     const inCmdUndo = tryHandleInCommandUndo(state, doc, false);
@@ -9656,6 +10042,10 @@ function handleCommandInputInner(
     if (!doc.settings.isometricSnap) return { nextState: state, logs: [UNAVAILABLE_TEXT.isocircleWord] };
     return { nextState: { ...state, mode: 'ISO', prompt: 'ELLIPSE (ISO) Specify center point:', options: [] } };
   }
+  const plineChoice = tryHandlePlineChoiceInput(state, rawInput, doc);
+  if (plineChoice) return plineChoice;
+  const ellipseChoice = ellipseChoiceInput(state, rawInput);
+  if (ellipseChoice) return ellipseChoice;
   if (isPickingRotationReference(state)) {
     const raw = rawInput.trim();
     if (raw.toUpperCase() === 'LINEANGLE') {
@@ -9706,6 +10096,8 @@ function handleCommandInputInner(
       };
     }
   }
+  const pickWordIn = tryHandlePickWordInput(state, rawInput, doc, pickTol, prevSelectionIds);
+  if (pickWordIn) return pickWordIn;
   if (state.name === 'PLACETABLE') {
     const t = rawInput.trim();
     if (!t || /^(CANCEL|C|DONE|D)$/i.test(t)) return { nextState: null, logs: ['PLACETABLE: Cancelled — no table placed.'] };
@@ -10303,6 +10695,10 @@ function handleCommandInputInner(
         return { nextState: { ...state, prompt }, logs: [prompt] };
       }
       if (state.scriptDashAfterSelect) return scriptDashObjectsPicked(state, doc, chosen);
+      if (state.name === 'GROUP') {
+        const named = state.pendingText?.startsWith('group:') ? state.pendingText.slice('group:'.length) : undefined;
+        return startCommand('GROUP', doc, chosen, named ? { groupName: named } : undefined);
+      }
       const minNeeded = state.name === 'JOIN' ? 2 : 1;
       if (state.name === 'JOIN' && chosen.size === 1) {
         const pickedEnt = doc.entities.filter((e) => chosen.has(e.id));
@@ -10348,8 +10744,10 @@ function handleCommandInputInner(
     return { nextState: state, logs: [`${state.name}: Click objects, type x,y / ALL / L / P / W / C, then press Enter.`] };
   }
 
-  // Interactive Symbol & Block Canvas Placement keyboard / chip options
-  if (state.name === 'PLACEBLOCK') {
+  // Interactive Symbol & Block Canvas Placement keyboard / chip options. FROM and M2P (and the points they ask for) go to
+  // the shared point modifiers below, so a door can be placed by a measured point (vaeg-doer-maal-01).
+  if (state.name === 'PLACEBLOCK' && !state.pointModifier &&
+    !((state.mode ?? 'PLACE') === 'PLACE' && (upper === 'FROM' || upper === 'M2P' || upper === 'MTP'))) {
     if (doc.activeSpace !== 'model') {
       return { nextState: null, logs: ['PLACEBLOCK: Switch to Model Space before placing blocks or symbols.'] };
     }
@@ -10620,6 +11018,36 @@ function handleCommandInputInner(
         docPatch: (d) => ({ ...d, settings: { ...d.settings, offsetDist: defDist } }),
       };
     }
+    if (state.name === 'DONUT' && state.mode === 'IN') {
+      const curIn = state.numbers?.[0] ?? doc.settings.donutInner;
+      const rawOut = state.numbers?.[1] ?? doc.settings.donutOuter;
+      const defaultOut = rawOut >= curIn && rawOut > 0 ? rawOut : curIn + (doc.settings.units === 'in' ? 0.25 : 10);
+      return {
+        nextState: {
+          ...state,
+          mode: 'OUT',
+          numbers: [curIn, defaultOut],
+          prompt: `DONUT Specify outside diameter <${defaultOut}>:`,
+          options: [],
+        },
+      };
+    }
+    if (state.name === 'DONUT' && state.mode === 'OUT') {
+      const curInner = state.numbers?.[0] ?? doc.settings.donutInner;
+      const rawOut = state.numbers?.[1] ?? doc.settings.donutOuter;
+      const curOuter = rawOut >= curInner && rawOut > 0 ? rawOut : curInner + (doc.settings.units === 'in' ? 0.25 : 10);
+      return {
+        nextState: {
+          ...state,
+          step: 1,
+          mode: undefined,
+          numbers: [curInner, curOuter],
+          prompt: `DONUT Specify center point (Inner Ø=${curInner}, Outer Ø=${curOuter}) or [Diameters]:`,
+          options: [{ label: 'Diameters', keyword: 'D' }],
+        },
+        docPatch: (d) => ({ ...d, settings: { ...d.settings, donutInner: curInner, donutOuter: curOuter } }),
+      };
+    }
     if (state.name === 'POLYGON' && state.step === 0 && state.mode === 'I') {
       const defSides = state.numbers?.[0] ?? doc.settings.polygonSides ?? 6;
       return { nextState: polygonCenter(state, defSides) };
@@ -10655,8 +11083,10 @@ function handleCommandInputInner(
     }
     if (state.name === 'PLINE') {
       const verts = state.polyVerts ?? [];
+      // Enter inside a Width or arc choice only leaves that choice (tryHandlePlineChoiceInput); here it finishes.
       if (verts.length >= 2) {
-        const ent: CadEntity = { ...base(), type: 'polyline', vertices: verts, closed: false };
+        const widths = normalizePolylineWidths(verts, false, undefined);
+        const ent: CadEntity = { ...base(), type: 'polyline', vertices: widths.vertices, closed: false, ...(widths.width ? { width: widths.width } : {}) };
         const plineMeta: CommandPointMeta = {
           startSnap: state.startSnap ?? null,
           startExactTol: Boolean(state.startWasTyped),
@@ -10997,9 +11427,16 @@ function handleCommandInputInner(
       if (verts.length > 1) {
         const nextV = verts.slice(0, -1);
         const removedSegIdx = nextV.length - 1;
-        // An arc's bulge belongs to its starting vertex, which survives undo.
+        // An arc's bulge and the segment's widths belong to its starting vertex, which survives undo.
         const last = nextV[removedSegIdx];
-        if (last.bulge !== undefined) nextV[removedSegIdx] = { x: last.x, y: last.y };
+        if (last.bulge !== undefined || last.startWidth !== undefined || last.endWidth !== undefined) {
+          nextV[removedSegIdx] = { x: last.x, y: last.y };
+        }
+        // Undo gives back the width the removed segment was drawn with, so it can be drawn again the same way.
+        const undoneWidth: [number, number] | undefined =
+          last.startWidth !== undefined || last.endWidth !== undefined
+            ? [last.startWidth ?? 0, last.endWidth ?? 0]
+            : cleanState.plineWidth;
         const removedVertIdx = nextV.length;
         const nextSuppressed = (cleanState.suppressedSegments ?? []).filter((idx) => idx < removedSegIdx);
         const nextSuppressedVerts = (cleanState.suppressedVertices ?? []).filter((idx) => idx < removedVertIdx);
@@ -11014,6 +11451,7 @@ function handleCommandInputInner(
           nextState: {
             ...cleanState,
             ...polylineGuidance(nextV.length, cleanState.mode),
+            plineWidth: undoneWidth,
             polyVerts: nextV,
             basePoint: nextV[nextV.length - 1],
             suppressedSegments: nextSuppressed,
@@ -11032,7 +11470,12 @@ function handleCommandInputInner(
     }
     if (upper === 'C' || upper === 'CLOSE') {
       if (verts.length < 3) return { nextState: state, logs: ['PLINE: Place at least 3 points to close the polyline.'] };
-      const ent: CadEntity = { ...base(), type: 'polyline', vertices: verts, closed: true };
+      // The closing segment gets the current width like any other segment.
+      const closeVerts = state.plineWidth
+        ? verts.map((v, i) => (i === verts.length - 1 ? { ...v, startWidth: state.plineWidth![0], endWidth: state.plineWidth![1] } : v))
+        : verts;
+      const widths = normalizePolylineWidths(closeVerts, true, undefined);
+      const ent: CadEntity = { ...base(), type: 'polyline', vertices: widths.vertices, closed: true, ...(widths.width ? { width: widths.width } : {}) };
       const closeExactSegs = new Set<number>(state.plineExactAxisSegments ?? []);
       // Closing segment connects two already-placed vertices (matches LINE Close 1:1): only infer H/V on exact cardinal angles (1e-9).
       closeExactSegs.add(verts.length - 1);
@@ -11591,37 +12034,69 @@ function handleCommandInputInner(
     }
   }
 
-  // DONUT diameters (supports both [D] keyword and AutoCAD-style direct inside/outside diameter numbers at step 0!)
+  // DONUT diameters (asks inside -> outside before placement; keeps [D] for mid-placement edits & legacy scripts)
   if (state.name === 'DONUT') {
+    const curIn = state.numbers?.[0] ?? doc.settings.donutInner;
+    const curOut = state.numbers?.[1] ?? doc.settings.donutOuter;
+    const stepBump = doc.settings.units === 'in' ? 0.25 : 10;
     if (upper === 'D') {
-      return { nextState: { ...state, mode: 'IN', prompt: 'DONUT Enter inside diameter:', options: [] } };
-    }
-    if (!state.mode && parsed.kind === 'number' && parsed.value >= 0) {
-      const curOut = state.numbers?.[1] ?? doc.settings.donutOuter;
       return {
         nextState: {
           ...state,
-          mode: 'OUT',
-          numbers: [parsed.value, curOut],
-          prompt: `DONUT Enter outside diameter (current ${curOut}):`,
+          mode: 'IN',
+          numbers: [curIn, curOut],
+          prompt: `DONUT Specify inside diameter <${curIn}>:`,
           options: [],
         },
       };
     }
-    if (state.mode === 'IN' && parsed.kind === 'number' && parsed.value >= 0) {
-      return { nextState: { ...state, mode: 'OUT', numbers: [parsed.value, state.numbers?.[1] ?? doc.settings.donutOuter], prompt: 'DONUT Enter outside diameter:' } };
-    }
-    if (state.mode === 'OUT' && parsed.kind === 'number' && parsed.value > 0) {
-      const dIn = state.numbers?.[0] ?? doc.settings.donutInner;
+    if (state.mode === 'IN' && parsed.kind === 'number') {
+      if (parsed.value < 0) {
+        return { nextState: state, logs: ['DONUT: Inside diameter must be 0 or greater.'] };
+      }
+      const nextOut = curOut >= parsed.value && curOut > 0 ? curOut : parsed.value + stepBump;
       return {
         nextState: {
           ...state,
+          mode: 'OUT',
+          numbers: [parsed.value, nextOut],
+          prompt: `DONUT Specify outside diameter <${nextOut}>:`,
+          options: [],
+        },
+      };
+    }
+    if (state.mode === 'OUT' && parsed.kind === 'number') {
+      if (parsed.value <= 0) {
+        return { nextState: state, logs: ['DONUT: Outside diameter must be greater than 0.'] };
+      }
+      if (parsed.value < curIn) {
+        return {
+          nextState: state,
+          logs: [`DONUT: Outside diameter must be at least the inside diameter (${curIn}).`],
+        };
+      }
+      return {
+        nextState: {
+          ...state,
+          step: 1,
           mode: undefined,
-          numbers: [dIn, parsed.value],
-          prompt: `DONUT Specify center point (Inner Ø=${dIn}, Outer Ø=${parsed.value}):`,
+          numbers: [curIn, parsed.value],
+          prompt: `DONUT Specify center point (Inner Ø=${curIn}, Outer Ø=${parsed.value}) or [Diameters]:`,
           options: [{ label: 'Diameters', keyword: 'D' }],
         },
-        docPatch: (d) => ({ ...d, settings: { ...d.settings, donutInner: dIn, donutOuter: parsed.value } }),
+        docPatch: (d) => ({ ...d, settings: { ...d.settings, donutInner: curIn, donutOuter: parsed.value } }),
+      };
+    }
+    if (!state.mode && parsed.kind === 'number' && parsed.value >= 0) {
+      const nextOut = curOut >= parsed.value && curOut > 0 ? curOut : parsed.value + stepBump;
+      return {
+        nextState: {
+          ...state,
+          mode: 'OUT',
+          numbers: [parsed.value, nextOut],
+          prompt: `DONUT Specify outside diameter <${nextOut}>:`,
+          options: [],
+        },
       };
     }
   }
@@ -11704,14 +12179,12 @@ function handleCommandInputInner(
     const rx = Math.max(1e-4, dist(center, state.points[1]));
     const ry = parsed.value;
     const rot = angleBetweenPoints(center, state.points[1]);
-    const ent: CadEntity = { ...base(), type: 'ellipse', center, rx, ry, rotation: rot };
-    if (inspect) return inspect({ entity: ent, point: polarPoint(center, ry, rot + Math.PI / 2) });
-    return {
-      nextState: null,
-      docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
-      pushUndo: true,
-      logs: [`ELLIPSE created (Rx=${rx.toFixed(prec)}, Ry=${ry.toFixed(prec)}).`],
-    };
+    if (inspect) return inspect({ entity: ellipseOf(state, ry, base()), point: polarPoint(center, ry, rot + Math.PI / 2) });
+    return ellipseAfterAxes(state, parsed.value, base(), `ELLIPSE created (Rx=${rx.toFixed(prec)}, Ry=${parsed.value.toFixed(prec)}).`);
+  }
+  // ELLIPSE Arc: a typed start or end angle in degrees, counter-clockwise from the major axis (tegn-pline-ellipse-01).
+  if (state.name === 'ELLIPSE' && state.step >= 3 && parsed.kind === 'number') {
+    return ellipseArcAngle(state, (parsed.value * Math.PI) / 180, base(), prec);
   }
 
   // OFFSET distance
@@ -11738,7 +12211,8 @@ function handleCommandInputInner(
         docPatch: (d) => ({ ...d, settings: { ...d.settings, filletRadius: 0 } }),
       };
     }
-    if (state.mode === 'R') {
+    // A number typed before the first pick sets the radius, exactly as R and then the number does.
+    if (state.mode === 'R' || (parsed.kind === 'number' && acceptsDirectFilletRadius(state))) {
       // The radius prompt takes only a radius: a typed point or word must not pick geometry or fall through.
       const value = filletRadiusValue(trimmed, parsed);
       if (value === null) return { nextState: state, logs: [FILLET_RADIUS_HINT] };
@@ -12202,32 +12676,6 @@ function handleCommandInputInner(
     }
   }
 
-  // DRAWORDER
-  if (state.name === 'DRAWORDER') {
-    const ids = new Set(state.entityIds ?? []);
-    if (upper === 'F' || upper === 'FRONT') {
-      return {
-        nextState: null,
-        docPatch: (d) => ({
-          ...d,
-          entities: [...d.entities.filter((e) => !ids.has(e.id)), ...d.entities.filter((e) => ids.has(e.id))],
-        }),
-        pushUndo: true,
-        logs: ['DRAWORDER: Brought selected object(s) to front.'],
-      };
-    }
-    if (upper === 'B' || upper === 'BACK') {
-      return {
-        nextState: null,
-        docPatch: (d) => ({
-          ...d,
-          entities: [...d.entities.filter((e) => ids.has(e.id)), ...d.entities.filter((e) => !ids.has(e.id))],
-        }),
-        pushUndo: true,
-        logs: ['DRAWORDER: Sent selected object(s) to back.'],
-      };
-    }
-  }
 
   // TEXT Height option
   if (state.name === 'TEXT' && state.step === 0) {
@@ -12285,6 +12733,7 @@ function handleCommandInputInner(
       !isTypedCommaModeActive() &&
       (state.name === 'OFFSET' ||
         state.name === 'POLYGON' ||
+        (state.name === 'DONUT' && state.mode === 'IN') ||
         (state.name === 'LENGTHEN' && !state.mode?.startsWith('WAIT_')));
     if (!scriptPickAllowed) {
       return { nextState: state, logs: [`Invalid input "${trimmed}" for ${state.name}.`] };
@@ -12330,14 +12779,31 @@ function handleCommandInputInner(
     return handleCommandPoint(state, parsed.point, doc, pickTol, typedMeta);
   }
 
-  // Direct Distance Entry! (e.g. move cursor right with Ortho on, type "150" or "-10", press Enter!)
-  if (parsed.kind === 'number' && state.basePoint && cursorWorld) {
-    const pt = directDistancePoint(parsed.value, state.basePoint, cursorWorld);
+  // Direct Distance Entry! (e.g. move cursor along an OTRACK, POLAR, or ORTHO guide, type "60" or "-10", press Enter!)
+  const trackingAnchor = inputMeta?.trackingAnchor ?? null;
+  if (
+    parsed.kind === 'number' &&
+    !isObjectPickStep(state) &&
+    commandStepCommaRole(state) !== 'number-only' &&
+    (trackingAnchor || (state.basePoint && cursorWorld))
+  ) {
+    const pt = trackingAnchor
+      ? {
+          x: trackingAnchor.origin.x + trackingAnchor.dir.x * parsed.value,
+          y: trackingAnchor.origin.y + trackingAnchor.dir.y * parsed.value,
+        }
+      : directDistancePoint(parsed.value, state.basePoint!, cursorWorld!);
     if (inspect) return inspect({ point: pt });
     const suppressed = Boolean(inputMeta?.suppressConstraints);
     const absLen = Math.abs(parsed.value);
+    const measuresSegment =
+      Boolean(state.basePoint) &&
+      (!trackingAnchor || trackingAnchor.kind === 'polar' || dist(trackingAnchor.origin, state.basePoint!) < 1e-6);
     const autoDim =
-      !suppressed && (state.name === 'LINE' || (state.name === 'PLINE' && state.mode !== 'arc')) && absLen > 1e-6
+      !suppressed &&
+      measuresSegment &&
+      (state.name === 'LINE' || (state.name === 'PLINE' && state.mode !== 'arc')) &&
+      absLen > 1e-6
         ? { length: absLen }
         : undefined;
     const filteredInputMeta = suppressed
@@ -12363,6 +12829,10 @@ function handleCommandInputInner(
     return { nextState: state, logs: [message] };
   }
   if (state.name === 'PLINE') {
+    // A word that is no PLINE choice says so and names the keys that work, instead of only asking for a point.
+    if (/^[A-Za-z]+$/.test(trimmed) && state.options.length && !state.plineAsk) {
+      return { nextState: state, logs: [`PLINE: "${trimmed}" is not a choice here. Type ${state.options.map((o) => o.keyword).join(', ')}, or click a point or enter coordinates, e.g. 10,20.`] };
+    }
     return { nextState: state, logs: ['PLINE: Click a point or enter coordinates, e.g. 10,20.'] };
   }
   return { nextState: state, logs: [`Invalid input "${trimmed}" for ${state.name}.`] };
@@ -12441,6 +12911,7 @@ const draftCommands = new Set([
  * document patch or simulate a click. In particular editing large selections stays cheap. */
 export function inspectCommandDraft(
   state: ActiveCommandState, raw: string, doc: CadDocument, cursor: Point2D | null, saved: TypedCommaMode | null,
+  trackingAnchor?: TrackingGuideAnchor | null,
 ): DraftTarget | undefined {
   const text = raw.trim();
   if (!text || !draftCommands.has(state.name) || !/\d/.test(text) || /[,;.<@#+*/-]$/.test(text) ||
@@ -12448,7 +12919,7 @@ export function inspectCommandDraft(
   const read = () => {
     let target: DraftTarget | undefined;
     if (tryHandleAngleLockInput(state, text, false)) return;
-    withInputUnits(doc.settings.units, () => handleCommandInputInner(state, text, doc, cursor, 0, undefined, undefined, value => {
+    withInputUnits(doc.settings.units, () => handleCommandInputInner(state, text, doc, cursor, 0, undefined, trackingAnchor ? { trackingAnchor } : undefined, value => {
       target = value;
       return { nextState: state };
     }), isAngleInputStep(state));
@@ -12512,8 +12983,9 @@ export function computeCommandPreview(
   // the mouse is over the Ribbon or the command-line chips.
   if (!cursor) {
     if (state.name === 'PLINE' && state.polyVerts && state.polyVerts.length >= 2) {
+      const widths = normalizePolylineWidths(state.polyVerts, false, undefined);
       return {
-        entities: [{ ...makeBaseProps(doc), type: 'polyline', vertices: state.polyVerts, closed: false }],
+        entities: [{ ...makeBaseProps(doc), type: 'polyline', vertices: widths.vertices, closed: false, ...(widths.width ? { width: widths.width } : {}) }],
         rubberBands: [],
       };
     }
@@ -12559,23 +13031,30 @@ export function computeCommandPreview(
     case 'PLINE': {
       const verts = [...(state.polyVerts ?? [])];
       if (verts.length > 0) {
-        if (state.mode === 'arc') {
-          const prev = verts[verts.length - 1];
-          let bulge = 0.41421356;
-          if (verts.length >= 2) {
-            const before = verts[verts.length - 2];
-            const tanAngle = angleBetweenPoints(before, prev) + 2 * Math.atan(before.bulge ?? 0);
-            const chordAngle = angleBetweenPoints(prev, cursor);
-            let delta = chordAngle - tanAngle;
-            while (delta > Math.PI) delta -= Math.PI * 2;
-            while (delta < -Math.PI) delta += Math.PI * 2;
-            bulge = Math.tan(delta * 0.5);
-            if (!Number.isFinite(bulge) || Math.abs(bulge) > 10) bulge = 0.41421356;
+        const ask = state.plineAsk;
+        const last = verts.length - 1;
+        if (ask === 'CE' || ask === 'S2') {
+          rubberBands.push({ p1: verts[last], p2: cursor, dashed: true });
+        } else if (ask === 'CE_END' || ask === 'S_END' || ask === 'R_END' || ask === 'AN_END') {
+          // The arc the click will draw, from the same function as the click (plineArc.ts).
+          const pending = plinePendingArc(ask, state.plineArcData, verts, cursor);
+          if (state.plineArcData?.center) rubberBands.push({ p1: state.plineArcData.center, p2: cursor, dashed: true });
+          if (pending) {
+            verts[last] = { ...verts[last], bulge: pending.bulge };
+            verts.push({ x: pending.end.x, y: pending.end.y });
           }
-          verts[verts.length - 1] = { ...prev, bulge };
+        } else if (!ask) {
+          if (state.mode === 'arc') verts[last] = { ...verts[last], bulge: plineTangentBulge(verts, cursor) };
+          verts.push({ x: cursor.x, y: cursor.y });
         }
-        verts.push({ x: cursor.x, y: cursor.y });
-        entities.push({ ...base(), type: 'polyline', vertices: verts, closed: false });
+        // Width / Halfwidth shows on the segment being drawn, too.
+        if (state.plineWidth && verts.length > last + 1) {
+          verts[last] = { ...verts[last], startWidth: state.plineWidth[0], endWidth: state.plineWidth[1] };
+        }
+        if (verts.length >= 2) {
+          const widths = normalizePolylineWidths(verts, false, undefined);
+          entities.push({ ...base(), type: 'polyline', vertices: widths.vertices, closed: false, ...(widths.width ? { width: widths.width } : {}) });
+        }
       }
       break;
     }
@@ -12669,17 +13148,31 @@ export function computeCommandPreview(
       if (state.points.length) rubberBands.push({ p1: state.points[0], p2: cursor });
       break;
     case 'ELLIPSE':
-      if (state.points.length === 1) {
+      if (state.step >= 3 && state.points.length === 2) {
+        // Arc: the whole ellipse until the start angle is set, then the arc from the start angle to the cursor.
+        const ry = state.numbers?.[0] ?? 1;
+        const phi = ellipsePolarOfPoint(state, cursor);
+        entities.push(state.step === 3 ? ellipseOf(state, ry, base()) : ellipseArcEntity(state, ry, state.numbers?.[1] ?? 0, phi, base()));
+        rubberBands.push({ p1: state.points[0], p2: cursor });
+      } else if (state.points.length === 1) {
+        rubberBands.push({ p1: state.points[0], p2: cursor });
         if (state.mode === 'ISO' || state.mode === 'ISO_D') {
           const e = isoEllipse(doc, state.points[0], cursor, state.mode === 'ISO_D');
           if (e) entities.push(e);
         }
-        rubberBands.push({ p1: state.points[0], p2: cursor });
+        if (state.mode === 'AXIS' && dist(state.points[0], cursor) > 1e-3) {
+          // Axis end: the axis so far with a half as long other axis, until the distance is given.
+          const first = state.points[0];
+          const center = { x: (first.x + cursor.x) / 2, y: (first.y + cursor.y) / 2 };
+          const rx = dist(center, cursor);
+          entities.push({ ...base(), type: 'ellipse', center, rx, ry: rx / 2, rotation: angleBetweenPoints(center, cursor) });
+        }
       } else if (state.points.length === 2) {
         const center = state.points[0];
         const rx = Math.max(1e-3, dist(center, state.points[1]));
         const ry = Math.max(1e-3, dist(center, cursor));
         entities.push({ ...base(), type: 'ellipse', center, rx, ry, rotation: angleBetweenPoints(center, state.points[1]) });
+        rubberBands.push({ p1: center, p2: cursor });
       }
       break;
 
@@ -12708,6 +13201,22 @@ export function computeCommandPreview(
     case 'RAY':
       if (state.points.length === 1) {
         entities.push({ ...base(), type: 'ray', origin: state.points[0], dir: unitDir(state.points[0], cursor) });
+      }
+      break;
+
+    case 'DONUT':
+      if (!state.mode) {
+        const innerD = state.numbers?.[0] ?? doc.settings.donutInner;
+        const outerD = state.numbers?.[1] ?? doc.settings.donutOuter;
+        if (outerD > 0) {
+          entities.push({
+            ...base(),
+            type: 'donut',
+            center: cursor,
+            innerRadius: Math.min(innerD, outerD) * 0.5,
+            outerRadius: Math.max(innerD, outerD) * 0.5,
+          });
+        }
       }
       break;
 
@@ -12819,7 +13328,7 @@ export function computeCommandPreview(
         for (const e of doc.entities) {
           if (ids && !ids.has(e.id)) continue;
           if (isEntityVisible(e, doc) && !isEntityLocked(e, doc)) {
-            const st = stretchEntity(e, box, delta);
+            const st = stretchEntity(e, box, delta, doc);
             if (st !== e) entities.push(st);
           }
         }
@@ -12919,6 +13428,7 @@ export function computeCommandPreview(
           p1: state.points[0],
           p2: state.points[1],
           textPos: cursor,
+          ...(state.arcExtent ? { arcExtent: state.arcExtent } : {}),
         });
       }
       break;
@@ -12995,6 +13505,22 @@ export function computeCommandPreview(
           p2: state.points[1],
           p3: state.points[2],
           textPos: cursor,
+        });
+      }
+      break;
+
+    case 'DIMJOGGED':
+      if (state.points.length >= 2) {
+        const [center, rim] = state.points;
+        const jogCenter = state.points.length >= 3 ? state.points[2] : cursor;
+        const textPos =
+          state.points.length >= 3
+            ? cursor
+            : { x: (rim.x + cursor.x) * 0.5, y: (rim.y + cursor.y) * 0.5 };
+        const previewDim = createJoggedRadiusDim(doc, center, rim, jogCenter, textPos);
+        entities.push({
+          ...base(),
+          ...previewDim,
         });
       }
       break;

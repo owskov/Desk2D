@@ -1,10 +1,13 @@
 import { readCustomPattern, hideMaskFrames, restoreHatchLinks } from '@core/cadExchangeGeometry';
+import { solidAlpha } from './solidAlpha';
 import { HATCH_PATTERNS } from '@geom/index';
 import { acceptsPaperHeight, PAPER_HEIGHT_APP, readPaperHeight } from '@core/paperHeight';
 import { DESK2D_TEXT_CAP_APPID, dxfFactorToLineSpacing, estimateTextWidth, mtextLinePitch, restoreLegacyDesk2dMTextSpacing, TEXT_CHAR_WIDTH } from '@core/textMetrics';
 import { importedFont } from '@core/cadExchange';
+import { ARC_EXTENT_XDATA_TAG, parseArcExtentXdata } from '@core/radialArcExtent';
+import { parseInspectionXdata } from '@core/inspectionXdata';
 import { applyOwnTitleBlockDefault } from '@core/titleBlockDetect';
-import { parseBlockPinsXdata, parseBlockUnitsXdata, parseWireNetXdata, restoreWireNets, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, type WireNetXdata } from '@core/wireNetExchange';
+import { parseBlockPinsXdata, parseBlockUnitsXdata, noteRailData, parseWireNetXdata, restoreWireNets, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, type WireNetXdata } from '@core/wireNetExchange';
 import { parseXrefFileMeta, restoreXrefsFromBlocks, XREF_LAYER_SEPARATOR, type XrefFileMeta } from '@core/xrefExchange';
 import { isStoredUserSheetTitle, restoreFileTitleBlocks } from '@core/titleBlockFile';
 import {
@@ -18,6 +21,7 @@ import {
   type ExactLoopArea,
   midpoint,
   normalizeAngle,
+  normalizePolylineWidths,
   Point2D,
   PolylineVertex,
   sampleArc,
@@ -1271,6 +1275,8 @@ const DSTYLE_OVERRIDE_FIELDS: Record<number, NumericDimOverride> = {
   45: 'roundOff', // DIMRND
   47: 'toleranceUpper', // DIMTP
   48: 'toleranceLower', // DIMTM
+  75: 'suppressExt1', // DIMSE1
+  76: 'suppressExt2', // DIMSE2
   78: 'zeroSuppression', // DIMZIN
   79: 'angularZeroSuppression', // DIMAZIN
   143: 'altScale', // DIMALTF
@@ -1316,6 +1322,8 @@ function dstyleOverrideValue(field: NumericDimOverride, raw: string): DimStyleOv
     case 'linearFactor':
       return Math.abs(v) > 1e-9 ? v : undefined;
     case 'altUnits':
+    case 'suppressExt1':
+    case 'suppressExt2':
       return v === 0 ? false : v === 1 ? true : undefined;
     case 'precision':
     case 'tolerancePrecision':
@@ -1761,7 +1769,10 @@ const dxfArrayTags = new WeakMap<CadEntity, ArrayFileTag>();
 
 function noteModelXdata(ent: CadEntity, pairs: readonly DxfPair[]): void {
   const x = desk2dXdata(pairs);
-  if (x) noteProductionData(ent, [x.tag, ...x.strings]);
+  if (x) {
+    noteRailData(ent, [x.tag, ...x.strings]);
+    noteProductionData(ent, [x.tag, ...x.strings]);
+  }
   if (x?.tag !== 'ARRAY' && x?.tag !== 'ARRAY_PATH') return;
   const tag = parseArrayXdata([x.tag, ...x.strings]);
   if (tag) dxfArrayTags.set(ent, tag);
@@ -1825,6 +1836,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
   let ltscale = 1;
   let visible = true;
   let transparency: number | undefined;
+  let nativeAlpha = 255;
   let importedZ = 0;
 
   for (const p of pairs) {
@@ -1852,6 +1864,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       const rawT = parseInt(p.value, 10);
       if (Number.isFinite(rawT) && (rawT & 0x02000000) !== 0) {
         const alpha = rawT & 0xff;
+        nativeAlpha = alpha;
         const frac = Number(Math.max(0, Math.min(0.95, 1 - alpha / 255)).toFixed(3));
         if (frac > 0) transparency = frac;
       }
@@ -1907,7 +1920,6 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       const flags = Math.round(num(70, 0));
       const closed = (flags & 1) === 1;
       const constWidth = num(43, 0);
-      let vertWidth = 0;
       const vertices: PolylineVertex[] = [];
       let cur: PolylineVertex | null = null;
       for (const p of pairs) {
@@ -1920,15 +1932,16 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
           const b = parseFloat(p.value);
           if (Number.isFinite(b) && Math.abs(b) > 1e-7) cur.bulge = flipOcsX ? -b : b;
         } else if ((p.code === 40 || p.code === 41) && cur) {
-          const w = parseFloat(p.value) || 0;
-          if (w > 0 && vertWidth === 0) vertWidth = w;
+          const w = Math.max(0, parseFloat(p.value) || 0);
+          if (p.code === 40) cur.startWidth = w;
+          else cur.endWidth = w;
         }
       }
       if (cur) vertices.push(cur);
       if (vertices.length < 2) return null;
-      const rawWidth = constWidth > 0 ? constWidth : vertWidth;
-      const width = rawWidth > 0 ? rawWidth : undefined;
-      return { ...base, type: 'polyline', vertices, closed, width, ...(tag === 'ENGRAVING_STROKE' ? { engravingStroke: true as const } : {}) };
+      // Start and end width per segment (40/41) win over the constant width (43), as in the file format.
+      const widths = normalizePolylineWidths(vertices, closed, constWidth > 0 ? constWidth : undefined);
+      return { ...base, type: 'polyline', vertices: widths.vertices, closed, width: widths.width, ...(tag === 'ENGRAVING_STROKE' ? { engravingStroke: true as const } : {}) };
     }
 
     case 'CIRCLE': {
@@ -2249,7 +2262,9 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
         type: 'hatch',
         loops: [pts],
         pattern: 'SOLID',
-        solidOpacity: 1,
+        solidOpacity: nativeAlpha / 255,
+        visible: visible && nativeAlpha !== 0,
+        transparency: undefined,
         scale: 1,
         angle: 0,
       };
@@ -2445,6 +2460,22 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
         custom = readCustomPattern(ctx.patterns, patRaw, angle, scale, lines);
       }
       if (!custom) noteHatchPattern(ctx?.replaced, patRaw, pattern);
+      // SOLID paint has its own alpha on the canvas. Do not apply 440
+      // twice or use the generic entity transparency cap for these fills.
+      // Honor external edits to the native byte over stale application data.
+      let solidOpacity = nativeAlpha / 255;
+      if (pattern === 'SOLID') {
+        base.transparency = undefined;
+        if (!nativeAlpha) base.visible = false;
+        else if (xd?.tag === 'SOLID_ALPHA') {
+          const [opacity, objectTransparency] = xd.reals;
+          if (opacity > 0 && opacity <= 1 && objectTransparency >= 0 && objectTransparency < 1 &&
+              solidAlpha(opacity, objectTransparency) === nativeAlpha) {
+            solidOpacity = opacity;
+            base.transparency = objectTransparency || undefined;
+          }
+        }
+      }
       if (dxfHandle && ctx?.hatchLinks && num(71, 0) === 1) {
         const groups: string[][] = [];
         for (let i = 0; i < pairs.length; i++) {
@@ -2462,7 +2493,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
         ...(custom ? { customPatternName: custom } : {}),
         ...(num(75, 0) === 1 ? { islandMode: 'outer' as const } : num(75, 0) === 2 ? { islandMode: 'ignore' as const } : {}),
         pattern,
-        ...(pattern === 'SOLID' ? { solidOpacity: 1 } : {}),
+        ...(pattern === 'SOLID' ? { solidOpacity } : {}),
         scale,
         angle,
         ...exact,
@@ -2475,13 +2506,22 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       const rawOverride = str(1, '').trim();
       const textOverride = rawOverride && rawOverride !== '<>' ? decodeAutoCadText(rawOverride) : undefined;
       const styleName = decodeDxfSymbolName(str(3, '').trim()) || undefined;
+      // A Desk2D inspection frame (DESK2D INSPECT), drawn again from the dimension (maal-hjaelpebue-02 F3).
+      const desk2d = desk2dXdata(pairs);
+      const inspection = desk2d ? parseInspectionXdata([desk2d.tag, ...desk2d.strings.map(decodeAutoCadText)]) : undefined;
       const dimExtra = {
         ...(styleName ? { styleName } : {}),
         ...parseDxfDimensionDstyle(pairs),
+        ...(inspection ? { inspection } : {}),
       };
       const hasCode = (c: number) => pairs.some((p) => p.code === c);
       // A value the user moved (flag 128): group 11 is its place (maal-tekst-udenfor-01).
       const moved = (rawFlags & 128) !== 0 && hasCode(11) ? { userTextPos: { x: num(11), y: num(21) } } : {};
+
+      // The arc a Desk2D radius or diameter measured (DESK2D ARC_EXT), for its extension arc (maal-hjaelpebue-01).
+      const arcXdata = dimKind === 3 || dimKind === 4 ? desk2dXdata(pairs) : null;
+      const arcExtent = arcXdata?.tag === ARC_EXTENT_XDATA_TAG ? parseArcExtentXdata(arcXdata.strings) : undefined;
+      const arcExtra = arcExtent ? { arcExtent } : {};
 
       if (dimKind === 3) {
         // AutoCAD DXF kind 3 (Diameter): group 10 and group 15 are opposite rim points!
@@ -2494,6 +2534,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
           type: 'dimension',
           dimType: 'diameter',
           ...(num(40, 0) > 0 ? { diameterLeader: true } : {}),
+          ...arcExtra,
           p1: center,
           p2: pt15,
           textPos: hasCode(11) ? { x: num(11), y: num(21) } : pt15,
@@ -2507,6 +2548,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
           ...dimExtra,
           type: 'dimension',
           dimType: 'radius',
+          ...arcExtra,
           p1: { x: num(10), y: num(20) },
           p2: { x: num(15), y: num(25) },
           textPos: hasCode(11) ? { x: num(11), y: num(21) } : { x: num(15), y: num(25) },
@@ -3085,7 +3127,6 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
       const closed = (flags & 1) === 1;
       const defaultStartW = parseFloat(polyPairs.find((p) => p.code === 40)?.value ?? '0') || 0;
       const defaultEndW = parseFloat(polyPairs.find((p) => p.code === 41)?.value ?? '0') || 0;
-      let vertWidth = 0;
       // Largest Z the 2D import drops (POLYLINE elevation + vertex Z), reported by PREEXPORTAUDIT.
       let polyZ = 0;
       for (const p of polyPairs) {
@@ -3101,6 +3142,8 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
         if (pairs[i].code === 0 && pairs[i].value.toUpperCase() === 'VERTEX') {
           i++;
           let x = 0, y = 0, bulge = 0, vFlag = 0;
+          // A vertex without its own widths uses the polyline's default start and end width (40/41 on POLYLINE).
+          let sw = defaultStartW, ew = defaultEndW;
           while (i < pairs.length && pairs[i].code !== 0) {
             if (pairs[i].code === 5) recordAuxiliaryHandle(pairs[i]);
             else if (pairs[i].code === 10) x = parseFloat(pairs[i].value) || 0;
@@ -3108,10 +3151,8 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
             else if (pairs[i].code === 30) { const z = Math.abs(parseFloat(pairs[i].value)); if (Number.isFinite(z) && z > polyZ) polyZ = z; }
             else if (pairs[i].code === 42) bulge = parseFloat(pairs[i].value) || 0;
             else if (pairs[i].code === 70) vFlag = parseInt(pairs[i].value, 10) || 0;
-            else if (pairs[i].code === 40 || pairs[i].code === 41) {
-              const w = parseFloat(pairs[i].value) || 0;
-              if (w > 0 && vertWidth === 0) vertWidth = w;
-            }
+            else if (pairs[i].code === 40) sw = Math.max(0, parseFloat(pairs[i].value) || 0);
+            else if (pairs[i].code === 41) ew = Math.max(0, parseFloat(pairs[i].value) || 0);
             i++;
           }
           // Skip spline-frame control vertices (70 & 16) and polyface mesh face index records ((70 & 128) && !(70 & 64))
@@ -3120,7 +3161,7 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
           }
           const wx = flipOcsX ? -x : x;
           const wb = flipOcsX ? -bulge : bulge;
-          vertices.push(Math.abs(wb) > 1e-7 ? { x: wx, y, bulge: wb } : { x: wx, y });
+          vertices.push({ ...(Math.abs(wb) > 1e-7 ? { x: wx, y, bulge: wb } : { x: wx, y }), startWidth: sw, endWidth: ew });
         } else {
           i++;
         }
@@ -3131,8 +3172,8 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
         const layer = decodeDxfSymbolName(polyPairs.find((p) => p.code === 8)?.value || '0') || '0';
         const aciStr = polyPairs.find((p) => p.code === 62)?.value;
         const aci = aciStr ? parseInt(aciStr, 10) : undefined;
-        const rawWidth = defaultStartW > 0 ? defaultStartW : defaultEndW > 0 ? defaultEndW : vertWidth;
-        const width = rawWidth > 0 ? rawWidth : undefined;
+        const widths = normalizePolylineWidths(vertices, closed, undefined);
+        const width = widths.width;
         const visFlag = parseInt(polyPairs.find((p) => p.code === 60)?.value ?? '0', 10);
         const rawPolyHandle = (polyPairs.find((p) => p.code === 5)?.value ?? '').trim().toUpperCase().replace(/^0+(?=[0-9A-F])/, '');
         const polyDxfHandle =
@@ -3150,7 +3191,7 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
           lineweight: dxfEntityLineweight(polyPairs.find((p) => p.code === 370)?.value),
           ltscale: 1,
           visible: visFlag !== 1,
-          vertices,
+          vertices: widths.vertices,
           closed,
           ...(width ? { width } : {}),
           ...(polyZ > 1e-9 ? { importedZ: polyZ } : {}),
@@ -4258,6 +4299,10 @@ function* parseDxfCore(
               } else if (p.code === 48) {
                 const v = parseFloat(p.value);
                 if (Number.isFinite(v)) dsTm = v;
+              } else if (p.code === 75 || p.code === 76) {
+                // DIMSE1 / DIMSE2: extension line off (the extension arc of a radius or diameter, maal-hjaelpebue-01).
+                // Only "off" is kept: missing means drawn, as every Desk2D style.
+                if (parseInt(p.value, 10) === 1) ds[p.code === 75 ? 'suppressExt1' : 'suppressExt2'] = true;
               } else if (p.code === 71) {
                 dsTol = parseInt(p.value, 10) || 0;
               } else if (p.code === 72) {
@@ -4940,6 +4985,9 @@ function* parseDxfCore(
   if (doc.dimStyle.dimPost === undefined) delete doc.dimStyle.dimPost;
   if (doc.dimStyle.altPost === undefined) delete doc.dimStyle.altPost;
   if (doc.dimStyle.altSuffix === undefined) delete doc.dimStyle.altSuffix;
+  // Match the style table's implicit defaults. A header repeating them must not pin automatic precision.
+  if (doc.dimStyle.angularPrecision === Math.min(doc.dimStyle.precision, 2)) delete doc.dimStyle.angularPrecision;
+  if (doc.dimStyle.tolerancePrecision === doc.dimStyle.precision) delete doc.dimStyle.tolerancePrecision;
   if (doc.dimStyle.decimalSeparator === '.') delete doc.dimStyle.decimalSeparator;
   putTableRecord(dimStylesMap, { ...doc.dimStyle, name: doc.dimStyle.name || defaultUnitDim.name });
   doc.dimStyle = getTableRecord(dimStylesMap, doc.dimStyle.name || defaultUnitDim.name) ?? doc.dimStyle;

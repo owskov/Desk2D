@@ -58,6 +58,8 @@ import {
   rotatePoint,
   pathArrayPlaces,
   type PathSample,
+  polylineHasVertexWidths,
+  polylineHasWidth,
   sampleAlongPrimitives,
   type SampleAlongOptions,
   sampleEllipse,
@@ -65,6 +67,7 @@ import {
   type SplineGeomResult,
   trimArcByAngles,
   trimCircleByAngles,
+  transferPolylineWidths,
   trimSegmentByParams,
   TWO_PI,
   unitDir,
@@ -86,6 +89,7 @@ import { isEntityLocked, isEntityVisible } from './colors';
 import { remapFilletMemoryIds, resolveValidFilletMemory, stripFilletMemory } from './filletMemory';
 import { DIM_LAYER_CURRENT } from './annotationLayer';
 import { remapLayerReferences, tableNameKey } from './tableNames';
+import { noteCopiedGroup } from './drawingGroups';
 import { isHostSharedLayer, xrefHasOwnLayers } from './xrefLayers';
 import {
   joinedEntityStyle,
@@ -353,13 +357,16 @@ export function closedCurveHasSingleCut(
  * Perform AutoCAD TRIM on `target` entity at `clickPoint` against `cuttingEdges` (defaults to all visible entities!).
  * Returns `{ removeIds, addEntities }` or null if nothing can be trimmed.
  */
+/** TRIM one object. A wide or tapered polyline's pieces keep the width they had where they lie (polylineWidth.ts). */
 export function trimEntityAtPoint(
   doc: CadDocument,
   target: CadEntity,
   clickPoint: Point2D,
   cuttingEdgeIds?: ReadonlySet<string>,
 ): { removeIds: string[]; addEntities: CadEntity[] } | null {
-  return prepareTrim(doc, target, cuttingEdgeIds)?.(clickPoint, false) ?? null;
+  const res = prepareTrim(doc, target, cuttingEdgeIds)?.(clickPoint, false) ?? null;
+  if (!res || target.type !== 'polyline' || !polylineHasWidth(target)) return res;
+  return { ...res, addEntities: res.addEntities.map((e) => (e.type === 'polyline' ? transferPolylineWidths([target], e) : e)) };
 }
 
 // Arclength intervals for polylines and splines. A closed span may cross the seam.
@@ -883,7 +890,19 @@ export function prepareCurveEdit(
 /**
  * Perform AutoCAD EXTEND on `target` entity near `clickPoint` toward nearest boundary intersection.
  */
+/** EXTEND one object. An extended wide polyline end keeps the end segment's width. */
 export function extendEntityAtPoint(
+  doc: CadDocument,
+  target: CadEntity,
+  clickPoint: Point2D,
+  boundaryIds?: ReadonlySet<string>,
+): CadEntity | null {
+  const res = extendEntityAtPointRaw(doc, target, clickPoint, boundaryIds);
+  if (!res || res.type !== 'polyline' || target.type !== 'polyline' || !polylineHasWidth(target)) return res;
+  return transferPolylineWidths([target], res);
+}
+
+function extendEntityAtPointRaw(
   doc: CadDocument,
   target: CadEntity,
   clickPoint: Point2D,
@@ -1069,7 +1088,31 @@ export interface OffsetEntityResult {
 }
 
 /** Perform CAD OFFSET on an entity, returning all non-self-intersecting result parts and status. */
+/** OFFSET one object. The copy of a wide or tapered polyline keeps the widths of the segments it follows. */
 export function offsetEntityDetailed(
+  entity: CadEntity,
+  distance: number,
+  sidePoint: Point2D,
+): OffsetEntityResult {
+  const res = offsetEntityDetailedRaw(entity, distance, sidePoint);
+  if (entity.type !== 'polyline' || !polylineHasWidth(entity)) return res;
+  // The copy lies `distance` beside the source: read the widths off the source moved onto the copy's side.
+  return { ...res, entities: res.entities.map((e) => (e.type === 'polyline' ? offsetWidths(entity, e) : e)) };
+}
+
+/** Widths for an offset copy: segment i of the copy follows segment i of the source when the counts match. */
+function offsetWidths(src: PolylineEntity, copy: PolylineEntity): PolylineEntity {
+  const sameShape = copy.vertices.length === src.vertices.length && copy.closed === src.closed;
+  if (!sameShape) return transferPolylineWidths([src], copy);
+  const vertices = copy.vertices.map((v, i) => {
+    const { startWidth, endWidth } = src.vertices[i];
+    const { startWidth: _s, endWidth: _e, ...rest } = v;
+    return startWidth === undefined && endWidth === undefined ? rest : { ...rest, startWidth, endWidth };
+  });
+  return { ...copy, vertices, ...(src.width ? { width: src.width } : {}) };
+}
+
+function offsetEntityDetailedRaw(
   entity: CadEntity,
   distance: number,
   sidePoint: Point2D,
@@ -1886,6 +1929,8 @@ export function cloneEntitySetWithRemap(
       if (!mappedGrp) {
         mappedGrp = createId('grp');
         groupMap.set(copy.groupId, mappedGrp);
+        // The drawing names the copy after this group when the copy is kept (gruppe-navn-01).
+        noteCopiedGroup(mappedGrp, copy.groupId);
       }
       copy.groupId = mappedGrp;
     }
@@ -1921,11 +1966,20 @@ export function cloneEntitySetWithRemap(
         const mapped = idMap.get(ref.entityId);
         return mapped ? { ...ref, entityId: mapped } : undefined;
       };
+      const remapIds = (ids: readonly string[] | undefined) => {
+        if (!ids?.length) return undefined;
+        const mapped = ids.map((id) => idMap.get(id)).filter((id): id is string => Boolean(id));
+        return mapped.length ? mapped : undefined;
+      };
+      const holeCountRefs = remapIds(e.holeCountRefs);
+      const holePartIds = holeCountRefs ? remapIds(e.holePartIds) : undefined;
       return {
         ...e,
         assocRef1: remapRef(e.assocRef1),
         assocRef2: remapRef(e.assocRef2),
         assocRef3: remapRef(e.assocRef3),
+        holeCountRefs,
+        holePartIds,
       };
     }
     if ((e.type === 'hatch' || e.type === 'gradient') && (e.associativeIds?.length || e.associativeLoopGroups?.length)) {
@@ -1993,20 +2047,21 @@ function withoutNestSheetBox<T extends CadEntity>(e: T): T {
 export function remapWireNetsForCopy(
   wireNets: readonly WireNet[] | undefined,
   idMap: ReadonlyMap<string, string>,
+  railKeys?: ReadonlyMap<string, string>,
 ): WireNet[] {
   if (!wireNets?.length || idMap.size === 0) return [];
   const out: WireNet[] = [];
   for (const net of wireNets) {
     const entityId = idMap.get(net.entityId);
-    const fromInsertId = idMap.get(net.from.insertId);
+    const fromId = net.from.kind === 'rail' ? railKeys?.get(net.from.railKey) : idMap.get(net.from.insertId);
     const toInsertId = idMap.get(net.to.insertId);
-    if (!entityId || !fromInsertId || !toInsertId) continue;
+    if (!entityId || !fromId || !toInsertId) continue;
     const labelEntityId = net.labelEntityId ? idMap.get(net.labelEntityId) : undefined;
     out.push({
       ...net,
       id: createId(),
       entityId,
-      from: { ...net.from, insertId: fromInsertId },
+      from: net.from.kind === 'rail' ? { ...net.from, railKey: fromId } : { ...net.from, insertId: fromId },
       to: { ...net.to, insertId: toInsertId },
       labelEntityId,
     });
@@ -2477,7 +2532,8 @@ export function purgeDocument(
 export function filletPolylineEntity(pl: PolylineEntity, radius: number): PolylineEntity {
   const copy = cloneEntity(pl);
   copy.vertices = filletPolylineVertices(pl.vertices, pl.closed, radius);
-  return copy;
+  // A rounded corner of a wide polyline gets the width of the corner it replaces.
+  return polylineHasVertexWidths(pl) ? transferPolylineWidths([pl], copy) : copy;
 }
 
 /** AutoCAD FILLET Polyline with R=0: turns every tangent corner fillet arc back into its sharp corner. */
@@ -2489,11 +2545,11 @@ export function sharpenPolylineEntity(pl: PolylineEntity): { polyline: PolylineE
 }
 
 /** AutoCAD FILLET Polyline with R>0: rounds every corner, replacing old corner fillets with the new radius. */
-export function refilletPolylineEntity(pl: PolylineEntity, radius: number): { polyline: PolylineEntity; replaced: number } {
+export function refilletPolylineEntity(pl: PolylineEntity, radius: number): { polyline: PolylineEntity; replaced: number; rounded: number } {
   const res = refilletPolylineVertices(pl.vertices, pl.closed, radius);
   const copy = cloneEntity(pl);
   copy.vertices = res.vertices;
-  return { polyline: copy, replaced: res.replaced };
+  return { polyline: copy, replaced: res.replaced, rounded: res.rounded };
 }
 
 export type LengthenRejectReason = 'unsupported' | 'closed' | 'too_short' | 'arc_full' | 'spline_invalid';
@@ -2833,6 +2889,7 @@ export function linkedEntityIds(doc: CadDocument): Set<string> {
     if (e.type === 'line' && e.wallJamb) linked.add(e.id);
     if (e.type === 'dimension') {
       for (const ref of [e.assocRef1, e.assocRef2, e.assocRef3]) if (ref) linked.add(ref.entityId);
+      for (const id of e.holeCountRefs ?? []) linked.add(id);
     }
     if ('associativeIds' in e) for (const id of e.associativeIds ?? []) if (id) linked.add(id);
     if ('associativeLoopGroups' in e) {

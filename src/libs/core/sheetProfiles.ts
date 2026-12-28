@@ -1,6 +1,23 @@
 import {defaultSheet, validateSheet, type SheetProfile} from './workingDrawing';
+import type {AppLanguage} from './i18n';
 
 const key='desk2d.sheetProfiles.v1';
+const languageKey='desk2d.sheetLanguage.v1';
+
+// A new sheet starts in the app language when the sheet has that language (Danish),
+// otherwise in English. A language the user picked in the dialog wins on this device.
+// Saved profiles keep their own language, and the engine default stays English.
+export function initialSheetLanguage(app:AppLanguage):SheetProfile['language'] {
+  try {
+    const saved=localStorage.getItem(languageKey);
+    if(saved==='da' || saved==='en') return saved;
+  } catch { /* no storage: use the app language */ }
+  return app==='da'?'da':'en';
+}
+export function rememberSheetLanguage(language:string) {
+  if(language!=='da' && language!=='en') return;
+  try { localStorage.setItem(languageKey,language); } catch { /* the choice still applies to this sheet */ }
+}
 export type SavedSheet = {name:string; settings:SheetProfile};
 export function readSheetProfiles(): SavedSheet[] {
   try {

@@ -142,15 +142,28 @@ export interface SectionStyle {
 }
 
 export interface WirePinRef {
+  kind?: never;
   insertId: string;
   pinId: string;
 }
+
+export interface WireRailRef {
+  kind: 'rail';
+  railKey: string;
+  /** Fraction along the directed LINE, measured from p1. */
+  t: number;
+  pinId?: never;
+  insertId?: never;
+}
+
+export type WireEndpoint = WirePinRef | WireRailRef;
 
 export interface WireNet {
   id: string;
   wireNumber: string;
   entityId: string;
-  from: WirePinRef;
+  /** A rail connection always stores its rail first, regardless of click order. */
+  from: WireEndpoint;
   to: WirePinRef;
   signalName?: string;
   gauge?: string;
@@ -231,6 +244,12 @@ export interface DimStyle {
   textInside?: boolean;
   /** Draw the dimension line between the extension lines also when the arrows are outside (DIMTOFL / group 172). Missing = yes. */
   lineInside?: boolean;
+  /**
+   * First / second extension line off (DIMSE1 / DIMSE2, groups 75 / 76). Missing = drawn. Desk2D uses them for the
+   * extension arc of a radius or diameter (first arrow / second arrow) and writes them back unchanged.
+   */
+  suppressExt1?: boolean;
+  suppressExt2?: boolean;
 }
 
 /** DimStyle fields a single dimension may override (`ACAD`/`DSTYLE` XDATA). */
@@ -250,6 +269,8 @@ export type DimStyleOverrides = Partial<
     | 'fit'
     | 'textInside'
     | 'lineInside'
+    | 'suppressExt1'
+    | 'suppressExt2'
     | 'decimalSeparator'
     | 'toleranceMode'
     | 'toleranceUpper'
@@ -384,7 +405,7 @@ export interface DrawingSettings {
   hatchGapTolerance?: number;
   /** Hatch island detection mode (FR-014) */
   hatchIslandMode?: 'normal' | 'outer' | 'ignore';
-  /** Rhino-style persistent selection across chained commands (FR-008) */
+  /** PERSISTSEL: objects stay selected after Move, Scale and similar commands (FR-008) */
   persistentSelection?: boolean;
   /** Granular Undo/Redo: preserve camera, active layer & OSNAP when undoing (FR-012) */
   granularUndo?: boolean;
@@ -603,6 +624,7 @@ export interface FilletMemoryMeta {
 }
 
 export interface LineEntity extends BaseEntity {
+  rail?: { key: string; name: string };
   type: 'line';
   p1: Point2D;
   p2: Point2D;
@@ -865,7 +887,9 @@ export interface DimensionAssocRef {
   /** Fraction along a straight wall extended to the original corner before a relief. */
   wallFraction?: number;
   entityId: string;
-  pointRole: 'p1' | 'p2' | 'center' | 'start' | 'end' | 'vertex' | 'rim' | 'edge';
+  pointRole: 'p1' | 'p2' | 'center' | 'start' | 'end' | 'vertex' | 'rim' | 'edge' | 'jamb';
+  /** Unstretched block coordinates of a jamb corner or its projection onto the wall face. */
+  jambPoint?: Point2D;
   /** Optional loop index for multi-loop entities such as `region` */
   loopIndex?: number;
   vertexIndex?: number;
@@ -919,6 +943,12 @@ export interface DimensionEntity extends BaseEntity {
   dstyleUnmapped?: Array<[number, number, string]>;
   /** Draw the diameter's radial extension to its external label. */
   diameterLeader?: boolean;
+  /**
+   * Radius and diameter: the arc it measures, as counter-clockwise start and end angles in radians around `p1`.
+   * An arrow outside this arc gets a thin extension arc from the arc's nearer end (maal-hjaelpebue-01). Missing for a
+   * whole circle and for dimensions whose arc is not known (received files).
+   */
+  arcExtent?: { start: number; end: number };
   styleName?: string;
   /** Jog center / bend point for DIMJOGGED / DIMJOGLINE */
   jogPoint?: Point2D;
@@ -934,6 +964,17 @@ export interface DimensionEntity extends BaseEntity {
   assocRef1?: DimensionAssocRef;
   assocRef2?: DimensionAssocRef;
   assocRef3?: DimensionAssocRef;
+  /**
+   * Hole-count link managed by Desk2D (e.g. SMARTDIM's "2x Ø12" / "4x Ø10"): entity IDs of the holes
+   * counted by this callout. Unset on user-edited overrides and imported/legacy files so Desk2D never
+   * silently changes manual or received hole counts.
+   */
+  holeCountRefs?: string[];
+  /**
+   * Optional IDs of the part outline entities surrounding the counted holes (set when SMARTDIM ran on a
+   * complete part). Used to drop holes moved off the part and safely count new identical holes inside it.
+   */
+  holePartIds?: string[];
 }
 
 export type GdtSymbol =
@@ -1186,6 +1227,8 @@ export interface ImageEntity extends BaseEntity {
   name: string;
   /** Optional world-space clip polygon (IMAGECLIP) */
   clipPolygon?: Point2D[];
+  /** Kept clip boundary when XCLIP/IMAGECLIP is turned Off (so On restores it). */
+  clipOffPolygon?: Point2D[];
   /**
    * billede-i-dxf-01: the picture file a DXF/DWG IMAGE links to, as the file gave it relative to the drawing
    * (`images/scan.png`), or only its name: never a folder on the user's pc. `dataUrl` is empty while it is not found.
@@ -1242,6 +1285,8 @@ export interface XrefEntity extends BaseEntity {
   entities: CadEntity[];
   /** Optional world-space clipping boundary (XCLIP) */
   clipPolygon?: Point2D[];
+  /** Kept clip boundary when XCLIP is turned Off (so On restores it). */
+  clipOffPolygon?: Point2D[];
 }
 
 export interface PdfUnderlayEntity extends BaseEntity {
@@ -1525,6 +1570,10 @@ export interface LayoutConfig {
   templateScale?: number;
   monochrome: boolean;
   showTitleBlock: boolean;
+  /** Outer sheet frame only. Omitted on older sheets, which follow the automatic title-area rule. */
+  showSheetBorder?: boolean;
+  /** Show the sheet position as n/N in the title block label, above the paper format. */
+  sheetFraction?: boolean;
   /**
    * papirrum-skriv: objects the user drew on the sheet lie in the strip of Desk2D's title block. They are notes, not a
    * title block of the sheet's own, so Desk2D's title block stays while `showTitleBlock` is on.

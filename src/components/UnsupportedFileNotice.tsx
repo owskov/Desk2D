@@ -6,10 +6,12 @@ import { failureReason, technicalDetail, unreadableDwg, type Failure } from './D
 export interface UnsupportedOpen {
   name: string;
   zip: boolean;
+  noDrawingsNotice?: string;
 }
 
 /** The next step for a refused file: unzip an archive, or export DXF/DWG from the program that made it. */
-export function refusedFileHint({ name, zip }: UnsupportedOpen, lang: AppLanguage): string {
+export function refusedFileHint({ name, zip, noDrawingsNotice }: UnsupportedOpen, lang: AppLanguage): string {
+  if (noDrawingsNotice) return trUi('This is a ZIP archive with no DWG, DXF or F2D drawings.', lang);
   const kind = zip ? 'zip' : refusedFileKind(name);
   if (kind === 'zip') return trUi('This is a ZIP archive. Unzip it first, then open the drawings inside.', lang);
   if (kind === 'dgn') return trUi('Save the drawing as DXF or DWG in the program that created the DGN file.', lang);

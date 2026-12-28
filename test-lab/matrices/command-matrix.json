@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "775eb996e4107a4a88f1023c3cf6275c7ff8cf11ae179ecbd974c5d1de3cb109",
-    "featureRegistry.ts": "b245862ed3f4e7ccfc19c21c2dc43fdb649594d3d9f97b54a3abbd7753688220"
+    "commands.ts": "dcba50e6affeb2540dedc40b82e60a33311cfc99fdd54340509591fc7bdaaeda",
+    "featureRegistry.ts": "a3bc72301729c2f06d2034112ae50484a4f485ce40410a118352ed0a90ed2a42"
   },
   "cleanGroups": [
     {
@@ -176,16 +176,16 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-27T21:29:02.371Z",
+  "generatedAt": "2026-12-28T22:11:06.286Z",
   "totals": {
-    "declared": 315,
-    "v1Active": 312,
-    "v2Active": 315,
+    "declared": 316,
+    "v1Active": 313,
+    "v2Active": 316,
     "families": 11,
     "byFamily": {
       "draw": 29,
       "modify": 48,
-      "annotate": 38,
+      "annotate": 39,
       "blocks": 26,
       "inquiry": 15,
       "view": 24,
@@ -197,7 +197,7 @@
     },
     "byMaturity": {
       "L0": 3,
-      "L1": 253,
+      "L1": 254,
       "L2": 33,
       "L3": 26
     }
@@ -8538,6 +8538,31 @@
         "cli_coords"
       ],
       "oracleFamily": "file",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "MAKERAIL",
+      "aliases": [],
+      "label": "Make Rail",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "annotate",
       "maturity": {
         "level": "L1",
         "l1Engine": true,

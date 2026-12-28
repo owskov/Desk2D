@@ -1,3 +1,5 @@
+import { railMarks } from '@core/wireRails';
+import { pdfArcChord, pdfCircleSteps } from './pdfSampling';
 import { paperBlockChild, forPaper } from '@core/paperHeight';
 import {
   angleBetweenPoints,
@@ -17,6 +19,8 @@ import {
   matBlockTransform,
   Point2D,
   polarPoint,
+  polylineHasVertexWidths,
+  polylineWidthBands,
   sampleArc,
   sampleEllipse,
   sampleEllipticalArc,
@@ -67,6 +71,7 @@ import {
   hexToRgb,
   isEntityPlotted,
   isEntityVisible,
+  joggedDimensionSegments,
   layoutToleranceCell,
   parseToleranceCellTokens,
   paperPointSizeMm,
@@ -138,7 +143,7 @@ import {
   fitPlotViewport,
   normalizeViewportTwistRad,
   resolveSheetTitle,
-  sheetHasOwnTitleArea,
+  sheetPrintsBorder,
   docUnitToMm,
   titleBlockLabels,
   titleBlockTexts,
@@ -1895,7 +1900,12 @@ const GDT_MATERIAL_SYMBOLS: Record<string, string> = {
   P: 'Ⓟ',
 };
 
-function polylinePoints(vertices: Parameters<typeof decomposePolyline>[0], closed: boolean): Point2D[] {
+/** A sampled arc that prints smooth at this sheet scale. */
+function pdfArcPoints(arc: Parameters<typeof sampleArc>[0], ptPerUnit: number, minSegs: number): Point2D[] {
+  return sampleArc(arc, pdfArcChord(arc.radius, ptPerUnit), minSegs);
+}
+
+function polylinePoints(vertices: Parameters<typeof decomposePolyline>[0], closed: boolean, ptPerUnit: number): Point2D[] {
   const pieces = decomposePolyline(vertices, closed);
   const pts: Point2D[] = [];
   pieces.forEach((pc, i) => {
@@ -1903,7 +1913,7 @@ function polylinePoints(vertices: Parameters<typeof decomposePolyline>[0], close
       if (i === 0) pts.push(pc.p1);
       pts.push(pc.p2);
     } else {
-      const arc = sampleArc(pc.arc, undefined, 16);
+      const arc = pdfArcPoints(pc.arc, ptPerUnit, 16);
       pts.push(...(i === 0 ? arc : arc.slice(1)));
     }
   });
@@ -2060,16 +2070,27 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       break;
 
     case 'polyline':
+      if (polylineHasVertexWidths(entity)) {
+        // Start and end width per segment: the same filled outlines as on screen, a hairline where there is none.
+        const { bands, hairlines } = polylineWidthBands(entity);
+        solid();
+        for (const band of bands) ops.push(`${pathOps(band.map(tx))} h B`);
+        for (const [a, b, bulge] of hairlines) {
+          stroke(polylinePoints([{ x: a.x, y: a.y, bulge }, { x: b.x, y: b.y }], false, ptPerUnit));
+        }
+        ops.push(dashOp);
+        break;
+      }
       if (entity.width && entity.width > 0) ops.push(`${n(Math.max(lwPt, entity.width * ptPerUnit))} w`);
-      stroke(polylinePoints(entity.vertices, entity.closed), entity.closed);
+      stroke(polylinePoints(entity.vertices, entity.closed, ptPerUnit), entity.closed);
       break;
 
     case 'circle':
-      stroke(circlePoints(entity.center, entity.radius), true);
+      stroke(circlePoints(entity.center, entity.radius, pdfCircleSteps(entity.radius, ptPerUnit)), true);
       break;
 
     case 'arc':
-      stroke(sampleArc(entity, undefined, 24));
+      stroke(pdfArcPoints(entity, ptPerUnit, 24));
       break;
 
     case 'ellipse':
@@ -2320,7 +2341,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
           { x: x + w, y: top }, { x: x - w, y: top }];
         const cuts = hasBreaks ? dimensionStrokeBreaks(entity, g, doc) : [];
         const paths = hasBreaks ? sampleDimensionStrokes(cuts.filter(c => c.stroke.kind === 'arc'))
-          : [sampleArc(g.arc, undefined, 24)];
+          : [pdfArcPoints(g.arc, ptPerUnit, 24)];
         for (const path of paths) {
           for (const part of outsideArcLabel(path.map(tx), box)) ops.push(`${pathOps(part)} S`);
         }
@@ -2329,9 +2350,9 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       } else if (hasBreaks) {
         for (const segment of openJogGap(dimensionStrokeSegments(entity, g, doc), jogLine)) stroke(segment);
       } else if (g.jogPath && g.jogPath.length >= 2) {
-        stroke(g.jogPath);
+        for (const seg of joggedDimensionSegments(entity, g, doc)) stroke(seg);
       } else if (g.arc) {
-        stroke(sampleArc(g.arc, undefined, 24));
+        stroke(pdfArcPoints(g.arc, ptPerUnit, 24));
         for (const segment of g.extraLines ?? []) stroke(segment);
       } else {
         for (const segment of openJogGap(dimensionLinePieces(g), jogLine)) stroke(segment);
@@ -2348,6 +2369,8 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       }
       if (!hasBreaks && g.ext1Start && g.ext1End) stroke([g.ext1Start, g.ext1End]);
       if (!hasBreaks && g.ext2Start && g.ext2End) stroke([g.ext2Start, g.ext2End]);
+      // The extension arc of a radius or diameter beyond its arc (maal-hjaelpebue-01).
+      if (!hasBreaks) for (const arc of g.arcExtensions ?? []) stroke(pdfArcPoints(arc, ptPerUnit, 8));
       const upX = -Math.sin(g.textAngle);
       const upY = Math.cos(g.textAngle);
       for (let li = 0; li < wrapped.length; li++) {
@@ -2451,11 +2474,11 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       if (entity.text && entity.points.length > 0) {
         const rs = resolveLeaderTextStyle(doc, entity);
         const effH = effectiveLeaderTextHeight(doc, entity, t.inPaperSpace);
-        const { position: origin, rotation } = leaderTextPlacement(entity, effH)!;
+        const { position: origin, rotation, align } = leaderTextPlacement(entity, effH)!;
         const textStr = evaluateFieldText(entity.text, doc, entity, { space: t.fieldSpace ?? 'model' });
         if (rs.strokeFont) {
           solid();
-          const strokes = layoutStrokeTextSegments(textStr, origin, effH, rotation, rs.strokeFont, rs.widthFactor, 'left');
+          const strokes = layoutStrokeTextSegments(textStr, origin, effH, rotation, rs.strokeFont, rs.widthFactor, align);
           for (const s of strokes) stroke(s);
           break;
         }
@@ -2464,7 +2487,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
           origin,
           effH,
           rotation,
-          'left',
+          align,
           rs.bold,
           rs.widthFactor,
           rs.obliqueDeg,
@@ -2789,6 +2812,8 @@ function renderModelWindow(
   viewTwistAngle = 0,
 ): number {
   let { doc } = ctx;
+  const marks = railMarks(doc);
+  if (marks.length) doc = { ...doc, entities: [...doc.entities, ...marks] };
   const frozen = lowerLayerSet(frozenLayers);
   const twistRad = normalizeViewportTwistRad(viewTwistAngle);
 
@@ -3001,6 +3026,7 @@ function renderTitleBlock(
   lang: AppLanguage = 'en',
   achromatic = false,
   sheetName = printedSheetName(layout),
+  setPosition?: string,
 ): void {
   const L = titleBlockLabels(lang);
   const marginPt = layout.pageMargin === 'full' ? 0 : MARGIN_PT;
@@ -3019,7 +3045,7 @@ function renderTitleBlock(
   for (const [a, b] of cols.middle) ops.push(`${n(at(a))} ${n(y + h * 0.5)} m ${n(at(b))} ${n(y + h * 0.5)} l S`);
 
   const footer = L.footer(sheetName, sheet, sheetCount);
-  for (const item of titleBlockTexts(doc, layout, pageW, footer, lang)) ops.push(textOp(item.text, item.x, item.y, item.sizePt, item.bold));
+  for (const item of titleBlockTexts(doc, layout, pageW, footer, lang, undefined, setPosition)) ops.push(textOp(item.text, item.x, item.y, item.sizePt, item.bold));
 }
 
 function renderLayoutPage(
@@ -3032,6 +3058,7 @@ function renderLayoutPage(
   lang?: AppLanguage,
   plotArea?: PlotAreaChoice,
   sheetName = printedSheetName(layout),
+  setPosition?: string,
 ): RenderedPdfPage {
   const paper = PAPER_SIZES_MM[layout.paperSize] ?? PAPER_SIZES_MM.A3;
   const long = Math.max(paper.width, paper.height);
@@ -3074,13 +3101,13 @@ function renderLayoutPage(
   }
 
   // Page border & Title Block (a sheet with its own title block or Full page mode keeps no Desk2D outer frame)
-  if (layout.pageMargin !== 'full' && (layout.showTitleBlock || !sheetHasOwnTitleArea(doc, layout))) {
+  if (sheetPrintsBorder(doc, layout)) {
     ops.push(`${colorOps(achromatic ? '#000000' : '#1f242e')} [] 0 d 1 w`);
     ops.push(`${n(MARGIN_PT)} ${n(MARGIN_PT)} ${n(pageW - 2 * MARGIN_PT)} ${n(pageH - 2 * MARGIN_PT)} re S`);
   }
   if (layout.showTitleBlock) {
     const titleLayout = layout.scale === 0 && plottedScale > 0 && plottedScale < 1 ? { ...layout, scale: 1 / Number((1 / plottedScale).toFixed(2)) } : layout;
-    renderTitleBlock(ops, doc, titleLayout, pageW, sheet, sheetCount, lang, achromatic, sheetName);
+    renderTitleBlock(ops, doc, titleLayout, pageW, sheet, sheetCount, lang, achromatic, sheetName, setPosition);
     renderNestSheetSummaryLine(ops, doc, pageW, lang, achromatic, layout.viewports?.length ? undefined : plotArea);
   }
 
@@ -3646,7 +3673,8 @@ function exportMultiDocumentPdfPages(
     : { entries: [] as OcgLayerEntry[], ocgByLayer: undefined };
   const imageRegistry = createPdfImageRegistry();
   const renderedPages = sheets.map((s, i) =>
-    renderLayoutPage(s.doc, s.layout, i + 1, sheets.length, imageRegistry, ocgByLayer, options?.lang),
+    renderLayoutPage(s.doc, s.layout, i + 1, sheets.length, imageRegistry, ocgByLayer, options?.lang,
+      undefined, undefined, `${i + 1}/${sheets.length}`),
   );
   return assemblePdfBinary(renderedPages, imageRegistry, ocgEntries, {
     includeLayers,

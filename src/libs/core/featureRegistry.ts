@@ -102,7 +102,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       // Draw
       'LINE', 'PLINE', 'CIRCLE', 'ARC', 'RECTANG', 'POLYGON', 'ELLIPSE', 'SPLINE',
       'XLINE', 'RAY', 'POINT', 'DONUT', 'HATCH', 'BOUNDARY', 'MLINE', 'WIPEOUT',
-      'IMAGEATTACH', 'REVCLOUD',
+      'IMAGEATTACH',
       // Modify
       'MOVE', 'COPY', 'ROTATE', 'SCALE', 'MIRROR', 'OFFSET', 'TRIM', 'EXTEND',
       'FILLET', 'CHAMFER', 'STRETCH', 'ARRAY', 'LENGTHEN', 'OVERKILL', 'GROUP',
@@ -111,7 +111,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       // Annotate
       'TEXT', 'MTEXT', 'DIMLINEAR', 'DIMALIGNED', 'DIMEDIT', 'DIMANGULAR', 'DIMRADIUS',
       'DIMDIAMETER', 'DIMARC', 'DIMORDINATE', 'DIMCONTINUE', 'DIMBASELINE',
-      'CENTERMARK', 'CENTERLINE', 'BOLTHOLES', 'LEADER', 'FIND', 'SMARTDIM', 'DIMSCALE',
+      'CENTERMARK', 'CENTERLINE', 'BOLTHOLES', 'LEADER', 'REVCLOUD', 'FIND', 'SMARTDIM', 'DIMSCALE',
       // Basic Blocks
       'BLOCK', 'INSERT', 'RENAME',
       // Inquiry & View
@@ -132,9 +132,9 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       'IMAGECLIP', 'STDPART', 'GEAR',
     ],
     primaryCommands: [
-      'LINE', 'PLINE', 'CIRCLE', 'MOVE', 'TRIM', 'OFFSET',
+      'LINE', 'PLINE', 'CIRCLE', 'DONUT', 'XLINE', 'RAY', 'MOVE', 'TRIM', 'BREAK', 'OFFSET',
       'DIMLINEAR', 'TEXT', 'HATCH', 'BLOCK', 'INSERT', 'LAYER',
-      'PLOT', 'EXPORTALLPDF', 'BATCHEXPORT', 'STDPART', 'GEAR', 'SVGIMPORT', 'IMAGECLIP',
+      'PLOT', 'EXPORTALLPDF', 'BATCHEXPORT', 'STDPART', 'GEAR', 'SVGIMPORT', 'IMAGECLIP', 'DRAWORDER',
     ],
     ribbonTabs: ['home', 'insert', 'annotate', 'view', 'tools', 'output'],
   },
@@ -230,9 +230,9 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     approvedAt: '2026-12-08',
     flowDoc: 'test-lab/e2e/08-groups/symbol_library.mjs',
     commands: [
-      'SCALEBAR', 'NORTHARROW', 'TOOLPALETTES', 'WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'AUTOWIRENUM', 'WIREREPORT',
+      'SCALEBAR', 'NORTHARROW', 'TOOLPALETTES', 'WALLOPENING', 'ROOMTAG', 'MAKERAIL', 'WIRECONNECT', 'AUTOWIRENUM', 'WIREREPORT',
     ],
-    primaryCommands: ['TOOLPALETTES', 'SCALEBAR', 'NORTHARROW', 'WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'WIREREPORT', 'AUTOWIRENUM'],
+    primaryCommands: ['TOOLPALETTES', 'SCALEBAR', 'NORTHARROW', 'WALLOPENING', 'ROOMTAG', 'MAKERAIL', 'WIRECONNECT', 'WIREREPORT', 'AUTOWIRENUM'],
     // Home › Floor Plan (Door / Window, Wall Opening, Room Tag), Insert › Symbol Library, Annotate › Wiring
     ribbonTabs: ['home', 'insert', 'annotate'],
   },

@@ -6,7 +6,8 @@
 /** English instruction template → catalog key. The English catalog value is the template itself. */
 export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: string]> = [
   // TCOUNT
-  ["prompt.tcount.objectsPickNumbering", "({v0} objects): Pick a numbering below, or type prefix,start,step{o0} (x = left→right, y = top→bottom):"],
+  ["prompt.tcount.objectPickNumbering", "(1 object) · {w0} ({t0}): Pick a numbering below, or type prefix,start,step (optional: digits,suffix,x|y):"],
+  ["prompt.tcount.objectsPickNumbering", "({v0} objects) · {w0} ({t0}): Pick a numbering below, or type prefix,start,step (optional: digits,suffix,x|y):"],
   // STROKEFONT
   ["prompt.strokefont.textFontEditable", "({v0} text): font {t0} · editable copy kept on hidden layer \"STROKEFONT-SOURCE\" — press Enter to convert:"],
   ["prompt.strokefont.textFontNo", "({v0} text): font {t0} · no editable copy — press Enter to convert:"],
@@ -41,6 +42,9 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.xclip.clickBlockXrefImage", "Click the block, Xref or image to clip:"],
   // IMAGECLIP
   ["prompt.imageclip.clickImageXref", "Click the image (or Xref) to clip:"],
+  // IMAGEATTACH / PDFATTACH on the cursor (billede-placering-01, engine/underlayPlacement.ts)
+  ["prompt.underlay.corner", "Click the corner of \"{t0}\" (OSNAP on), or type x,y · Enter = middle of the view · Esc cancels:"],
+  ["prompt.underlay.width", "Drag or type the width of \"{t0}\" <{v0}> · Enter keeps it · Esc cancels:"],
   // XBIND
   ["prompt.xbind.clickXrefBind", "Click the Xref to bind into this drawing:"],
   // WBLOCK
@@ -166,6 +170,13 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   // ELLIPSE
   ["prompt.ellipse.specifyEndpointMajor", "Specify endpoint of major axis:"],
   ["prompt.ellipse.specifyDistanceOther", "Specify distance to other axis:"],
+  // ELLIPSE Axis end and Arc (tegn-pline-ellipse-01)
+  ["prompt.ellipse.axisEnd", "Specify axis endpoint of ellipse or {o0}:"],
+  ["prompt.ellipse.arcAxisEnd", "Specify axis endpoint of elliptical arc or {o0}:"],
+  ["prompt.ellipse.arcCenter", "Specify center of elliptical arc or {o0}:"],
+  ["prompt.ellipse.otherEnd", "Specify other endpoint of axis:"],
+  ["prompt.ellipse.startAngle", "Specify start angle:"],
+  ["prompt.ellipse.endAngle", "Specify end angle:"],
   // SPLINE
   ["prompt.spline.specifyNextFit", "Specify next fit point or {o0} (Enter to finish):"],
   // XLINE
@@ -280,6 +291,8 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.xline.enterAngleDegrees", "Enter angle in degrees:"],
   ["prompt.xline.angleSpecifyThrough", "(Angle={v0}°) Specify through point:"],
   // DONUT
+  ["prompt.donut.specifyInsideDiameter", "Specify inside diameter <{v0}>:"],
+  ["prompt.donut.specifyOutsideDiameter", "Specify outside diameter <{v0}>:"],
   ["prompt.donut.enterInsideDiameter", "Enter inside diameter:"],
   ["prompt.donut.enterOutsideDiameter", "Enter outside diameter (current {v0}):"],
   ["prompt.donut.enterOutsideDiameter2", "Enter outside diameter:"],
@@ -478,6 +491,7 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   // FILLETRAD
   ["prompt.filletrad.enterNewFillet", "Enter new fillet radius:"],
   ["prompt.filletrad.pickRememberedSmart", "Pick a remembered smart fillet arc to update its radius:"],
+  ["prompt.filletrad.typeOrPick", "Type a radius for the next FILLET <{v0}>, or pick a fillet arc to change its radius:"],
   // MSTRETCH
   ["prompt.mstretch.specifyFirstCorner", "Specify first corner of crossing window #{v0} (press Enter when done selecting windows):"],
   // ARRAYEDIT
@@ -601,4 +615,8 @@ export const PROMPT_WORDS: ReadonlyArray<readonly [key: string, template: string
   ["prompt.word.flipGrip", "flip grip"],
   ["prompt.word.rotateGrip", "rotate grip"],
   ["prompt.word.visibilityGrip", "visibility grip"],
+  // TCOUNT placement modes
+  ["prompt.word.tcountBefore", "Before"],
+  ["prompt.word.tcountAfter", "After"],
+  ["prompt.word.tcountReplace", "Replace"],
 ];

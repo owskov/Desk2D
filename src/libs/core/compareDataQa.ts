@@ -22,6 +22,7 @@ import { trFmt, trUi, type AppLanguage } from './i18n';
 import { fitSheetViewportsToPaper, inspectLayoutViewports } from './viewportSheetCheck';
 import { findLeftBehindDimensions } from './unlinkedDimensionGuard';
 import { findDocumentTableFormulaErrors } from './tableFormulaErrors';
+import { applyHoleCountFixes, findHoleCountMismatches } from './holeCountSync';
 
 /** Excel CSV separator for this computer: ';' where decimals are written with a comma (da, de, nl, fr…). */
 export function localeCsvSeparator(): ',' | ';' {
@@ -58,11 +59,20 @@ export function entityAnchorPoint(e: CadEntity, doc: CadDocument): Point2D | nul
 }
 
 /** Human description of an object, e.g. `Line on layer "Walls" at (1200, 300)` or `Block STOL on layer "0" at (…)`. */
-export function describeEntity(e: CadEntity, doc: CadDocument): string {
-  const name = e.type === 'insert' ? `Block ${e.blockName}` : friendlyEntityTypeName(e.type);
+export function describeEntity(e: CadEntity, doc: CadDocument, lang: AppLanguage = 'en'): string {
+  const name = e.type === 'insert'
+    ? trFmt('Block {name}', { name: e.blockName }, lang, 'audit')
+    : trUi(friendlyEntityTypeName(e.type), lang, 'auditType');
   const p = entityAnchorPoint(e, doc);
-  const at = p && Number.isFinite(p.x) && Number.isFinite(p.y) ? ` at (${round2(p.x)}, ${round2(p.y)})` : '';
-  return `${name} on layer "${e.layer}"${at}`;
+  if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) {
+    return trFmt('{what} on layer "{layer}" at ({x}, {y})', {
+      what: name,
+      layer: e.layer,
+      x: round2(p.x),
+      y: round2(p.y),
+    }, lang, 'audit');
+  }
+  return trFmt('{what} on layer "{layer}"', { what: name, layer: e.layer }, lang, 'audit');
 }
 
 /** World-space window around a set of objects/points, padded so the result is easy to see. */
@@ -201,13 +211,13 @@ export function auditDrawing(doc: CadDocument, lang: AppLanguage = 'en'): AuditR
 // PREEXPORTAUDIT — categorised, locatable and fixable findings
 // ---------------------------------------------------------------------------------------------
 
-export type PreflightCategoryKey = 'database' | 'zeroLength' | 'zDrift' | 'openEnds' | 'doublePaths' | 'dimOverlap' | 'unlinkedDims' | 'hidden' | 'stackedBlocks' | 'sheetViewports' | 'unexportedSketchDims' | 'tableErrors';
+export type PreflightCategoryKey = 'database' | 'zeroLength' | 'zDrift' | 'openEnds' | 'doublePaths' | 'dimOverlap' | 'holeCountMismatch' | 'unlinkedDims' | 'hidden' | 'stackedBlocks' | 'sheetViewports' | 'unexportedSketchDims' | 'tableErrors';
 export type PreflightFix = CorePreflightFix | 'showSketchDims';
 /**
  * The fixes `applyPreflightFix` applies. `showSketchDims` needs the parametric code, which core does not import: the
  * Pre-Export Check runs `convertSketchDimsToDimensions` (libs/parametric/sketchDimExport.ts) for it.
  */
-export type CorePreflightFix = 'audit' | 'deleteZeroLength' | 'flattenZ' | 'spaceDims' | 'deleteStackedCopies' | 'fitSheetViewports';
+export type CorePreflightFix = 'audit' | 'deleteZeroLength' | 'flattenZ' | 'spaceDims' | 'fixHoleCounts' | 'deleteStackedCopies' | 'fitSheetViewports';
 
 export interface PreflightCategory {
   key: PreflightCategoryKey;
@@ -444,6 +454,27 @@ export function runPreExportCheck(doc: CadDocument, lang: AppLanguage = 'en'): P
       points: [],
       ...(dimRes.adjustedCount > 0 ? { fix: 'spaceDims', fixLabel: trUi('Space them out', lang) } as const : {}),
     },
+    (() => {
+      const holeMismatches = findHoleCountMismatches(doc);
+      const holeIds = Array.from(new Set(holeMismatches.flatMap((m) => m.dimensionIds)));
+      const anyFixable = holeMismatches.some((m) => m.fixable);
+      const details = holeMismatches.slice(0, 3).map((m) =>
+        m.declared === 0
+          ? trFmt('Ø{dia}: counted holes are gone', { dia: round2(m.diameter) }, lang)
+          : trFmt('Ø{dia}: says {declared}x, found {actual}', { dia: round2(m.diameter), declared: m.declared, actual: m.actual }, lang),
+      );
+      return {
+        key: 'holeCountMismatch' as const,
+        title: trUi('Hole counts', lang),
+        explanation: holeMismatches.length > 0
+          ? trFmt('{list}. Check or update the dimension text before export — this warning can be skipped.', { list: details.join('; ') }, lang)
+          : trUi('All explicit hole counts match the holes in the drawing.', lang),
+        count: holeMismatches.length,
+        entityIds: holeIds,
+        points: [],
+        ...(anyFixable ? { fix: 'fixHoleCounts' as const, fixLabel: trUi('Update hole counts', lang) } : {}),
+      };
+    })(),
     {
       key: 'unlinkedDims',
       title: trUi('Dimensions left behind', lang),
@@ -597,6 +628,10 @@ export function applyPreflightFix(doc: CadDocument, fix: CorePreflightFix, plan?
       const res = resolveDimensionCollisions(doc, undefined, (d) => !isEntityLocked(d, doc));
       return { doc: res.doc, changed: res.adjustedCount, log: `Moved ${res.adjustedCount} overlapping dimension text(s) apart.` };
     }
+    case 'fixHoleCounts': {
+      const res = applyHoleCountFixes(doc);
+      return { doc: res.doc, changed: res.changed, log: `Updated ${res.changed} hole count callout(s) to match the drawing.` };
+    }
     case 'deleteStackedCopies': {
       const extra = new Set(countDrawingObjects(doc).duplicates.flatMap((d) => d.extraIds).filter((id) => { const e = doc.entities.find((x) => x.id === id); return !e || !isEntityLocked(e, doc); }));
       return { doc: { ...doc, entities: doc.entities.filter((e) => !extra.has(e.id)) }, changed: extra.size, log: `Deleted ${extra.size} stacked block copy/copies.` };
@@ -641,6 +676,8 @@ export interface BomOptions {
    * directly in the drawing.
    */
   nested?: boolean;
+  /** UI language for localized standard column headers (defaults to 'en'). */
+  lang?: AppLanguage;
 }
 
 export interface BomColumn {
@@ -828,19 +865,20 @@ export function buildBom(doc: CadDocument, opts: BomOptions = {}): BomResult {
     a.isBlock !== b.isBlock ? (a.isBlock ? -1 : 1) : a.name.localeCompare(b.name) || JSON.stringify(a.attrs).localeCompare(JSON.stringify(b.attrs)),
   );
   const unit = doc.settings.units ?? 'mm';
+  const lang: AppLanguage = opts.lang ?? 'en';
   const anyNonBlock = sorted.some((g) => !g.isBlock);
   const anyText = sorted.some((g) => g.text);
   const anyNested = sorted.some((g) => g.nested > 0);
   const columns: BomColumn[] = [
-    { key: 'item', label: 'Item', kind: 'standard' },
-    { key: 'name', label: hasBlocks && !anyNonBlock ? 'Block' : 'Block / object', kind: 'standard' },
-    { key: 'qty', label: 'Qty', kind: 'standard' },
-    ...(withNested && hasBlocks ? [{ key: 'nested', label: 'Inside other blocks', kind: 'standard' as const }] : []),
+    { key: 'item', label: trUi('Item', lang, 'bom'), kind: 'standard' },
+    { key: 'name', label: trUi(hasBlocks && !anyNonBlock ? 'Block' : 'Block / object', lang, 'bom'), kind: 'standard' },
+    { key: 'qty', label: trUi('Qty', lang, 'bom'), kind: 'standard' },
+    ...(withNested && hasBlocks ? [{ key: 'nested', label: trUi('Inside other blocks', lang), kind: 'standard' as const }] : []),
     ...attrTags.map((t) => ({ key: ATTR_PREFIX + t, label: tagNames.get(t) ?? t, kind: 'attribute' as const })),
-    { key: 'layer', label: 'Layer', kind: 'standard' },
-    { key: 'length', label: `Total length (${unit})`, kind: 'standard' },
-    { key: 'area', label: `Total area (${unit}²)`, kind: 'standard' },
-    { key: 'text', label: 'Text', kind: 'standard' },
+    { key: 'layer', label: trUi('Layer', lang, 'bom'), kind: 'standard' },
+    { key: 'length', label: trFmt('Total length ({unit})', { unit }, lang, 'bom'), kind: 'standard' },
+    { key: 'area', label: trFmt('Total area ({unit}²)', { unit }, lang, 'bom'), kind: 'standard' },
+    { key: 'text', label: trUi('Text', lang, 'bom'), kind: 'standard' },
   ];
   const rows: BomRow[] = sorted.map((g, i) => {
     const values: Record<string, string | number> = {

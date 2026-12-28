@@ -61,8 +61,11 @@ export function dimensionLabelBox(doc: CadDocument, d: DimensionEntity, width = 
   return { minX: x - dx, maxX: x + dx, minY: y - dy, maxY: y + dy };
 }
 
-function strokes(doc: CadDocument, d: DimensionEntity) {
+function strokes(doc: CadDocument, d: DimensionEntity, spans?: Segment[]) {
   const g = computeDimensionGeometry(d, doc);
+  if (spans && (d.dimType === 'linear' || d.dimType === 'aligned')) {
+    spans.push([g.dimLineStart, g.dimLineEnd]);
+  }
   const segments = dimensionStrokeSegments(d, g, doc);
   for (const tick of computeDimensionTicks(d, g, doc)) {
     if (tick.kind === 'archtick') {
@@ -85,6 +88,7 @@ export function layoutPartDimensions(doc: CadDocument, part: BBox, created: Dime
   const width = measureLabels();
   const labels: BBox[] = [];
   const lines: Segment[] = [];
+  const spans: Segment[] = [];
   const obstacles: { box: BBox; hits: (box: BBox) => boolean }[] = [];
   const unresolved: string[] = [];
   const tol = Math.max(1, part.maxX - part.minX, part.maxY - part.minY) * 1e-8;
@@ -94,7 +98,7 @@ export function layoutPartDimensions(doc: CadDocument, part: BBox, created: Dime
     if (!isEntityVisible(e, doc)) continue;
     if (e.type === 'dimension') {
       labels.push(dimensionLabelBox(doc, e, width));
-      lines.push(...strokes(doc, e));
+      lines.push(...strokes(doc, e, spans));
     } else {
       const box = entityBBox(e, doc);
       if (!isBBoxValid(box)) continue;
@@ -195,35 +199,45 @@ export function layoutPartDimensions(doc: CadDocument, part: BBox, created: Dime
     const initial = d.textPos;
     const originalA = d.p1, originalB = d.p2;
     const horizontal = d.linearDir === 'horizontal';
+    const axis = horizontal ? 'x' : 'y';
+    const normal = horizontal ? 'y' : 'x';
+    // Reserve only the measured interval between arrow tips. A chain may
+    // share an endpoint, and extension lines may cross other rows.
+    function overlapsSpan(pos: Point2D) {
+      return spans.some(([p, q]) => Math.abs(p[normal] - pos[normal]) <= tol &&
+        Math.abs(q[normal] - pos[normal]) <= tol &&
+        Math.min(Math.max(p[axis], q[axis]), originalB[axis]) -
+          Math.max(Math.min(p[axis], q[axis]), originalA[axis]) > tol);
+    }
     const a = d.dimType === 'linear' && origins(originalA, horizontal);
     const b = d.dimType === 'linear' && origins(originalB, horizontal);
     function place(candidate: typeof candidates[number]) {
       d.textPos = candidate.pos;
       if (!candidate.side || !a || !b) return;
-      const axis = horizontal ? 'x' : 'y';
-      const normal = horizontal ? 'y' : 'x';
       const side = candidate.side === 'top' || candidate.side === 'right' ? 'high' : 'low';
       const edge = side === 'high' ? (horizontal ? part.maxY : part.maxX) : (horizontal ? part.minY : part.minX);
       d.p1 = { ...originalA, [normal]: originalA[axis] === (horizontal ? part.minX : part.minY) ? edge : a[side] };
       d.p2 = { ...originalB, [normal]: originalB[axis] === (horizontal ? part.maxX : part.maxY) ? edge : b[side] };
     }
-    let chosen = candidates[0];
-    let found = false;
-    for (const candidate of candidates) {
-      if (candidate.side && candidate.depth! + 2 * h > limits[candidate.side]) continue;
+    function clear(candidate: typeof candidates[number]) {
+      if (candidate.side && overlapsSpan(candidate.pos)) return false;
       place(candidate);
       const box = dimensionLabelBox(doc, d, width);
-      if (bboxIntersects(part, box) || conflict(box, strokes(doc, d))) continue;
-      chosen = candidate;
-      found = true;
-      break;
+      return !bboxIntersects(part, box) && !conflict(box, strokes(doc, d));
+    }
+    const found = candidates.find(c => (!c.side || c.depth! + 2 * h <= limits[c.side]) && clear(c));
+    let chosen = found ?? candidates[0];
+    // Both sides can be boxed in by overall dimensions. Keep the review
+    // warning, but prefer a clear outer row to drawing over another span.
+    if (!found && chosen.side && overlapsSpan(chosen.pos)) {
+      chosen = candidates.find(clear) ?? chosen;
     }
     place(chosen);
     if (chosen.side) depths[chosen.side] = Math.max(depths[chosen.side], chosen.depth!);
     if (!found) unresolved.push(d.id);
     if (initial.x !== d.textPos.x || initial.y !== d.textPos.y) adjusted++;
     labels.push(dimensionLabelBox(doc, d, width));
-    lines.push(...strokes(doc, d));
+    lines.push(...strokes(doc, d, spans));
   }
   return { strategy, adjusted, missingPositions, unresolved, reviewRequired: !!(missingPositions.length || unresolved.length) };
 }

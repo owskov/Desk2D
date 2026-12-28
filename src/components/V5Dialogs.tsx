@@ -42,6 +42,7 @@ import {
 import { parseDxfWithStats } from '@dxf/index';
 import { openReplacementsLine } from '@core/openReplacements';
 import { commandHistoryLine } from '@core/commandDisplay';
+import { paperSpaceView } from '@core/paperSpaceView';
 import { docUnitToMm, drawingBaseName } from '@core/paperSheet';
 import { historyLine, historyLineCount, historyPart } from '@core/historyMessage';
 
@@ -57,6 +58,7 @@ import {
   StandardPartKind,
 } from '@niche/index';
 import { useUiI18n } from './UiLanguageContext';
+import { PointsDelimiterField, PointsImportPreview, pointsDelimiterOption } from './PointsImportPreview';
 import { resolveSheetSetOutput, type SheetSetBlockSession } from './v5SheetSetPdf';
 
 export type V5StudioTab = 'trace' | 'points' | 'sheetset' | 'stdpart';
@@ -71,7 +73,7 @@ interface V5StudioDialogProps {
   uiLang: AppLanguage;
   /** SHEETSET Index Table: place the table on the canvas with a live ghost + OSNAP (AGENTS.md §7.2). */
   /** Starts canvas placement; returns false (with the reason) when the drawing is protected, e.g. TRACE. */
-  onStartPlaceSheetIndex: (label: string, entities: CadEntity[], anchor: { x: number; y: number }, logTemplate: string) => true | string;
+  onStartPlaceSheetIndex: (label: string, entities: CadEntity[], anchor: { x: number; y: number }, logTemplate: string, destination: string) => true | string;
   onApplyDoc: (
     updater: (d: CadDocument) => CadDocument,
     logMsg: string,
@@ -397,7 +399,10 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
   const [ptsMode, setPtsMode] = usePanelState<AsciiPointImportMode>('points-and-labels');
   const [ptsScale, setPtsScale] = usePanelState(1);
   const [ptsLayer, setPtsLayer] = useState('SURVEY_POINTS');
-  const parsedPts = useMemo(() => parseAsciiPoints(ptsText, { format: ptsFormat, scale: ptsScale }), [ptsText, ptsFormat, ptsScale]);
+  const [ptsDelim, setPtsDelim] = usePanelState('auto');
+  const [ptsDelimOther, setPtsDelimOther] = useState('');
+  const ptsDelimiter = pointsDelimiterOption(ptsDelim, ptsDelimOther);
+  const parsedPts = useMemo(() => parseAsciiPoints(ptsText, { format: ptsFormat, scale: ptsScale, delimiter: ptsDelimiter }), [ptsText, ptsFormat, ptsScale, ptsDelimiter]);
 
   // --- GAP-09: Multi-file Sheet Set Manager state ---
   // The current drawing stays LIVE in the set: edits made after the studio opened are re-synced.
@@ -487,6 +492,8 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
   const [indexTextMm, setIndexTextMm] = usePanelState(() => SHEET_SET_DRAFTS.get(doc.id)?.indexTextMm ?? 2.5);
   const sheet = doc.layouts.find((layout) => layout.id === doc.activeSpace) ?? doc.layouts[0];
   const indexScale = customIndexScale ?? (sheet?.viewports?.find((viewport) => viewport.scale > 0)?.scale || sheet?.scale || 1);
+  const [destination, setDestination] = useState(doc.activeSpace);
+  const onPaper = destination !== 'model';
   const validIndexScale = indexScale >= INDEX_SCALE_RANGE.min && indexScale <= INDEX_SCALE_RANGE.max;
   const validIndexText = indexTextMm >= INDEX_TEXT_MM_RANGE.min && indexTextMm <= INDEX_TEXT_MM_RANGE.max;
   useEffect(() => {
@@ -646,7 +653,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
               'Hver tegning har sit eget sæt. Vend tilbage til tegningens fane for at fortsætte.')}
           </div>
         )}
-        <div className="modal-body" style={{ maxHeight: '64vh', overflowY: 'auto' }}>
+        <div className="modal-body" style={{ maxHeight: tab === 'sheetset' ? '72vh' : '64vh', overflowY: 'auto' }}>
           {tab === 'trace' && (
             <div className="grid-2">
               {imageEntities.length === 0 ? (
@@ -766,6 +773,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                     <option value="penzd">{tr("PENZD (Pt#, Easting→X, Northing→Y, Z, Desc)")}</option>
                   </select>
                 </label>
+                <PointsDelimiterField choice={ptsDelim} other={ptsDelimOther} onChoice={setPtsDelim} onOther={setPtsDelimOther} />
                 <label>
                   {tr("Create Entities As")}
                   <select value={ptsMode} onChange={(e) => setPtsMode(e.target.value as AsciiPointImportMode)}>
@@ -790,6 +798,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
               {parsedPts.warnings.length > 0 && (
                 <div style={{ fontSize: 12, color: 'var(--amber)' }}>{parsedPts.warnings.join(' ')}</div>
               )}
+              <PointsImportPreview parsed={parsedPts} chosen={ptsDelimiter !== 'auto'} />
               <label>
                 {tr("Coordinate Data (CSV / TSV / Whitespace)")}
                 <textarea rows={6} value={ptsText} onChange={(e) => setPtsText(e.target.value)} style={{ fontFamily: 'monospace', width: '100%' }} />
@@ -798,7 +807,32 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
           )}
 
           {tab === 'sheetset' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div className="grid-2">
+                <label className={onPaper ? undefined : 'span-2'}>
+                  {tss('Place sheet index in', 'Placér tegningslisten i')}
+                  <select data-testid="index-destination" value={destination} onChange={e => setDestination(e.target.value)}>
+                    {doc.layouts.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
+                    <option value="model">{tUi('status.model', uiLang)}</option>
+                  </select>
+                </label>
+                {!onPaper && <label>
+                  {tss('Index print scale (1:N)', 'Tegningsliste: printmålestok (1:N)')}
+                  <NumberInput {...INDEX_SCALE_RANGE} step="any" value={indexScale} onChange={(e) => setIndexScale(Number(e.target.value))} />
+                  {!validIndexScale && <span role="alert">{tss('Enter a scale between 0.01 and 100,000.', 'Indtast en målestok mellem 0,01 og 100.000.')}</span>}
+                </label>}
+                <label>
+                  {tss('Index text on paper (mm)', 'Tegningsliste: teksthøjde på papir (mm)')}
+                  <NumberInput {...INDEX_TEXT_MM_RANGE} step={0.1} value={indexTextMm} onChange={(e) => setIndexTextMm(Number(e.target.value))} />
+                  {!validIndexText && <span role="alert">{tss('Enter a text height between 0.1 and 100 mm.', 'Indtast en teksthøjde mellem 0,1 og 100 mm.')}</span>}
+                </label>
+                <p className="prop-hint span-2" style={{ margin: 0 }}>
+                  {onPaper ? tss('Place a copy on the sheet at 1:1. Replace it after changing the set.',
+                    'Placér en kopi på arket i 1:1. Erstat den, hvis du ændrer sættet.')
+                    : tss('Match the viewport print scale. The index is a copy in Model Space. Replace it after changing the set.',
+                    'Brug viewportens printmålestok. Arklisten er en kopi i modelrummet. Erstat den, når du ændrer sættet.')}
+                </p>
+              </div>
               <div className="grid-2">
                 <label>{tss('Project name', 'Projektnavn')}<input type="text" value={sheetSet.name} onChange={(e) => {
                   setSheetSet({ ...sheetSet, name: e.target.value });
@@ -823,7 +857,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                   autoNumberSheetSet(next, e.target.value, next.numberingStart, next.numberingPad);
                   setSheetSet(next);
                 }} /></label>
-                <label>
+                <label className="btn-secondary sheet-file-button">
                   {tss('Add more drawings (.f2d / .dxf)', 'Tilføj flere tegninger (.f2d / .dxf)')}
                   <input
                     type="file"
@@ -835,7 +869,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                     }}
                   />
                 </label>
-                <label>
+                <label className="btn-secondary sheet-file-button">
                   {tss('Open a saved sheet set (.f2dst)', 'Åbn et gemt tegningssæt (.f2dst)')}
                   <input
                     type="file"
@@ -927,22 +961,6 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                     </button>
                   </div>
                 ))}
-              </div>
-              <div className="grid-2">
-                <label>
-                  {tss('Index print scale (1:N)', 'Arkliste: printmålestok (1:N)')}
-                  <NumberInput {...INDEX_SCALE_RANGE} step="any" value={indexScale} onChange={(e) => setIndexScale(Number(e.target.value))} />
-                  {!validIndexScale && <span role="alert">{tss('Enter a scale between 0.01 and 100,000.', 'Indtast en målestok mellem 0,01 og 100.000.')}</span>}
-                </label>
-                <label>
-                  {tss('Index text on paper (mm)', 'Arkliste: teksthøjde på papir (mm)')}
-                  <NumberInput {...INDEX_TEXT_MM_RANGE} step={0.1} value={indexTextMm} onChange={(e) => setIndexTextMm(Number(e.target.value))} />
-                  {!validIndexText && <span role="alert">{tss('Enter a text height between 0.1 and 100 mm.', 'Indtast en teksthøjde mellem 0,1 og 100 mm.')}</span>}
-                </label>
-                <p className="prop-hint span-2" style={{ margin: 0 }}>
-                  {tss('Match the viewport print scale. The index is a copy in Model Space. Replace it after changing the set.',
-                    'Brug viewportens printmålestok. Arklisten er en kopi i modelrummet. Erstat den, når du ændrer sættet.')}
-                </p>
               </div>
             </div>
           )}
@@ -1158,26 +1176,38 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                 type="button"
                 className="btn-secondary"
                 data-commit=""
-                disabled={sheetSet.sheets.length === 0 || !validIndexScale || !validIndexText}
-                title={beditSession ? indexBlocked : tss('Close this window and click where the sheet list table should go (switches to Model Space). Your sheet set is kept.', 'Luk vinduet og klik, hvor arklisten skal stå (skifter til Model). Dit tegningssæt bliver gemt.')}
+                disabled={sheetSet.sheets.length === 0 || (!onPaper && !validIndexScale) || !validIndexText}
+                data-testid="place-index"
+                style={{ overflowWrap: 'anywhere' }}
+                title={beditSession ? indexBlocked : undefined}
                 onClick={() => {
                   if (beditSession) {
                     setStatusMsg(indexBlocked);
                     return;
                   }
                   const anchor = pt(0, 0);
-                  const toc = generateSheetSetTocTable(doc, sheetSet, anchor, { scale: indexScale, textHeightMm: indexTextMm });
+                  const target = onPaper ? paperSpaceView({ ...doc, activeSpace: destination }) : doc;
+                  if (!target) {
+                    setStatusMsg(tss('Select a sheet.', 'Vælg et ark.'));
+                    return;
+                  }
+                  const toc = generateSheetSetTocTable(target, sheetSet, anchor, {
+                    scale: onPaper ? 1 : indexScale, textHeightMm: indexTextMm, lang: uiLang,
+                  });
                   const started = onStartPlaceSheetIndex(
-                    tss('SHEETSET Index Table', 'SHEETSET Arkliste'),
+                    tss('SHEETSET Index Table', 'Tegningsliste'),
                     [toc],
                     anchor,
                     tss('SHEETSET: Placed the index at (%x, %y). Ctrl+Z removes it.', 'SHEETSET: Placerede arklisten ved (%x, %y). Ctrl+Z fjerner den.'),
+                    destination,
                   );
                   if (started === true) onClose();
                   else setStatusMsg(started);
                 }}
               >
-                {tss('Place Index Table on Canvas →', 'Placér arkliste på tegningen →')}
+                {onPaper
+                  ? trFmt('Place index on {sheet} →', { sheet: doc.layouts.find(l => l.id === destination)?.name ?? '' }, uiLang)
+                  : tss('Place Index Table on Canvas →', 'Placér tegningsliste i Model →')}
               </button>
               <PdfExportButton
                 source={sheetSet.sheets}

@@ -169,8 +169,10 @@ export interface BatchOperation<R> {
   defaultSuffix: string;
   /** Use browser downloads for operations whose output must never replace a source file. */
   downloadOnly?: boolean;
-  /** When true, saving a single file with "Report" unchecked downloads the file directly instead of wrapping it in a ZIP. */
-  directSingleFileDownload?: boolean;
+  /** Download a single file directly without a report. 'default' also leaves the report unchecked for one file. */
+  directSingleFileDownload?: boolean | 'default';
+  /** Refresh the drawing row when its scope changes, keeping files, notes and overrides. */
+  drawingSource?: Extract<BatchSource, { kind: 'custom' }>;
   /** When true, omit the persistent "Added N file." info banner when all files were added cleanly (keeps vertical space free). */
   quietAddSuccess?: boolean;
   /** When true, enable interactive synchronized zoom/pan & almost-full-browser Before/After + Slider preview. */
@@ -457,7 +459,10 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   useEffect(() => {
     setNaming((prev) => (prev.ext === operation.outputExt ? prev : { ...prev, ext: operation.outputExt }));
   }, [operation.outputExt]);
-  const [includeReport, setIncludeReport] = useState(true);
+  const canSave = useMemo(() => effectiveCanSave(operation), [operation]);
+  const summary = useMemo(() => summarizeBatch(items, canSave), [items, canSave]);
+  const [reportChoice, setIncludeReport] = useState<boolean>();
+  const includeReport = reportChoice ?? (operation.directSingleFileDownload !== 'default' || summary.saveable > 1);
   const includeReportRef = useRef(includeReport);
   includeReportRef.current = includeReport;
   const [banner, setBanner] = useState<{ kind: 'info' | 'ok' | 'warn' | 'error'; text: string } | null>(null);
@@ -677,14 +682,16 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     // New results must be looked at again before they count as reviewed.
     userPickRef.current = null;
     // New rules → new result: earlier review marks no longer apply.
+    const drawing = operation.drawingSource;
     setItems((prev) =>
       prev.map((it) => {
         bumpRev(it.id);
-        return { ...it, status: 'queued', reviewed: false, savedAs: undefined };
+        const row = drawing && it.source.kind === 'custom' ? { ...it, source: drawing, fileName: drawing.label } : it;
+        return { ...row, status: 'queued', reviewed: false, savedAs: undefined };
       }),
     );
     setEditRev((r) => r + 1);
-  }, [operation.configKey]);
+  }, [operation.configKey, operation.drawingSource]);
 
   // Anything that changes what a Save would write cancels an open overwrite question (it must never
   // write an outdated snapshot).
@@ -1090,9 +1097,6 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     (it: BatchItem<R>) => opRef.current.saveCustomSources === false && it.source.kind === 'custom',
     [],
   );
-  // The operation's own canSave, plus rows kept out of batch Save (in-place sources, saveBlocker reasons).
-  const canSave = useMemo(() => effectiveCanSave(operation), [operation]);
-  const summary = useMemo(() => summarizeBatch(items, canSave), [items, canSave]);
   const unreviewedSaveable = useMemo(
     () => items.filter((it) => !it.reviewed && isBatchItemSaveable(it, canSave)).length,
     [items, canSave],
@@ -1152,10 +1156,30 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   }, [selectedId]);
 
   useEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const openerWasHeaderBtn = Boolean(opener?.closest?.('.cad-header, .cad-ribbon'));
+    const openerWasKeyboard = Boolean(opener?.matches?.(':focus-visible'));
     cardRef.current?.focus();
     const timers = noteTimers.current;
     return () => {
       for (const t of timers.values()) clearTimeout(t);
+      const isUsable = (el: HTMLElement | null): el is HTMLElement =>
+        el !== null &&
+        el !== document.body &&
+        document.contains(el) &&
+        el.getClientRects().length > 0 &&
+        !el.matches(':disabled') &&
+        !['hidden', 'collapse'].includes(window.getComputedStyle(el).visibility) &&
+        !el.closest('[inert], details:not([open])');
+      requestAnimationFrame(() => {
+        if (document.activeElement && document.activeElement !== document.body) return;
+        if (isUsable(opener) && (!openerWasHeaderBtn || openerWasKeyboard)) {
+          opener.focus({ preventScroll: true });
+          if (document.activeElement === opener) return;
+        }
+        const cli = document.querySelector<HTMLElement>('input.cli-input');
+        if (isUsable(cli)) cli.focus({ preventScroll: true });
+      });
     };
   }, []);
 
@@ -2924,6 +2948,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
               }}
             >
               {saving ? (__tr("Saving…")) : trFmt("Save {v0}", { v0: countFiles(summary.saveable) }, lang)}
+              {!saving && operation.directSingleFileDownload === 'default' && summary.saveable === 1 && includeReport && ' (ZIP)'}
             </button>
           </div>
         </div>

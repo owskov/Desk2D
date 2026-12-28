@@ -1,3 +1,4 @@
+import { railIndex, isRail } from '@core/wireRails';
 import { editConflict, transferJoinedEdges } from './engine/contourTransfer';
 import { displayNorthAngle, updateSheetBars } from '@core/siteSymbols';
 import { splitWarnings } from '@core/splitTransfer';
@@ -13,7 +14,7 @@ import { hasComplexDxf, preserveComplexDxf, rememberComplexDxf } from '@dxf/pres
 import { QuickSetup } from './components/QuickSetup';
 import { QuickBand } from './components/QuickBand';
 import { QUICK_BAND_COMMAND, clearQuickBandHistory, getQuickBandPrefs, noteQuickBandCommand, setQuickBandSuggestions, setQuickBandVisible, subscribeQuickBand } from '@core/quickBand';
-import { MyTemplatesList, RecentDrawingsList, recentTimeText } from './components/RecentDrawings';
+import { MyTemplatesList, RecentDrawingsList, recentComparisonTimes, recentTimeText } from './components/RecentDrawings';
 import { clearRecentDrawings, copyFileOf, readRecent, recentDrawingsAvailable, recentKindOf, rememberRecentDrawing,
   removeRecentDrawing, subscribeRecentDrawings, COPY_MAX_BYTES, type RecentEntry } from '@core/recentDrawings';
 import { RecoveryCard, RecoveryPanel, type RecoveryStatus } from './components/RecoveryPanel';
@@ -39,7 +40,7 @@ import {
 import { subscribeAppMessagesFeed } from '@core/appUpdater';
 import { readDxfFile, type DesktopDxf } from '@core/dxfFileRead';
 import { DXF_CONFIRM_BYTES } from '@core/dxfPreflight';
-import { formatImageLength, imageHeightForWidth } from '@core/imageSize';
+import { imageHeightForWidth } from '@core/imageSize';
 import { mapSpaceEntities } from '@core/spaceEntities';
 import { applyLinetypeToSelection, linetypeChoiceState, linetypeLabel, linetypeSolidReason, withCurrentLinetype } from '@core/linetypeChoice';
 import type { LinetypeName } from '@core/types';
@@ -51,7 +52,7 @@ import { useDxfOpenDialog } from './components/DxfOpenDialog';
 import { formatScale, readPdfPages, usePdfImportDialog } from './components/PdfImportDialog';
 import { inspectPdfForImport } from './libs/export/pdfImporter';
 import { readVectorPdf, readVectorSvg } from '@export/vectorImportWorker';
-import { cutOutlines, missingOutlines } from '@export/cutOutlines';
+import { cutOutlines, isOutlineFill, missingOutlines } from '@export/cutOutlines';
 import { OutlineOffer, useFillPrompt } from './components/FillChoice';
 import { applySvgPaint, pdfFillSummary, svgImportHasLosses, svgImportSummary, useSvgImportDialog } from './components/SvgImportDialog';
 import {
@@ -59,9 +60,11 @@ import {
   isStartupBlankDrawing,
   isStartupSampleDrawing,
   readStartupPreferences,
+  startupTemplateId,
   saveStartupPreferences,
   type StartupPreferences,
 } from '@core/startupPreferences';
+import { isTrimmedUndoStack, markTrimmedUndoStack, undoExhaustedLine, undoStepsToKeep, undoTrimmedLine } from '@core/undoBudget';
 import { isUntouchedStartTab, placeOpenedTab } from '@core/startDrawingTab';
 import { agentDrawingTabName, isUntitledDrawingName, nextUntitledDrawingName, untitledDrawingBase } from '@core/untitledDrawing';
 import { fileFingerprint, findOpenDuplicate } from '@core/duplicateOpen';
@@ -127,6 +130,8 @@ import {
   applyAnnotationScale,
   createBlankDocument,
   createFloorPlanSample,
+  createHoleCalloutDimensions,
+  type HoleCountNotice,
   createId,
   createMechanicalFlangeSample,
   createTemplateDocument,
@@ -247,6 +252,7 @@ import {
   listRecoverableAutosaves,
   LIVE_INSTANCES_KEY,
   makeBaseProps,
+  mmPerUnit,
   MAX_CAPTURED_SOURCE_BYTES,
   NamedView,
   normalizeFileAssociationStatus,
@@ -264,7 +270,11 @@ import {
   imperialSpaceSplitHint,
   isImperialUnits,
   isRestoreOnRefusalLine,
+  draftingToggleLogLines,
+  extractTrackingGuideAnchor,
   isSinglePastedValue,
+  type SnapResult,
+  type TrackingGuideAnchor,
   formatCommaPoint,
   formatDecimalDistanceNote,
   readCommandCommaMode,
@@ -350,7 +360,6 @@ import {
   runLargeAutosaveIdbWrite,
   writeShowPreviewFeatures,
   writeSuppressDefaultAppPrompt,
-  COMMAND_CATALOG,
   ACADEMY_MODE_STORAGE_KEY,
   isAcademyIgnoredCommand,
   isAcademyModeActive,
@@ -408,7 +417,15 @@ import { fillLinkedImages, imageFileName, isPictureFileName, linkedImageNames, m
 import { previewGateButtonLabel, previewGateLogLine, previewGateSummary } from '@core/previewGate';
 import { doubleClickEditFor, type DoubleClickEdit } from '@core/doubleClickEdit';
 import { prepareImportedScene } from './libs/core/entityOps';
-import { moveRedoNameToUndo, moveUndoNameToRedo, nameUndoStep, undoStepName } from './libs/core/undoStepLabels';
+import {
+  collapseUndoSessionSnapshots,
+  formatCopyUndoLabel,
+  moveRedoNameToUndo,
+  moveUndoNameToRedo,
+  nameUndoStep,
+  resolveCommandUndoLabel,
+  undoStepName,
+} from './libs/core/undoStepLabels';
 import { dwg2018Copy, editableCopyFormats, serializeDrawingDwg } from './libs/export/drawingDwg';
 import { productionDataDropped } from './libs/cam/productionExchange';
 import { releasedWireConnections } from './libs/core/wireNetExchange';
@@ -442,6 +459,7 @@ import {
   clearLastUnlinkedDimEdit,
   clearUnlinkedDimBannerSuppression,
   getLastUnlinkedDimEdit,
+  trackUnlinkedDimensionsInPatch,
   linkDimensionsActionLabel,
   markUnlinkedDimBannerSuppressed,
   shouldShowUnlinkedDimBanner,
@@ -494,6 +512,7 @@ import {
   summarizePdfExportSimplifications,
   writeArtifactsToDirectory,
 } from '@export/index';
+import { DrawingZipError, MAX_DRAWING_ZIP_BYTES, readDrawingZip } from '@export/drawingZip';
 import { exportShareableRedlineHtml, healSmartWallOpenings, importRedlinesToTrace, rerouteConnectedWires, type StandardPartKind } from '@niche/index';
 import {
   type ConstraintKind,
@@ -576,6 +595,7 @@ import { handleCommandInputInSpace, handleCommandPointInSpace, resultInSpace, ru
 import { activePaperLayout, paperPatch, paperSpaceView } from '@core/paperSpaceView';
 import { startSmartDimPick } from './engine/smartDim';
 import { nextEraseBuffer, restoreErased, type EraseBuffer } from './engine/eraseBuffer';
+import { createUnderlayPlacementState, isUnderlayPlacement, queueUnderlayPlacement, type UnderlayCommand, type UnderlayTemplate } from './engine/underlayPlacement';
 import { pointStyleAfterHistoryStep } from './engine/pointStyleCommand';
 import { isAngleInputStep } from './engine/angleInput';
 import {
@@ -632,7 +652,7 @@ import {
   remapClipboardAttachments,
   type ClipboardLinks,
 } from './engine/copySelection';
-import { gapMarksStale, withoutGapMarks } from './engine/hatchGapMarks';
+import { gapMarksStale, joinOpenEndMarkers, withoutGapMarks } from './engine/hatchGapMarks';
 import { clearDialogDraft, stashDialogDraft } from './components/dialogDrafts';
 import { createXrefPlaceState, type WBlockRequest } from './engine/blockXrefCommands';
 import type { ScriptPlotRequest } from './engine/scriptDashPlot';
@@ -668,7 +688,7 @@ import {
 } from '@core/sidePanelLayout';
 import { MY_BLOCK_ID_PREFIX, requestSymbolLibraryCategory, SymbolPalettePanel } from './components/SymbolLibraryPanel';
 import { currentMyBlocks } from './components/useMyBlocks';
-import { insertConflicts, prepareInsert } from '@export/myBlocks';
+import { applySave, entryFromDrawing, fetchUnits, insertConflicts, planBlockImport, planSave, prepareInsert, readMyBlocks, writeMyBlocks, type MyBlockEntry } from '@export/myBlocks';
 import { isToolPanelId, type ToolPanelId } from './components/ToolDock';
 import { QuickCalcPanel, ToolDockHost } from './components/Wave1ToolPanels';
 import { CommandOutcomeBar, type CommandOutcomeAction, type CommandOutcomeBanner } from './components/CommandOutcomeBar';
@@ -704,7 +724,7 @@ import {
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
 import { newPartBounds, partNeedsWholeView, takeWholePartHint, wholePartTarget, type PartBox } from '@core/wholePartHint';
 import { installMouseFocusMarker, isMouseFocusedPanelControl, isPanelButton } from './libs/ui/mouseFocus';
-import { historyJoin, historyLine, historyLineCount } from '@core/historyMessage';
+import { historyJoin, historyLine, historyLineCount, historyPart } from '@core/historyMessage';
 import { DIM_LAYER_MOVED, DIM_LAYER_MOVED_ONE, DIM_LAYER_MOVE_REFUSED, moveToLayer, newDimensionIdsOnLayer, shouldShowDimLayerOutcome } from '@core/annotationLayer';
 import { lockedRefusalLine, lockedSkippedLine, splitLocked, unlockedLayersLine, unlockLayers, type LockedSplit } from '@core/lockedLayers';
 import { commandHistoryLine, drawingCounts, languageSwitchedLine, purgeFoundText } from '@core/commandDisplay';
@@ -721,16 +741,18 @@ import {
 import { AgentConnectDialog, type AgentWindowStatus } from './components/AgentConnectDialog';
 import type { AgentTabView, DesktopMcpHostDeps } from './libs/agent/desktopMcpHost';
 import { CommandBar, type CommandBarActions, type CommandBarSubmitOrigin } from './components/CommandBar';
+import { isPlacementWord, placementInput, placementPrefix, type PlacementKey, type PlacementTyping } from './components/placementTyping';
 import { clearHistory, commitHistory, requestFollow, type LogOrigin } from './components/commandHistory';
 import { addPaperSheet, copySheet, moveSheet } from '@core/sheetOrder';
 import { StatusBar } from './components/StatusBar';
+import { shouldDismissMenusOnCommand } from './components/statusBarMenus';
 import { UiLanguageProvider } from './components/UiLanguageContext';
 import { DesktopAppNudge } from './components/DesktopAppNudge';
 import { ResultFeedbackPrompt, type ResultFeedbackCloseReason } from './components/ResultFeedbackPrompt';
 import { FloatingCardSlot } from './components/FloatingCardSlot';
 import { guessedSheetPapers } from '@dxf/sheetPaper';
-import { hasLaserFileExtras, laserFileExtras, laserFileDocument, type LaserFileExtras } from '@dxf/laserFile';
-import { laserSelection, retainLaserBlocks, type LaserSelection } from '@dxf/laserSelection';
+import { hasLaserFileExtras, hasLaserGeometry, laserFileExtras, laserDxfDocument, laserFileDocument, laserLayerOptions, type LaserFileExtras } from '@dxf/laserFile';
+import { laserSelection, type LaserCount } from '@dxf/laserSelection';
 import { laserQuestion } from '@dxf/laserQuestion';
 import { ActiveDialog, type BlockCreateDraft, Dialogs, type ModalDialog, type MTextDraft } from './components/Dialogs';
 import { bindPlotMemory, PlotChoiceMemory } from '@core/plotChoices';
@@ -752,6 +774,7 @@ import { EngraveDialog, type EngravePreferences } from './components/EngraveDial
 import { createEngravePlaceState, ENGRAVE_PLACE_COMMAND } from './engine/engraveCommands';
 import { SplitPartsDialog } from './components/SplitPartsDialog';
 import { LaserCleanupDialog } from './components/LaserCleanupDialog';
+import { LC_STUDIO, lcText } from './libs/laser/laserCleanText';
 import { AiToLaserDialog } from './components/AiToLaserDialog';
 import {
   externalPasteDoneMessage,
@@ -765,7 +788,7 @@ import {
   type ExternalPasteContent,
   type ExternalPasteText,
 } from '@core/externalPaste';
-import { clipboardUnitsOf, planPasteUnits, scalePayloadForUnits, type ClipboardUnits } from '@core/pasteUnits';
+import { UNIT_NAMES, clipboardUnitsOf, planPasteUnits, scalePayloadForUnits, type ClipboardUnits } from '@core/pasteUnits';
 import {
   clipboardLinetypesOf,
   collectLinetypeKeys,
@@ -778,6 +801,7 @@ import {
 import { dxfTooLargeText, errorReportOfferText } from '@core/openErrorText';
 import { trBi } from '@core/i18n';
 import { isLaserPreparedDoc, LASER_STUDIO_LABEL } from './libs/laser/laserPrepared';
+import { groupInfoOf, pastedGroupInfo, tidyGroups } from '@core/drawingGroups';
 
 /** The download check banner (F4), from the app.history catalog keys. */
 const downloadText = (english: string, name: string, lang: AppLanguage) =>
@@ -791,10 +815,12 @@ const ORIGINAL_PROTECTED = 'The original file is protected, so it is not overwri
  * callback would keep its whole render, and with it drawings closed meanwhile, in memory.
  */
 interface PendingDownload {
+  id: number;
   saveAsFeedback?: ReturnType<typeof buildSaveAsFeedback>;
   /** Only a lossless Save As can rebind the tab, and only at the revision the user downloaded. */
   renameBase?: string;
   notice: string;
+  wholeTab?: boolean;
   saves: DrawingSave[];
   /** The drawing each save wrote, by tab id: a confirmation still counts when later edits are undone. */
   docs: Map<string, CadDocument>;
@@ -806,6 +832,9 @@ interface PendingDownload {
 const OPEN_FILE_EXTENSIONS = ['.dwg', '.dxf', '.pdf', '.ai', '.svg', '.dwt', '.f2dt', '.f2d', '.json', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'];
 
 interface DownloadToVerify {
+  tabId?: string;
+  wholeTab?: boolean;
+  detail?: string;
   /** seneste-filer-web: a file of this name was downloaded before, so the browser may number this one. */
   numbered?: string;
   renameBase?: string;
@@ -840,6 +869,7 @@ const IMPORT_BANNER_DELAY_MS = 300;
 
 interface BeditTabSession {
   historyId: symbol;
+  closeConfirm?: boolean;
   blockName: string;
   savedDoc: CadDocument;
   basePoint: Point2D;
@@ -945,7 +975,11 @@ interface DocTabState {
   savedCopy?: SavedDrawingCopy | null;
 }
 
-const MAX_UNDO_HISTORY = 80;
+/** Redo keeps as many steps as Undo may (memory-based, at least 80; see undoBudget.ts). */
+function capRedoStack(redo: CadDocument[]): CadDocument[] {
+  const keep = undoStepsToKeep(redo);
+  return redo.length > keep ? redo.slice(-keep) : redo;
+}
 const MAX_OPEN_GROUP_UNDO_HISTORY = 10000;
 interface PlacementView {
   camera?: CameraState;
@@ -1062,9 +1096,11 @@ function capUndoStackState(
     }
     return { undoStack: nextStack, undoGroupStarts: nextGroups, undoMarks: nextMarks };
   }
-  const maxLen = control === 'ONE' ? 1 : MAX_UNDO_HISTORY;
+  // fortryd-graense: as many steps as fit in the memory budget, never fewer than 80 (undoBudget.ts).
+  const maxLen = control === 'ONE' ? 1 : undoStepsToKeep(stack);
   const dropped = Math.max(0, stack.length - maxLen);
   const nextStack = dropped > 0 ? stack.slice(dropped) : stack;
+  if (dropped > 0 && control !== 'ONE') markTrimmedUndoStack(nextStack);
   return {
     undoStack: nextStack,
     undoGroupStarts: shiftAndPruneUndoIndices(groupStarts, dropped, nextStack.length),
@@ -1072,7 +1108,7 @@ function capUndoStackState(
   };
 }
 
-/** Push a document snapshot onto an undo stack while honoring `undoControl`, open UNDO groups, the 80-entry cap, and mark/group index alignment. */
+/** Push a document snapshot onto an undo stack while honoring `undoControl`, open UNDO groups, the memory-based cap (at least 80), and mark/group index alignment. */
 function pushUndoToStack(
   stack: CadDocument[],
   snapshot: CadDocument,
@@ -1126,6 +1162,8 @@ interface ClipboardPayload {
   constraints?: ClipboardLinks['constraints'];
   wireNets?: ClipboardLinks['wireNets'];
   parameters?: ClipboardLinks['parameters'];
+  /** Names and details of the copied objects' groups, so a paste keeps them (gruppe-navn-01). */
+  groups?: CadDocument['groups'];
 }
 
 /** Name for a new blank tab in the user's language (Drawing1, Tegning1 …), skipping names already open. */
@@ -1285,12 +1323,41 @@ async function fillFromBatchPictures(doc: CadDocument, batch: BatchPictures | un
   return doc;
 }
 
+/**
+ * The bytes of the file a tab was opened from while the drawing has not changed since and keeps that file's
+ * name: Save All copies them instead of writing the drawing again (skabelon-indgange-01).
+ */
+function unchangedOpenedBytes(t: DocTabState): Uint8Array | null {
+  const f = t.openedSourceFile;
+  if (!f?.bytes || f.relation === 'split-from' || t.dirty || t.beditSession || t.editRevision !== 0) return null;
+  return f.name === t.sourceFileName ? f.bytes : null;
+}
+
+/** Why a ZIP of drawings did not open, in the user's language. Nothing in it was opened. */
+function drawingZipRefusal(fileName: string, err: unknown, lang: AppLanguage): string {
+  const problem = err instanceof DrawingZipError ? err.problem : 'corrupt';
+  const vars = { file: fileName, size: Math.round(MAX_DRAWING_ZIP_BYTES / (1024 * 1024)), path: err instanceof DrawingZipError ? err.detail : '' };
+  switch (problem) {
+    case 'encrypted':
+      return trFmt('Could not open "{file}": the ZIP file is password-protected. Unpack it with its password, then open the drawings. Nothing was opened.', vars, lang);
+    case 'too-large':
+      return trFmt('Could not open "{file}": the ZIP file is too large (over {size} MB). Unpack it and open the drawings one at a time. Nothing was opened.', vars, lang);
+    case 'unsafe-path':
+      return trFmt('Could not open "{file}": it contains a file path outside its folder ({path}). Nothing was opened.', vars, lang);
+    case 'no-drawings':
+      return trFmt('Could not open "{file}": it contains no drawings (.dwg, .dxf or .f2d). Nothing was opened.', vars, lang);
+    default:
+      return trFmt('Could not open "{file}": the ZIP file is damaged or incomplete. Nothing was opened.', vars, lang);
+  }
+}
+
 function makeFreshTab(
   doc: CadDocument,
   sourceFileName?: string,
   openedSourceFile: CapturedSourceFile | null = null,
   saveOrigin?: SaveOrigin,
   openedContentHash?: string | null,
+  tabId = createId('tab'),
 ): DocTabState {
   // LISP files the user chose to "load in every drawing" (definitions only; the drawing is never changed).
   // Preview group: only active while Scripts & Macros is enabled, so it can always be managed in the UI.
@@ -1298,7 +1365,7 @@ function makeFreshTab(
   const startup = scriptingOn ? loadStartupLisp(doc) : { env: new Map<string, unknown>(), commands: {}, errors: [] as string[] };
   for (const e of startup.errors) if (!pendingStartupLispErrors.includes(e)) pendingStartupLispErrors.push(e);
   return {
-    tabId: createId('tab'),
+    tabId,
     doc,
     sourceFileName,
     saveOrigin: saveOrigin ?? {},
@@ -1326,8 +1393,8 @@ function makeFreshTab(
 }
 
 /** A tab for a new drawing (see `newDrawing`): an opened file may take its place while nobody has worked in it. */
-function makeNewDrawingTab(doc: CadDocument, fileName?: string): DocTabState {
-  return { ...makeFreshTab(doc, fileName), newDrawing: true };
+function makeNewDrawingTab(doc: CadDocument, fileName?: string, tabId?: string): DocTabState {
+  return { ...makeFreshTab(doc, fileName, null, undefined, undefined, tabId), newDrawing: true };
 }
 
 function makeStartupTab(prefs: StartupPreferences, format: DefaultDrawingFormat): DocTabState {
@@ -1606,6 +1673,65 @@ function restoreSourceUnitDeclaration(settings: DrawingSettings, historical: Dra
   return next;
 }
 
+function undoLabelFromLog(logMsg: string | undefined, fallback: string): string {
+  const m = logMsg ? /^([A-Z][A-Z0-9_-]*):/.exec(logMsg.trim()) : null;
+  return (m && resolveCommandUndoLabel(m[1])) || fallback;
+}
+
+function defaultToolPanelUndoLabel(panelId: ToolPanelId | undefined): string | undefined {
+  switch (panelId) {
+    case 'preflight': return 'Pre-Export Check';
+    case 'count': return 'Count';
+    case 'find': return 'Find & Replace';
+    case 'purge': return 'Purge';
+    case 'array': return 'Array';
+    case 'trace': return 'Review Trace';
+    case 'styles': return 'Text Styles';
+    case 'spell': return 'Spell Check';
+    default: return undefined;
+  }
+}
+
+function defaultDialogUndoLabel(dlg: ActiveDialog, dlgTab?: string): string | undefined {
+  switch (dlg) {
+    case 'plot': return 'Plot / PDF';
+    case 'layouts': return 'Layout Manager';
+    case 'parameters': return 'Parameters Manager';
+    case 'constraints': return 'Constraints';
+    case 'aliases': return 'Custom Aliases';
+    case 'dataLink': return 'CSV / Excel Data Link';
+    case 'wireReport': return 'Electrical Wire Report';
+    case 'workingDrawing': return 'Working Drawing';
+    case 'superhatch': return 'SuperHatch';
+    case 'attributes': return 'Edit Attribute Values';
+    case 'xref': return 'Xref Manager';
+    case 'bedit': return 'Block Editor';
+    case 'block': return 'Create Block';
+    case 'insert': return 'Insert Block';
+    case 'mtext': return 'Multiline Text';
+    case 'table': return 'Table';
+    case 'hatch': return 'Hatch';
+    case 'units': return 'Units & Styles';
+    case 'count': return 'Count';
+    case 'extract': return 'Parts List (BOM)';
+    case 'trace': return 'Review Trace';
+    case 'spell': return 'Spell Check';
+    case 'field': return 'Dynamic Field';
+    case 'preflight': return 'Pre-Export Check';
+    case 'fingerBox': return 'Finger-Joint Box';
+    case 'styles': {
+      switch (dlgTab) {
+        case 'sectionStyles': return 'Section & Graphic Styles';
+        case 'dimStyles': return 'Dimension Styles';
+        case 'layerStates': return 'Layer States';
+        case 'plotStyles': return 'CTB / STB Plot Styles';
+        default: return 'Text Styles';
+      }
+    }
+    default: return undefined;
+  }
+}
+
 // A scale adjustment changes the next text suggestion in the same history step.
 // Granular undo should still preserve unrelated preferences and the current view.
 function annotationSettingsAfterHistoryStep(current: CadDocument, step: CadDocument): DrawingSettings {
@@ -1621,15 +1747,26 @@ function annotationSettingsAfterHistoryStep(current: CadDocument, step: CadDocum
 
 /**
  * Shared Undo transition enforcing BEDIT isolation, active TRACE base protection, and view-only layer flag preservation.
- * `label` is the undone step's name for the history line; it moves with the step to the redo stack (main stack only).
+ * `label` is the undone step's name for the history line; it moves with the step to the redo stack.
  */
-function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | 'empty' | 'blocked_trace'; label?: string } {
+function applyUndoOnTab(tab: DocTabState): {
+  tab: DocTabState;
+  outcome: 'ok' | 'empty' | 'blocked_trace';
+  label?: string;
+  undoneSnapshot?: CadDocument;
+  redoSnapshot?: CadDocument;
+} {
   // Inside BEDIT: undo ONLY inside the block editor stack (never revert back into main model!)
   if (tab.beditSession) {
     if (tab.beditSession.undoStack.length === 0) return { tab, outcome: 'empty' };
     const previous = tab.beditSession.undoStack[tab.beditSession.undoStack.length - 1];
+    const redoSnapshot = tab.doc;
+    const label = moveUndoNameToRedo(previous, redoSnapshot);
     return {
       outcome: 'ok',
+      label,
+      undoneSnapshot: previous,
+      redoSnapshot,
       tab: {
         ...tab,
         doc: {
@@ -1642,7 +1779,7 @@ function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | '
         beditSession: {
           ...tab.beditSession,
           undoStack: tab.beditSession.undoStack.slice(0, -1),
-          redoStack: [...tab.beditSession.redoStack, tab.doc],
+          redoStack: [...tab.beditSession.redoStack, redoSnapshot],
           undoGroupStarts: shiftAndPruneUndoIndices(tab.beditSession.undoGroupStarts, 0, tab.beditSession.undoStack.length - 1),
           undoMarks: shiftAndPruneUndoIndices(tab.beditSession.undoMarks, 0, tab.beditSession.undoStack.length - 1),
           dirty: true,
@@ -1749,7 +1886,13 @@ function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | '
       editRevision: tab.editRevision + 1,
   };
   // Back at the content of the tab's file: nothing is unsaved any more.
-  return { outcome: 'ok', tab: matchesSavedCopy(undone) ? { ...undone, dirty: false } : undone, label };
+  return {
+    outcome: 'ok',
+    tab: matchesSavedCopy(undone) ? { ...undone, dirty: false } : undone,
+    label,
+    undoneSnapshot: previous,
+    redoSnapshot,
+  };
 }
 
 function fitCameraForDoc(targetDoc: CadDocument, w: number, h: number): CameraState {
@@ -1821,7 +1964,9 @@ export const App: React.FC = () => {
     if (drawingFailures.length === 0) drawingFailureSources.current.clear();
   }, [drawingFailures]);
   // Files of a type Desk2D cannot open: a plain explanation, never an error report (#252).
-  const [unsupportedOpens, setUnsupportedOpens] = useState<UnsupportedOpen[]>([]);
+  const [refusedFiles, setRefusedFiles] = useState<UnsupportedOpen[]>([]);
+  // A ZIP without drawings has its own notice only when no other problem needs the file card.
+  const unsupportedOpens = drawingFailures.length || refusedFiles.some(f => !f.noDrawingsNotice) ? refusedFiles : [];
   // The file card shows the files from the latest open (bank-f-047 S2). A new open by the user closes the earlier
   // card and says so on the command line, so no line disappears unannounced (S1, N3). Kept in a ref because the
   // OS launch and drop handlers are registered once.
@@ -1836,12 +1981,72 @@ export const App: React.FC = () => {
   activeCommandRef.current = activeCommand;
   const [suspendedStack, setSuspendedStack] = useState<ActiveCommandState[]>([]);
   const pendingWorkflowDoneRef = useRef<{ cmdName: string; workflowId: UsageWorkflowId } | null>(null);
+  // Tracks snapshots pushed during an active multi-copy COPY session so mid-command U/Ctrl+Z undoes one copy,
+  // while ending COPY collapses all placed copies into a single named undo step (fortryd-navne-01).
+  const copyUndoSessionRef = useRef<{
+    tabId: string;
+    bedit: boolean;
+    snapshots: CadDocument[];
+    redoSnapshots: CadDocument[];
+  } | null>(null);
+  const finalizeCopyUndoSession = useCallback(() => {
+    const sess = copyUndoSessionRef.current;
+    if (!sess) return;
+    copyUndoSessionRef.current = null;
+    setTabs((prev) =>
+      prev.map((tab) => {
+        if (tab.tabId !== sess.tabId || sess.snapshots.length === 0) return tab;
+        if (sess.bedit && tab.beditSession) {
+          const res = collapseUndoSessionSnapshots(
+            tab.beditSession.undoStack,
+            sess.snapshots,
+            tab.beditSession.undoGroupStarts,
+            tab.beditSession.undoMarks,
+            formatCopyUndoLabel,
+          );
+          if (res.collapsedCount <= 1) return tab;
+          return {
+            ...tab,
+            beditSession: {
+              ...tab.beditSession,
+              undoStack: res.undoStack,
+              undoGroupStarts: res.undoGroupStarts,
+              undoMarks: res.undoMarks,
+            },
+          };
+        }
+        if (!sess.bedit && !tab.beditSession) {
+          const res = collapseUndoSessionSnapshots(
+            tab.undoStack,
+            sess.snapshots,
+            tab.undoGroupStarts,
+            tab.undoMarks,
+            formatCopyUndoLabel,
+          );
+          if (res.collapsedCount <= 1) return tab;
+          return {
+            ...tab,
+            undoStack: res.undoStack,
+            undoGroupStarts: res.undoGroupStarts,
+            undoMarks: res.undoMarks,
+          };
+        }
+        return tab;
+      }),
+    );
+  }, [setTabs]);
+  useLayoutEffect(() => {
+    if (activeCommand?.name !== 'COPY' && copyUndoSessionRef.current) {
+      finalizeCopyUndoSession();
+    }
+  }, [activeCommand?.name, activeTabIdx, finalizeCopyUndoSession]);
   const clearAllCommands = useCallback(() => {
+    finalizeCopyUndoSession();
     pendingWorkflowDoneRef.current = null;
     spaceWholeRef.current = null;
     setActiveCommand(null);
     setSuspendedStack([]);
-  }, []);
+  }, [finalizeCopyUndoSession]);
   const prevSelectionByTabRef = useRef<Map<string, Set<string>>>(new Map());
   const [lastCommandName, setLastCommandName] = useState<string>('LINE');
   const [logSource] = useState(() => {
@@ -1956,7 +2161,7 @@ export const App: React.FC = () => {
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
   }, []);
-  const workspaceRef = useRef<HTMLDivElement>(null);
+  const workspaceRef = useRef<HTMLElement>(null);
   const { tier: workspaceTier } = useWorkspaceLayout(workspaceRef);
   // Properties / Layers docks: side, pinned (docked) vs auto-hide, and open state are remembered per computer.
   // Until the user pins/unpins, Properties docks only on wide screens (Wave 1A laptop space budget).
@@ -1996,13 +2201,16 @@ export const App: React.FC = () => {
   );
   const [legacyChat, setLegacyChat] = useState(false);
   const [showAiPanel, setShowAiPanel] = useState(false);
-  const [toolPanel, setToolPanel] = useState<{ id: ToolPanelId; tab?: string } | null>(null);
+  const [toolPanel, setToolPanel] = useState<{ id: ToolPanelId; tab?: string; openSeq?: number } | null>(null);
+  const toolPanelSeqRef = useRef(0);
   /** Read by the window-width handler: does a tool panel / the Symbol Library hold the right column? */
   const toolPanelOpenRef = useRef(false);
   toolPanelOpenRef.current = toolPanel !== null;
   const symbolPaletteOpenRef = useRef(false);
   const showLayersPanelRef = useRef(showLayersPanel);
   showLayersPanelRef.current = showLayersPanel;
+  const showPropsPanelRef = useRef(showPropsPanel);
+  showPropsPanelRef.current = showPropsPanel;
   // The PDF dialog's choices per drawing while the app runs (plotChoices.ts): every way back to the dialog shows them
   // again on the same drawing, and another drawing never gets them without being told.
   const [plotMemory] = useState(() => new PlotChoiceMemory());
@@ -2010,6 +2218,7 @@ export const App: React.FC = () => {
   const uxOverlayRef = useRef<UxCanvasOverlay | null>(null);
   uxOverlayRef.current = uxOverlay;
   const [commandOutcome, setCommandOutcome] = useState<CommandOutcomeBanner | null>(null);
+  const [smartDimDock, setSmartDimDock] = useState<HTMLDivElement | null>(null);
   /** Set below once the outcome bar helpers exist; Ctrl+X (declared earlier) uses it (laast-lag-besked-01). */
   const showLockedRefusalRef = useRef<((cmd: string, split: Pick<LockedSplit, 'locked' | 'layers'>) => void) | null>(null);
   const outcomeSeqRef = useRef(0);
@@ -2140,14 +2349,27 @@ export const App: React.FC = () => {
   const setUserAliases = useCallback((next: Record<string, string>) => {
     setUserAliasesState(writeUserAliases(next));
   }, []);
-  const openPropsPanel = useCallback(() => {
+  const focusSidePanel = useCallback((id: 'props' | 'layers') => {
+    requestAnimationFrame(() => {
+      const panel = document.querySelector<HTMLElement>(`[data-side-panel="${id}"]`);
+      if (!panel) return;
+      // Focus the first non-text control (e.g. Layer <select> when objects are selected) or the panel container
+      // itself when empty, so a second Ctrl+1 immediately toggles Properties closed instead of hitting a text input.
+      const preferred = panel.querySelector<HTMLElement>(
+        '.dock-body select:not([disabled]), .dock-body button:not([disabled])',
+      );
+      (preferred ?? panel).focus({ preventScroll: true });
+    });
+  }, []);
+  const openPropsPanel = useCallback((focus = false) => {
     rememberPropsOpen(true);
     setShowPropsPanel(true);
     if (typeof window !== 'undefined' && window.innerWidth <= 720) {
       setShowLayersPanel(false);
       setShowAiPanel(false);
     }
-  }, [rememberPropsOpen]);
+    if (focus) focusSidePanel('props');
+  }, [rememberPropsOpen, focusSidePanel]);
   /** An explicit Layers open supersedes every temporary parking of the Layers dock. */
   const clearLayersParking = useCallback(() => {
     layersHiddenForAiRef.current = false;
@@ -2354,8 +2576,12 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (dialog !== 'nesting') setNestRouterStart(null);
   }, [dialog]);
+  const [commandStartSeq, setCommandStartSeq] = useState(0);
   useEffect(() => {
     notifyActiveCommandChanged(activeCommand?.name ?? null);
+    if (activeCommand?.name && shouldDismissMenusOnCommand(activeCommand.name)) {
+      setCommandStartSeq((n) => n + 1);
+    }
   }, [activeCommand?.name]);
   useEffect(() => {
     notifyModalStateChanged(dialog !== null && dialog !== 'parameters' && dialog !== 'constraints');
@@ -2378,13 +2604,18 @@ export const App: React.FC = () => {
   const [layerStatesExpanded, setLayerStatesExpanded] = useState(false);
   const [pickedArrayCenter, setPickedArrayCenter] = useState<{ x: number; y: number; seq: number } | null>(null);
   const [pickedArrayPathId, setPickedArrayPathId] = useState<{ id: string; seq: number } | null>(null);
-  // Keep live cursor coordinates in a ref + subscriber set so mouse movement triggers ZERO root <App /> re-renders!
+  // Keep live cursor coordinates & active tracking ray in refs so mouse movement triggers ZERO root <App /> re-renders!
   const cursorWorldRef = useRef<Point2D>({ x: 0, y: 0 });
+  const trackingAnchorRef = useRef<TrackingGuideAnchor | null>(null);
   const cursorListenersRef = useRef<Set<(pt: Point2D) => void>>(new Set());
-  const handleCursorMove = useCallback((pt: Point2D) => {
+  const handleCursorMove = useCallback((pt: Point2D, snapRes?: SnapResult | null) => {
     cursorWorldRef.current = pt;
+    trackingAnchorRef.current = snapRes ? extractTrackingGuideAnchor(snapRes, pt) : null;
     for (const listener of cursorListenersRef.current) listener(pt);
   }, []);
+  useEffect(() => {
+    trackingAnchorRef.current = null;
+  }, [activeCommand?.name, activeCommand?.step, activeCommand?.mode]);
   const subscribeCursorWorld = useCallback((listener: (pt: Point2D) => void) => {
     cursorListenersRef.current.add(listener);
     return () => {
@@ -2475,13 +2706,13 @@ export const App: React.FC = () => {
   recentEntriesRef.current = recentEntries;
   /** How a file being opened was found: its handle from the browser, or the Recent Drawings line it came from. */
   const recentOpenRef = useRef(new WeakMap<File, { handle?: FileSystemFileHandle; entry?: RecentEntry; copy?: boolean }>());
-  /** The last plain browser download of each tab (name and edit revision): Ctrl+S of the same drawing downloads nothing. */
+  /** Suppress duplicate saves only after confirmation, so "Not yet" leaves Save available for a retry. */
   const downloadedRef = useRef(new Map<string, { name: string; rev: number }>());
   /** File names already downloaded in this browser: the browser numbers the next one. */
   const downloadedNamesRef = useRef(new Set<string>());
   const [recentProblem, setRecentProblem] = useState<{ entry: RecentEntry; kind: 'missing' | 'denied' } | null>(null);
-  const [recentNewer, setRecentNewer] = useState<{ entry: RecentEntry; name: string; fileTime: number } | null>(null);
-  const rememberOpenedRef = useRef<(file: File, origin: SaveOrigin | undefined, hash: string | null) => void>(() => {});
+  const [newerCopy, setRecentNewer] = useState<{ tabId: string; entry: RecentEntry; name: string; fileTime: number } | null>(null);
+  const rememberOpenedRef = useRef<(file: File, origin: SaveOrigin | undefined, hash: string | null, tabId: string) => void>(() => {});
   const openFilesDialogRef = useRef<(onCancel?: () => void) => void>(() => fileInputRef.current?.click());
   const imageInputRef = useRef<HTMLInputElement>(null);
   const pdfImportInputRef = useRef<HTMLInputElement>(null);
@@ -2615,11 +2846,17 @@ export const App: React.FC = () => {
 
   const safeIdx = Math.min(activeTabIdx, tabs.length - 1);
   const currentTab = tabs[safeIdx];
+  const recentNewer = newerCopy?.tabId === currentTab.tabId ? newerCopy : null;
+  useEffect(() => {
+    if (newerCopy && !tabs.some(t => t.tabId === newerCopy.tabId)) setRecentNewer(null);
+  }, [newerCopy, tabs]);
   // DWG Compare's "Open drawing to compare →": stays on this drawing and compares with the opened one.
   const { startCompareOpen, compareOpened } = useCompareOpen({
     dialog, activeTabId: currentTab.tabId, tabIds: tabs.map((t) => t.tabId), fileInputRef, setActiveTabIdx,
     openFiles: (onCancel) => openFilesDialogRef.current(onCancel),
   });
+  const currentTabRef = useRef(currentTab);
+  currentTabRef.current = currentTab;
   useEffect(() => {
     plotMemory.syncTabs(tabs.map((t) => ({ tabId: t.tabId, fileName: t.sourceFileName })));
   }, [plotMemory, tabs]);
@@ -2748,6 +2985,7 @@ export const App: React.FC = () => {
   const writeLogs = useCallback((lines: string[], opening: boolean, origin: LogOrigin = 'user') => {
     const batch = logSource.group(lines);
     setHistory((prev) => commitHistory(prev, batch, { opening, origin }));
+    return batch;
   }, [logSource]);
   const appendLogs = useCallback((lines?: string[]) => {
     if (!lines || lines.length === 0) return;
@@ -2757,6 +2995,28 @@ export const App: React.FC = () => {
     if (!lines || lines.length === 0) return;
     writeLogs(lines, false, 'passive');
   }, [writeLogs]);
+  // fortryd-graense: the first time a drawing's Undo history drops its oldest step, one quiet line in the command
+  // window says so (nothing covers the drawing). Undo with nothing left then explains why (nothingToUndoLine).
+  // Keyed by tab id (and its block editor session); the value is how many steps the history kept.
+  const undoTrimmedTabsRef = useRef(new Map<string, number>());
+  useEffect(() => {
+    const told = undoTrimmedTabsRef.current;
+    const lines: string[] = [];
+    for (const t of tabs) {
+      for (const [key, stack] of [[t.tabId, t.undoStack], [`${t.tabId}:bedit`, t.beditSession?.undoStack]] as const) {
+        if (!stack || !isTrimmedUndoStack(stack)) continue;
+        if (!told.has(key)) lines.push(undoTrimmedLine(stack.length));
+        told.set(key, stack.length);
+      }
+    }
+    if (lines.length) appendPassiveLogs(lines);
+  }, [tabs, appendPassiveLogs]);
+  /** The line for Undo with an empty history: explains it when this drawing's oldest steps were dropped. */
+  const nothingToUndoLine = useCallback((): string => {
+    const tab = currentTabRef.current;
+    const kept = tab ? undoTrimmedTabsRef.current.get(tab.beditSession ? `${tab.tabId}:bedit` : tab.tabId) : undefined;
+    return kept ? undoExhaustedLine(kept) : 'Nothing to undo.';
+  }, []);
   // Turning Scripts & Macros on mid-session loads the startup LISP files into the open drawings
   // (makeFreshTab only does it for drawings opened while the group was already on).
   const prevScriptingEnabled = useRef(scriptingEnabled);
@@ -2905,7 +3165,7 @@ export const App: React.FC = () => {
 
         if (!entitiesUnchanged) {
           const repaired = syncIsoLinks(tab.doc, repairDimensionVertexRefs(tab.doc, nextDoc)).doc;
-          const synced = syncDocumentTables(syncAssociativeHatches(syncAssociativeDimensions(repaired), tab.doc));
+          const synced = syncDocumentTables(syncAssociativeHatches(syncAssociativeDimensions(repaired, tab.doc), tab.doc));
           nextDoc = {
             ...synced,
             [AGENT_COMMITS_SYM]: nextCommits,
@@ -2920,6 +3180,7 @@ export const App: React.FC = () => {
           tab.undoGroupStarts,
           tab.undoMarks,
         );
+        if (!continuing && tab.undoControl !== 'NONE') nameUndoStep(tab.doc, 'AI Chat');
         const nextEntityIds = new Set(nextDoc.entities.map((e) => e.id));
         const prunedSelected = new Set(Array.from(tab.selectedIds).filter((id) => nextEntityIds.has(id)));
         return {
@@ -3439,7 +3700,8 @@ export const App: React.FC = () => {
         }
         setShowAiPanel(false);
       }
-      setToolPanel({ id, tab });
+      toolPanelSeqRef.current += 1;
+      setToolPanel({ id, tab, openSeq: toolPanelSeqRef.current });
     },
     [],
   );
@@ -3459,6 +3721,11 @@ export const App: React.FC = () => {
       rightDockBeforeToolRef.current = { layers: false, symbols: false };
       if (panelPinnedRef.current.layers) setShowLayersPanel(true);
     }
+    requestAnimationFrame(() => {
+      if (!document.activeElement || document.activeElement === document.body) {
+        cliInputRef.current?.focus({ preventScroll: true });
+      }
+    });
   }, [stopArrayPick]);
 
   // Save As always knows the tab it saves (#176): this is the only place that opens it, and it takes the tab.
@@ -3802,8 +4069,9 @@ export const App: React.FC = () => {
   const editLangRef = useRef(uiLang);
   editLangRef.current = uiLang;
   const [editNotice, setEditNotice] = useState<string | null>(null);
+  const [pendingHoleNotice, setPendingHoleNotice] = useState<{ notices: HoleCountNotice[]; doc: CadDocument } | null>(null);
   const pendingCallbacksRef = useRef<Map<number, ((applied: boolean, rejected?: boolean, finalDoc?: CadDocument) => void) | undefined>>(new Map());
-  const computedCommitResultsRef = useRef<Map<number, { applied: boolean; rejected: boolean; warnings: string[]; finalDoc?: CadDocument }>>(new Map());
+  const computedCommitResultsRef = useRef<Map<number, { applied: boolean; rejected: boolean; warnings: string[]; finalDoc?: CadDocument; holeNotices?: HoleCountNotice[] }>>(new Map());
   const [settledCommitIds, setSettledCommitIds] = useState<number[]>([]);
 
   useLayoutEffect(() => {
@@ -3813,6 +4081,7 @@ export const App: React.FC = () => {
     const ready = settledCommitIds.filter((id) => pendingCallbacksRef.current.has(id));
     if (ready.length === 0) return;
     const allWarnings: string[] = [];
+    let latestHoleNotice: { notices: HoleCountNotice[]; doc: CadDocument } | null = null;
     for (const id of ready) {
       const res = computedCommitResultsRef.current.get(id);
       const cb = pendingCallbacksRef.current.get(id);
@@ -3820,6 +4089,9 @@ export const App: React.FC = () => {
       pendingCallbacksRef.current.delete(id);
       if (res) {
         allWarnings.push(...res.warnings);
+        if (res.holeNotices?.length && res.finalDoc) {
+          latestHoleNotice = { notices: res.holeNotices, doc: res.finalDoc };
+        }
         cb?.(res.applied, res.rejected, res.finalDoc);
       } else {
         cb?.(false, false);
@@ -3837,6 +4109,7 @@ export const App: React.FC = () => {
     if (isoManage && !activeCommandRef.current) {
       applyActionResultRef.current?.(isoManage.result, false, true);
     }
+    if (latestHoleNotice) setPendingHoleNotice(latestHoleNotice);
   }, [settledCommitIds, appendLogs]);
 
   const commitDocChange = useCallback(
@@ -3855,6 +4128,8 @@ export const App: React.FC = () => {
         undoLabel?: string;
         /** Without a new undo step: the change completes the last one (a placed copy's values) and is unsaved work. */
         amendsLastStep?: boolean;
+        /** Notifies the caller of the exact snapshot pushed onto the undo stack (used for COPY session collapse). */
+        onUndoSnapshot?: (snapshot: CadDocument) => void;
       },
     ) => {
       if (getAppUpdateState().status === 'installing') {
@@ -3864,10 +4139,10 @@ export const App: React.FC = () => {
       const reqId = ++commitSeqRef.current;
       const targetTabId = currentTab.tabId;
       pendingCallbacksRef.current.set(reqId, opts?.onOutcome);
-      const recordOutcome = (applied: boolean, warnings: string[], rejected = false, finalDoc?: CadDocument) => {
+      const recordOutcome = (applied: boolean, warnings: string[], rejected = false, finalDoc?: CadDocument, holeNotices?: HoleCountNotice[]) => {
         // Guard against React concurrent transition rebase replaying an already-drained updater!
         if (!pendingCallbacksRef.current.has(reqId)) return;
-        computedCommitResultsRef.current.set(reqId, { applied, rejected, warnings, finalDoc });
+        computedCommitResultsRef.current.set(reqId, { applied, rejected, warnings, finalDoc, holeNotices });
       };
 
       setTabs((prev) => {
@@ -3878,6 +4153,10 @@ export const App: React.FC = () => {
         }
         const tab = prev[targetIdx];
         const warningSet = new Set<string>();
+        const holeNotices: HoleCountNotice[] = [];
+        const recordHoleNotice = (notice: HoleCountNotice) => {
+          holeNotices.push(notice);
+        };
         // A hatch moved away from a boundary that stayed keeps its shape and loses associativity (skravering-areal-01).
         let detachedFills = 0;
         let detachedLine = '';
@@ -3933,7 +4212,7 @@ export const App: React.FC = () => {
             }
             nextDoc = repairDimensionVertexRefs(tab.doc, nextDoc, countDetachedRegionDim);
             emitDetachedRegionDimNotice();
-            nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc), tab.doc, countDetached, countKept);
+            nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc, tab.doc, recordHoleNotice), tab.doc, countDetached, countKept);
             nextDoc = syncDocumentTables(nextDoc);
             if (getLastUnlinkedDimEdit(nextDoc) && getLastUnlinkedDimEdit(nextDoc) === getLastUnlinkedDimEdit(tab.doc)) {
               nextDoc = clearLastUnlinkedDimEdit(nextDoc);
@@ -3948,7 +4227,11 @@ export const App: React.FC = () => {
                 tab.beditSession.undoMarks,
               )
             : null;
-          recordOutcome(true, Array.from(warningSet));
+          if (pushedBedit && tab.beditSession.undoControl !== 'NONE') {
+            nameUndoStep(tab.doc, opts?.undoLabel);
+            opts?.onUndoSnapshot?.(tab.doc);
+          }
+          recordOutcome(true, Array.from(warningSet), false, nextDoc, holeNotices.length ? holeNotices : undefined);
           const nextTab: DocTabState = {
             ...tab,
             doc: nextDoc,
@@ -3971,6 +4254,14 @@ export const App: React.FC = () => {
         if (nextDoc === tab.doc) {
           recordOutcome(false, []);
           return prev;
+        }
+        // gruppe-navn-01: a group left with one object or none is removed, and a new or copied group gets a free name.
+        if (nextDoc.entities !== tab.doc.entities || nextDoc.layouts !== tab.doc.layouts || nextDoc.groups !== tab.doc.groups) {
+          const tidy = tidyGroups(tab.doc, nextDoc, trUi('Group', editLangRef.current, 'groupname'));
+          nextDoc = tidy.doc;
+          if (tidy.dissolved.length) {
+            warningSet.add(formatUi(tUi(tidy.dissolved.length === 1 ? 'group.dissolved.one' : 'group.dissolved.many', editLangRef.current), { names: tidy.dissolved.map((n) => `"${n}"`).join(', ') }));
+          }
         }
         if (pushUndo) {
           // 1. Active Trace non-destructive routing & base-drawing protection (no-op undo prevented on block!)
@@ -4149,12 +4440,29 @@ export const App: React.FC = () => {
                   warningSet.add('A door/window now runs into a wall corner or past a wall end — its opening stays where it was. Move it back along the wall.');
                 }
               }
+              if (nextDoc.entities.some(isRail) && railIndex(nextDoc).invalid.size) {
+                const text = trUi('Select one unlocked horizontal or vertical line in model space.', editLangRef.current);
+                screenWarningsRef.current.add(text);
+                recordOutcome(false, [text], true);
+                return prev;
+              }
               if ((nextDoc.wireNets?.length ?? 0) > 0) {
                 const rerouted = rerouteConnectedWires(nextDoc);
+                if (rerouted.blocked) {
+                  const text = trUi('No clear route. Pick another point on the rail or press Esc.', editLangRef.current);
+                  screenWarningsRef.current.add(text);
+                  recordOutcome(false, [text], true);
+                  return prev;
+                }
                 nextDoc = rerouted.doc;
                 if (rerouted.removedWithComponentCount > 0) {
                   const n = rerouted.removedWithComponentCount;
-                  const text = formatUi(tUi(n === 1 ? 'wires.removedWithSymbol.one' : 'wires.removedWithSymbol.many', editLangRef.current), { n });
+                  const lostRail = tab.doc.entities.some(isRail) && tab.doc.entities.some(e =>
+                    isRail(e) && !nextDoc.entities.some(x => isRail(x) && x.rail.key === e.rail.key));
+                  const text = lostRail
+                    ? n === 1 ? trUi('One wire removed with the rail', editLangRef.current)
+                      : n + ' · ' + trUi('Removed wires after deleting the rail', editLangRef.current)
+                    : formatUi(tUi(n === 1 ? 'wires.removedWithSymbol.one' : 'wires.removedWithSymbol.many', editLangRef.current), { n });
                   screenWarningsRef.current.add(text);
                   warningSet.add(text);
                 }
@@ -4173,7 +4481,7 @@ export const App: React.FC = () => {
               recordOutcome(false, isoSync.warnings, true, tab.doc);
               return prev;
             }
-            nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc), tab.doc, countDetached, countKept);
+            nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc, tab.doc, recordHoleNotice), tab.doc, countDetached, countKept);
             if (nextDoc.entities !== tab.doc.entities) {
               const wsIds = nextDoc.entities.filter((e) => e.type === 'table' && e.worksheetBinding).map((e) => e.id);
               for (const wsId of wsIds) {
@@ -4214,8 +4522,11 @@ export const App: React.FC = () => {
           const survivingIds = new Set(nextDoc.entities.map((entity) => entity.id));
           selectedIds = new Set([...selectedIds].filter((id) => survivingIds.has(id)));
         }
-        recordOutcome(true, Array.from(warningSet), false, nextDoc);
-        if (undoSnapshot) nameUndoStep(undoSnapshot, opts?.undoLabel);
+        recordOutcome(true, Array.from(warningSet), false, nextDoc, holeNotices.length ? holeNotices : undefined);
+        if (undoSnapshot) {
+          nameUndoStep(undoSnapshot, opts?.undoLabel);
+          if (tab.undoControl !== 'NONE') opts?.onUndoSnapshot?.(undoSnapshot);
+        }
         // A setting or named view changed without undo history is still unsaved work (Undo cannot restore it).
         const edited = pushUndo || Boolean(opts?.amendsLastStep) || changesSavedContentWithoutUndo(tab.doc, nextDoc);
         const nextTab: DocTabState = {
@@ -4304,7 +4615,7 @@ export const App: React.FC = () => {
       }
       const activeStack = currentTab.beditSession ? currentTab.beditSession.undoStack : currentTab.undoStack;
       if (activeStack.length === 0) {
-        appendLogs(['Nothing to undo.']);
+        appendLogs([nothingToUndoLine()]);
         onOutcome?.('empty');
         return;
       }
@@ -4320,6 +4631,15 @@ export const App: React.FC = () => {
       mutateTab((tab) => {
         const applied = applyUndoOnTab(tab);
         stepOutcome = applied.outcome;
+        if (applied.outcome === 'ok' && prevActive?.name === 'COPY' && applied.undoneSnapshot && applied.redoSnapshot) {
+          const sess = copyUndoSessionRef.current;
+          if (sess && sess.tabId === tab.tabId && sess.snapshots[sess.snapshots.length - 1] === applied.undoneSnapshot) {
+            sess.snapshots.pop();
+            if (sess.redoSnapshots[sess.redoSnapshots.length - 1] !== applied.redoSnapshot) {
+              sess.redoSnapshots.push(applied.redoSnapshot);
+            }
+          }
+        }
         return applied.tab;
       });
       queueMicrotask(() => {
@@ -4335,7 +4655,7 @@ export const App: React.FC = () => {
             appendLogs(['Command step undone.']);
           }
         } else {
-          appendLogs(['Nothing to undo.']);
+          appendLogs([nothingToUndoLine()]);
         }
         onOutcome?.(stepOutcome);
       });
@@ -4400,6 +4720,7 @@ export const App: React.FC = () => {
 
     setCommandOutcome(null);
     setUxOverlay((prev) => (prev?.gapFor?.whenIdle ? withoutGapMarks(prev) : prev));
+    if (!activeCommand || skipActive) finalizeCopyUndoSession();
     let undoOutcome: 'ok' | 'empty' | 'blocked_trace' = 'empty';
     let poppedUndoLabel: string | undefined;
     mutateTab((tab) => {
@@ -4419,12 +4740,15 @@ export const App: React.FC = () => {
         clearRibbonHighlight();
         appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to undo base-model edits.']);
       } else if (undoOutcome === 'ok') {
+        const removedRail = trUi('Removed wires after deleting the rail', editLangRef.current);
+        const removedOne = trUi('One wire removed with the rail', editLangRef.current);
+        setFileNotice(message => message === removedOne || message?.endsWith(' · ' + removedRail) ? null : message);
         clearUnlinkedDimBannerSuppression(unlinkedDimNoticeSuppressedRef.current, doc.id);
         appendLogs([poppedUndoLabel ? `UNDO: ${poppedUndoLabel}` : 'UNDO']);
       } else {
         clearCliHint();
         clearRibbonHighlight();
-        appendLogs(['Nothing to undo.']);
+        appendLogs([nothingToUndoLine()]);
       }
       onOutcome?.(undoOutcome);
     });
@@ -4441,6 +4765,7 @@ export const App: React.FC = () => {
       }
       let redoOutcome: 'ok' | 'empty' | 'blocked_trace' = 'empty';
       let redoneDoc: CadDocument | undefined;
+      let poppedRedoLabel: string | undefined;
     mutateTab((tab) => {
       if (panelUndo && !panelUndo.canRedoDocument((tab.beditSession ?? tab).redoStack)) return tab;
       if (tab.beditSession) {
@@ -4448,6 +4773,15 @@ export const App: React.FC = () => {
         const next = tab.beditSession.redoStack[tab.beditSession.redoStack.length - 1];
         redoOutcome = 'ok';
         redoneDoc = next;
+        const undoSnapshot = tab.doc;
+        poppedRedoLabel = moveRedoNameToUndo(next, undoSnapshot);
+        if (activeCommandRef.current?.name === 'COPY') {
+          const sess = copyUndoSessionRef.current;
+          if (sess && sess.tabId === tab.tabId && sess.bedit && sess.redoSnapshots[sess.redoSnapshots.length - 1] === next) {
+            sess.redoSnapshots.pop();
+            if (!sess.snapshots.includes(undoSnapshot)) sess.snapshots.push(undoSnapshot);
+          }
+        }
         return {
           ...tab,
           doc: {
@@ -4461,7 +4795,7 @@ export const App: React.FC = () => {
             ...tab.beditSession,
             ...pushUndoToStack(
               tab.beditSession.undoStack,
-              tab.doc,
+              undoSnapshot,
               tab.beditSession.undoControl,
               tab.beditSession.undoGroupStarts,
               tab.beditSession.undoMarks,
@@ -4535,7 +4869,14 @@ export const App: React.FC = () => {
             }
           : annotationSettingsAfterHistoryStep(tab.doc, next);
       const undoSnapshot = historySnapshot(tab.doc, placementView);
-      moveRedoNameToUndo(next, undoSnapshot);
+      poppedRedoLabel = moveRedoNameToUndo(next, undoSnapshot);
+      if (activeCommandRef.current?.name === 'COPY') {
+        const sess = copyUndoSessionRef.current;
+        if (sess && sess.tabId === tab.tabId && !sess.bedit && sess.redoSnapshots[sess.redoSnapshots.length - 1] === next) {
+          sess.redoSnapshots.pop();
+          if (!sess.snapshots.includes(undoSnapshot)) sess.snapshots.push(undoSnapshot);
+        }
+      }
       const isolationChanged = next.layerIsolation !== tab.doc.layerIsolation;
       const currentLayerStep =
         next.currentLayer !== tab.doc.currentLayer &&
@@ -4573,7 +4914,7 @@ export const App: React.FC = () => {
         appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to redo base-model edits.']);
       } else if (redoOutcome === 'ok') {
         setActiveCommand((cur) => redoInActiveCommand(cur, redoneDoc));
-        appendLogs(['REDO']);
+        appendLogs([poppedRedoLabel ? `REDO: ${poppedRedoLabel}` : 'REDO']);
       } else {
         clearCliHint();
         clearRibbonHighlight();
@@ -4688,19 +5029,14 @@ export const App: React.FC = () => {
    * A name the drawing already has with other content asks Keep both (new name) or Replace, never overwrites silently.
    * `scaleX`/`scaleY` already include the unit conversion.
    */
-  const handleStartPlaceMyBlock = useCallback(
-    (entryId: string, scaleX: number, scaleY: number, rotDeg: number, workflowId?: UsageWorkflowId) => {
+  const handleStartPlaceEntry = useCallback(
+    (entry: MyBlockEntry, scaleX: number, scaleY: number, rotDeg: number, workflowId?: UsageWorkflowId) => {
       if (doc.activeSpace !== 'model') {
         appendLogs(['SYMBOLS: Switch to Model Space before placing symbols on canvas.']);
         return;
       }
       if (doc.activeTraceId) {
         appendLogs(['TRACE mode active: exit Trace before placing new symbol block definitions.']);
-        return;
-      }
-      const entry = currentMyBlocks().find((e) => e.id === entryId);
-      if (!entry) {
-        appendLogs(['SYMBOLS: That block is no longer in My Blocks.']);
         return;
       }
       const start = (choice: 'replace' | 'keep') => {
@@ -4744,6 +5080,17 @@ export const App: React.FC = () => {
       });
     },
     [doc, currentTab.beditSession, appendLogs, uiLang],
+  );
+  const handleStartPlaceMyBlock = useCallback(
+    (entryId: string, scaleX: number, scaleY: number, rotDeg: number, workflowId?: UsageWorkflowId) => {
+      const entry = currentMyBlocks().find((e) => e.id === entryId);
+      if (!entry) {
+        appendLogs(['SYMBOLS: That block is no longer in My Blocks.']);
+        return;
+      }
+      handleStartPlaceEntry(entry, scaleX, scaleY, rotDeg, workflowId);
+    },
+    [handleStartPlaceEntry, appendLogs],
   );
 
   /** Canvas-first annotation placement (TABLE / FIELD / TOLERANCE / DATALINK) with ghost preview + OSNAP. */
@@ -4922,21 +5269,21 @@ export const App: React.FC = () => {
       nextRedo: CadDocument[],
       undoMeta?: { undoGroupStarts?: number[]; undoMarks?: number[]; undoControl?: UndoControlMode; undoAuto?: boolean },
       onOutcome?: (applied: boolean, rejected?: boolean) => void,
+      undoLabel = 'Run Script',
     ) => {
       mutateTab((tab) => {
         const docChanged = rawNextDoc !== tab.doc;
         if (tab.beditSession) {
+          const prevSnaps = new Set<object>(tab.beditSession.undoStack);
           const nextControl = undoMeta?.undoControl ?? tab.beditSession.undoControl;
           const nextAuto = undoMeta?.undoAuto ?? tab.beditSession.undoAuto;
           const rawGroups = undoMeta?.undoGroupStarts ?? tab.beditSession.undoGroupStarts;
           const rawMarks = undoMeta?.undoMarks ?? tab.beditSession.undoMarks;
           const capped = capUndoStackState(nextUndo, nextControl, rawGroups, rawMarks);
-          const trimmedRedo =
-            nextControl === 'NONE'
-              ? []
-              : nextRedo.length > MAX_UNDO_HISTORY
-                ? nextRedo.slice(-MAX_UNDO_HISTORY)
-                : nextRedo;
+          for (const snap of capped.undoStack) {
+            if (!prevSnaps.has(snap) && !undoStepName(snap)) nameUndoStep(snap, undoLabel);
+          }
+          const trimmedRedo = nextControl === 'NONE' ? [] : capRedoStack(nextRedo);
           return {
             ...tab,
             doc: rawNextDoc,
@@ -4960,17 +5307,16 @@ export const App: React.FC = () => {
         if (docChanged && !nextDoc.activeTraceId) {
           nextDoc = syncDocumentTables(nextDoc);
         }
+        const prevSnaps = new Set<object>(tab.undoStack);
         const nextControl = undoMeta?.undoControl ?? tab.undoControl;
         const nextAuto = undoMeta?.undoAuto ?? tab.undoAuto;
         const rawGroups = undoMeta?.undoGroupStarts ?? tab.undoGroupStarts;
         const rawMarks = undoMeta?.undoMarks ?? tab.undoMarks;
         const capped = capUndoStackState(nextUndo, nextControl, rawGroups, rawMarks);
-        const trimmedRedo =
-          nextControl === 'NONE'
-            ? []
-            : nextRedo.length > MAX_UNDO_HISTORY
-              ? nextRedo.slice(-MAX_UNDO_HISTORY)
-              : nextRedo;
+        for (const snap of capped.undoStack) {
+          if (!prevSnaps.has(snap) && !undoStepName(snap)) nameUndoStep(snap, undoLabel);
+        }
+        const trimmedRedo = nextControl === 'NONE' ? [] : capRedoStack(nextRedo);
         return {
           ...tab,
           doc: nextDoc,
@@ -5028,7 +5374,7 @@ export const App: React.FC = () => {
           if (blockedTrace) {
             appendLogs([`> UNDO ${count}`, 'TRACE mode active: base drawing is protected (read-only). Exit Trace to undo base-model edits.']);
           } else if (undoneCount === 0) {
-            appendLogs([`> UNDO ${count}`, 'Nothing to undo.']);
+            appendLogs([`> UNDO ${count}`, nothingToUndoLine()]);
           } else {
             appendLogs([`> UNDO ${count}`, `UNDO: Reverted ${undoneCount} ${undoneCount === 1 ? 'operation' : 'operations'}.`]);
           }
@@ -5175,7 +5521,7 @@ export const App: React.FC = () => {
           if (blockedTrace) {
             appendLogs([`> UNDO ${opt}`, 'TRACE mode active: base drawing is protected (read-only). Exit Trace to undo base-model edits.']);
           } else if (undoneCount === 0) {
-            appendLogs([`> UNDO ${opt}`, hadMark ? 'UNDO Back: Already at mark.' : 'Nothing to undo.']);
+            appendLogs([`> UNDO ${opt}`, hadMark ? 'UNDO Back: Already at mark.' : nothingToUndoLine()]);
           } else {
             appendLogs([`> UNDO ${opt}`, `UNDO Back: Reverted ${undoneCount} ${undoneCount === 1 ? 'operation' : 'operations'}${hadMark ? ' to mark' : ' (no mark set — reverted to start of history)'}.`]);
           }
@@ -5845,11 +6191,22 @@ export const App: React.FC = () => {
   // The download event is not a disk-write receipt. Only the user can verify a plain browser download.
   // Save and Save As ask in a notice that stays until the user answers; `verify` is settled if the user confirms.
   // The question's drawings live in a ref, never in state: React keeps the previous render's state until the next
-  // render, which would keep a closed drawing in memory. State holds only the notice text.
-  const pendingDownloadRef = useRef<PendingDownload | null>(null);
+  // render, which would keep a closed drawing in memory. A late download belongs to its source tab even
+  // if the user has switched tabs while we were fingerprinting it.
+  const pendingDownloads = useRef(new Map<string, PendingDownload>());
+  const nextDownloadId = useRef(0);
+  const [, refreshDownloads] = React.useReducer((revision: number) => revision + 1, 0);
+  // A new write supersedes the earlier question, including a Save All that covered this tab.
+  const supersedeDownloads = useCallback((tabIds: string[]) => {
+    for (const [owner, pending] of pendingDownloads.current) {
+      if (pending.saves.some(s => tabIds.includes(s.snapshot.tabId))) {
+        pendingDownloads.current.delete(owner);
+        refreshDownloads();
+      }
+    }
+  }, []);
   // "Save again" after a confirmation: goes away once Undo or Redo brings those tabs back to the downloaded file.
   const outdatedDownloadRef = useRef<{ notice: string; tabIds: string[] } | null>(null);
-  const [verifyNotice, setVerifyNotice] = useState<string | null>(null);
   const checkDownload = useCallback((name: string, closing: boolean, verify?: DownloadToVerify) => {
     const message = downloadText('Check that “{name}” finished downloading and is in your folder before closing.', name, uiLang);
     if (!closing) {
@@ -5860,11 +6217,17 @@ export const App: React.FC = () => {
       const notice = verify?.notice ?? (verify
         ? where + downloadText('Has “{name}” finished downloading? Click Download verified to remove the * from the tab.', name, uiLang)
         : message + (trBi(" Recovery is retained.", " Gendannelseskopien bevares.", uiLang)));
-      pendingDownloadRef.current = verify ? {
-        notice, renameBase: verify.renameBase, saves: verify.saves.map(lightDrawingSave), docs: new Map(verify.docs), writeSeq: fileWriteSeq(), progress: verify.progress,
-      } : null;
-      setVerifyNotice(verify ? notice : null);
-      setFileNotice(notice);
+      if (verify) {
+        const owner = verify.tabId ?? activeTabIdRef.current;
+        if (!tabsRef.current.some(t => t.tabId === owner)) return Promise.resolve(false);
+        pendingDownloads.current.set(owner, {
+          id: ++nextDownloadId.current, notice: verify.detail ? notice + ' ' + verify.detail : notice, wholeTab: verify.wholeTab,
+          renameBase: verify.renameBase,
+          saves: verify.saves.map(lightDrawingSave), docs: new Map(verify.docs), writeSeq: fileWriteSeq(), progress: verify.progress,
+        });
+        if (owner === activeTabIdRef.current) setFileNotice(null);
+        refreshDownloads();
+      } else setFileNotice(notice);
       return Promise.resolve(false);
     }
     return new Promise<boolean>(resolve => setDownloadQuestion({
@@ -5919,7 +6282,10 @@ export const App: React.FC = () => {
       }
       if (t.editRevision === r.snapshot.editRevision) {
         const next = applyDrawingSave(t, r);
-        if (next !== t) settled = true;
+        if (next !== t) {
+          settled = true;
+          if (pending.wholeTab) downloadedRef.current.set(t.tabId, { name: r.fileName, rev: t.editRevision });
+        }
         return next;
       }
       const doc = pending.docs.get(t.tabId);
@@ -5950,8 +6316,6 @@ export const App: React.FC = () => {
       return false;
     }
     saving.current = true;
-    // A newer save supersedes the earlier question, even if the new save is cancelled or is a copy.
-    if (pendingDownloadRef.current) setFileNotice(null);
     try {
       return await work();
     } catch (error) {
@@ -6179,8 +6543,11 @@ export const App: React.FC = () => {
       ? trFmt('This DXF file also holds the sheets with their viewports ({v0}).', { v0: x.sheets }, lang)
       : trFmt('This DXF file also holds the dimensions ({v0}).', { v0: x.dimensions }, lang), []);
   // Ask about scope and extras together. An invalid selection never silently becomes a whole-drawing download.
-  const askLaserFile = useCallback((x: LaserFileExtras | null, scope: LaserSelection | null, { hasBends, omitIso }: { hasBends: boolean; omitIso: boolean }) =>
-    new Promise<{ selected: boolean; keep: boolean } | null>(resolve => {
+  const askLaserFile = useCallback((doc: CadDocument, x: LaserFileExtras | null, ids: ReadonlySet<string>,
+    layers: ReturnType<typeof laserLayerOptions>, omitIso: boolean) =>
+    new Promise<{ doc: CadDocument; keep: boolean; count?: LaserCount } | null>(resolve => {
+      const hasBends = doc.entities.some(e => e.layer.toUpperCase() === 'BEND');
+      const omitted = new Set(layers.filter(l => !l.included).map(l => l.key));
       const extras = !x ? '' : x.dimensions > 0 && x.sheets > 0
         ? trFmt('Also in the file: dimensions ({v0}) and sheets with content ({v1}).', { v0: x.dimensions, v1: x.sheets }, uiLang)
         : x.sheets > 0
@@ -6191,44 +6558,61 @@ export const App: React.FC = () => {
         omitIso ? isoCutNotice(uiLang) : '',
         hasBends ? trUi('The laser file always omits lines and labels on BEND.', uiLang) : '',
       ].filter(Boolean).join(' ');
-      const common = {
-        title: trUi('Laser file (DXF)', uiLang),
-        cancelLabel: trUi('Cancel', uiLang),
-        onCancel: () => resolve(null),
-      };
-      if (!scope) {
-        setDownloadQuestion({
-          ...common, message: extras, detail: warning,
-          confirmLabel: trUi('Leave them out', uiLang), confirmTone: 'primary', defaultFocus: 'confirm',
-          secondaryLabel: trUi('Keep them', uiLang),
-          onConfirm: () => resolve({ selected: false, keep: false }),
-          onSecondary: () => resolve({ selected: false, keep: true }),
-        });
-        return;
-      }
-      const { selected, whole } = scope;
       let keep = false;
-      const all = `${trUi('Whole drawing', uiLang)} (${whole.parts})`;
-      const choice = selected?.parts === 1 ? trUi('Only the selected part', uiLang) : trUi('Only the selection', uiLang);
-      setDownloadQuestion({
-        ...common,
-        message: !selected
-          ? trUi('No cutting outline selected. Select a part instead of dimensions or guides, or save the whole drawing.', uiLang)
-          : trUi('What should the laser file contain?', uiLang),
-        detail: [
-          selected?.addedHoles ? camAddedHolesText(selected.addedHoles, uiLang).trim() : '',
-          extras, warning,
-        ].filter(Boolean).join(' '),
-        checkbox: x ? { label: trUi('Keep them', uiLang), onChange: value => { keep = value; } } : undefined,
-        confirmLabel: selected ? `${choice} (${selected.parts})` : all,
-        confirmTone: 'primary', defaultFocus: selected ? 'confirm' : 'cancel',
-        secondaryLabel: selected ? all : undefined,
-        onConfirm: () => resolve({ selected: Boolean(selected), keep }),
-        onSecondary: selected ? () => resolve({ selected: false, keep }) : undefined,
-      });
+      const show = () => {
+        const copy = laserFileDocument(doc, true, omitted);
+        const scope = ids.size ? laserSelection(copy, ids) : null;
+        const selected = scope?.selected;
+        const empty = !hasLaserGeometry(copy);
+        const options = layers.length ? (
+          <fieldset className="laser-file-layers">
+            <legend>{trUi('Layers', uiLang)}</legend>
+            {layers.map(l => (
+              <label key={l.key} className="check-row">
+                <input type="checkbox" checked={!omitted.has(l.key)} onChange={event => {
+                  if (event.target.checked) omitted.delete(l.key);
+                  else omitted.add(l.key);
+                  show();
+                }} />
+                <span>{l.name}</span>
+                {!l.included && <small>{[
+                  !l.visible || l.frozen ? trUi('Hidden or frozen layer', uiLang, 'nestSkip') : '',
+                  l.printable === false ? trUi('Plot off', uiLang) : '',
+                ].filter(Boolean).join(' · ')}</small>}
+              </label>
+            ))}
+          </fieldset>
+        ) : null;
+        const all = trUi('Whole drawing', uiLang) + (scope ? ` (${scope.whole.parts})` : '');
+        const choice = selected?.parts === 1 ? trUi('Only the selected part', uiLang) : trUi('Only the selection', uiLang);
+        const askExtras = !scope && x;
+        setDownloadQuestion({
+          title: trUi('Laser file (DXF)', uiLang),
+          message: empty ? trUi('Choose a layer with geometry to save.', uiLang)
+            : scope && !selected
+              ? trUi('No cutting outline selected. Select a part instead of dimensions or guides, or save the whole drawing.', uiLang)
+              : trUi('What should the laser file contain?', uiLang),
+          detail: [
+            selected?.addedHoles ? camAddedHolesText(selected.addedHoles, uiLang).trim() : '',
+            extras, warning, trUi('Check all paths before cutting. The DXF does not set machine operations.', uiLang),
+          ].filter(Boolean).join(' '),
+          options,
+          checkbox: scope && x ? { label: trUi('Keep them', uiLang), onChange: value => { keep = value; } } : undefined,
+          confirmLabel: askExtras ? trUi('Leave them out', uiLang) : scope ? `${choice} (${selected?.parts ?? 0})` : all,
+          confirmTone: 'primary', defaultFocus: empty || (scope && !selected) ? 'cancel' : 'confirm',
+          confirmDisabled: empty || (!!scope && !selected),
+          secondaryLabel: askExtras ? trUi('Keep them', uiLang) : scope ? all : undefined,
+          secondaryDisabled: empty,
+          cancelLabel: trUi('Cancel', uiLang),
+          onCancel: () => resolve(null),
+          onConfirm: () => resolve({ doc: selected?.doc ?? copy, keep, count: selected ?? scope?.whole }),
+          onSecondary: () => resolve({ doc: copy, keep: !!askExtras || keep, count: scope?.whole }),
+        });
+      };
+      show();
     }), [uiLang]);
   const publishOutcomeRef = useRef<((raw: Omit<CommandOutcomeBanner, 'id'>, sourceDoc?: CadDocument) => void) | null>(null);
-  const exportDxfRef = useRef<((overrideDoc?: CadDocument, interactive?: boolean, extras?: 'keep' | 'ask' | 'leave-out') => Promise<string | false>) | null>(null);
+  const saveLaserCopyRef = useRef<(ask: boolean) => void>(() => {});
   const askDxfLoss = useCallback((tabId: string, doc: CadDocument, offerSketch = true) => {
     const sketch = sketchDimSaveOffer(tabId, offerSketch ? doc : undefined);
     if (askedDxfLoss.current.has(tabId) && !sketch.askAgain(askedDxfSketch.current)) return Promise.resolve('dxf' as const);
@@ -6473,6 +6857,7 @@ export const App: React.FC = () => {
         appendLogs([msg]);
         return false;
       }
+      supersedeDownloads([target.tabId]);
       recordUsageFileExport(saveFormat);
       notifyDesktopNudgeSaveOrExport();
 
@@ -6488,12 +6873,10 @@ export const App: React.FC = () => {
       // the old fingerprint is dropped, so a same-name file in another folder never switches to this tab.
       const contentHash = lossless && (saveRes.via === 'browser' || (intoBoundFile && confirmedName === savedName))
         ? await fileFingerprint(blobToSave) : null;
-      if (saveRes.via === 'browser') {
-        downloadedNamesRef.current.add(savedName);
-        if (wholeTab) downloadedRef.current.set(target.tabId, { name: savedName, rev: target.editRevision });
-      }
+      if (saveRes.via === 'browser') downloadedNamesRef.current.add(savedName);
+      const foreignLine = interactive && saveFormat === 'dwg' ? foreignDwgLine(target) : '';
       const confirmed = saveRes.via !== 'browser' || (lossless && await checkDownload(savedName, closing, {
-        numbered,
+        numbered, detail: foreignLine, tabId: target.tabId, wholeTab,
         saves: [{ snapshot: target, fileName: confirmedName, confirmed: true, lossless, contentHash }],
         docs: [[target.tabId, targetDoc]],
         progress: target.dirty ? (target.example ? 'exercise' : 'result') : undefined,
@@ -6524,7 +6907,6 @@ export const App: React.FC = () => {
       const colorsLine = !told && info.some(isExactPaletteNote) ? othersNearestNote(confirmedName, uiLang) : '';
       if (warning && notes.some(isPalette)) paletteTold.current.add(target.tabId);
       // Opened from another program's DWG: once per drawing, what the new DWG lacks (unless the question said it).
-      const foreignLine = interactive && saveFormat === 'dwg' ? foreignDwgLine(target) : '';
       if (foreignLine) foreignDwgTold.current.add(target.tabId);
       const logged = lossless ? '' : copyWarning(copy, uiLang, { snapshot: keepDirty, closing, log: true });
       const detailLines = [...[...notes, ...info].map(n => saveDetail(n, uiLang)), ...(logged ? [logged] : [])];
@@ -6552,14 +6934,14 @@ export const App: React.FC = () => {
         paletteTold.current.add(target.tabId);
         setFileNotice(colorsLine);
       }
-      else if (foreignLine) setFileNotice(prev => (prev ? prev + ' ' : '') + foreignLine);
+      else if (foreignLine && (closing || saveRes.via !== 'browser')) setFileNotice(foreignLine);
       if (alsoF2d) saveF2dAfter(target.tabId);
       // A drawing file keeps the whole drawing; never .f2d: there the packed copies are only kept, not cut.
       if (saveFormat !== 'f2d' && !snapshotBedit) noteNestSavedWhole(target.tabId, targetDoc, !warning);
       return settled;
     });
     },
-    [runSave, confirmLinkedDxf, currentTab, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves, renewActivation, copyRequiredNotice, openSaveAsFor, requestSaveAs, askDwgLoss, askDxfLoss, saveF2dAfter, foreignDwgLine, noteNestSavedWhole, showSketchDimsForSave],
+    [runSave, confirmLinkedDxf, currentTab, defaultDrawingFormat, appendLogs, uiLang, checkDownload, supersedeDownloads, settleDrawingSaves, renewActivation, copyRequiredNotice, openSaveAsFor, requestSaveAs, askDwgLoss, askDxfLoss, saveF2dAfter, foreignDwgLine, noteNestSavedWhole, showSketchDimsForSave],
   );
   saveProjectRef.current = handleSaveProject;
 
@@ -6677,27 +7059,33 @@ export const App: React.FC = () => {
       // A silent laser download uses the same default as Enter, including removal of automatic viewports.
       let leftOut = extras !== 'keep' && hasLaserFileExtras(found);
       const question = extras === 'ask' ? laserQuestion(targetDoc, found) : null;
-      const scope = extras === 'ask' && snapshotTab.selectedIds.size
-        ? laserSelection(targetDoc, snapshotTab.beditSession ? EMPTY_ID_SET : snapshotTab.selectedIds) : null;
-      let count = scope?.whole;
-      if (scope || question) {
-        const answer = await askLaserFile(question, scope, {
-          omitIso,
-          hasBends: targetDoc.entities.some(e => e.layer.toUpperCase() === 'BEND'),
-        });
-        if (!answer) {
-          setFileNotice(null);
-          appendLogs([`Save cancelled ("${targetDoc.name}.dxf").`]);
+      let count: LaserCount | undefined;
+      if (extras === 'ask') {
+        setFileNotice(null);
+        setCommandOutcome(null);
+        const ids = snapshotTab.beditSession || isCadDoc(overrideDoc) ? EMPTY_ID_SET : snapshotTab.selectedIds;
+        const available = laserFileDocument(targetDoc, true, new Set());
+        const layers = laserLayerOptions(targetDoc, available);
+        // Keep the one-click export of a plain drawing on the single default layer.
+        const chooseLayers = layers.length !== 1 || layers[0].name !== '0' || !layers[0].included;
+        if (!hasLaserGeometry(available)) {
+          setFileNotice(trUi('Draw or open a part first. Make sure its layers are visible and printable.', uiLang, 'app.history'));
           return false;
         }
-        if (answer.selected && scope?.selected) {
-          targetDoc = scope.selected.doc;
-          count = scope.selected;
+        if (chooseLayers || ids.size || question) {
+          const answer = await askLaserFile(targetDoc, question, ids, layers, omitIso);
+          if (!answer) {
+            appendLogs([`Save cancelled ("${targetDoc.name}.dxf").`]);
+            return false;
+          }
+          targetDoc = answer.doc;
+          count = answer.count;
+          leftOut = !answer.keep && hasLaserFileExtras(found);
+        } else {
+          targetDoc = available;
         }
-        leftOut = !answer.keep && hasLaserFileExtras(found);
       }
-      if (extras !== 'keep') targetDoc = laserFileDocument(targetDoc, !leftOut);
-      if (scope?.selected && count === scope.selected) targetDoc = retainLaserBlocks(targetDoc);
+      if (extras !== 'keep') targetDoc = laserDxfDocument(targetDoc, !leftOut);
       const inspected = inspectDxfExport(targetDoc, uiLang);
       const { arrayNotice, hasLinkedImages } = inspected;
       let { notes: simplifications, info: dxfInfo, version } = inspected;
@@ -6749,7 +7137,7 @@ export const App: React.FC = () => {
       }
       // graveringsramme-konflikt-01: the Ribbon's DXF is an ordinary drawing file; a drawing prepared for laser gets
       // one short line pointing to the laser file (no new dialog, nothing blocked).
-      const laserHint = interactive && isLaserPreparedDoc(targetDoc)
+      const laserHint = interactive && extras === 'keep' && isLaserPreparedDoc(targetDoc)
         ? trFmt('This drawing is prepared for laser. This DXF is an ordinary drawing file — save the laser file in {tool}.', { tool: trUi(LASER_STUDIO_LABEL, uiLang) }, uiLang)
         : null;
       if (laserHint) setFileNotice(laserHint);
@@ -6774,11 +7162,14 @@ export const App: React.FC = () => {
       const saved = count
         ? trFmt('Laser file saved. Parts: {v0}. Holes: {v1}.', { v0: count.parts, v1: count.holes }, uiLang)
         : leftOut ? trFmt('Saved {v0} without dimensions and sheets.', { v0: fileName }, uiLang) : '';
-      const offer = !saved && interactive && extras === 'keep' && hasLaserFileExtras(found);
-      const guidance = offer
+      const hasExtras = hasLaserFileExtras(found);
+      const copy = interactive && extras === 'keep' ? laserDxfDocument(targetDoc, false) : undefined;
+      const unused = copy && (copy.layers.length < targetDoc.layers.length || Object.keys(copy.blocks).length < Object.keys(targetDoc.blocks).length);
+      const offer = !saved && interactive && extras === 'keep' && (hasExtras || unused);
+      const guidance = offer && hasExtras
         ? `${laserExtrasText(found, uiLang)} ${trUi('A laser or cutting program may cut them as lines. Leave them out for a laser file.', uiLang)}`
         : saved;
-      const label = (lang: AppLanguage) => trUi('Save without them', lang);
+      const label = (lang: AppLanguage) => unused ? lcText(LC_STUDIO.laserCopy, lang) : trUi('Save without them', lang);
       appendLogs(saved ? [saved, ...fb.logLines] : fb.logLines);
       publishOutcomeRef.current?.({
         cmd: 'DXFOUT',
@@ -6788,7 +7179,7 @@ export const App: React.FC = () => {
         tabId: snapshotTab.tabId,
         extraAction: offer ? {
           label: label(uiLang), labelForLang: label, tone: 'primary', testId: 'outcome-dxf-without-extras-btn',
-          onClick: () => { setCommandOutcome(null); void exportDxfRef.current?.(undefined, false, 'leave-out'); },
+          onClick: () => { setCommandOutcome(null); saveLaserCopyRef.current(false); },
         } : undefined,
       }, targetDoc);
       if (alsoF2d) saveF2dAfter(snapshotTab.tabId);
@@ -6797,7 +7188,6 @@ export const App: React.FC = () => {
     },
     [exportableDoc, currentTab, appendLogs, uiLang, confirmLinkedDxf, confirmArrayCopy, downloadBlobWithUsage, askDxfLoss, saveF2dAfter, askLaserFile, laserExtrasText, showSketchDimsForSave],
   );
-  exportDxfRef.current = handleExportDxf;
 
   // billede-i-dxf-01: a picture file whose name a placeholder links to (a file's IMAGE) shows it in every such
   // placeholder of the drawing instead of being placed as a new picture. When the drawing links the same filename on
@@ -6825,13 +7215,19 @@ export const App: React.FC = () => {
         }
         return;
       }
-      commitDocChange((d) => fillLinkedImages(d, filePath, dataUrl).doc, true);
+      commitDocChange((d) => fillLinkedImages(d, filePath, dataUrl).doc, true, { undoLabel: 'Image Underlay' });
       const note = formatUi(tUi(res.filled === 1 ? 'imageLink.found.one' : 'imageLink.found.many', uiLang), { n: res.filled, file: imageFileName(filePath) });
       setFileNotice(note);
       appendLogs([note]);
     });
     return true;
   }, [doc, commitDocChange, appendLogs, uiLang]);
+
+  // billede-placering-01: a picture or PDF underlay is placed with the mouse like a block (engine/underlayPlacement.ts).
+  // One chosen or dropped while another waits on the cursor is placed after it.
+  const startUnderlayPlacement = useCallback((cmd: UnderlayCommand, template: UnderlayTemplate) => {
+    setActiveCommand((cur) => (cur?.name === cmd && isUnderlayPlacement(cur) ? queueUnderlayPlacement(cur, template) : createUnderlayPlacementState(cmd, template, doc)));
+  }, [doc]);
 
   const handleAttachImageFile = useCallback(
     (file: File) => {
@@ -6872,11 +7268,10 @@ export const App: React.FC = () => {
           // The height keeps the pixel ratio exactly; a rounded height stretched the picture (billede-underlag-01).
           const worldW = Math.max(50, Math.round(320 / Math.max(doc.camera.zoom, 0.05)));
           const worldH = imageHeightForWidth(worldW, img.naturalWidth, img.naturalHeight);
-          const place = { x: Math.round(doc.camera.x - worldW * 0.5), y: Math.round(doc.camera.y - worldH * 0.5) };
           const ent: ImageEntity = {
             ...makeBaseProps(doc),
             type: 'image',
-            position: place,
+            position: { x: 0, y: 0 },
             width: worldW,
             height: worldH,
             rotation: 0,
@@ -6884,14 +7279,9 @@ export const App: React.FC = () => {
             dataUrl: finalDataUrl,
             name: file.name,
           };
-          commitDocChange((d) => ({ ...d, entities: [...d.entities, ent] }), true);
-          setSelectedIds(new Set([ent.id]));
+          // billede-placering-01: the picture hangs on the cursor; it enters the drawing on the click that sets its size.
+          startUnderlayPlacement('IMAGEATTACH', ent);
           recordUsageFileOpen('image');
-          appendLogs([`IMAGEATTACH: Placed "${file.name}" (${formatImageLength(worldW)}×${formatImageLength(worldH)}) at (${place.x}, ${place.y}).`]);
-          // K1: a picture has no size of its own; one click to Calibrate Scale gives it its true size.
-          const notice = trFmt('Placed the picture {file}. To give it its true size, click Calibrate Scale and pick two points whose distance you know.', { file: file.name }, uiLang);
-          calibrateNoticeRef.current = { notice, tabId: currentTabIdRef.current, ids: [ent.id] };
-          setFileNotice(notice);
         };
         img.onerror = () => {
           appendLogs([`IMAGEATTACH error: Could not decode image "${file.name}".`]);
@@ -6900,7 +7290,7 @@ export const App: React.FC = () => {
       };
       reader.readAsDataURL(file);
     },
-    [doc, commitDocChange, setSelectedIds, appendLogs, fillLinkedPicture, uiLang],
+    [doc, startUnderlayPlacement, appendLogs, fillLinkedPicture],
   );
 
   const handleExportSvg = useCallback(
@@ -7023,6 +7413,11 @@ export const App: React.FC = () => {
     },
     [currentTab, chooseNestExport, appendLogs, uiLang, blockStaleSheetKerf, checkedSheetFile],
   );
+
+  // Read the live drawing after Apply has committed. Retain the usual nesting and laser-file choices.
+  saveLaserCopyRef.current = (ask) => {
+    void exportWithNestChoice('dxf', (sheets) => handleExportDxf(sheets, ask && !sheets, ask ? 'ask' : 'leave-out'));
+  };
 
   // Export SVG (Ribbon, File menu, typed SVGOUT): first what the file is for (svg-folie-uden-ark-01), then as before.
   // After NEST the file is a cutting file already and the Sheets-only question follows at once.
@@ -7399,6 +7794,7 @@ export const App: React.FC = () => {
           appendLogs([msg]);
           return;
         }
+        if (associate) supersedeDownloads([savedTabId]);
         const isNativeEditable = format === 'dwg' || format === 'dxf' || format === 'f2d';
         // The name picked in the desktop Save dialog wins over the one typed here, as for Ctrl+S.
         const pickedBase = res.path ? basenameFromPath(res.path) : '';
@@ -7412,8 +7808,9 @@ export const App: React.FC = () => {
           // A download has no bound folder. A picker may have moved the drawing to a different folder.
           contentHash: associate && res.via === 'browser' ? await fileFingerprint(serialized.blob) : null,
         };
+        const foreignLine = format === 'dwg' && !copy2018 ? foreignDwgLine(targetTab) : '';
         const confirmed = res.via !== 'browser' || (associate && await checkDownload(serialized.fileName, isClosingSaveAs, {
-          saves: [receipt], docs: [], renameBase: confirmedBase, progress: targetTab.example ? 'exercise' : 'result',
+          tabId: savedTabId, detail: foreignLine, saves: [receipt], docs: [], renameBase: confirmedBase, progress: targetTab.example ? 'exercise' : 'result',
         }));
         if (confirmed && res.via==='browser') progress(targetTab.example?'exercise':'result');
         const copy = [{ fileName: confirmedName, notices: serialized.notices, pendingBlock: !!targetTab.beditSession?.dirty }];
@@ -7428,7 +7825,6 @@ export const App: React.FC = () => {
         const where = res.via === 'browser' ? browserDownloadNote(serialized.fileName, uiLang,
           typeof (window as { showSaveFilePicker?: unknown }).showSaveFilePicker === 'function') : '';
         // Opened from another program's DWG: once per drawing, what the new DWG lacks (unless the question said it).
-        const foreignLine = format === 'dwg' && !copy2018 ? foreignDwgLine(targetTab) : '';
         if (foreignLine) foreignDwgTold.current.add(savedTabId);
         const warning = lossy ? (where ? where + ' ' : '') + lossy + keptTab + (foreignLine ? ' ' + foreignLine : '') : '';
         if (arrayNotice) setFileNotice(arrayNotice);
@@ -7489,7 +7885,7 @@ export const App: React.FC = () => {
         });
         // Plain Save As downloads only rebind after verification. Keep text, never the source drawing.
         if (associate && res.via === 'browser' && !confirmed) {
-          const pending = pendingDownloadRef.current;
+          const pending = pendingDownloads.current.get(savedTabId);
           if (!isClosingSaveAs && pending?.renameBase === confirmedBase) pending.saveAsFeedback = saveAsFb;
           appendLogs([`Download started for “${confirmedName}”.`]);
         } else {
@@ -7508,7 +7904,7 @@ export const App: React.FC = () => {
         if (started && !isOwnDialogOpen()) settleSaveAsPrompt(openSeq, settledTarget);
       }
     },
-    [runSave, publishSaveAsFeedback, confirmLinkedDxf, saveAsTabId, settleSaveAsPrompt, checkDownload, downloadBlobWithUsage, reconcileInstanceAutosaveForTabs, appendLogs, uiLang, confirmArrayCopy, defaultDrawingFormat, askDwgLoss, askDxfLoss, saveF2dAfter, foreignDwgLine, noteNestSavedWhole, showSketchDimsForSave],
+    [runSave, publishSaveAsFeedback, confirmLinkedDxf, saveAsTabId, settleSaveAsPrompt, checkDownload, supersedeDownloads, downloadBlobWithUsage, reconcileInstanceAutosaveForTabs, appendLogs, uiLang, confirmArrayCopy, defaultDrawingFormat, askDwgLoss, askDxfLoss, saveF2dAfter, foreignDwgLine, noteNestSavedWhole, showSketchDimsForSave],
   );
 
   const handleSaveAll = useCallback(async (options?: {
@@ -7518,6 +7914,7 @@ export const App: React.FC = () => {
     const sources = snapshots.map(t => ({
       tabId: t.tabId, doc: t.beditSession?.savedDoc ?? t.doc,
       sourceFileName: t.sourceFileName, dirty: Boolean(t.dirty || t.beditSession?.dirty),
+      unchangedBytes: unchangedOpenedBytes(t),
     }));
     try {
       const artifacts = buildSaveAllArtifacts(sources, defaultDrawingFormat, { ...options, lang: uiLang });
@@ -7570,6 +7967,7 @@ export const App: React.FC = () => {
           return false;
         }
         await writeArtifactsToDirectory(dir, written);
+        supersedeDownloads(artifacts.map(a => snapshots[a.tabIndex].tabId));
         destination = dir.name ?? 'folder';
         confirmed = true;
         for (const a of written) recordUsageFileExport(a.fileName);
@@ -7595,6 +7993,7 @@ export const App: React.FC = () => {
           : await downloadBlob(blob, output.fileName, origin);
         if (result.cancelled) { progress('export_cancel'); setFileNotice(interruptedSave(uiLang, !getTauriInvoke())); appendLogs(['SAVEALL cancelled.']); return false; }
         if (!result.saved) throw new Error(result.error ?? 'Could not write file.');
+        supersedeDownloads(artifacts.map(a => snapshots[a.tabIndex].tabId));
         recordUsageFileExport(output.fileName);
         if (alsoF2d && artifacts.length === 1) saveF2dAfter(snapshots[artifacts[0].tabIndex].tabId);
         const pickedBase = result.path ? basenameFromPath(result.path) : '';
@@ -7634,7 +8033,11 @@ export const App: React.FC = () => {
       progress(confirmed?'export_ok':'download_start');
       if(confirmed && complete && artifacts.some(a=>snapshots[a.tabIndex].dirty&&!snapshots[a.tabIndex].example)) progress('result');
       const warning = complete ? '' : copyWarning(copies, uiLang, { zip, closing: options?.closing });
+      // The message names the files (skabelon-indgange-01), and which of them were copied unchanged.
+      const unchangedNames = artifacts.filter(a => a.unchanged).map(a => a.fileName);
       appendLogs(['SAVEALL: ' + (confirmed ? 'Saved ' : 'Download started for ') + destination,
+        ...(zip || options?.folder ? [`SAVEALL: Files: ${written.map(a => a.fileName).join(', ')}.`] : []),
+        ...(unchangedNames.length ? [`SAVEALL: Unchanged, copied as opened: ${unchangedNames.join(', ')}.`] : []),
         ...artifacts.flatMap(a => [...a.notices, ...(a.info ?? [])].map(n => a.fileName + ' · ' + saveDetail(n, uiLang))),
         ...(warning ? [copyWarning(copies, uiLang, { zip, closing: options?.closing, log: true })] : []),
         // Save All keeps every drawing whole; a DXF/DWG of a nested drawing says that it holds the originals too.
@@ -7662,7 +8065,7 @@ export const App: React.FC = () => {
       appendLogs([message]);
       return false;
     }
-  }), [runSave, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves, confirmArrayCopy, askDwgLossFiles, saveF2dAfter, renewActivation]);
+  }), [runSave, defaultDrawingFormat, appendLogs, uiLang, checkDownload, supersedeDownloads, settleDrawingSaves, confirmArrayCopy, askDwgLossFiles, saveF2dAfter, renewActivation]);
   handleSaveAllRef.current = handleSaveAll;
 
   const handleSaveAllToFolder = useCallback(() => handleSaveAll({ folder: true }), [handleSaveAll]);
@@ -7871,7 +8274,16 @@ export const App: React.FC = () => {
     [safeIdx, liveTabIdsKey, defaultDrawingFormat, clearAllCommands, appendLogs, uiLang],
   );
 
-  const [fileNotice, setFileNotice] = useState<string | null>(null);
+  const [ordinaryNotice, setFileNotice] = useState<string | null>(null);
+  const download = ordinaryNotice ? undefined : pendingDownloads.current.get(currentTab.tabId);
+  const fileNotice = ordinaryNotice ?? download?.notice ?? null;
+  // Files can finish in either order. Once the card covers the ZIP, retire only its standalone
+  // notice, before paint. Closing the card must not reveal it again or dismiss another message.
+  useLayoutEffect(() => {
+    if (fileCardShown && ordinaryNotice && refusedFiles.some(f => f.noDrawingsNotice === ordinaryNotice)) {
+      setFileNotice(current => current === ordinaryNotice ? null : current);
+    }
+  }, [fileCardShown, ordinaryNotice, refusedFiles]);
   // Retire only the warning for this layer. Its history entry stays available after visibility is restored.
   useEffect(() => {
     const shown = hiddenLayerNotice.current;
@@ -7934,11 +8346,11 @@ export const App: React.FC = () => {
   // Said when a new open closes the file card. It is about the card, not a tab, so the new tab does not clear it.
   const closedCardNotice = useRef<string | null>(null);
   startNewOpenRef.current = () => {
+    if (refusedFiles.length) setRefusedFiles([]);
     const names = openProblemsRef.current;
     if (names.length === 0) return;
     openProblemsRef.current = [];
     setOpenBatch(n => n + 1); // a new card, not the old one rewritten (it takes the focus again, R2 N-02)
-    setUnsupportedOpens([]);
     setDrawingFailures([]);
     const said = closedOpenNoticeText(names, uiLang);
     appendLogs([said]);
@@ -8024,6 +8436,16 @@ export const App: React.FC = () => {
   const { askPdfImport, pdfDialog } = usePdfImportDialog();
   /** The notice after PDFIMPORT, PDFATTACH and IMAGEATTACH, with its Calibrate Scale button (pdf-import-side-01). */
   const calibrateNoticeRef = useRef<{ notice: string; tabId: string; ids: string[] | null } | null>(null);
+  // Undo or erasing an attachment also removes its calibration action.
+  useEffect(() => {
+    const shown = calibrateNoticeRef.current;
+    const ids = shown?.ids;
+    if (ids && fileNotice === shown.notice && shown.tabId === currentTab.tabId &&
+        !doc.entities.some((e) => ids.includes(e.id))) {
+      calibrateNoticeRef.current = null;
+      setFileNotice(null);
+    }
+  }, [doc.entities, fileNotice, currentTab.tabId]);
   const largeDxfQueue = useRef(Promise.resolve());
   // A second large import can still parse and be cancelled while the first builds its display index.
   const scenePreparation = useRef(Promise.resolve());
@@ -8097,27 +8519,26 @@ export const App: React.FC = () => {
     }),
     [appMessages, messageDay, appUpdate.currentVersion, appUpdate.runtime, appUpdate.bundleKind, dismissedAppMessages, hiddenAppMessages],
   );
-  // A download that waits for the user's answer keeps its notice until the user answers it. The question goes
-  // away with its notice or when all its drawings are closed, so it never keeps a closed drawing in memory.
-  const verifyingDownload = verifyNotice !== null && fileNotice === verifyNotice;
-  const dropPendingDownload = useCallback(() => {
-    pendingDownloadRef.current = null;
-    setVerifyNotice(null);
-  }, []);
+  // Never apply an event from a replaced button to a later download, even for an identical filename.
+  const verifyingDownload = !!download;
+  const answerDownload = (verified: boolean) => {
+    const owner = currentTab.tabId;
+    if (!download || activeTabIdRef.current !== owner || pendingDownloads.current.get(owner) !== download) return;
+    pendingDownloads.current.delete(owner);
+    refreshDownloads();
+    if (verified) confirmDownload(download);
+  };
   const verifyButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!verifyingDownload) return;
-    if (dialog === 'saveAs' || downloadQuestion || confirmRequest) {
-      setFileNotice(null);
-      return;
-    }
+    if (downloadQuestion || confirmRequest) return;
     // Enter belongs to the button only while it has focus. Never intercept a command or text being typed.
     const focused = document.activeElement;
     if (!dialog && !activeCommandRef.current && (focused === document.body || focused?.closest('.cad-header, .cad-ribbon') ||
         (focused === cliInputRef.current && !cliInputRef.current?.value))) {
       verifyButton.current?.focus({ preventScroll: true });
     }
-  }, [verifyingDownload, verifyNotice, dialog, downloadQuestion, confirmRequest]);
+  }, [verifyingDownload, download, dialog, downloadQuestion, confirmRequest]);
   const floatingQueueBusy = verifyingDownload || !!errorReportOffer || !!importProgress || drawingFailures.length > 0 ||
     unsupportedOpens.length > 0 || recoveryCardShown || !!downloadQuestion || !!confirmRequest || !!commaQuestion;
   // The drawing, recovery and actionable notices take priority over a general message.
@@ -8136,9 +8557,11 @@ export const App: React.FC = () => {
     else if (!floatingQueueBusy && dialog === null) setDesktopNudgeShown(true);
   }, [desktopNudgeVisible, floatingQueueBusy, dialog]);
   useEffect(() => {
-    const pending = pendingDownloadRef.current;
-    if (pending && (fileNotice !== pending.notice || !pending.saves.some(r => tabs.some(t => t.tabId === r.snapshot.tabId)))) {
-      dropPendingDownload();
+    for (const [owner, pending] of pendingDownloads.current) {
+      if (!tabs.some(t => t.tabId === owner)) pendingDownloads.current.delete(owner);
+      else if (pending.saves.length > 1) {
+        for (const id of pending.docs.keys()) if (!tabs.some(t => t.tabId === id)) pending.docs.delete(id);
+      }
     }
     const outdated = outdatedDownloadRef.current;
     if (outdated && fileNotice !== outdated.notice) outdatedDownloadRef.current = null;
@@ -8146,7 +8569,7 @@ export const App: React.FC = () => {
       outdatedDownloadRef.current = null;
       setFileNotice(null);
     }
-  }, [fileNotice, tabs, dropPendingDownload]);
+  }, [fileNotice, tabs]);
   useEffect(() => {
     // The one-click "Export sheets only" after NEST, the out-of-date kerf notice with its one-click fix, and
     // Calibrate Scale after a PDF import or an underlay (pdf-import-side-01) stay until OK, Esc, another notice
@@ -8306,6 +8729,7 @@ export const App: React.FC = () => {
       },
       true,
       {
+        undoLabel: 'Unerase (Oops)',
         onOutcome: (applied) => {
           if (!applied) return;
           mutateTab((tab) => (tab.beditSession ?? tab).lastErased === buffer ? withEraseBuffer(tab, null) : tab);
@@ -8346,7 +8770,10 @@ export const App: React.FC = () => {
       const canvas = canvasRef.current;
       const w = canvas ? canvas.clientWidth || 900 : 900;
       const h = canvas ? canvas.clientHeight || 600 : 600;
-      editingDoc.camera = fitCameraForDoc(editingDoc, w, h);
+      // Keep the top label clear of both the editor and placement banners when opening a block.
+      const topInset = Math.min(84, h / 4);
+      editingDoc.camera = fitCameraForDoc(editingDoc, w, h - topInset);
+      editingDoc.camera.y += topInset / (2 * editingDoc.camera.zoom);
 
       const focus = focusId && editingDoc.entities.some((e) => e.id === focusId) ? focusId : null;
       mutateTab((tab) => ({
@@ -8418,9 +8845,10 @@ export const App: React.FC = () => {
       setEditNotice(isoLinkDisplayText(last, uiLang) ?? last);
     }
     if (isoSynced.blockedLinkId) return;
-    const syncedDoc = refreshGroupedPartsLists(syncAssociativeHatches(syncAssociativeDimensions(isoSynced.doc)));
+    const syncedDoc = refreshGroupedPartsLists(syncAssociativeHatches(syncAssociativeDimensions(isoSynced.doc, sess.savedDoc)));
     mutateTab((tab) => {
       const pushed = pushUndoToStack(tab.undoStack, sess.savedDoc, tab.undoControl, tab.undoGroupStarts, tab.undoMarks);
+      if (tab.undoControl !== 'NONE') nameUndoStep(sess.savedDoc, 'Block Editor');
       return {
         ...tab,
         doc: syncedDoc,
@@ -8440,10 +8868,12 @@ export const App: React.FC = () => {
     appendLogs([`BSAVE: Saved ${describeBlockContents(savedBlock)} to "${sess.blockName}". All inserts updated.`]);
   }, [currentTab.beditSession, doc.activeTraceId, doc.blocks, doc.entities, doc.layers, mutateTab, clearAllCommands, appendLogs, uiLang]);
 
-  const [beditCloseConfirm, setBeditCloseConfirm] = useState(false);
-  useEffect(() => {
-    if (!currentTab.beditSession) setBeditCloseConfirm(false);
-  }, [currentTab.beditSession]);
+  // Two drawings can be editing identically named blocks at the same time.
+  const setBeditCloseConfirm = useCallback((closeConfirm: boolean) => {
+    mutateTab((tab) => tab.beditSession
+      ? { ...tab, beditSession: { ...tab.beditSession, closeConfirm } }
+      : tab);
+  }, [mutateTab]);
   const handleCloseBedit = useCallback((force = false) => {
     const sess = currentTab.beditSession;
     if (!sess) {
@@ -8456,7 +8886,6 @@ export const App: React.FC = () => {
       appendLogs([`BCLOSE: Block "${sess.blockName}" has unsaved changes — choose Discard, Keep Editing or Save Block in the green Block Editor bar.`]);
       return;
     }
-    setBeditCloseConfirm(false);
     mutateTab((tab) => ({
       ...tab,
       doc: sess.savedDoc,
@@ -8465,7 +8894,7 @@ export const App: React.FC = () => {
     }));
     clearAllCommands();
     appendLogs([`BCLOSE: Cancelled geometry edit for block "${sess.blockName}".`]);
-  }, [currentTab.beditSession, mutateTab, clearAllCommands, appendLogs]);
+  }, [currentTab.beditSession, mutateTab, clearAllCommands, appendLogs, setBeditCloseConfirm]);
 
   /** Returns false when the import failed (so the caller can keep the file for a bug report). */
   const pdfTargetUnits = doc.settings.units;
@@ -8606,45 +9035,17 @@ export const App: React.FC = () => {
         appendLogs([`PDFATTACH: Parsing "${file.name}" for live PDF underlay...`]);
         const parsed = await parsePdfPagesForUnderlay(await file.arrayBuffer());
         if (getAppUpdateState().status === 'installing') return;
-        let attachedId = '';
-        commitDocChange((d) => {
-          const mmPerUnit =
-            d.settings.units === 'in'
-              ? 25.4
-              : d.settings.units === 'ft'
-                ? 304.8
-                : d.settings.units === 'cm'
-                  ? 10
-                  : d.settings.units === 'm'
-                    ? 1000
-                    : 1;
-          const res = createPdfUnderlayEntity(d, {
-            fileName: file.name,
-            pages: parsed.pages,
-            pageDimensions: parsed.pageDimensions,
-            width: parsed.widthMm,
-            height: parsed.heightMm,
-            scale: 1 / mmPerUnit,
-            position: { x: d.camera?.x ?? 0, y: d.camera?.y ?? 0 },
-          });
-          attachedId = res.entity.id;
-          return res.doc;
-        }, true, {
-          // The patch runs when React applies the change, so the new underlay's id is known only here.
-          onOutcome: (applied) => {
-            if (!applied || !attachedId) return;
-            setSelectedIds(new Set([attachedId]));
-            // K1 (finde-ux-20261224-2242): say where the calibration is, with one click to it (pdf-import-side-01).
-            const notice = trFmt('Attached {file} as an underlay at paper size (1:1). To give it its true size, click Calibrate Scale and pick two points whose distance you know.', { file: file.name }, uiLang);
-            calibrateNoticeRef.current = { notice, tabId: currentTabIdRef.current, ids: [attachedId] };
-            setFileNotice(notice);
-          },
+        // billede-placering-01: offered at 1:1 on the cursor; the "Attached" line is logged when it is placed.
+        const { entity } = createPdfUnderlayEntity(doc, {
+          fileName: file.name,
+          pages: parsed.pages,
+          pageDimensions: parsed.pageDimensions,
+          width: parsed.widthMm,
+          height: parsed.heightMm,
+          scale: 1 / mmPerUnit(doc.settings.units),
         });
+        startUnderlayPlacement('PDFATTACH', entity);
         recordUsageFileOpen('pdf');
-        appendLogs([
-          `PDFATTACH: Attached live PDF underlay "${file.name}" (${parsed.pageCount} ${parsed.pageCount === 1 ? 'page' : 'pages'}, ${parsed.widthMm.toFixed(0)}×${parsed.heightMm.toFixed(0)} mm) with OSNAP enabled. Use PDFCLIP to clip or switch pages.`,
-          'PDFATTACH: The underlay is at paper size (1:1). Calibrate Scale (CALIBRATE) gives it its true size from a known distance.',
-        ]);
       } catch (err) {
         recordUsageFriction('import_failed_pdf');
         appendLogs([`PDFATTACH error: ${(err as Error).message}`]);
@@ -8653,7 +9054,7 @@ export const App: React.FC = () => {
         }
       }
     },
-    [appendLogs, commitDocChange, uiLang],
+    [appendLogs, doc, startUnderlayPlacement, uiLang],
   );
 
   const handleSelectLanguage = useCallback(
@@ -8734,7 +9135,7 @@ export const App: React.FC = () => {
       }
       if (currentTabIdRef.current !== startTabId) return;
       const missing = groups.filter((g) => !ambiguous.includes(g.name) && !fresh.some((f) => f.name === g.name)).map((g) => g.name);
-      if (fresh.length > 0) commitDocChange((d) => fresh.reduce((acc, f) => reloadXrefEntity(acc, f.id, f.refDoc), d), true);
+      if (fresh.length > 0) commitDocChange((d) => fresh.reduce((acc, f) => reloadXrefEntity(acc, f.id, f.refDoc), d), true, { undoLabel: 'Xref Manager' });
       appendLogs([
         historyLine('XREF: Reloaded {count} of {total} Xrefs.', { count: fresh.length, total: groups.length }),
         ...(missing.length ? [historyLine('XREF: No file chosen for {names}: they keep what they showed.', { names: missing.join(', ') })] : []),
@@ -8778,7 +9179,7 @@ export const App: React.FC = () => {
         if (reloadId) {
           const group = xrefLayerGroups(liveDocRef.current).find(g => g.ids.includes(reloadId));
           if (!group) return;
-          commitDocChange((d) => reloadXrefEntity(d, reloadId, refDoc), true);
+          commitDocChange((d) => reloadXrefEntity(d, reloadId, refDoc, file.name), true, { undoLabel: 'Xref Manager' });
           const target = group.name === file.name ? file.name : `${group.name} (${file.name})`;
           appendLogs([`XREF: Reloaded "${target}" (${refDoc.entities.length} objects).`, ...(replacedLine ? [replacedLine] : [])]);
           return;
@@ -8826,7 +9227,7 @@ export const App: React.FC = () => {
       return;
     }
     const fields = currentTab.beditSession?.fields;
-    const includesField = fields && ents.some((e) => fields.has(e.id));
+    const includesField = fields && ents.some(e => fields.has(e.id) || (e.type === 'text' && e.blockEditorFieldSourceId));
     if (includesField && !cutSelection) {
       appendLogs(['COPYCLIP: Block fields have unique names. Use Add Field to create another field.']);
       return;
@@ -8836,6 +9237,7 @@ export const App: React.FC = () => {
       ...collectCopyTables(doc, ents),
       ...(!currentTab.beditSession ? collectClipboardLinks(doc, ents) : {}),
       cutFromBedit: includesField ? fields : undefined,
+      groups: groupInfoOf(doc, ents),
       units: clipboardUnitsOf(doc.settings, currentTab.tabId),
       linetypes: clipboardLinetypesOf(doc.settings),
     });
@@ -8850,7 +9252,7 @@ export const App: React.FC = () => {
         () => { /* no clipboard access: keep the in-app behaviour */ },
       );
     } catch { /* no clipboard API */ }
-  }, [doc.entities, doc.blocks, doc.layers, doc.textStyles, doc.dimStyles, doc.settings, doc.constraints, doc.wireNets, doc.parameters, currentTab.tabId, currentTab.beditSession, selectedIds, appendLogs, uiLang]);
+  }, [doc.entities, doc.blocks, doc.layers, doc.textStyles, doc.dimStyles, doc.settings, doc.constraints, doc.wireNets, doc.parameters, doc.groups, currentTab.tabId, currentTab.beditSession, selectedIds, appendLogs, uiLang]);
 
   const handleCutClip = useCallback(() => {
     if (activeCommand || doc.activeSpace !== 'model') return;
@@ -8875,7 +9277,7 @@ export const App: React.FC = () => {
     commitDocChange(
       (d) => pruneOrphanedConstraints({ ...d, entities: d.entities.filter((e) => !rm.has(e.id)) }),
       true,
-      { allowBlockFieldRemoval: true },
+      { allowBlockFieldRemoval: true, undoLabel: 'Cut to Clipboard' },
     );
     setSelectedIds(new Set());
     appendLogs([`Cut ${ents.length} ${ents.length === 1 ? 'object' : 'objects'} to clipboard.`]);
@@ -8890,7 +9292,7 @@ export const App: React.FC = () => {
       if (currentTab.beditSession?.fields !== cutFromBedit) {
         return { refused: 'PASTE: Paste cut block fields back into the Block Editor session they came from.' };
       }
-      const cutFieldIds = new Set(clipboard.entities.filter((e) => cutFromBedit.has(e.id)).map((e) => e.id));
+      const cutFieldIds = new Set(clipboard.entities.filter(e => cutFromBedit.has(e.id) || (e.type === 'text' && e.blockEditorFieldSourceId)).map((e) => e.id));
       if (doc.entities.some((e) => cutFieldIds.has(e.id))) {
         return { refused: 'PASTE: A field from this clipboard is already in the block. Each field name can appear once.' };
       }
@@ -8982,6 +9384,7 @@ export const App: React.FC = () => {
       pastedIdMap,
     );
 
+    const pastedGroups = pastedGroupInfo(clipboard.entities, pasted, pastedIdMap, copied.groups);
     commitDocChange((d) => {
       if (d.activeTraceId) return { ...d, entities: [...d.entities, ...pasted] };
       // A name the drawing has, in any letter case, is the drawing's (lag-navne-store-smaa-02); new blocks get the
@@ -9003,11 +9406,12 @@ export const App: React.FC = () => {
         blocks,
         ...(ltPlan.patterns || ltPlan.definitions ? { settings: withPastedLinetypes(d.settings, ltPlan) } : {}),
         entities: [...d.entities, ...pasted],
+        ...(Object.keys(pastedGroups).length ? { groups: { ...(d.groups ?? {}), ...pastedGroups } } : {}),
         ...(links?.constraints.length ? { constraints: [...(d.constraints ?? []), ...links.constraints] } : {}),
         ...(links?.wireNets.length ? { wireNets: [...(d.wireNets ?? []), ...links.wireNets] } : {}),
         ...(links?.addedParameters.length ? { parameters: [...(d.parameters ?? []), ...links.addedParameters] } : {}),
       };
-    }, true);
+    }, true, { undoLabel: 'Paste from Clipboard' });
     const unitLine = [
       ...(unitPlan.kind === 'same' ? [] : [unitPlan.line]),
       ...(ltPlan.note ? [PASTE_LINETYPE_NOTE] : []),
@@ -9143,7 +9547,7 @@ export const App: React.FC = () => {
         entities: [...d.entities, ...res.doc.entities],
       };
       return merged;
-    }, true);
+    }, true, { undoLabel: 'Import SVG' });
     recordUsageFileOpen('svg');
     appendLogs([
       `SVGIMPORT: Imported "${f.name}" (${res.entityCount} ${res.entityCount === 1 ? 'entity' : 'entities'}, ${res.layersCreated.length} ${res.layersCreated.length === 1 ? 'layer' : 'layers'}).`,
@@ -9325,6 +9729,19 @@ export const App: React.FC = () => {
         tabId: raw.tabId ?? currentTab.tabId,
       };
       setCommandOutcome(next);
+      // Keep the measured gap and repair action when JOIN already has one.
+      if (raw.cmd === 'JOIN' && raw.changedIds?.length && !raw.gapPoints?.length) {
+        const markers = joinOpenEndMarkers(sourceDoc.entities, raw.changedIds, uiLang);
+        if (markers.length) {
+          setUxOverlay({
+            gapFor: { command: 'JOIN', tabId: currentTab.tabId, whenIdle: true },
+            markers,
+            activeIndex: 0,
+          });
+        } else {
+          setUxOverlay(withoutGapMarks);
+        }
+      }
       const hasFlashGeom =
         (raw.removedEntities && raw.removedEntities.length > 0) ||
         (raw.changedIds && raw.changedIds.length > 0) ||
@@ -9348,7 +9765,7 @@ export const App: React.FC = () => {
         setUxOverlay((prev) => (prev?.flash ? { ...prev, flash: null } : prev));
       }
     },
-    [doc, currentTab.tabId],
+    [doc, currentTab.tabId, uiLang],
   );
   publishOutcomeRef.current = publishOutcome;
 
@@ -9381,6 +9798,7 @@ export const App: React.FC = () => {
         },
         true,
         {
+          undoLabel: extendMode ? 'Extend' : 'Trim',
           onOutcome: (applied, rejected, finalDoc) => {
             if (!applied || rejected || count <= 0) return;
             setActiveCommand((cur) => recordRepeatingCommandStep(cur));
@@ -9503,6 +9921,86 @@ export const App: React.FC = () => {
     [doc, selectedIds, uiLang, commitDocChange, publishOutcome, setSelectedIds, openPropsPanel, currentTab.tabId],
   );
 
+  // hulantal-foraeldet-01: when a counted hole changes size, moves outside the part, or a new hole size is drawn
+  // inside a SMARTDIM'd part, inform the user immediately with a 1-click button to dimension it.
+  useEffect(() => {
+    if (!pendingHoleNotice) return;
+    const { notices, doc: noticeDoc } = pendingHoleNotice;
+    setPendingHoleNotice(null);
+    if (notices.length === 0) return;
+    const first = notices[0];
+    const allHoleIds = Array.from(new Set(notices.flatMap((n) => n.holeIds)));
+    const fmtDia = (v: number) => String(Number(v.toFixed(Math.min(2, Math.max(0, noticeDoc.dimStyle.precision)))));
+    const dia = fmtDia(first.diameter);
+    const prevDia = first.previousDiameter !== undefined ? fmtDia(first.previousDiameter) : dia;
+    const count = allHoleIds.length;
+    const summary =
+      first.kind === 'resized'
+        ? count === 1
+          ? trFmt('1 hole changed to Ø{dia} and is no longer counted in Ø{prev}. It has no diameter dimension.', { dia, prev: prevDia }, uiLang)
+          : trFmt('{count} holes changed size and are no longer counted in Ø{prev}. They have no diameter dimension.', { count, prev: prevDia }, uiLang)
+        : first.kind === 'movedOut'
+          ? count === 1
+            ? trFmt('1 hole moved outside the part and is no longer counted in Ø{prev}. It has no diameter dimension.', { prev: prevDia }, uiLang)
+            : trFmt('{count} holes moved outside the part and are no longer counted in Ø{prev}. They have no diameter dimension.', { count, prev: prevDia }, uiLang)
+          : count === 1
+            ? trFmt('New Ø{dia} hole in the part has no diameter dimension.', { dia }, uiLang)
+            : trFmt('{count} new holes in the part have no diameter dimension.', { count }, uiLang);
+    const actionLabelFor = (lang: AppLanguage) =>
+      notices.length === 1 && first.holeIds.length === 1
+        ? trFmt('Add Ø{dia} dimension', { dia }, lang)
+        : notices.length === 1
+          ? trFmt('Add {count}x Ø{dia} dimension', { count: first.holeIds.length, dia }, lang)
+          : trFmt('Dimension {count} holes', { count }, lang);
+    publishOutcome(
+      {
+        cmd: 'SMARTDIM',
+        tone: 'warn',
+        persistent: true,
+        summary,
+        changedIds: allHoleIds,
+        extraAction: {
+          label: actionLabelFor(uiLang),
+          labelForLang: actionLabelFor,
+          tone: 'primary',
+          testId: 'outcome-add-hole-dim-btn',
+          onClick: () => {
+            let totalAdded: string[] = [];
+            commitDocChange(
+              (d) => {
+                let cur = d;
+                const added: string[] = [];
+                for (const n of notices) {
+                  const r = createHoleCalloutDimensions(cur, n);
+                  cur = r.doc;
+                  added.push(...r.addedIds);
+                }
+                totalAdded = added;
+                return cur;
+              },
+              true,
+              {
+                undoLabel: `Add Ø${dia} hole dimension`,
+                onOutcome: (applied, rejected) => {
+                  if (!applied || rejected) return;
+                  setCommandOutcome(null);
+                  if (totalAdded.length > 0) {
+                    appendLogs([
+                      totalAdded.length === 1
+                        ? `SMARTDIM: Added 1 diameter dimension (Ø${dia}).`
+                        : `SMARTDIM: Added ${totalAdded.length} diameter dimensions.`,
+                    ]);
+                  }
+                },
+              },
+            );
+          },
+        },
+      },
+      noticeDoc,
+    );
+  }, [pendingHoleNotice, uiLang, publishOutcome, commitDocChange, appendLogs]);
+
   // maal-paa-valgt-lag-01: new dimensions that did not go on the current layer. The banner shows where they went, and
   // one click moves exactly those dimensions to the layer that is current at the click (one Ctrl+Z puts them back).
   // Pairs (current layer → dimension layer) whose note the result bar already showed, per drawing tab.
@@ -9543,6 +10041,102 @@ export const App: React.FC = () => {
       };
     },
     [uiLang, commitDocChange, appendLogs, publishOutcome, doc],
+  );
+
+  // mine-blokke-valg-01: right after BLOCK, one click in the result bar saves the new block to My Blocks (no dialog;
+  // only a name My Blocks already uses for a different block asks Replace / Keep both, as in the Symbol Library).
+  const saveBlockToMyBlocks = useCallback(
+    (name: string) => {
+      const d = liveDocRef.current;
+      const say = (line: string, tone: 'success' | 'info' | 'warn') => {
+        appendLogs([line]);
+        publishOutcome({ cmd: 'BLOCK', summary: line, tone, ...(tone === 'warn' ? { persistent: true } : {}) }, d);
+      };
+      if (!d.blocks[name]) {
+        say(historyLine('BLOCK: "{name}" is no longer in this drawing, so it was not saved to My Blocks.', { name }), 'warn');
+        return;
+      }
+      const entry = entryFromDrawing(d, name, createId('myblk'), new Date().toISOString());
+      const finish = (choice: 'replace' | 'keep') => {
+        const library = readMyBlocks();
+        const plan = planSave(library, [entry]);
+        if (plan.unchanged.length > 0) {
+          say(historyLine('BLOCK: "{name}" is already in My Blocks.', { name }), 'info');
+          return;
+        }
+        const next = applySave(library, plan, choice);
+        const result = writeMyBlocks(next);
+        if (!result.ok) {
+          say(result.reason === 'quota'
+            ? historyLine('BLOCK: "{name}" was not saved: there is no room left for My Blocks on this computer. Delete blocks you no longer use from My Blocks, or save them to a file.', { name })
+            : historyLine('BLOCK: "{name}" was not saved: this browser does not allow My Blocks to be stored on this computer.', { name }), 'warn');
+          return;
+        }
+        const saved = next.find((e) => e.id === entry.id)?.name ?? name;
+        say(saved === name
+          ? historyLine('BLOCK: Saved "{name}" to My Blocks. It is now in every drawing on this computer.', { name })
+          : historyLine('BLOCK: Saved "{name}" to My Blocks as "{saved}". It is now in every drawing on this computer.', { name, saved }), 'success');
+      };
+      const plan = planSave(readMyBlocks(), [entry]);
+      if (plan.conflicts.length === 0) {
+        finish('keep');
+        return;
+      }
+      setConfirmRequest({
+        title: trUi('Block name already in My Blocks', uiLang, 'tekstfejl'),
+        message: trFmt('My Blocks already has a different block called {names}.', { names: `“${name}”` }, uiLang, 'tekstfejl'),
+        detail: trUi('Replace puts the new block in its place. Keep both adds the new block under a new name.', uiLang, 'tekstfejl'),
+        confirmLabel: trUi('Keep both', uiLang, 'tekstfejl'),
+        secondaryLabel: trUi('Replace', uiLang),
+        cancelLabel: trUi('Cancel', uiLang),
+        onConfirm: () => finish('keep'),
+        onSecondary: () => finish('replace'),
+      });
+    },
+    [appendLogs, publishOutcome, uiLang],
+  );
+
+  // mine-blokke-valg-01: INSERT › Fetch blocks from a file. The file is read here, with the readers OPEN uses, but it
+  // is not opened as a drawing: no tab, no recent file, no usage count, and nothing changes until blocks are fetched.
+  const readBlockSourceFile = useCallback(async (file: File): Promise<CadDocument> => {
+    const lower = file.name.toLowerCase();
+    if (!/\.(dwg|dxf|f2d)$/.test(lower)) throw new Error('not-a-drawing');
+    const buf = await file.arrayBuffer();
+    if (lower.endsWith('.dwg')) return (await parseDwg(buf, file.name)).doc;
+    if (lower.endsWith('.dxf')) {
+      // A DXF saved as UTF-16 is read as UTF-8; a binary DWG saved as .dxf is read as DWG (as OPEN does).
+      const bytes = utf16ToUtf8(new Uint8Array(buf)) ?? new Uint8Array(buf);
+      return looksLikeBinaryDwg(bytes) ? (await parseDwg(buf, file.name)).doc : parseDxfBytesWithStats(bytes, file.name).doc;
+    }
+    return deserializeProject(decodeDrawingText(buf), file.name.replace(/\.f2d$/i, ''));
+  }, []);
+
+  /** Fetch the ticked blocks of another file into the drawing: one Undo step; nothing is placed. Returns their names here. */
+  const fetchBlocksFromFile = useCallback(
+    (source: CadDocument, names: readonly string[], choice: 'replace' | 'keep', fileName: string): { roots: string[]; inner: string[] } | null => {
+      const d = liveDocRef.current;
+      const units = fetchUnits(d, source);
+      const plan = planBlockImport(d, source, names, choice, units.factor);
+      if (plan.roots.length === 0) return null;
+      // The blocks inside the fetched ones that came in with them (new to this drawing, or renamed when kept apart).
+      const inner = Object.keys(plan.defs).filter((n) => !plan.roots.includes(n));
+      if (Object.keys(plan.defs).length > 0 || plan.layers.length > 0) {
+        commitDocChange(
+          (doc) => ({ ...doc, blocks: { ...doc.blocks, ...plan.defs }, layers: plan.layers.length ? [...doc.layers, ...plan.layers] : doc.layers }),
+          true,
+          { undoLabel: 'Fetch blocks from a file' },
+        );
+      }
+      appendLogs([
+        historyLineCount(plan.roots.length, 'INSERT: Fetched 1 block from "{file}": {names}.', 'INSERT: Fetched {count} blocks from "{file}": {names}.', { file: fileName, names: plan.roots.join(', ') }),
+        ...(inner.length > 0 ? [historyLine('INSERT: The blocks inside came along too: {names}.', { names: inner.join(', ') })] : []),
+        ...(units.kind === 'scaled'
+          ? [historyLine('INSERT: Converted the blocks to the unit of this drawing ({from} → {to}).', { from: historyPart(UNIT_NAMES[units.from]), to: historyPart(UNIT_NAMES[units.to]) })]
+          : []),
+      ]);
+      return { roots: plan.roots, inner };
+    },
+    [commitDocChange, appendLogs],
   );
 
   // maal-modtaget-kobling-01: warn once per drawing when MOVE/STRETCH/ROTATE/SCALE leaves unlinked dimensions behind,
@@ -9611,6 +10205,26 @@ export const App: React.FC = () => {
     [uiLang, commitDocChange, appendLogs, publishOutcome, doc],
   );
 
+  const showUnlinkedDimensions = useCallback((finalDoc: CadDocument, undoable: boolean) => {
+    const analysis = getLastUnlinkedDimEdit(finalDoc);
+    const key = finalDoc.id ?? currentTab.tabId;
+    if (!analysis || !shouldShowUnlinkedDimBanner(unlinkedDimNoticeSuppressedRef.current, key)) return false;
+    markUnlinkedDimBannerSuppressed(unlinkedDimNoticeSuppressedRef.current, key);
+    const tab = tabsRef.current.find(t => t.tabId === currentTab.tabId);
+    publishOutcome({
+      cmd: analysis.cmd,
+      summary: unlinkedDimsBannerText(analysis.dimIds.length, 'en'),
+      summaryForLang: l => unlinkedDimsBannerText(analysis.dimIds.length, l),
+      tone: 'warn',
+      persistent: true,
+      changedIds: analysis.dimIds,
+      undoDepth: undoable && tab ? (tab.beditSession ?? tab).undoStack.length : undefined,
+      extraAction: unlinkedDimLinkAction(analysis, key, currentTab.tabId),
+      tabId: currentTab.tabId,
+    }, finalDoc);
+    return true;
+  }, [currentTab.tabId, publishOutcome, unlinkedDimLinkAction]);
+
   // ROOMTAG closed a narrow door opening to keep the next room out.
   // One click replaces the tag with the combined area across that opening (undoable with Ctrl+Z).
   const roomTagIncludeNeighborAction = useCallback(
@@ -9675,6 +10289,7 @@ export const App: React.FC = () => {
         onClick: () => {
           setCommandOutcome(null);
           commitDocChange((d) => unlockLayers(d, layers), true, {
+            undoLabel: 'Layers',
             onOutcome: (applied, rejected) => {
               if (applied && !rejected) appendLogs([unlockedLayersLine(layers)]);
             },
@@ -10220,11 +10835,29 @@ export const App: React.FC = () => {
         const engravePark = restoredPrevCmd?.name === ENGRAVE_PLACE_COMMAND && res.nextState === null
           ? engraveParkRef.current : null;
         if (engravePark) engravePark.pendingCommit = true;
+        const isCopyCommit = restoredPrevCmd?.name === 'COPY' && !!res.pushUndo;
+        let copySession = isCopyCommit ? copyUndoSessionRef.current : null;
+        if (isCopyCommit) {
+          const isBedit = Boolean(currentTab.beditSession);
+          if (!copySession || copySession.tabId !== currentTab.tabId || copySession.bedit !== isBedit) {
+            copySession = { tabId: currentTab.tabId, bedit: isBedit, snapshots: [], redoSnapshots: [] };
+            copyUndoSessionRef.current = copySession;
+          }
+        }
+        const activeCopySession = copySession;
         commitDocChange(res.docPatch, !!res.pushUndo, {
           placementView,
           ...(res.preSolved ? { skipConstraintSolve: true } : {}),
           allowBlockFieldRemoval: Boolean(res.erasedEntities?.length),
           undoLabel: res.undoLabel,
+          ...(activeCopySession
+            ? {
+                onUndoSnapshot: (snap) => {
+                  if (!activeCopySession.snapshots.includes(snap)) activeCopySession.snapshots.push(snap);
+                  activeCopySession.redoSnapshots.length = 0;
+                },
+              }
+            : {}),
           ...(res.amendsLastStep ? { amendsLastStep: true } : {}),
           onOutcome: (applied, rejected, finalDoc) => {
             if (applied && !rejected) saveImportChoice();
@@ -10268,6 +10901,24 @@ export const App: React.FC = () => {
               }
             }
             if (pendingSelection) setSelectedIds(pendingSelection);
+            // The file on the cursor is only a preview. Calibrate the new id assigned by the accepted placement.
+            if (applied && !rejected && isUnderlayPlacement(restoredPrevCmd) && pendingSelection?.size === 1 && finalDoc &&
+                currentTab.tabId === currentTabIdRef.current) {
+              const template = restoredPrevCmd.underlay.queue[0];
+              const placed = finalDoc.entities.find((e) => pendingSelection.has(e.id));
+              if (placed?.type === 'image' || placed?.type === 'pdfunderlay') {
+                const paperSize = placed.type === 'pdfunderlay' && template.type === 'pdfunderlay' &&
+                  Math.abs(placed.scale - template.scale) <= 1e-9 * template.scale;
+                const notice = placed.type === 'image'
+                  ? trFmt('Placed the picture {file}. To give it its true size, click Calibrate Scale and pick two points whose distance you know.', { file: placed.name }, uiLang)
+                  : paperSize
+                    ? trFmt('Attached {file} as an underlay at paper size (1:1). To give it its true size, click Calibrate Scale and pick two points whose distance you know.', { file: placed.fileName }, uiLang)
+                    : trFmt('Attached {file} as an underlay. To give it its true size, click Calibrate Scale and pick two points whose distance you know.', { file: placed.fileName }, uiLang);
+                calibrateNoticeRef.current = { notice, tabId: currentTab.tabId, ids: [placed.id] };
+                setFileNotice(notice);
+                if (paperSize) appendLogs(['PDFATTACH: The underlay is at paper size (1:1). Calibrate Scale (CALIBRATE) gives it its true size from a known distance.']);
+              }
+            }
             if (applied && !rejected) resumeStudio();
             if (pendingLogs) appendLogs(pendingLogs);
             const dimLayerShown = (() => {
@@ -10327,42 +10978,13 @@ export const App: React.FC = () => {
                 setUxOverlay(withoutGapMarks);
               }
               const unlinkedEdit = finalDoc ? getLastUnlinkedDimEdit(finalDoc) : undefined;
-              if (unlinkedEdit) {
-                const suppressKey = finalDoc?.id ?? currentTab.tabId;
-                if (shouldShowUnlinkedDimBanner(unlinkedDimNoticeSuppressedRef.current, suppressKey)) {
-                  markUnlinkedDimBannerSuppressed(unlinkedDimNoticeSuppressedRef.current, suppressKey);
-                  const activeTabNow = tabsRef.current.find((t) => t.tabId === currentTab.tabId);
-                  const depthNow = activeTabNow
-                    ? (activeTabNow.beditSession ? activeTabNow.beditSession.undoStack.length : activeTabNow.undoStack.length)
-                    : undefined;
-                  publishOutcome(
-                    {
-                      cmd: unlinkedEdit.cmd,
-                      summary: unlinkedDimsBannerText(unlinkedEdit.dimIds.length, 'en'),
-                      summaryForLang: (l) => unlinkedDimsBannerText(unlinkedEdit.dimIds.length, l),
-                      tone: 'warn',
-                      persistent: true,
-                      changedIds: unlinkedEdit.dimIds,
-                      undoDepth: res.pushUndo ? depthNow : undefined,
-                      extraAction: unlinkedDimLinkAction(unlinkedEdit, suppressKey, currentTab.tabId),
-                      tabId: currentTab.tabId,
-                    },
-                    finalDoc ?? doc,
-                  );
-                } else {
-                  setCommandOutcome((prev) =>
-                    (prev?.cmd === 'ROOMTAG' && restoredPrevCmd?.name === 'ROOMTAG') || prev?.extraAction?.testId === 'outcome-link-dims-btn'
-                      ? null
-                      : outcomeAfterCommandSuccess(prev, restoredPrevCmd?.name),
-                  );
-                }
-              } else {
+              if (!finalDoc || !showUnlinkedDimensions(finalDoc, !!res.pushUndo)) {
                 setCommandOutcome((prev) =>
                   (prev?.cmd === 'ROOMTAG' && restoredPrevCmd?.name === 'ROOMTAG') || prev?.extraAction?.testId === 'outcome-link-dims-btn'
                     ? null
                     : outcomeAfterCommandSuccess(prev, restoredPrevCmd?.name),
                 );
-                if (finalDoc && !res.zoomAction) offerWholePart(doc, finalDoc, restoredPrevCmd?.name ?? res.nextState?.name ?? '');
+                if (!unlinkedEdit && finalDoc && !res.zoomAction) offerWholePart(doc, finalDoc, restoredPrevCmd?.name ?? res.nextState?.name ?? '');
               }
             }
             if (applied && placementView && windowZoom) {
@@ -10646,7 +11268,7 @@ export const App: React.FC = () => {
       }
 
       // LA / LAYER and PROPERTIES commands always open the panel (enforcing < 720px drawer mutual exclusion)
-      if (res.togglePanel === 'properties') openPropsPanel();
+      if (res.togglePanel === 'properties') openPropsPanel(true);
       else if (res.togglePanel === 'layers') openLayersPanel();
       else if (res.togglePanel === 'linetype') openLinetypeChoice();
 
@@ -10670,6 +11292,9 @@ export const App: React.FC = () => {
       }
 
       if (!preserveActiveCommand) {
+        if (res.nextState === null && activeCommandRef.current?.name === 'COPY') {
+          finalizeCopyUndoSession();
+        }
         if (res.nextState === null && res.openDialog !== 'block') {
           setBlockCreateDraft(null);
         }
@@ -10745,7 +11370,7 @@ export const App: React.FC = () => {
       roomTagIncludeNeighborAction,
       hatchGapAction,
       offerWholePart,
-      unlinkedDimLinkAction,
+      showUnlinkedDimensions,
       currentTab.undoStack,
       currentTab.beditSession,
       showPreviewFeatures,
@@ -10881,6 +11506,7 @@ export const App: React.FC = () => {
         layerIsolation: undefined,
       }, { visible: true, frozen: false }),
       !doc.activeTraceId,
+      { undoLabel: 'All Layers On' },
     );
     appendLogs(['All layers turned On and Thawed.']);
   }, [appendLogs, commitDocChange, doc.activeTraceId]);
@@ -10890,6 +11516,7 @@ export const App: React.FC = () => {
       const upper = rawCmd.trim().toUpperCase();
       if (!upper) return;
       followLogs();
+      if (shouldDismissMenusOnCommand(upper)) setCommandStartSeq((n) => n + 1);
       const effectiveSource: UsageInputSource = inputSource ?? (fromCli ? 'cli' : 'ribbon');
 
       const emitAcceptedCliSpotlight = (spotlightCmd: string) => {
@@ -10947,9 +11574,9 @@ export const App: React.FC = () => {
             ? { undoGroupStarts: res.undoGroupStarts, undoMarks: res.undoMarks, undoControl: res.undoControl, undoAuto: res.undoAuto }
             : undefined;
           if (res.hostHistoryMutated && res.undoStack && res.redoStack) {
-            applyScriptHistoryResult(res.doc, res.undoStack, res.redoStack, undoMeta);
+            applyScriptHistoryResult(res.doc, res.undoStack, res.redoStack, undoMeta, undefined, 'CAD LISP Console');
           } else {
-            if (res.doc !== doc) commitDocChange(() => res.doc, true, { preFinalized: true });
+            if (res.doc !== doc) commitDocChange(() => res.doc, true, { preFinalized: true, undoLabel: 'CAD LISP Console' });
             if (undoMeta) updateUndoMeta(undoMeta);
           }
           mutateTab((tab) => ({ ...tab, lispEnv: res.env }));
@@ -11077,6 +11704,10 @@ export const App: React.FC = () => {
       if (resolved === 'BCLOSE') {
         recordUsageCommand(resolved, effectiveSource);
         handleCloseBedit();
+        return;
+      }
+      if (resolved === 'MAKERAIL' && (currentTab.beditSession || doc.activeTraceId || doc.activeSpace !== 'model')) {
+        appendLogs(['Select one unlocked horizontal or vertical line in model space.']);
         return;
       }
       if (resolved === 'TRACE' && currentTab.beditSession) {
@@ -11336,7 +11967,9 @@ export const App: React.FC = () => {
         }
       }
 
-      appendLogs([`> ${isTransparent ? "'" : ''}${resolved}`]);
+      // `GROUP Sofa`: the rest of the line is the group's name, as typed (gruppe-navn-01).
+      const typedGroupName = resolved === 'GROUP' ? rawCmd.trim().replace(/^\S+\s*/, '') : '';
+      appendLogs([`> ${isTransparent ? "'" : ''}${resolved}${typedGroupName ? ` ${typedGroupName}` : ''}`]);
       // A command started while stamping symbols must never act on the last stamp as a noun-first selection
       const replacesPlacement = !isTransparent && activeCommand?.name === 'PLACEBLOCK';
       if (replacesPlacement && selectedIds.size > 0) setSelectedIds(new Set());
@@ -11344,6 +11977,7 @@ export const App: React.FC = () => {
         closeToolPanel();
       }
       let res = startCommandInSpace(resolved, doc, replacesPlacement ? new Set<string>() : (selectionOverride ?? selectedIds), {
+        groupName: typedGroupName || undefined,
         keepIsometric: activeCommand?.name === 'ELLIPSE' && activeCommand.mode?.startsWith('ISO'),
       });
       if (resolved === 'SCALEBAR' || resolved === 'NORTHARROW') {
@@ -11361,6 +11995,11 @@ export const App: React.FC = () => {
       const zoomOption = resolved === 'ZOOM' && strippedTokens.length === 2 && /^(P|PREVIOUS|O|OBJECT)$/i.test(strippedTokens[1]) ? strippedTokens[1] : null;
       if (zoomOption && res.nextState) {
         res = handleCommandInputInSpace(res.nextState, zoomOption, doc, null, 10 / Math.max(doc.camera.zoom, MIN_CAMERA_ZOOM));
+      }
+      // `DRAWORDER F` / `B` / `A` / `U` (the right-click menu items): with objects selected, the option is answered at once.
+      const drawOrderOption = resolved === 'DRAWORDER' && strippedTokens.length === 2 && /^(F|FRONT|B|BACK|A|ABOVE|U|UNDER)$/i.test(strippedTokens[1]) ? strippedTokens[1] : null;
+      if (drawOrderOption && res.nextState?.name === 'DRAWORDER' && res.nextState.step === 0) {
+        res = handleCommandInputInSpace(res.nextState, drawOrderOption, doc, null, 10 / Math.max(doc.camera.zoom, MIN_CAMERA_ZOOM));
       }
       // LIST finishes synchronously. There is no active command for the
       // canvas to observe, and the reported objects must stay selected.
@@ -11431,22 +12070,64 @@ export const App: React.FC = () => {
   applyActionResultRef.current = applyActionResult;
   const stableRibbonRunCommand = useCallback((cmd: string) => runCommandByNameRef.current?.(cmd), []);
 
-  /** Last instant R/F while stamping: undone when the user was actually typing a command (R+O = ROTATE …). */
-  const placeInstantKeyRef = useRef<{ letter: string; undo: string; at: number; step: number; inCli?: boolean } | null>(null);
+  // Snapshot the state before each instant key, including its in-command undo stack.
+  // A click, a different placement or a completed step invalidates the chain.
+  const placeInstantKeyRef = useRef<PlacementTyping | null>(null);
+  useLayoutEffect(() => {
+    if (placeInstantKeyRef.current?.after !== activeCommand) placeInstantKeyRef.current = null;
+  }, [activeCommand]);
+
+  const retractPlacementKeys = useCallback((keys: PlacementKey[]) => {
+    const removed = new Set(keys.flatMap(k => k.logs));
+    setHistory(prev => ({ ...prev, entries: prev.entries.filter(entry => !removed.has(entry)) }));
+    setActiveCommand(keys[0].before);
+    return keys[0].before;
+  }, []);
+
+  // Abandon an editable draft just as if it had been erased. A bare F or R
+  // has no draft and must still affect the next click.
+  const discardPlacementDraft = useCallback(() => {
+    const pending = placeInstantKeyRef.current;
+    if (!pending?.shown || pending.after !== activeCommandRef.current) return;
+    placeInstantKeyRef.current = null;
+    cliActions.current?.clear();
+    return retractPlacementKeys(pending.keys.slice(-pending.shown.length));
+  }, [retractPlacementKeys]);
+
+  const onPlacementDraft = useCallback((text: string) => {
+    forwardDraft(text);
+    const pending = placeInstantKeyRef.current;
+    // Explicitly editing away the displayed prefix also erases those keystrokes.
+    if (!pending?.shown || pending.after !== activeCommandRef.current) return;
+    if (!text.toUpperCase().startsWith(pending.shown)) {
+      placeInstantKeyRef.current = null;
+      retractPlacementKeys(pending.keys.slice(-pending.shown.length));
+      return;
+    }
+    // R + A might start RAY. Once the draft is clearly a separate answer
+    // (R then ANGLE), leave the rotation alone and display just that answer.
+    const answer = text.slice(pending.shown.length);
+    if (answer.length > 1 && isPlacementWord(pending.after, answer.toUpperCase(), effectiveAliases) &&
+        !placementPrefix(pending.shown, answer, effectiveAliases)) {
+      placeInstantKeyRef.current = null;
+      return answer;
+    }
+  }, [forwardDraft, retractPlacementKeys, effectiveAliases]);
+
   const handleCliSubmit = useCallback(
-    (rawInput: string, inputMeta?: CommandPointMeta, restoreOnRefusal = false) => {
+    (rawInput: string, inputMeta?: CommandPointMeta, restoreOnRefusal = false, placementBefore?: ActiveCommandState) => {
       followLogs();
       const trimmed = rawInput.trim();
       // "R Enter" / "F Enter" typed on the command line while stamping (the option habit): the R or F already acted, so
       // this Enter only confirms it and does not end the placement (lagpanel-fokus-01).
       const lastInstant = placeInstantKeyRef.current;
+      placeInstantKeyRef.current = null;
       if (
         !trimmed &&
         lastInstant?.inCli &&
         performance.now() - lastInstant.at < 1000 &&
         (activeCommand?.name === 'PLACEBLOCK' || (activeCommand?.name === PLACE_ENTITIES_CMD && Boolean(activeCommand.placeStamp)))
       ) {
-        placeInstantKeyRef.current = null;
         return;
       }
       if (activeCommand?.name === 'UX_PICK' && trimmed.toUpperCase() === 'U') {
@@ -11538,7 +12219,7 @@ export const App: React.FC = () => {
           }
         }
         // Typing a command name while a pick tool (WIRECONNECT, ROOMTAG, PLACEBLOCK …) waits ends it cleanly and starts the new one
-        const interruptCmd = resolveInterruptingCommand(activeCommand, trimmed, doc.customAliases);
+        const interruptCmd = resolveInterruptingCommand(activeCommand, trimmed, effectiveAliases);
         if (interruptCmd) {
           // A Preview command (Preview off) must not end the running tool: explain it and keep the tool.
           const interruptGate = getPreviewGateForCommand(interruptCmd, showPreviewFeatures);
@@ -11547,6 +12228,7 @@ export const App: React.FC = () => {
             return;
           }
           if (!TRANSPARENT_COMMANDS.has(interruptCmd)) {
+            if (activeCommand.name === 'COPY') finalizeCopyUndoSession();
             appendLogs([`${activeCommand.name}: Finished — starting ${interruptCmd}.`]);
             pendingWorkflowDoneRef.current = null;
             setActiveCommand(null);
@@ -11575,14 +12257,20 @@ export const App: React.FC = () => {
           return;
         }
         const pickTol = 10 / Math.max(doc.camera.zoom, MIN_CAMERA_ZOOM);
+        const effectiveMeta: CommandPointMeta | undefined =
+          inputMeta?.trackingAnchor !== undefined
+            ? inputMeta
+            : trackingAnchorRef.current
+              ? { ...inputMeta, trackingAnchor: trackingAnchorRef.current }
+              : inputMeta;
         const res = handleCommandInputInSpace(
-          activeCommand,
+          placementBefore ?? activeCommand,
           rawInput,
           doc,
           cursorWorldRef.current,
           pickTol,
           prevSelectionByTabRef.current.get(currentTab.tabId),
-          inputMeta,
+          effectiveMeta,
         );
         // A point typed where a panel or dialog asks for one (array center, block base point, MTEXT position) is
         // used exactly like a click there; Enter alone ends that pick like Esc (array-centrum-og-markering-01).
@@ -11786,11 +12474,17 @@ export const App: React.FC = () => {
         return;
       }
       // Dry run: what would the command do with the comma? The engine is pure, so nothing is applied here.
+      const effectiveMeta: CommandPointMeta | undefined =
+        inputMeta?.trackingAnchor !== undefined
+          ? inputMeta
+          : trackingAnchorRef.current
+            ? { ...inputMeta, trackingAnchor: trackingAnchorRef.current }
+            : inputMeta;
       const dryRun = (m: TypedCommaMode) => {
         try {
           const pickTol = 10 / Math.max(doc.camera.zoom, MIN_CAMERA_ZOOM);
           const run = withTypedCommaMode(m, () => handleCommandInputInSpace(
-            activeCommand, rawInput, doc, cursorWorldRef.current, pickTol, prevSelectionByTabRef.current.get(currentTab.tabId), inputMeta,
+            activeCommand, rawInput, doc, cursorWorldRef.current, pickTol, prevSelectionByTabRef.current.get(currentTab.tabId), effectiveMeta,
           ));
           return { readings: run.readings, refused: (run.result.logs ?? []).some((l) => l.startsWith('Invalid input')) };
         } catch {
@@ -11800,7 +12494,7 @@ export const App: React.FC = () => {
       const { trial: { readings: dry }, role, decision } = resolveCommandComma(activeCommand, saved, dryRun);
       const expectsNumber = role !== 'point';
       if (decision.kind === 'ask') {
-        setCommaQuestion({ raw: typed, acceptsPoint: role === 'number-or-point', meta: inputMeta, fromCursorField });
+        setCommaQuestion({ raw: typed, acceptsPoint: role === 'number-or-point', meta: effectiveMeta, fromCursorField });
         return;
       }
       if (decision.kind === 'refuse') {
@@ -11826,6 +12520,18 @@ export const App: React.FC = () => {
   );
   const handleTypedCliSubmit = useCallback(
     (rawInput: string, inputMeta?: CommandPointMeta, origin?: CommandBarSubmitOrigin) => {
+      const pending = placeInstantKeyRef.current;
+      if (pending && pending.after === activeCommand && rawInput && !origin?.pasted) {
+        const { text, undo } = placementInput(pending, rawInput, word => isPlacementWord(pending.after, word, effectiveAliases));
+        placeInstantKeyRef.current = null;
+        if (undo.length) {
+          retractPlacementKeys(undo);
+          handleCliSubmit(text, inputMeta, true, undo[0].before);
+        } else {
+          submitTypedInput(text, inputMeta, false);
+        }
+        return text;
+      }
       // "14 1/2,-1" / "6 3/4" typed with a space: Space ended the whole number immediately like Enter.
       // When the next typed input is a proper fraction, catch it before drawing, keep the text on the line
       // (Enter again uses it as typed), and show the short U / Ctrl+Z hint (broek-mellemrum-02).
@@ -11873,7 +12579,7 @@ export const App: React.FC = () => {
       const { readings } = withTypedCommaMode('separator', () => handleCliSubmit(rawInput, inputMeta));
       noteCommaReadings(readings, expectsNumber);
     },
-    [activeCommand, currentTab.tabId, currentTab.lispCommands, effectiveAliases, handleCliSubmit, submitTypedInput, noteCommaReadings, doc.settings.units, appendLogs, uiLang],
+    [activeCommand, currentTab.tabId, currentTab.lispCommands, effectiveAliases, handleCliSubmit, retractPlacementKeys, submitTypedInput, noteCommaReadings, doc.settings.units, appendLogs, uiLang],
   );
   const handleTypedCanvasInput = useCallback(
     (rawInput: string, inputMeta?: CommandPointMeta) => {
@@ -12031,10 +12737,11 @@ export const App: React.FC = () => {
         if (typed.nextState) applyActionResult(handleCommandPointInSpace(typed.nextState, worldPt, doc, pickTol, pointMeta));
         return;
       }
-      const res = handleCommandPointInSpace(activeCommand, worldPt, doc, pickTol, pointMeta);
+      const placement = discardPlacementDraft() ?? activeCommand;
+      const res = handleCommandPointInSpace(placement, worldPt, doc, pickTol, pointMeta);
       applyActionResult(res);
     },
-    [activeCommand, doc, selectedIds, applyActionResult, appendLogs, openModal],
+    [activeCommand, doc, selectedIds, applyActionResult, appendLogs, openModal, discardPlacementDraft],
   );
   canvasPointRef.current = handleCanvasPoint;
   restorePlotSpaceRef.current = (space: string) => commitDocChange((d) => ({ ...d, activeSpace: space }), false);
@@ -12171,6 +12878,7 @@ export const App: React.FC = () => {
         applyActionResult(finished);
         setSelectedIds(new Set());
       } else {
+        if (activeCommand.name === 'COPY') finalizeCopyUndoSession();
         pendingWorkflowDoneRef.current = null;
         setActiveCommand(null);
         // Release the Radius target so the next line pick cannot silently become a two-object distance.
@@ -12211,11 +12919,12 @@ export const App: React.FC = () => {
   }, [windowClosePrompt, closeConfirmState, dialog, activeCommand, suspendedStack, doc, applyActionResult, toolPanel?.id, closeToolPanel, selectedIds, cliHistoryExpanded, setSelectedIds, appendLogs, symbolPaletteOpen, openModal, endUxPick, commitDocChange, toggleAcademyCollapsed]);
 
   // Esc (key, also from the command line): after the first FILLET/CHAMFER pick it only undoes that pick, and the
-  // next Esc leaves the tool (bank-f-049 #5). The ✕ on the instruction still ends the command at once.
+  // next Esc leaves the tool (bank-f-049 #5). The ✕ still ends the command at once.
   const handleEscapeKey = useCallback(() => {
     spaceWholeRef.current = null;
     const dialogFirst = windowClosePrompt || closeConfirmState || (dialog && !((dialog === 'parameters' || dialog === 'constraints') && activeCommand));
     if (!dialogFirst && sheetView?.vp) { sheetView.leave(); return; }
+    if (!dialogFirst) discardPlacementDraft();
     const back = !dialogFirst && suspendedStack.length === 0 ? escapeFirstPick(activeCommand, doc) : null;
     if (!back) {
       handleCancel();
@@ -12226,7 +12935,7 @@ export const App: React.FC = () => {
     clearRibbonHighlight();
     setActiveCommand(back);
     if (back.notice) appendLogs([back.notice]);
-  }, [sheetView, windowClosePrompt, closeConfirmState, dialog, activeCommand, suspendedStack.length, doc, handleCancel, appendLogs]);
+  }, [sheetView, windowClosePrompt, closeConfirmState, dialog, activeCommand, suspendedStack.length, doc, handleCancel, appendLogs, discardPlacementDraft]);
 
   const handleEraseSelected = useCallback(() => {
     if (activeCommand || selectedIds.size === 0) return;
@@ -12257,7 +12966,7 @@ export const App: React.FC = () => {
     commitDocChange(
       (d) => pruneOrphanedConstraints({ ...d, entities: d.entities.filter((e) => !rm.has(e.id)) }),
       true,
-      { allowBlockFieldRemoval: true },
+      { allowBlockFieldRemoval: true, undoLabel: 'Erase' },
     );
     setSelectedIds(new Set());
     appendLogs([
@@ -12326,6 +13035,7 @@ export const App: React.FC = () => {
           true,
           {
             skipConstraintSolve: true,
+            undoLabel: 'Constraints',
             onOutcome: (applied) => {
               if (applied) {
                 appendLogs([
@@ -12379,6 +13089,7 @@ export const App: React.FC = () => {
         true,
         {
           skipConstraintSolve: true,
+          undoLabel: 'Constraints',
           onOutcome: (applied) => {
             if (warningMsg) appendLogs([`CONSTRAINT: ${warningMsg}`]);
             else if (applied) {
@@ -12485,7 +13196,7 @@ export const App: React.FC = () => {
               return res.status === 'failed' ? d : res.doc;
             },
             true,
-            { skipConstraintSolve: true },
+            { skipConstraintSolve: true, undoLabel: 'Sketch Dimension' },
           );
           appendLogs([`CONSTRAINT: ${paramMsg('valueUpdated', { what: constraintKindName(link.kind, uiLang), v: expr }, uiLang)}`, ...(tried.message ? [tried.message] : [])]);
           setActiveCommand((cur) => (cur?.name === 'CONSTRAINT_RESOLVE' ? null : cur));
@@ -12515,7 +13226,7 @@ export const App: React.FC = () => {
           return res.status === 'failed' ? d : res.doc;
         },
         true,
-        { skipConstraintSolve: true },
+        { skipConstraintSolve: true, undoLabel: 'Sketch Dimension' },
       );
       const made = sketchDimensionConstraint(trial.doc, dimId);
       appendLogs([
@@ -12530,7 +13241,7 @@ export const App: React.FC = () => {
   // SKETCHDIM: keep a dimension as a driven one (in parentheses) — offered in the value box on a conflict.
   const handleSketchDimMakeDriven = useCallback(
     (dimId: string) => {
-      commitDocChange((d) => makeDimensionDriven(d, dimId), true, { skipConstraintSolve: true });
+      commitDocChange((d) => makeDimensionDriven(d, dimId), true, { skipConstraintSolve: true, undoLabel: 'Sketch Dimension' });
       appendLogs([paramMsg('sdMadeDriven', undefined, uiLang)]);
     },
     [commitDocChange, appendLogs, uiLang],
@@ -12554,7 +13265,7 @@ export const App: React.FC = () => {
         }),
         true,
         // Removing a rule never needs a solve: nothing moves (same as the × in the Parameters panel).
-        { skipConstraintSolve: true },
+        { skipConstraintSolve: true, undoLabel: 'Constraints' },
       );
       appendLogs([`CONSTRAINT: ${paramMsg('removedOne', { what: removed ? describeConstraint(removed, doc, uiLang) : '?' }, uiLang)}`]);
     },
@@ -12663,6 +13374,7 @@ export const App: React.FC = () => {
         return explained.message || preSolved.warning || paramMsg('unstable', undefined, uiLang);
       }
       let warningMsg: string | null = null;
+      const constraintUndoLabel = resolveCommandUndoLabel('CONSTRAIN_PICK', { constraintKind: kind });
       commitDocChange(
         (d) => {
           if (isDupIn(d.constraints)) {
@@ -12680,6 +13392,7 @@ export const App: React.FC = () => {
         true,
         {
           skipConstraintSolve: true,
+          undoLabel: constraintUndoLabel,
           onOutcome: (applied) => {
             if (warningMsg) appendLogs([`CONSTRAINT: ${warningMsg}`]);
             else if (applied) {
@@ -12697,6 +13410,8 @@ export const App: React.FC = () => {
     [currentTab.beditSession, doc, commitDocChange, appendLogs, uiLang],
   );
 
+  // A ZIP of drawings opens each drawing through this same path (see `openKind === 'zip'`).
+  const loadImportedFileSelfRef = useRef<((file: File, origin?: SaveOrigin, openCopy?: boolean) => Promise<void>) | null>(null);
   // Open .dwg, .dxf, .pdf, .dwt, .f2d or dropped raster image
   const loadImportedFile = useCallback(
     async (file: File | DesktopDxf, origin = 'token' in file ? undefined : fileSaveOrigin(file), openCopy = false, pictures?: BatchPictures) => {
@@ -12713,11 +13428,43 @@ export const App: React.FC = () => {
         const lower = file.name.toLowerCase();
         const nativeDxf = 'token' in file;
         const openKind = nativeDxf ? 'supported' : classifyOpenFile(lower);
+        if (openKind === 'zip' && !nativeDxf) {
+          // A ZIP of drawings (the one Save All makes): each drawing in it opens in its own tab, nothing else
+          // in it is opened, and a ZIP that is damaged, locked, too large or unsafe opens nothing at all.
+          let contents: ReturnType<typeof readDrawingZip>;
+          try {
+            if (file.size > MAX_DRAWING_ZIP_BYTES) throw new DrawingZipError('too-large');
+            contents = readDrawingZip(new Uint8Array(await file.arrayBuffer()));
+          } catch (err) {
+            const refusal = drawingZipRefusal(file.name, err, uiLang);
+            if (err instanceof DrawingZipError && err.problem === 'no-drawings') {
+              setRefusedFiles(prev => withOpenProblem(prev, { name: file.name, zip: true, noDrawingsNotice: refusal }));
+            }
+            recordUsageFriction('import_failed_other');
+            setFileNotice(refusal);
+            appendLogs([refusal]);
+            return;
+          }
+          const names = contents.drawings.map(d => d.name).join(', ');
+          const skippedLine = contents.skipped.length
+            ? trFmt('Left out of "{file}" because they are not drawings: {files}.', { file: file.name, files: contents.skipped.join(', ') }, uiLang)
+            : '';
+          appendLogs([
+            trFmt('"{file}" holds {count} drawings; each opens in its own tab: {files}.', { file: file.name, count: contents.drawings.length, files: names }, uiLang),
+            ...(skippedLine ? [skippedLine] : []),
+          ]);
+          for (const d of contents.drawings) {
+            const inner = new File([d.bytes as unknown as BlobPart], d.name, { lastModified: file.lastModified });
+            await loadImportedFileSelfRef.current?.(inner, undefined, false);
+          }
+          if (skippedLine) setFileNotice(skippedLine);
+          return;
+        }
         if (openKind !== 'supported') {
           // Not a malfunction: say which types work instead of a parser error and an error-report offer.
           const refused = { name: file.name, zip: openKind === 'zip' };
           recordUsageFriction('import_unsupported_type');
-          setUnsupportedOpens(prev => withOpenProblem(prev, refused));
+          setRefusedFiles(prev => withOpenProblem(prev, refused));
           appendLogs([unsupportedOpenLog(refused, uiLang)]);
           return;
         }
@@ -13034,7 +13781,7 @@ export const App: React.FC = () => {
         const flattenOnOpen = (asDxf || lower.endsWith('.dwg')) && readPure2DImports();
         const flat = flattenOnOpen && countDocumentZ(opened).zValues ? flattenDocument2D(opened) : opened;
         const flatNote = flat !== opened ? tUi('pure2d.opened', uiLang) : '';
-        let createdTabId: string | undefined;
+        const createdTabId = createId('tab');
         setTabs((prev) => {
           let nextTab: DocTabState;
           if (isTemplateFile) {
@@ -13042,9 +13789,9 @@ export const App: React.FC = () => {
             const untitledName = untitledTabName(prev, uiLang);
             const namedDoc: CadDocument = { ...opened, name: untitledName };
             const fileName = formatDrawingFileName(untitledName, defaultDrawingFormat);
-            nextTab = { ...makeNewDrawingTab(namedDoc, fileName), fromTemplate: file.name };
+            nextTab = { ...makeNewDrawingTab(namedDoc, fileName, createdTabId), fromTemplate: file.name };
           } else {
-            nextTab = makeFreshTab(opened, file.name, openedSource, origin, openedHash);
+            nextTab = makeFreshTab(opened, file.name, openedSource, origin, openedHash, createdTabId);
             if (flat !== opened) {
               const snapshot = historySnapshot(opened);
               nameUndoStep(snapshot, 'PURE2D');
@@ -13054,7 +13801,6 @@ export const App: React.FC = () => {
               };
             }
           }
-          createdTabId = nextTab.tabId;
           const next = placeImportedTab(prev, nextTab);
           setActiveTabIdx(next.length - 1);
           return next;
@@ -13066,7 +13812,7 @@ export const App: React.FC = () => {
           publishOutcome({ cmd: 'NEW', summary: tplNotice, tone: 'info', tabId: createdTabId }, opened);
         }
         recordUsageFileOpen(lower);
-        if (!nativeDxf) rememberOpenedRef.current(file as File, origin, openedHash);
+        if (!nativeDxf) rememberOpenedRef.current(file as File, origin, openedHash, createdTabId);
         // Wire connections the other program broke are released, never redrawn (ledning-dwg-forbindelse-01).
         const releasedWires = releasedWireConnections(opened);
         const releasedNote = releasedWires
@@ -13210,6 +13956,7 @@ export const App: React.FC = () => {
   // 2) Zero-dependency Windows RDS Edge `--app` launcher (`?openToken=...` one-time loopback endpoint)
   const desktopOpenFileRef = useRef(loadImportedFile);
   desktopOpenFileRef.current = loadImportedFile;
+  loadImportedFileSelfRef.current = loadImportedFile;
   const openFilesTogetherRef = useRef(openFilesTogether);
   openFilesTogetherRef.current = openFilesTogether;
   const desktopBootOpenRanRef = useRef(false);
@@ -13880,7 +14627,7 @@ export const App: React.FC = () => {
   // ---- seneste-filer-web: Recent Drawings (browser edition) --------------------------------------------------------
   const recentDrawingsOnly = useMemo(() => recentEntries.filter((e) => e.kind === 'drawing'), [recentEntries]);
   const recentTemplates = useMemo(() => recentEntries.filter((e) => e.kind === 'template'), [recentEntries]);
-  rememberOpenedRef.current = (file, origin, hash) => {
+  rememberOpenedRef.current = (file, origin, hash, tabId) => {
     if (!recentDrawingsAvailable() || !recentKindOf(file.name)) return;
     const via = recentOpenRef.current.get(file);
     void (async () => {
@@ -13901,7 +14648,7 @@ export const App: React.FC = () => {
         fileTime: file.lastModified,
         fromEntry: via?.copy ? via.entry?.id : undefined,
       });
-      if (result.newer) setRecentNewer({ entry: result.newer, name: file.name, fileTime: file.lastModified });
+      if (result.newer) setRecentNewer({ tabId, entry: result.newer, name: file.name, fileTime: file.lastModified });
     })().catch(() => undefined);
   };
 
@@ -13958,7 +14705,7 @@ export const App: React.FC = () => {
       // A copy of a download is the downloaded file: Ctrl+S without changes downloads nothing again.
       if (entry.how === 'downloaded') downloadedRef.current.set(created.tabId, { name: file.name, rev: created.editRevision });
       setFileNotice(trFmt('Opened the local copy of “{name}” kept in this browser (saved {time}). The file itself was not opened.',
-        { name: file.name, time: recentTimeText(entry.copyAt ?? entry.at, uiLang, Date.now(), true) }, uiLang));
+        { name: file.name, time: recentTimeText(entry.copyAt ?? entry.at, uiLang, Date.now(), true, 'medium') }, uiLang));
     }
   }, [markDirectFile, uiLang]);
 
@@ -14314,7 +15061,7 @@ export const App: React.FC = () => {
         return nextAnnoScale !== undefined && Math.abs(nextAnnoScale - getActiveAnnotationScale(res.doc)) > 1e-9
           ? applyAnnotationScale(res.doc, nextAnnoScale)
           : res.doc;
-      }, changedUnit || scaleChanged);
+      }, changedUnit || scaleChanged, changedUnit || scaleChanged ? { undoLabel: 'Units & Styles' } : undefined);
       if (promptUnits) {
         const targetUnit = promptUnits as CadUnit;
         const msg = trFmt(
@@ -14344,7 +15091,7 @@ export const App: React.FC = () => {
 
   const updateDimStyle = useCallback(
     (patch: Partial<DimStyle>) => {
-      commitDocChange((d) => upsertDimStyle(d, { ...d.dimStyle, ...patch }, true), true);
+      commitDocChange((d) => upsertDimStyle(d, { ...d.dimStyle, ...patch }, true), true, { undoLabel: 'Dimension Styles' });
     },
     [commitDocChange],
   );
@@ -14518,6 +15265,7 @@ export const App: React.FC = () => {
             (target.tagName === 'BUTTON' ||
               target.tagName === 'A' ||
               target.getAttribute('role') === 'button' ||
+              target.getAttribute('role') === 'tab' ||
               (target.tagName === 'TR' && target.hasAttribute('tabindex')) ||
               isNonTextInput),
         );
@@ -14536,10 +15284,12 @@ export const App: React.FC = () => {
       const inQuickCalcDock = Boolean(target?.closest('[data-tool-panel="calc"]'));
       // Find & Replace keeps what was typed for the session too, so one Esc closes it as well.
       const inFindDock = Boolean(target?.closest('[data-tool-panel="find"]'));
+      // The style name is focused automatically. Escape closes the untouched form in one step.
+      const inUntouchedDimStyle = target?.closest('[data-style-tab="dim"]') && (target as HTMLElement).dataset.d2dTyped !== '1';
       const inDockedPanelWithText = Boolean(
         target?.closest('.modal-docked') && isTextInput && (target as HTMLElement).dataset.d2dTyped === '1',
       );
-      if ((inAiDock || (inSideDock && isTextInput && !inCli && !inArrayToolDock && !inQuickCalcDock && !inFindDock) || inDockedPanelWithText) && e.key === 'Escape') {
+      if ((inAiDock || (inSideDock && (isTextInput || (isSelectInput && !target?.closest('.tool-dock'))) && !inCli && !inArrayToolDock && !inQuickCalcDock && !inFindDock && !inUntouchedDimStyle) || inDockedPanelWithText) && e.key === 'Escape') {
         if (target instanceof HTMLElement && (isTextInput || isSelectInput)) {
           e.preventDefault();
           // Tool docks (QuickCalc/Find/etc.) keep focus on the dock shell so the next Esc closes the temporary dock.
@@ -14548,6 +15298,8 @@ export const App: React.FC = () => {
           const toolDockHost = target.closest<HTMLElement>('.tool-dock');
           if (toolDockHost) {
             toolDockHost.focus({ preventScroll: true });
+          } else if (cliInputRef.current && target.closest('[data-side-panel="layers"], [data-side-panel="props"]')) {
+            cliInputRef.current.focus({ preventScroll: true });
           } else {
             target.blur();
           }
@@ -14569,7 +15321,7 @@ export const App: React.FC = () => {
       // Function keys (AutoCAD standards!)
       if (e.key === 'F1') { e.preventDefault(); openModal('help'); return; }
       if (e.key === 'F2') { e.preventDefault(); setCliHistoryExpanded((v) => !v); return; }
-      if (e.key === 'F3') { e.preventDefault(); showAcademyFilmForButtonRef.current('OSNAP'); updateSettings({ osnapEnabled: !doc.settings.osnapEnabled }); appendLogs([`OSNAP ${!doc.settings.osnapEnabled ? 'ON' : 'OFF'}`]); return; }
+      if (e.key === 'F3') { e.preventDefault(); showAcademyFilmForButtonRef.current('OSNAP'); const patch = { osnapEnabled: !doc.settings.osnapEnabled }; updateSettings(patch); appendLogs(draftingToggleLogLines(doc.settings, patch)); return; }
       if (e.key === 'F5') {
         e.preventDefault();
         runCommandByName('ISOPLANE', false, undefined, 'shortcut');
@@ -14580,12 +15332,12 @@ export const App: React.FC = () => {
         runCommandByName('CONSTRAINTINFER', false, undefined, 'shortcut');
         return;
       }
-      if (e.key === 'F7') { e.preventDefault(); updateSettings({ gridVisible: !doc.settings.gridVisible }); appendLogs([`GRID ${!doc.settings.gridVisible ? 'ON' : 'OFF'}`]); return; }
-      if (e.key === 'F8') { e.preventDefault(); updateSettings({ ortho: !doc.settings.ortho, polar: doc.settings.ortho ? doc.settings.polar : false }); appendLogs([`ORTHO ${!doc.settings.ortho ? 'ON' : 'OFF'}`]); return; }
-      if (e.key === 'F9') { e.preventDefault(); updateSettings({ snapEnabled: !doc.settings.snapEnabled }); appendLogs([`GRID SNAP ${!doc.settings.snapEnabled ? 'ON' : 'OFF'}`]); return; }
-      if (e.key === 'F10') { e.preventDefault(); updateSettings({ polar: !doc.settings.polar, ortho: doc.settings.polar ? doc.settings.ortho : false }); appendLogs([`POLAR ${!doc.settings.polar ? 'ON' : 'OFF'}`]); return; }
-      if (e.key === 'F11') { e.preventDefault(); updateSettings({ otrack: !doc.settings.otrack }); appendLogs([`OTRACK ${!doc.settings.otrack ? 'ON' : 'OFF'}`]); return; }
-      if (e.key === 'F12') { e.preventDefault(); updateSettings({ dynInput: !doc.settings.dynInput }); appendLogs([`DYNAMIC INPUT ${!doc.settings.dynInput ? 'ON' : 'OFF'}`]); return; }
+      if (e.key === 'F7') { e.preventDefault(); const patch = { gridVisible: !doc.settings.gridVisible }; updateSettings(patch); appendLogs(draftingToggleLogLines(doc.settings, patch)); return; }
+      if (e.key === 'F8') { e.preventDefault(); const patch = { ortho: !doc.settings.ortho, polar: doc.settings.ortho ? doc.settings.polar : false }; updateSettings(patch); appendLogs(draftingToggleLogLines(doc.settings, patch)); return; }
+      if (e.key === 'F9') { e.preventDefault(); const patch = { snapEnabled: !doc.settings.snapEnabled }; updateSettings(patch); appendLogs(draftingToggleLogLines(doc.settings, patch)); return; }
+      if (e.key === 'F10') { e.preventDefault(); const patch = { polar: !doc.settings.polar, ortho: doc.settings.polar ? doc.settings.ortho : false }; updateSettings(patch); appendLogs(draftingToggleLogLines(doc.settings, patch)); return; }
+      if (e.key === 'F11') { e.preventDefault(); const patch = { otrack: !doc.settings.otrack }; updateSettings(patch); appendLogs(draftingToggleLogLines(doc.settings, patch)); return; }
+      if (e.key === 'F12') { e.preventDefault(); const patch = { dynInput: !doc.settings.dynInput }; updateSettings(patch); appendLogs(draftingToggleLogLines(doc.settings, patch)); return; }
 
       // Ctrl shortcuts
       if (e.ctrlKey || e.metaKey) {
@@ -14614,7 +15366,15 @@ export const App: React.FC = () => {
         // QuickCalc puts the keyboard in its own field when it opens and keeps what is typed there, so Ctrl+1 works
         // from its fields too (User Test R3 B-1). Fields the user types in (Layers, Properties ...) keep the
         // DEFECT-09 guard: Ctrl+F/1/8 never take over while typing there.
-        if (k === '1' && (!blockedByInput || inQuickCalcDock)) { e.preventDefault(); togglePropsPanel(); return; }
+        if (k === '1' && (!blockedByInput || inQuickCalcDock)) {
+          e.preventDefault();
+          const willOpen = !showPropsPanelRef.current;
+          const wasInProps = Boolean(target?.closest('[data-side-panel="props"]'));
+          togglePropsPanel();
+          if (willOpen) focusSidePanel('props');
+          else if (wasInProps || !target || target === document.body) cliInputRef.current?.focus({ preventScroll: true });
+          return;
+        }
         if (k === '8' && !blockedByInput) { e.preventDefault(); openModal('calc'); return; }
         if (k === 'a' && !blockedByInput) {
           e.preventDefault();
@@ -14660,7 +15420,7 @@ export const App: React.FC = () => {
           return;
         }
         // A focused list (select) holds nothing typed, so Esc closes the panel there too.
-        if (!activeCommand && target?.closest('.tool-dock') && (!isTextInput || inArrayToolDock || inFindDock)) {
+        if (activeCommand?.name !== 'UX_PICK' && target?.closest('.tool-dock') && (!isTextInput || inArrayToolDock || inFindDock || inUntouchedDimStyle)) {
           e.preventDefault();
           closeToolPanel();
           return;
@@ -14716,78 +15476,42 @@ export const App: React.FC = () => {
           else handleCliSubmit('');
           return;
         }
-        // R/F followed quickly by a letter that continues a command name (RO -> ROTATE, FI -> FILLET):
-        // the user was typing — undo the instant rotate/flip and hand both letters to the command line.
-        // A digit or point sign after R/F starts the next copy's position (R, then 200,0): the rotation stays.
-        const lastInstant = placeInstantKeyRef.current;
-        // A lone Shift/Ctrl/Alt press (e.g. before Shift+R) does not end the R/F typing window
-        if (e.key !== 'Shift' && e.key !== 'Control' && e.key !== 'Alt' && e.key !== 'Meta') placeInstantKeyRef.current = null;
-        const stampingParts = activeCommand?.name === PLACE_ENTITIES_CMD && Boolean(activeCommand.placeStamp);
-        // R and F act at once until a coordinate has been started: also in an empty command line (lagpanel-fokus-01).
-        const placeKeysFree = cliEmpty || (!inCli && !isTextInput);
-        const placeStep = stampingParts ? (activeCommand?.placeStamp?.placed ?? 0) : (activeCommand?.step ?? 0);
-        if (
-          lastInstant &&
-          (activeCommand?.name === 'PLACEBLOCK' || stampingParts) &&
-          placeKeysFree &&
-          !e.ctrlKey &&
-          !e.metaKey &&
-          !e.altKey &&
-          /^[a-z]$/i.test(e.key) &&
-          // R R / R F / F R are repeated rotate/flip presses, never typing
-          k !== 'r' &&
-          k !== 'f' &&
-          performance.now() - lastInstant.at < 700 &&
-          // a stamp placed since then means the letters were not typed together
-          placeStep === lastInstant.step
-        ) {
-          const typed = lastInstant.letter + e.key.toUpperCase();
-          const continuesCommand = COMMAND_CATALOG.some((c) => c.name.startsWith(typed) || c.aliases.some((a) => a.toUpperCase().startsWith(typed)));
-          if (continuesCommand) {
+        const stampingParts = activeCommand?.name === PLACE_ENTITIES_CMD && activeCommand.placeStamp && activeCommand.mode !== 'LEADER';
+        const stampingBlock = activeCommand?.name === 'PLACEBLOCK' && (activeCommand.mode ?? 'PLACE') === 'PLACE';
+        if (activeCommand && (stampingBlock || stampingParts) && !activeCommand.pointModifier &&
+            !e.ctrlKey && !e.metaKey && !e.altKey && !cliInputRef.current?.value && !e.isComposing) {
+          const pending = placeInstantKeyRef.current;
+          const keys = pending?.after === activeCommand ? pending.keys : [];
+          const letters = keys.map(key => key.letter).join('');
+          if (k === 'r' || (stampingBlock && k === 'f')) {
             e.preventDefault();
-            handleCliSubmit(lastInstant.undo);
-            const input = cliInputRef.current;
-            if (input) {
-              const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-              setValue?.call(input, typed);
-              input.dispatchEvent(new Event('input', { bubbles: true }));
-              input.focus();
-              input.setSelectionRange(typed.length, typed.length);
+            const instant = k === 'f' ? 'F' : e.shiftKey ? 'R-90' : 'R90';
+            const result = handleCommandInputInSpace(activeCommand, instant, doc, null, 0);
+            const { logs: lines, nextState } = result;
+            if (!nextState || !lines?.length) {
+              placeInstantKeyRef.current = null;
+              applyActionResult(result);
+              return;
             }
+            applyActionResult({ ...result, logs: undefined });
+            const logs = writeLogs(lines, false);
+            const letter = k.toUpperCase();
+            const prefix = placementPrefix(letters, letter, effectiveAliases);
+            placeInstantKeyRef.current = {
+              after: nextState, inCli, at: performance.now(), shown: '',
+              keys: [...keys.slice(keys.length - prefix.length), { letter, before: activeCommand, logs }],
+            };
             return;
           }
-        }
-        // While stamping parts (PLACEENTITIES stamp, e.g. FINGERBOX): R rotates 90° (Shift+R = -90°) immediately
-        if (
-          stampingParts &&
-          activeCommand?.mode !== 'LEADER' &&
-          !e.ctrlKey &&
-          !e.metaKey &&
-          !e.altKey &&
-          placeKeysFree &&
-          k === 'r'
-        ) {
-          e.preventDefault();
-          const instant = e.shiftKey ? 'R-90' : 'R90';
-          handleCliSubmit(instant);
-          placeInstantKeyRef.current = { letter: 'R', undo: instant === 'R90' ? 'R-90' : 'R90', at: performance.now(), step: placeStep, inCli };
-          return;
-        }
-        // While stamping symbols: single keys R (rotate 90°, Shift+R = -90°) and F (flip) act immediately
-        if (
-          activeCommand?.name === 'PLACEBLOCK' &&
-          (activeCommand.mode ?? 'PLACE') === 'PLACE' &&
-          !e.ctrlKey &&
-          !e.metaKey &&
-          !e.altKey &&
-          placeKeysFree &&
-          (k === 'r' || k === 'f')
-        ) {
-          e.preventDefault();
-          const instant = k === 'f' ? 'F' : e.shiftKey ? 'R-90' : 'R90';
-          handleCliSubmit(instant);
-          placeInstantKeyRef.current = { letter: k.toUpperCase(), undo: instant === 'F' ? 'F' : instant === 'R90' ? 'R-90' : 'R90', at: performance.now(), step: activeCommand.step ?? 0, inCli };
-          return;
+          if (pending && /^[a-z]$/i.test(e.key)) {
+            // Show the possible word for editing. Orientation and history stay
+            // untouched until submission, regardless of typing speed.
+            // Include the last instant key even for a typo such as FOO.
+            pending.shown = placementPrefix(letters, e.key, effectiveAliases) || letters.slice(-1);
+            e.preventDefault();
+            cliActions.current?.restore(pending.shown + e.key);
+            return;
+          } else if (e.key !== 'Shift') placeInstantKeyRef.current = null;
         }
         // Typing any alphanumeric or @ / ( / - symbol focuses the AutoCAD Command Line seamlessly!
         // Dock tabs, like Ribbon buttons, keep Enter/Space but allow typing a CAD command.
@@ -14812,7 +15536,7 @@ export const App: React.FC = () => {
     // Mark docked-panel fields the user has typed in since focusing them (see the Escape rule above).
     const onPanelInput = (ev: Event) => {
       const el = ev.target as HTMLElement | null;
-      if (el?.closest?.('.modal-docked')) el.dataset.d2dTyped = '1';
+      if (el?.closest?.('.modal-docked, [data-style-tab="dim"]')) el.dataset.d2dTyped = '1';
     };
     const onPanelFocus = (ev: Event) => {
       const el = ev.target as HTMLElement | null;
@@ -14859,6 +15583,9 @@ export const App: React.FC = () => {
     handleEscapeKey,
     handleEraseSelected,
     handleCliSubmit,
+    writeLogs,
+    applyActionResult,
+    effectiveAliases,
     togglePropsPanel,
     closeLayersPanel,
     closePropsPanelByUser,
@@ -15118,6 +15845,9 @@ export const App: React.FC = () => {
     !!panelUndo || activeCommand?.name === 'UX_PICK' ||
     (currentTab.beditSession ? currentTab.beditSession.undoStack.length > 0 : currentTab.undoStack.length > 0) ||
     Boolean(activeCommand && hasInCommandUndoWork(activeCommand));
+  // fortryd-graense: the disabled Undo button says why there is nothing left when old steps were dropped.
+  const undoTrimmedKept = undoTrimmedTabsRef.current.get(currentTab.beditSession ? `${currentTab.tabId}:bedit` : currentTab.tabId);
+  const undoExhaustedHint = !canUndo && undoTrimmedKept ? commandHistoryLine(undoExhaustedLine(undoTrimmedKept), uiLang) : undefined;
   const canRedo = panelUndo
     ? panelUndo.canRedoDraft(redoStack) || panelUndo.canRedoDocument(redoStack)
     : redoStack.length > 0;
@@ -15235,7 +15965,7 @@ export const App: React.FC = () => {
     let filled = false;
     for (const e of doc.entities) {
       if (e.visible === false || (selectedIds.size && !selectedIds.has(e.id))) continue;
-      if (e.type === 'hatch' && e.pattern === 'SOLID') filled = true;
+      if (isOutlineFill(e)) filled = true;
       if (['line', 'circle', 'arc', 'polyline', 'ellipse', 'spline', 'insert'].includes(e.type)) return false;
     }
     return filled;
@@ -15466,7 +16196,7 @@ export const App: React.FC = () => {
         data-testid="file-open-input"
         type="file"
         multiple
-        accept=".dwg,.dxf,.pdf,.ai,.svg,.dwt,.f2dt,.f2d,.json,.png,.jpg,.jpeg,.webp,.gif,.bmp"
+        accept=".dwg,.dxf,.pdf,.ai,.svg,.dwt,.f2dt,.f2d,.json,.zip,.png,.jpg,.jpeg,.webp,.gif,.bmp"
         style={{ display: 'none' }}
         onChange={(e) => {
           const files = Array.from(e.target.files ?? []);
@@ -15496,10 +16226,10 @@ export const App: React.FC = () => {
         ref={imageInputRef}
         type="file"
         accept="image/*"
+        multiple
         style={{ display: 'none' }}
         onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) handleAttachImageFile(f);
+          for (const f of Array.from(e.target.files ?? [])) handleAttachImageFile(f);
           e.target.value = '';
         }}
       />
@@ -15678,6 +16408,7 @@ export const App: React.FC = () => {
         lispCommands={currentTab.lispCommands}
         customAliases={effectiveAliases}
         canUndo={canUndo}
+        undoExhaustedHint={undoExhaustedHint}
         canRedo={canRedo}
         theme={theme}
         uiLang={uiLang}
@@ -15703,6 +16434,7 @@ export const App: React.FC = () => {
         onNewBlank={handleNewBlankDrawing}
         onNewFromTemplate={handleNewFromTemplate}
         onOpenTemplateFile={() => templateInputRef.current?.click()}
+        startTemplateId={startupTemplateId(defaults.drawing, defaults.units)}
         onLoadSample={(which) => handleNewFromTemplate(which)}
         onOpenFile={() => openFilesDialogRef.current()}
         fileMenuRecent={recentDrawingsOnly.length ? (close) => (
@@ -15749,8 +16481,8 @@ export const App: React.FC = () => {
           void exportWithNestChoice('dxf', (sheets) => handleExportDxf(sheets, !sheets));
         }}
         onExportLaserDxf={() => {
-          // A nest's packed sheets are already a cutting file; otherwise ask about dimensions and sheets.
-          void exportWithNestChoice('dxf', (sheets) => (sheets ? handleExportDxf(laserFileDocument(sheets, false), false) : handleExportDxf(undefined, true, 'ask')));
+          // Layer choices apply to the requested scope, including a nest's packed sheets.
+          saveLaserCopyRef.current(true);
         }}
         onExportSvg={() => askSvgExport()}
         onExportPng={handleExportPng}
@@ -15807,7 +16539,25 @@ export const App: React.FC = () => {
 
       {/* Multi-Document Tabs (scrollable tabs + pinned '+' and 'Restore Autosave' actions — never pushed off-screen!) */}
       <div className="cad-doc-tabs">
-        <div className="cad-doc-tabs-scroll">
+        <div
+          className="cad-doc-tabs-scroll"
+          role="tablist"
+          aria-label={trUi('Open drawings', uiLang)}
+          onKeyDown={(e) => {
+            if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End') return;
+            const list = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('.doc-tab-btn'));
+            if (list.length === 0) return;
+            const cur = list.indexOf(e.target as HTMLButtonElement);
+            if (cur < 0) return;
+            e.preventDefault();
+            let nextIdx = cur;
+            if (e.key === 'ArrowLeft') nextIdx = (cur - 1 + list.length) % list.length;
+            else if (e.key === 'ArrowRight') nextIdx = (cur + 1) % list.length;
+            else if (e.key === 'Home') nextIdx = 0;
+            else if (e.key === 'End') nextIdx = list.length - 1;
+            list[nextIdx]?.focus();
+          }}
+        >
           {tabs.map((t, i) => {
             const tabFileName = tabLabels[i];
             const beditSuffix = t.beditSession ? ` [BEDIT: ${t.beditSession.blockName}]` : '';
@@ -15839,8 +16589,21 @@ export const App: React.FC = () => {
                 }}
               >
                 <span>
-                  {tabFileName}{dirtyMark}
-                  {beditSuffix}
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={i === safeIdx}
+                    tabIndex={i === safeIdx ? 0 : -1}
+                    className="doc-tab-btn"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setActiveTabIdx(i);
+                      clearAllCommands();
+                    }}
+                  >
+                    {tabFileName}{dirtyMark}
+                    {beditSuffix}
+                  </button>
                 </span>
                 {(Boolean(t.fromTemplate) || /\.(dwt|f2dt)$/i.test(tabFileName)) && (
                   <span className="doc-tab-template" title={t.fromTemplate}>{trBi("From template", "Fra skabelon", uiLang)}</span>
@@ -15852,6 +16615,7 @@ export const App: React.FC = () => {
                     e.stopPropagation();
                     closeTab(i);
                   }}
+                  aria-label={trFmt('Close {v0}', { v0: tabFileName }, uiLang)}
                   title={trUi("Close Drawing Tab", uiLang)}
                 >
                   ×
@@ -15926,6 +16690,9 @@ export const App: React.FC = () => {
                     },
               );
             }}
+            aria-label={
+              trBi("Tab Actions: Save All, Export All as PDF, Close Others, Close All…", "Fanehandlinger: Gem alle, Eksportér alle som PDF, Luk andre, Luk alle…", uiLang)
+            }
             title={
               trBi("Tab Actions: Save All, Export All as PDF, Close Others, Close All…", "Fanehandlinger: Gem alle, Eksportér alle som PDF, Luk andre, Luk alle…", uiLang)
             }
@@ -15956,7 +16723,7 @@ export const App: React.FC = () => {
       )}
 
       {/* Main Docked Workspace */}
-      <div ref={workspaceRef} className={`cad-workspace tier-${workspaceTier}`}>
+      <main ref={workspaceRef} className={`cad-workspace tier-${workspaceTier}`} aria-label={trUi('Drawing workspace', uiLang)}>
         {(['left', 'right'] as const).map((side) => (
           <SidePanelEdgeRail
             key={side}
@@ -15988,7 +16755,7 @@ export const App: React.FC = () => {
                 : { props: !panelAutoHide.props, layers: !panelAutoHide.layers }
             }
             uiLang={uiLang}
-            onOpen={(id) => (id === 'props' ? openPropsPanel() : openLayersPanel())}
+            onOpen={(id, viaKeyboard) => (id === 'props' ? openPropsPanel(Boolean(viaKeyboard)) : (openLayersPanel(), viaKeyboard && focusSidePanel('layers')))}
           />
         ))}
         {showPropsPanel && !(activeCommand?.name === 'ISOLINK' &&
@@ -15999,8 +16766,10 @@ export const App: React.FC = () => {
             selectedIds={selectedIds}
             blockEditorFields={currentTab.beditSession?.fields}
             uiLang={uiLang}
-            onUpdateEntities={(updater) => commitDocChange((d) => mapSpaceEntities(d, updater), true)}
-            onUpdateDoc={(patch, opts) => commitDocChange(patch, true, opts?.onOutcome ? { onOutcome: opts.onOutcome } : undefined)}
+            onUpdateEntities={(updater) => commitDocChange((d) => mapSpaceEntities(d, updater), true, { undoLabel: 'Properties' })}
+            onUpdateDoc={(patch, opts) =>
+              commitDocChange(patch, true, { undoLabel: 'Properties', ...(opts?.onOutcome ? { onOutcome: opts.onOutcome } : {}) })
+            }
             onAddBlockField={() => openModal('attributes', 'define')}
             onUpdateCustomProperties={(nextProps) =>
               commitDocChange(
@@ -16009,6 +16778,7 @@ export const App: React.FC = () => {
                   customProperties: Object.keys(nextProps).length > 0 ? nextProps : undefined,
                 }),
                 true,
+                { undoLabel: 'Properties' },
               )
             }
             onSelectIds={setSelectedIds}
@@ -16039,6 +16809,7 @@ export const App: React.FC = () => {
           drawingTabId={currentTab.tabId}
           draftSink={draftSink}
           commandCursor={cursorWorldRef}
+          commandTracking={trackingAnchorRef}
           submitCommandDraft={() => cliActions.current?.submit()}
           clearCommandDraft={() => cliActions.current?.clear()}
           onLeaveReferenceAngle={(value, backwards) => cliActions.current?.leaveReferenceAngle(value, backwards)}
@@ -16048,6 +16819,7 @@ export const App: React.FC = () => {
           theme={theme}
           modalOpen={Boolean((dialog && dialog !== 'parameters' && dialog !== 'constraints') || confirmRequest || downloadQuestion || closeConfirmState || windowClosePrompt || commaQuestion)}
           keepDrawingWhole={fileCardShown}
+          promptDock={activeCommand?.name === 'SMARTDIM' ? smartDimDock : null}
           quickMeasureActive={activeCommand?.name === 'MEASUREGEOM' && activeCommand.mode === 'QUICK'}
           compareOverlay={currentTab.compareOverlay}
           uxOverlay={uxOverlay}
@@ -16092,7 +16864,9 @@ export const App: React.FC = () => {
                   onChangeSession={(session) =>
                     mutateTab((tab) => ({ ...tab, compareSession: session, compareOverlay: compareSessionOverlay(session) }))
                   }
-                  onCommitDoc={commitDocChange}
+                  onCommitDoc={(patch, pushUndo = true, opts) =>
+                    commitDocChange(patch, pushUndo, { undoLabel: 'DWG Compare', ...opts })
+                  }
                   onLog={appendLogs}
                   onZoomWindow={handleZoomWindow}
                   onSelectIds={setSelectedIds}
@@ -16104,6 +16878,7 @@ export const App: React.FC = () => {
               ) : null}
               <CommandOutcomeBar
                 outcome={commandOutcome}
+                dock={commandOutcome?.cmd === 'SMARTDIM' ? smartDimDock : null}
                 canUndoTop={Boolean(
                   commandOutcome &&
                     commandOutcome.undoDepth !== undefined &&
@@ -16170,7 +16945,7 @@ export const App: React.FC = () => {
           onSaveBedit={handleSaveBedit}
           blockEditorFields={currentTab.beditSession?.fields}
           onCloseBedit={() => handleCloseBedit()}
-          beditCloseConfirm={beditCloseConfirm}
+          beditCloseConfirm={currentTab.beditSession?.closeConfirm}
           onConfirmCloseBedit={(discard) => {
             if (discard) handleCloseBedit(true);
             else {
@@ -16286,6 +17061,7 @@ export const App: React.FC = () => {
               const note = bound.note;
               commitDocChange((d) => (d === doc ? solvedDoc : d), true, {
                 skipConstraintSolve: true,
+                undoLabel: 'Grip edit',
                 onOutcome: (applied, rejected) => {
                   if (applied && !rejected) logApplied(note);
                 },
@@ -16301,12 +17077,14 @@ export const App: React.FC = () => {
                 if (moved === entity) return d;
                 const entities = d.entities.slice();
                 entities[index] = moved;
-                return { ...d, entities };
+                const changed = { ...d, entities };
+                return entity.type === 'insert' ? trackUnlinkedDimensionsInPatch(d, changed, 'MOVE') : changed;
               },
               true,
               {
                 priorityEntityIds: new Set([entityId]),
                 solveAnchors: sketchGripAnchor(doc, entityId, gripId),
+                undoLabel: 'Grip edit',
                 onOutcome: (applied, rejected, finalDoc) => {
                   if (!applied || rejected) return;
                   // Never report an applied grip edit when the rules put everything back where it was. The dragged
@@ -16314,7 +17092,10 @@ export const App: React.FC = () => {
                   const sameEntity = () =>
                     JSON.stringify(doc.entities.find((e) => e.id === entityId)) === JSON.stringify(finalDoc?.entities.find((e) => e.id === entityId));
                   if (finalDoc && largestShift(doc, finalDoc) <= 1e-9 && sameEntity()) appendLogs([paramMsg('gripNoChange', undefined, uiLang)]);
-                  else logApplied();
+                  else {
+                    logApplied();
+                    if (gripTarget?.type === 'insert' && finalDoc) showUnlinkedDimensions(finalDoc, true);
+                  }
                 },
               },
             );
@@ -16325,13 +17106,16 @@ export const App: React.FC = () => {
               return;
             }
             commitDocChange(
-              (d) => ({
+              (d) => trackUnlinkedDimensionsInPatch(d, {
                 ...d,
                 entities: d.entities.map((e) =>
                   e.id === entityId && e.type === 'insert' ? applyDynamicGripAction(e, gripId, newPos, d) : e,
                 ),
-              }),
+              }, 'STRETCH'),
               true,
+              { undoLabel: 'Grip edit', onOutcome: (applied, rejected, finalDoc) => {
+                if (applied && !rejected && finalDoc) showUnlinkedDimensions(finalDoc, true);
+              } },
             );
             appendLogs([`Dynamic Block grip updated on ${entityId}.`]);
           }}
@@ -16415,6 +17199,7 @@ export const App: React.FC = () => {
                 handleStartPlaceSymbol(block, placingSymbol.label, 1, activeCommand.numbers?.[2] ?? 0, 'palettes', values);
               }
             }}
+            onPlaceEntry={(entry, scale, rotDeg) => handleStartPlaceEntry(entry, scale, scale, rotDeg, 'palettes')}
             onActiveSizeChange={(change) => {
               setActiveCommand((prev) => (prev ? rescalePlaceBlockState(prev, change) : prev));
               appendLogs(['SYMBOLS: The symbol on the cursor now uses the new size (the tile shows its real size).']);
@@ -16500,6 +17285,7 @@ export const App: React.FC = () => {
                   return { ...d, layers: [...d.layers, stamped] };
                 },
                 true,
+                { undoLabel: 'Layers' },
               );
               appendLogs([`Created layer "${layer.name}".`]);
               const notice = trFmt('Layer "{name}" created. You are still drawing on "{current}".', { name: layer.name, current: doc.currentLayer }, uiLang);
@@ -16525,6 +17311,7 @@ export const App: React.FC = () => {
                   layers: d.layers.map((l) => (l.name === name ? { ...l, ...patch } : l)),
                 }),
                 !doc.activeTraceId,
+                { undoLabel: 'Layers' },
               );
             }}
             onDeleteLayer={(name) => {
@@ -16539,20 +17326,20 @@ export const App: React.FC = () => {
                 return;
               }
               const wasCurrent = sameTableName(doc.currentLayer, name);
-              commitDocChange((d) => layerDeleteToZero(d, name), true);
+              commitDocChange((d) => layerDeleteToZero(d, name), true, { undoLabel: 'Layers' });
               appendLogs([
                 `Deleted layer "${name}" (all entities moved to layer 0).${wasCurrent ? ' Current layer is now 0.' : ''}`,
                 ...(xrefHasLayer(doc, name) ? [historyLine(XREF_LAYER_UNCHANGED_NOTE, { cmd: 'LAYER', layer: name })] : []),
               ]);
             }}
             onIsolateLayer={(name) => {
-              commitDocChange((d) => isolateLayerDoc(d, name), !doc.activeTraceId);
+              commitDocChange((d) => isolateLayerDoc(d, name), !doc.activeTraceId, { undoLabel: 'Layer Isolate' });
               appendLogs([`Isolated layer "${name}". (Use LAYUNISO to restore.)`]);
             }}
             onShowAllLayers={showAllLayers}
             onUpdateXrefLayer={(xrefName, source, patch) => {
               // The host's settings of `x|A` on every insertion of the Xref; its file is not changed (one undo step).
-              commitDocChange((d) => setXrefLayerProps(d, xrefName, [source], patch), !doc.activeTraceId);
+              commitDocChange((d) => setXrefLayerProps(d, xrefName, [source], patch), !doc.activeTraceId, { undoLabel: 'Layers' });
             }}
             onClose={closeLayersPanel}
             dockSide={sidePanelLayout.layers.side}
@@ -16625,7 +17412,10 @@ export const App: React.FC = () => {
               appendLogs(arrayEditLogs(check));
             }}
             onClose={closeToolPanel}
-            onCommitDoc={(patch, pushUndo = true, opts) => commitDocChange(patch, pushUndo, opts)}
+            onCommitDoc={(patch, pushUndo = true, opts) => {
+              const fallback = defaultToolPanelUndoLabel(toolPanel.id);
+              commitDocChange(patch, pushUndo, fallback && !opts?.undoLabel ? { ...opts, undoLabel: fallback } : opts);
+            }}
             onLog={appendLogs}
             onSelectIds={setSelectedIds}
             onZoomWindow={handleZoomWindow}
@@ -16715,7 +17505,9 @@ export const App: React.FC = () => {
             }
             onApplyScriptHistory={applyScriptHistoryResult}
             onUpdateUndoMeta={updateUndoMeta}
-            onCommitDoc={commitDocChange}
+            onCommitDoc={(patch, pushUndo = true, opts) =>
+              commitDocChange(patch, pushUndo, { undoLabel: 'Run Script', ...opts })
+            }
             onLog={appendLogs}
             onRegisterLispCommands={(cmds, nextEnv) => {
               mutateTab((tab) => ({ ...tab, lispCommands: { ...tab.lispCommands, ...cmds }, lispEnv: nextEnv }));
@@ -16773,7 +17565,7 @@ export const App: React.FC = () => {
             onClose={() => { setShowAiPanel(false); setLegacyChat(false); }}
           />
         )}
-      </div>
+      </main>
 
       {ENABLE_MCP && agentStatus && (
         <div
@@ -16805,11 +17597,12 @@ export const App: React.FC = () => {
 
       {/* Interactive Command Line */}
       <CommandBar
+        smartDimDockRef={setSmartDimDock}
         units={doc.settings.units}
         actionsRef={cliActions}
         hatchRepair={activeCommand?.name === 'HATCH' && activeCommand.pendingHatchGap
           ? hatchGapAction(activeCommand.pendingHatchGap) : undefined}
-        onDraft={forwardDraft}
+        onDraft={onPlacementDraft}
         logs={logs}
         logIds={logIds}
         logReset={logReset}
@@ -16822,7 +17615,7 @@ export const App: React.FC = () => {
         aiEnabled={aiEnabled}
         inputRef={cliInputRef}
         historyExpanded={cliHistoryExpanded}
-        multipleNotices={!!((errorReportOffer && dialog !== 'feedback') || (importProgress && fileNotice))}
+        multipleNotices={!!((errorReportOffer && dialog !== 'feedback') || ((importProgress || recentNewer) && fileNotice))}
         drawingNotice={showAppMessage && appMessage ? (
             <AppMessageNotice
               key={appMessage.id}
@@ -16863,7 +17656,7 @@ export const App: React.FC = () => {
             close={() => {
               // Closing from the keyboard hands the focus to the command line, not to the page (User Test R1 F-01).
               const fromCard = !!document.activeElement?.closest('[data-testid="file-open-notice"]');
-              setUnsupportedOpens([]);
+              setRefusedFiles([]);
               setDrawingFailures([]);
               // The note that an earlier card was closed has done its job once this card is closed too (User Test R1).
               const closedNote = closedCardNotice.current;
@@ -16956,8 +17749,7 @@ export const App: React.FC = () => {
                     <span className="sw-update-banner__text">
                       {trFmt('A newer “{name}” was saved in Desk2D ({time}). The file you opened is older ({fileTime}).', {
                         name: recentNewer.name,
-                        time: recentTimeText(recentNewer.entry.copyAt ?? recentNewer.entry.at, uiLang, Date.now(), true),
-                        fileTime: recentTimeText(recentNewer.fileTime, uiLang, Date.now(), true),
+                        ...recentComparisonTimes(recentNewer.entry.copyAt ?? recentNewer.entry.at, recentNewer.fileTime, uiLang),
                       }, uiLang)}
                     </span>
                     <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="recent-newer-open"
@@ -16971,11 +17763,12 @@ export const App: React.FC = () => {
                 )}
                 {fileNotice && (
                   <div className="sw-update-banner" role="status" aria-live="polite" data-testid="file-notice"
-                    ref={fileNoticeRef}
+                    ref={fileNoticeRef} key={download?.id}
                     onKeyDown={e => {
                       if (e.key === 'Escape') {
                         e.stopPropagation();
-                        setFileNotice(null);
+                        if (download) answerDownload(false);
+                        else setFileNotice(null);
                       }
                     }}>
                     <span className="sw-update-banner__text">{fileNotice}</span>
@@ -17038,7 +17831,7 @@ export const App: React.FC = () => {
                           const target = shown.units;
                           unitStyleNoticeRef.current = null;
                           setFileNotice(null);
-                          commitDocChange((d) => matchUnitNotice(d, shown.from, target), true);
+                          commitDocChange((d) => matchUnitNotice(d, shown.from, target), true, { undoLabel: 'Units & Styles' });
                           appendLogs([trFmt('UNITS: Matched dimension style, text height and grid to {units}.', { units: target }, uiLang)]);
                         }}>{trFmt('Match sizes to {units}', { units: unitStyleNoticeRef.current.units }, uiLang)}</button>
                     )}
@@ -17107,14 +17900,9 @@ export const App: React.FC = () => {
                     )}
                     {verifyingDownload && (
                       <button type="button" ref={verifyButton} className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="file-notice-download-verified"
-                        onClick={() => {
-                          const pending = pendingDownloadRef.current;
-                          dropPendingDownload();
-                          setFileNotice(null);
-                          if (pending) confirmDownload(pending);
-                        }}>{trBi("Download verified", "Filen er hentet", uiLang)}</button>
+                        onClick={() => answerDownload(true)}>{trBi("Download verified", "Filen er hentet", uiLang)}</button>
                     )}
-                    <button type="button" className="sw-update-banner__btn" onClick={() => { setFileNotice(null); dropPendingDownload(); }}>
+                    <button type="button" className="sw-update-banner__btn" onClick={() => download ? answerDownload(false) : setFileNotice(null)}>
                       {verifyingDownload ? trUi('Not yet', uiLang, 'download') : 'OK'}
                     </button>
                   </div>
@@ -17128,7 +17916,8 @@ export const App: React.FC = () => {
         onSubmit={handleTypedCliSubmit}
         commaMode={commandComma}
         onOptionClick={(kw) => { spaceWholeRef.current = null; handleCliSubmit(kw); }}
-        onCancel={handleEscapeKey}
+        onEscape={handleEscapeKey}
+        onCancelCommand={handleCancel}
       />
 
       {/* Status Bar */}
@@ -17136,6 +17925,7 @@ export const App: React.FC = () => {
         onShowAllLayers={showAllLayers}
         doc={doc}
         showPreviewFeatures={showPreviewFeatures}
+        commandStartSeq={commandStartSeq}
         subscribeCursorWorld={subscribeCursorWorld}
         selectedCount={selectedIds.size}
         activeZoom={activePaneZoom}
@@ -17145,7 +17935,9 @@ export const App: React.FC = () => {
             return;
           }
           if ('osnapEnabled' in patch) showAcademyFilmForButtonRef.current('OSNAP');
+          const toggleLogs = draftingToggleLogLines(doc.settings, patch);
           updateSettings(patch);
+          if (toggleLogs.length) appendLogs(toggleLogs);
         }}
         onUpdateOsnap={updateOsnap}
         onRunCommand={runCommandByName}
@@ -17176,7 +17968,7 @@ export const App: React.FC = () => {
             Math.abs(doc.ucs.origin.y) > 1e-6 ||
             Math.abs(doc.ucs.rotation) > 1e-6;
           if (isCustom) {
-            commitDocChange((d) => ({ ...d, ucs: { origin: { x: 0, y: 0 }, rotation: 0 } }), true);
+            commitDocChange((d) => ({ ...d, ucs: { origin: { x: 0, y: 0 }, rotation: 0 } }), true, { undoLabel: '2D UCS' });
             appendLogs(['UCS reset to World Coordinate System (WCS).']);
           } else {
             runCommandByName('UCS');
@@ -17271,7 +18063,12 @@ export const App: React.FC = () => {
         }}
         onWBlockExport={handleExportWBlock}
         activeBeditBlock={currentTab.beditSession?.blockName ?? null}
-        onCommitDoc={commitDocChange}
+        hasDrawingVersions={Boolean(getTauriInvoke())}
+        hasAutosave={hasAutosave}
+        onCommitDoc={(patch, pushUndo = true, opts) => {
+          const fallback = defaultDialogUndoLabel(dialog, dialogTab);
+          commitDocChange(patch, pushUndo, fallback ? { undoLabel: fallback, ...opts } : opts);
+        }}
         onUndo={handleUndo}
         onLog={appendLogs}
         onRunCommand={(cmd) => {
@@ -17382,7 +18179,7 @@ export const App: React.FC = () => {
             appendLogs([`ARRAYEDIT: ${check.error}`]);
             return;
           }
-          commitDocChange((d) => updateAssociativeArray(d, arrayId, patch).doc, true);
+          commitDocChange((d) => updateAssociativeArray(d, arrayId, patch).doc, true, { undoLabel: `Edit Array (${check.itemCount} items)` });
           appendLogs(arrayEditLogs(check));
         }}
         onApplyPathArray={(pathEntityId, mode, value, align) => commitArrayCreation({ kind: 'path', pathEntityId, mode, value, align })}
@@ -17405,7 +18202,7 @@ export const App: React.FC = () => {
             return;
           }
           const fields = currentTab.beditSession?.fields;
-          if (fields && src.some((entity) => fields.has(entity.id))) {
+          if (fields && src.some(e => fields.has(e.id) || (e.type === 'text' && e.blockEditorFieldSourceId))) {
             appendLogs(['BLOCK: Select geometry without block fields. Use Add Field to define a field for the new block.']);
             return;
           }
@@ -17454,8 +18251,23 @@ export const App: React.FC = () => {
               true,
               {
                 undoLabel: `Create Block "${name}"`,
-                onOutcome: (applied, rejected) => {
-                  if (applied && !rejected) recordUsageWorkflowDone('block');
+                onOutcome: (applied, rejected, finalDoc) => {
+                  if (!applied || rejected) return;
+                  recordUsageWorkflowDone('block');
+                  // mine-blokke-valg-01: the new block can go to My Blocks with one click, without a dialog.
+                  publishOutcome({
+                    cmd: 'BLOCK',
+                    summary: historyLine('BLOCK: "{name}" is ready. Save it to My Blocks to use it in other drawings too.', { name }),
+                    tone: 'success',
+                    changedIds: convertSelection ? [ins.id] : undefined,
+                    extraAction: {
+                      label: trUi('Save to My Blocks', uiLang, 'myblocks'),
+                      labelForLang: (lang) => trUi('Save to My Blocks', lang, 'myblocks'),
+                      tone: 'primary',
+                      testId: 'outcome-save-my-blocks-btn',
+                      onClick: () => saveBlockToMyBlocks(name),
+                    },
+                  }, finalDoc ?? doc);
                 },
               },
             );
@@ -17518,6 +18330,7 @@ export const App: React.FC = () => {
           };
           const addCopy = (d: CadDocument): CadDocument => ({ ...d, entities: [...d.entities, ins] });
           commitDocChange(sheet ? paperPatch(doc.activeSpace, addCopy) : addCopy, true, {
+            undoLabel: 'Insert Block',
             onOutcome: (applied, rejected) => {
               if (applied && !rejected) recordUsageWorkflowDone('insert');
             },
@@ -17547,6 +18360,8 @@ export const App: React.FC = () => {
         onStartPlaceSymbol={(block, displayName, scale, rotDeg) => {
           handleStartPlaceSymbol(block, displayName, scale, rotDeg, 'palettes');
         }}
+        onReadBlockFile={readBlockSourceFile}
+        onFetchBlocks={fetchBlocksFromFile}
         onStartPlaceMyBlock={(entryId, scaleX, scaleY, rotDeg) => {
           const entry = currentMyBlocks().find((e) => e.id === entryId);
           const unit = entry ? symbolUnitScale(entry.unit, doc.settings.units) : 1;
@@ -17594,6 +18409,7 @@ export const App: React.FC = () => {
           }
           if (patches.length > 0) {
             commitDocChange((d) => patches.reduce((acc, patch) => patch(acc), d), true, {
+              undoLabel: 'SuperHatch',
               onOutcome: (applied, rejected) => {
                 if (applied && !rejected) recordUsageWorkflowDone('superhatch');
               },
@@ -17740,7 +18556,7 @@ export const App: React.FC = () => {
               layouts: nextLayouts,
               ...(nextTraces ? { traces: nextTraces } : {}),
             };
-          }, true);
+          }, true, { undoLabel: 'Block Editor' });
           appendLogs([`BEDIT: Updated block definition "${nextBlock.name}" (${nextBlock.entities.length} ${nextBlock.entities.length === 1 ? 'entity' : 'entities'}).`]);
         }}
         onDeleteBlock={(name: string) => {
@@ -17902,7 +18718,7 @@ export const App: React.FC = () => {
             ...(activeStyle?.annotative ? { annotative: true } : {}),
           };
           const addNote = (d: CadDocument): CadDocument => ({ ...d, entities: [...d.entities, ent] });
-          commitDocChange(sheet ? paperPatch(doc.activeSpace, addNote) : addNote, true);
+          commitDocChange(sheet ? paperPatch(doc.activeSpace, addNote) : addNote, true, { undoLabel: 'Multiline Text' });
           appendLogs(['MTEXT placed.']);
         }}
         onCreateTable={(tableProps: Omit<TableEntity, 'id' | 'type' | 'layer' | 'color' | 'linetype' | 'lineweight' | 'ltscale'>) => {
@@ -17946,6 +18762,7 @@ export const App: React.FC = () => {
           initialTab={(dialogTab as V4StudioTab | undefined) ?? 'styles'}
           onApplyDoc={(updater, logMsg, nextSel, onOutcome) => {
             commitDocChange(updater, true, {
+              undoLabel: undoLabelFromLog(logMsg, 'Text Styles'),
               onOutcome: (applied) => {
                 if (applied) {
                   recordUsageWorkflowDone('v4Studio');
@@ -17969,6 +18786,7 @@ export const App: React.FC = () => {
             const prevSel = nextSel ? new Set(selectedIds) : null;
             if (nextSel) setSelectedIds(nextSel);
             commitDocChange(updater, true, {
+              undoLabel: undoLabelFromLog(logMsg, 'Geometry Doctor'),
               onOutcome: (applied) => {
                 if (applied) {
                   recordUsageWorkflowDone('camStudio');
@@ -18039,6 +18857,7 @@ export const App: React.FC = () => {
             const nestTabId = currentTab.tabId;
             const runsBefore = nestRunsInDrawing(doc);
             commitDocChange(updater, true, {
+              undoLabel: '2D Sheet Nesting',
               onOutcome: (applied, _rejected, nestedDoc) => {
                 if (applied) {
                   recordUsageWorkflowDone('nesting');
@@ -18093,7 +18912,10 @@ export const App: React.FC = () => {
             appendLogs([historyLine('Exported "{file}".', { file: fileName })]);
           }}
           onRepairDoc={(updater, logMsg) => {
-            commitDocChange(updater, true, { onOutcome: (applied) => { if (applied) appendLogs([logMsg]); } });
+            commitDocChange(updater, true, {
+              undoLabel: undoLabelFromLog(logMsg, '2D Sheet Nesting'),
+              onOutcome: (applied) => { if (applied) appendLogs([logMsg]); },
+            });
           }}
           onShowOnDrawing={(ids, p1, p2, logLine) => {
             // An outline that does not close: close the Studio, select it and zoom to it (settings are kept).
@@ -18117,6 +18939,7 @@ export const App: React.FC = () => {
           selectionIds={dialogTab === 'selection' ? [...selectedIds] : undefined}
           onApplyDoc={(updater, logMsg) => {
             commitDocChange(updater, true, {
+              undoLabel: 'Engrave File Name',
               onOutcome: (applied) => {
                 if (applied) {
                   recordUsageWorkflowDone('engrave');
@@ -18192,6 +19015,7 @@ export const App: React.FC = () => {
               return;
             }
             commitDocChange(updater, true, {
+              undoLabel: 'Split Parts',
               onOutcome: (applied) => {
                 if (applied) {
                   if (options?.recordUsage !== false) recordUsageWorkflowDone('splitParts');
@@ -18211,6 +19035,7 @@ export const App: React.FC = () => {
           selectedIds={selectedIds}
           onApplyDoc={(updater, logMsg, leftovers) => {
             commitDocChange(updater, true, {
+              undoLabel: 'DXF Laser Cleanup',
               onOutcome: (applied, _rejected, finalDoc) => {
                 if (applied) {
                   recordUsageWorkflowDone('laserClean');
@@ -18219,6 +19044,7 @@ export const App: React.FC = () => {
                   // result bar with Show (zoom + mark) — the studio has closed, so its warning is gone.
                   const present = new Set((finalDoc ?? doc).entities.map((e) => e.id));
                   const leftIds = leftovers.ids.filter((id) => present.has(id));
+                  const copy = leftovers.cleanedCopy;
                   setSelectedIds(new Set(leftIds));
                   appendLogs([logMsg]);
                   handleZoomExtents();
@@ -18231,6 +19057,17 @@ export const App: React.FC = () => {
                       changedIds: leftIds.length > 0 ? leftIds : undefined,
                       gapPoints: leftovers.openEnds.length > 0 ? leftovers.openEnds : undefined,
                       persistent: leftIds.length > 0,
+                      extraAction: copy === null ? undefined : copy ? {
+                        label: lcText(LC_STUDIO.saveCleaned, uiLang, { format: copy.format }),
+                        labelForLang: lang => lcText(LC_STUDIO.saveCleaned, lang, { format: copy.format }),
+                        testId: 'outcome-laser-compact-btn', tone: 'primary',
+                        onClick: copy.download,
+                      } : {
+                        label: lcText(LC_STUDIO.laserCopy, uiLang),
+                        labelForLang: lang => lcText(LC_STUDIO.laserCopy, lang),
+                        testId: 'outcome-laser-compact-btn', tone: 'primary',
+                        onClick: () => saveLaserCopyRef.current(true),
+                      },
                       undoDepth: activeTabNow ? activeTabNow.undoStack.length : undefined,
                     },
                     finalDoc ?? doc,
@@ -18256,6 +19093,7 @@ export const App: React.FC = () => {
           onApplyDoc={(updater, logMsg, applyOpts) => {
             const hadIds = new Set(doc.entities.map((e) => e.id));
             commitDocChange(updater, true, {
+              undoLabel: 'Laser Studio',
               onOutcome: (applied, _rejected, finalDoc) => {
                 if (applied) {
                   setSelectedIds(new Set());
@@ -18329,26 +19167,27 @@ export const App: React.FC = () => {
           onStartPlaceSymbol={(block, displayName, scale, rotDeg) => {
             handleStartPlaceSymbol(block, displayName, scale, rotDeg, 'v5Studio');
           }}
-          onStartPlaceSheetIndex={(label, entities, anchor, logTemplate) => {
+          onStartPlaceSheetIndex={(label, entities, anchor, logTemplate, destination) => {
             if (doc.activeTraceId) {
-              return 'A review TRACE is active, so the drawing is protected. Exit Trace (View › Review Trace) and try again.';
+              return trBi('Exit Trace before placing the index.', 'Afslut sporing, før du placerer tegningslisten.', uiLang);
             }
-            if (doc.activeSpace !== 'model') {
+            if (destination !== 'model' && !doc.layouts.some(l => l.id === destination)) {
+              return trBi('Select a sheet.', 'Vælg et ark.', uiLang);
+            }
+            if (doc.activeSpace !== destination) {
               setSelectedIds(new Set());
-              commitDocChange((d) => ({ ...d, activeSpace: 'model' }), false);
+              commitDocChange((d) => ({ ...d, activeSpace: destination }), false);
             }
-            const nextPlace = createPlaceEntitiesState(label, entities, anchor, logTemplate, uiLang);
+            const nextPlace = createPlaceEntitiesState(label, entities, anchor, logTemplate, uiLang, destination);
             pendingWorkflowDoneRef.current = { cmdName: nextPlace.name, workflowId: 'v5Studio' };
             setActiveCommand(nextPlace);
-            const sheetName = doc.layouts.find((l) => l.id === doc.activeSpace)?.name;
-            appendLogs([
-              `${label}: ${sheetName ? `Switched to Model Space (click the "${sheetName}" tab to go back). ` : ''}Click on the canvas where it should go (live preview & OSNAP, Esc to cancel).`,
-            ]);
+            appendLogs(['Click to place the top-left corner. Esc cancels.']);
             return true;
           }}
           onApplyDoc={(updater, logMsg, nextSel, revealTrace) => {
             if (doc.activeTraceId || doc.activeSpace !== 'model') return false;
             commitDocChange(updater, true, {
+              undoLabel: undoLabelFromLog(logMsg, 'ISO / DIN Parts & Gears'),
               onOutcome: (applied) => {
                 if (applied) {
                   recordUsageWorkflowDone('v5Studio');
@@ -18384,6 +19223,12 @@ export const App: React.FC = () => {
         onClose={() => setTemplateMenuState({ open: false, anchorRect: null, position: null })}
         onSelectTemplate={handleNewFromTemplate}
         onOpenTemplateFile={() => templateInputRef.current?.click()}
+        startTemplateId={startupTemplateId(defaults.drawing, defaults.units)}
+        renderMyTemplates={recentTemplates.length ? (close) => (
+          <MyTemplatesList entries={recentTemplates} lang={uiLang}
+            onOpen={(entry) => { close(); void openRecent(entry); }}
+            onRemove={(entry) => void removeRecentDrawing(entry.id)} />
+        ) : undefined}
       />
       <TabActionMenu
         open={tabMenuState.open}
@@ -18397,6 +19242,7 @@ export const App: React.FC = () => {
         closableSavedTabCount={closableSavedTabCount}
         uiLang={uiLang}
         onClose={() => setTabMenuState({ open: false, position: null, anchorRect: null, targetTabIdx: null })}
+        returnFocusRef={tabsMenuBtnRef}
         onSaveTab={(idx) => handleSaveTabByIndex(idx)}
         onSaveAsTab={(idx) => handleOpenSaveAs(idx)}
         onExportPdfTab={(idx) => {

@@ -2,7 +2,7 @@ import { isSurfaceFinish } from '@core/surfaceFinish';
 import { fitDockedCamera, keepWholeOnShrink } from '../libs/ui/fitAroundPanels';
 import { clampModelZoom, extentsCamera, fitViewToBox } from '@core/viewLimits';
 import { filletBannerSlot, type BannerSlot } from '../libs/ui/commandBannerSlot';
-import { flushSync } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { commandHistoryLine, commandPrompt } from '@core/commandDisplay';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
@@ -86,6 +86,7 @@ import {
   sketchTargetFromDimension,
 } from '@parametric/index';
 import { sketchDimBoxLabelKey, sketchDimValueBoxInfo } from '../engine/sketchDimCommands';
+import { pickClipTarget } from '../engine/blockXrefCommands';
 import { SketchDimValueBox } from './SketchDimValueBox';
 import { BlockFieldValueBox } from './BlockFieldValueBox';
 import { perCopyBlockFields } from '@core/blockFieldEntry';
@@ -114,6 +115,7 @@ import {
 } from '@renderer/index';
 import {
   ActiveCommandState,
+  centerLineFirstPick,
   CommandPointMeta,
   computeCommandPreview,
   curveEditPreview,
@@ -198,6 +200,7 @@ interface CadCanvasProps {
   modalOpen?: boolean;
   /** While a card under the canvas takes room, a drawing shown whole stays whole when the canvas gets lower. */
   keepDrawingWhole?: boolean;
+  promptDock?: HTMLElement | null;
   quickMeasureActive?: boolean;
   compareOverlay?: DwgCompareResult | null;
   uxOverlay?: UxCanvasOverlay | null;
@@ -236,6 +239,7 @@ interface CadCanvasProps {
   onCommandStroke?: (strokePts: Point2D[], pixelSize: number) => void;
   draftSink?: React.MutableRefObject<((text: string) => void) | null>;
   commandCursor?: React.RefObject<Point2D>;
+  commandTracking?: React.RefObject<CommandPointMeta['trackingAnchor']>;
   submitCommandDraft?: () => void;
   clearCommandDraft?: () => void;
   onLeaveReferenceAngle?: (value: string, backwards: boolean) => void;
@@ -288,7 +292,7 @@ interface CadCanvasProps {
     entityIds: string[],
     expression?: string,
   ) => boolean | string | void;
-  onCursorMove: (worldPt: Point2D) => void;
+  onCursorMove: (worldPt: Point2D, snapRes?: SnapResult | null) => void;
   onZoomExtents: () => void;
   onCopyClip: () => void;
   onPasteClip: () => void;
@@ -313,6 +317,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   theme,
   modalOpen,
   keepDrawingWhole,
+  promptDock,
   quickMeasureActive,
   compareOverlay,
   uxOverlay,
@@ -338,6 +343,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   onCommandStroke,
   draftSink,
   commandCursor,
+  commandTracking,
   submitCommandDraft,
   clearCommandDraft,
   onLeaveReferenceAngle,
@@ -607,8 +613,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   tiledVportsRef.current = doc.tiledVports;
   const docRef = useRef(doc);
   docRef.current = doc;
-  const keepWholeRef = useRef(keepDrawingWhole);
-  keepWholeRef.current = keepDrawingWhole;
+  const keepWholeRef = useRef<boolean | 'pan' | undefined>(keepDrawingWhole);
+  keepWholeRef.current = activeCommand?.name === 'SMARTDIM' && activeCommand.pendingEntities?.length
+    ? 'pan' : keepDrawingWhole;
 
   // Initialize & freeze secondary pane cameras once when switching tiled VPORTS mode so VP2 never shifts while drawing!
   useLayoutEffect(() => {
@@ -797,8 +804,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (!activeCommand || activeCommand.pointModifier || !doc.settings.inferConstraints || !cursorWorld) return;
     if (held) {
       setLiveInference(null);
-      if (snap) onCursorMove(snap.point);
-      else onCursorMove(cursorWorld);
+      if (snap) onCursorMove(snap.point, snap);
+      else onCursorMove(cursorWorld, null);
       return;
     }
     const panes = computeTiledViewportRects(doc.tiledVports, size.width, size.height, doc);
@@ -838,7 +845,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       hoveredLine: validHoveredLine,
     });
     setLiveInference(inf);
-    onCursorMove(inf.point);
+    onCursorMove(inf.point, snap);
   };
 
   useEffect(() => {
@@ -1121,7 +1128,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const draft = commandDraft || fieldDraft;
   // Use one target for the cursor readout and the ghost. Paper commands resolve against the sheet view below.
   const editor = draft && activeCommand && doc.activeSpace === 'model'
-    ? inspectCommandDraft(activeCommand, draft, doc, commandCursor?.current ?? cursorWorld, commaMode ?? null) : undefined;
+    ? inspectCommandDraft(activeCommand, draft, doc, commandCursor?.current ?? cursorWorld, commaMode ?? null, commandTracking?.current) : undefined;
   const typedRotation = editor?.rotation ?? null;
   const cliAngle = commandDraft ? typedRotation : null;
   const typedReference = referenceDirection ? typedRotation : null;
@@ -1241,7 +1248,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         const d = docRef.current;
         const bb = keepWholeRef.current && d.activeSpace === 'model' && (!d.tiledVports || d.tiledVports === 'single') ? documentBBox(d) : null;
         const kept = bb && isBBoxValid(bb) ? keepWholeOnShrink(bb, cur, anchored, prev, next) : null;
-        camRef.current = kept ?? anchored;
+        // A longer Smart Dimension warning can take a row from an already dimensioned plate.
+        // Keep the existing drawing in view when it fits, without changing the user's zoom.
+        camRef.current = kept && keepWholeRef.current === 'pan' && bb
+          ? (bb.maxY - bb.minY) * cur.zoom <= next.height ? { ...kept, zoom: cur.zoom } : anchored
+          : kept ?? anchored;
         onCamChangeRef.current(camRef.current);
       }
       windowWidth = window.innerWidth;
@@ -1657,6 +1668,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     ) {
       stretchOverlay = { liveEntityIds: new Set(activeCommand.entityIds) };
     }
+    // CENTERLINE: the same marking for the first picked line while the user aims for the second.
+    if (!stretchOverlay) {
+      const firstLine = centerLineFirstPick(activeCommand, doc);
+      if (firstLine) stretchOverlay = { extraEntities: [firstLine] };
+    }
 
     const edit = curvePicker && cursorWorld && !powerTrimRef.current ? curvePicker(cursorWorld) : null;
     renderCadOverlay(ctx, size.width, size.height, overlayDoc, {
@@ -2063,6 +2079,15 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       unit
         ? doc.entities.filter((ent) => selectionUnitKey(ent) === unit).map((ent) => ent.id)
         : [hitId];
+    // gruppe-navn-01: a group is picked whole; a second click on one of its objects, while the whole group is
+    // selected, picks only that object (it stays in the group); other selected objects stay selected. Shift and Ctrl
+    // clicks work as before.
+    if (!shift && idsToToggle.length > 1 && idsToToggle.every((id) => selectedIds.has(id))) {
+      const next = new Set(selectedIds);
+      for (const id of idsToToggle) if (id !== hitId) next.delete(id);
+      onSelectChange(next);
+      return;
+    }
     const next = new Set(selectedIds);
     if (shift) {
       const already = idsToToggle.every((id) => next.has(id));
@@ -2418,7 +2443,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         st.screenPts.push(sp);
         setPowerTrimTrail({ screenPts: [...st.screenPts], extendMode: st.extendMode, sketch: st.kind === 'sketch' });
       }
-      onCursorMove(lockedWp);
+      onCursorMove(lockedWp, null);
       return;
     }
 
@@ -2435,7 +2460,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           ? true
           : sp.x < startSp.x;
       setSelectionBox({ startWorld, endWorld: wp, crossing, secondPress: restart ? undefined : secondPress });
-      onCursorMove(wp);
+      onCursorMove(wp, null);
       return;
     }
 
@@ -2449,15 +2474,25 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     ) {
       // ZOOM window corners are raw screen picks: OSNAP must not pull both corners onto one far-away point.
       setSnap(null);
-      onCursorMove(wp);
+      onCursorMove(wp, null);
       setHoveredGrip(null);
       const draggingStretchBox =
         (activeCommand.name === 'STRETCH' && activeCommand.points.length === 1) ||
         (activeCommand.name === 'MSTRETCH' && activeCommand.mode === 'WINDOWS' && (activeCommand.clickPoints?.length ?? 0) % 2 === 1);
       const curvePick = activeCommand.name === 'TRIM' || activeCommand.name === 'EXTEND';
-      setHoveredId(draggingStretchBox ? null : curvePick
-        ? pickBestEntity(doc, wp, 10 / Math.max(paneCam.zoom, MIN_CAMERA_ZOOM))?.id ?? null
-        : findEntityAtWorld(wp, paneCam.zoom));
+      const clipPickTarget =
+        activeCommand.blockXref?.kind === 'pick' && (activeCommand.name === 'XCLIP' || activeCommand.name === 'IMAGECLIP')
+          ? activeCommand.name
+          : null;
+      setHoveredId(
+        draggingStretchBox
+          ? null
+          : clipPickTarget
+            ? (pickClipTarget(doc, wp, 8 / Math.max(paneCam.zoom, MIN_CAMERA_ZOOM), clipPickTarget)?.id ?? null)
+            : curvePick
+              ? pickBestEntity(doc, wp, 10 / Math.max(paneCam.zoom, MIN_CAMERA_ZOOM))?.id ?? null
+              : findEntityAtWorld(wp, paneCam.zoom),
+      );
       return;
     }
 
@@ -2538,7 +2573,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         setLiveInference(null);
       }
 
-      onCursorMove(effPoint);
+      onCursorMove(effPoint, res);
 
       // Acquire OTrack reference points when hovering strong OSNAP markers
       if (
@@ -2561,7 +2596,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     // Idle mode -> check constraint badges first, then grips & entity hover
     setSnap(null);
     setLiveInference(null);
-    onCursorMove(wp);
+    onCursorMove(wp, null);
     const badgeHit = findConstraintBadgeAtScreen(sp, pane);
     if (badgeHit) {
       setHoveredConstraintId(badgeHit.overflowCount ? null : badgeHit.constraint.id);
@@ -3085,7 +3120,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         return;
       }
     }
-    if (e.detail >= 2 && selectedByLastPress) return;
+    if (e.detail >= 2 && selectedByLastPress) {
+      // A double-click on an object of a group: the first press picked the group, the second picks the object.
+      const inGroup = e.button === 0 && !e.shiftKey ? findEntityAtWorld(wp, paneCam.zoom) : null;
+      if (inGroup && getEntityById(doc, inGroup)?.groupId) selectHit(inGroup, false);
+      return;
+    }
 
     // Shift+click toggles the object under the cursor and never makes a grip live (shift-klik-fravaelg-01). On a grip
     // of a selected object that object is taken out, also where the grip lies off its outline (a circle's centre).
@@ -3714,8 +3754,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const filletDocked = !!filletPicked && filletSlot === 'bottom';
   // Leave room for the snap glyph and its label as the crosshair approaches the prompt.
   // Keep the controls stationary so a user aiming for a button never chases it.
-  const nearPrompt = !!draft || (cursorScreen && (splitView || filletDocked ? size.height - cursorScreen.y : cursorScreen.y) < 90
-    && Math.abs(cursorScreen.x - size.width / 2) < 300);
+  const nearPrompt = !promptDock && (!!draft || (cursorScreen && (splitView || filletDocked ? size.height - cursorScreen.y : cursorScreen.y) < 90
+    && Math.abs(cursorScreen.x - size.width / 2) < 300));
+  const placePrompt = (prompt: React.ReactElement) => promptDock ? createPortal(prompt, promptDock) : prompt;
   const promptName = activeCommand?.name === 'UX_PICK' && activeCommand.mode === 'array-center' ? 'ARRAY'
     : activeCommand?.name === 'UX_PICK' && activeCommand.mode === 'array-path' ? 'ARRAYPATH'
     : activeCommand?.name === 'UX_PICK' && activeCommand.mode === 'plot-window' ? 'PLOT WINDOW'
@@ -4161,7 +4202,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               </>
             ) : (
               <>
-                <span>{__tr("Editing \"")}{activeBeditBlock}"{blockEditorFields?.size ? ' · Drag a field grip' : ''}</span>
+                <span>{__tr("Editing \"")}{activeBeditBlock}"{blockEditorFields?.size ? ' · ' + __tr("Drag a field grip") : ''}</span>
                 <button type="button" className="mini-btn accent" onClick={onSaveBedit}>{__tr("Save Block (BSAVE)")}</button>
                 <button type="button" className="mini-btn" onClick={onCloseBedit}>{__tr("Cancel (BCLOSE)")}</button>
               </>
@@ -4201,9 +4242,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           </div>
         )}
 
-        {activeCommand && doc.activeSpace === 'model' && (
+        {activeCommand && doc.activeSpace === 'model' && placePrompt(
           <div
             className={`canvas-command-banner drafting-prompt${cornerTool && !splitView ? ' fillet-prompt' : ''}${activeCommand.notice ? ' has-notice' : ''}${arrayPrompt ? ' array-prompt' : (nearPrompt && activeCommand.name !== 'ROTATE') || (filletPicked && filletSlot === 'see-through') ? ' clear-target' : ''}`}
+            onMouseMove={promptDock ? e => e.stopPropagation() : undefined}
+            onMouseUp={promptDock ? e => e.stopPropagation() : undefined}
             data-fillet-radius={activeCommand.name === 'FILLET' && !splitView && activeCommand.mode === 'R' && !activeCommand.pointModifier ? 'true' : undefined}
           >
             {!isObjectPickStep(activeCommand) &&
@@ -4267,9 +4310,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                       : 'CONSTR ON · Ctrl: skip'}
                 </span>
               )}
-            <button type="button" className="cmd-cancel-x" onClick={onCancelCommand} title={__tr("Cancel (Esc)")}>
-              ✕
-            </button>
+            {activeCommand.name !== 'FILLET' && (
+              <button type="button" className="cmd-cancel-x" onClick={onCancelCommand} title={__tr("Cancel (Esc)")}>
+                ✕
+              </button>
+            )}
           </div>
         )}
 
@@ -4369,7 +4414,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       {contextMenu && (
         <div
           className="cad-context-menu"
-          style={{ left: Math.min(contextMenu.x, size.width - 190), top: Math.min(contextMenu.y, size.height - 240) }}
+          style={{ left: Math.max(0, Math.min(contextMenu.x, size.width - 190)), top: Math.max(0, Math.min(contextMenu.y, size.height - 350)) }}
           onMouseDown={(e) => e.stopPropagation()}
         >
           <button type="button" data-help-cmd="REPEAT" onClick={() => { setContextMenu(null); onFinishOrRepeat(); }}>
@@ -4390,6 +4435,20 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           </button>
           <button type="button" disabled={selectedIds.size === 0} data-help-cmd="MIRROR" onClick={() => { setContextMenu(null); onRunCommand('MIRROR'); }}>
             {__tr("Mirror")} <span>MI</span>
+          </button>
+          <div className="ctx-sep" />
+          {/* Draw order of the selected objects (DRAWORDER): Above and Under ask which objects to compare with. */}
+          <button type="button" disabled={selectedIds.size === 0} data-help-cmd="DRAWORDER" data-testid="ctx-draworder-front" onClick={() => { setContextMenu(null); onRunCommand('DRAWORDER F'); }}>
+            {__tr("Bring to Front")}
+          </button>
+          <button type="button" disabled={selectedIds.size === 0} data-help-cmd="DRAWORDER" data-testid="ctx-draworder-back" onClick={() => { setContextMenu(null); onRunCommand('DRAWORDER B'); }}>
+            {__tr("Send to Back")}
+          </button>
+          <button type="button" disabled={selectedIds.size === 0} data-help-cmd="DRAWORDER" data-testid="ctx-draworder-above" onClick={() => { setContextMenu(null); onRunCommand('DRAWORDER A'); }}>
+            {__tr("Bring Above Objects…")}
+          </button>
+          <button type="button" disabled={selectedIds.size === 0} data-help-cmd="DRAWORDER" data-testid="ctx-draworder-under" onClick={() => { setContextMenu(null); onRunCommand('DRAWORDER U'); }}>
+            {__tr("Send Under Objects…")}
           </button>
           <div className="ctx-sep" />
           <button type="button" disabled={selectedIds.size === 0} data-help-cmd="COPYCLIP" onClick={() => { setContextMenu(null); onCopyClip(); }}>

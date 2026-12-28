@@ -17,7 +17,7 @@ const ptNear = (p, q, tol = 1e-6) => near(p.x, q.x, tol) && near(p.y, q.y, tol);
 export default {
   id: 'symbol_library',
   title: 'Symbol Library & Smart Domain Tools: palette, wall openings, room tags, wires & wire list',
-  commands: ['STDPART', 'TOOLPALETTES', 'SCALEBAR', 'NORTHARROW', 'WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'AUTOWIRENUM', 'WIREREPORT'],
+  commands: ['STDPART', 'TOOLPALETTES', 'SCALEBAR', 'NORTHARROW', 'WALLOPENING', 'ROOMTAG', 'MAKERAIL', 'WIRECONNECT', 'AUTOWIRENUM', 'WIREREPORT'],
 
   async run(ctx) {
     const { assert, submitCli, recordStep, startBlankViaRibbon, getActiveDoc, worldToPagePoint, clickRibbonTab, clickRibbonTool, waitRaf } = ctx;
@@ -351,14 +351,21 @@ export default {
         await clickWorld(1000, -800);
         await page.keyboard.press('f');
         await waitRaf(page);
+        // Abandon an unfinished word with a click. Only the deliberate flip survives.
+        await page.keyboard.type('fro');
+        await waitRaf(page);
+        const cli = page.getByTestId('cli-input');
+        assert(/^fro$/i.test(await cli.inputValue()), 'Expected an editable FRO draft');
         await clickWorld(2200, -800);
+        assert(await cli.inputValue() === '', 'Click left a stale placement draft');
         doc = await getActiveDoc(page);
         ins = inserts(doc);
         assert(ins.length === 3, `Expected 3 stamps, got ${ins.length}`);
         assert(near(ins[1].rotation, Math.PI / 2, 1e-6), `R did not rotate 90°: ${ins[1].rotation}`);
         assert(ins[2].scaleX < 0 || ins[2].scaleY < 0, 'F did not flip the symbol');
+        assert(near(ins[2].rotation, ins[1].rotation, 1e-6), 'The R in an abandoned FRO rotated the stamp');
 
-        // Typing a command while stamping: "R" then "O" goes to the command line (no stray rotation)
+        // R acts immediately. O alone is also a valid command, so the editable draft must not undo R.
         const rotBefore = (await summary()).activeCommand;
         await page.keyboard.press('r');
         await page.keyboard.press('o');
@@ -366,11 +373,18 @@ export default {
         const cliVal = await page.locator('[data-testid="cli-input"]').inputValue();
         assert(/^RO/i.test(cliVal), `Typed "RO" while placing did not reach the command line: "${cliVal}"`);
         const pb = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().activeCommand);
-        assert(pb?.name === 'PLACEBLOCK' && pb.prompt === rotBefore.prompt, `Typing "RO" changed the placement state: ${pb?.prompt}`);
+        assert(pb?.name === 'PLACEBLOCK' && pb.prompt !== rotBefore.prompt, `R was undone before submission: ${pb?.prompt}`);
         await page.locator('[data-testid="cli-input"]').fill('');
+        await waitRaf(page);
+        assert((await summary()).activeCommand?.prompt === rotBefore.prompt, 'Erasing the draft must remove its rotation');
 
         // Esc finishes without orphans; palette stays docked
+        const beforeEsc = (await summary()).lastLogs.at(-1);
+        await page.keyboard.type('fro');
+        await waitRaf(page);
         await esc();
+        const afterEsc = (await summary()).lastLogs;
+        assert(beforeEsc && afterEsc.at(-2) === beforeEsc, 'Esc left temporary placement keys in history');
         assert((await activeName()) === null, 'Esc did not finish placing');
         assert(await page.locator('[data-testid="symbol-palette"]').isVisible(), 'Palette closed on the first Esc');
         doc = await getActiveDoc(page);
@@ -807,6 +821,67 @@ export default {
         await capture('shared-contact');
         await closePalette();
         return 'K1 shared by relay and NC contact, Q1 and Q2 at the chosen angle';
+      });
+
+      await recordStep('Electrical rail', 'Annotate -> Make Rail -> Connect Wire', 'Verb-first and noun-first', async () => {
+        await startBlankViaRibbon(page);
+        await zoomWindow(-90, -100, 180, 100);
+        await openPalette();
+        await pickTile('ELEC-RELAY-COIL');
+        await clickWorld(80, 0);
+        await esc();
+        await closePalette();
+        await annotateTool(/^Make Rail$/i);
+        await page.locator('.cli-opt-chip', { hasText: /^Draw Rail$/ }).click();
+        await clickWorld(0, 70);
+        await moveWorld(0, -70);
+        assert(await ghostPixels() > 25, 'Rail preview not painted');
+        await clickWorld(0, -70);
+        await page.locator('.cli-opt-chip', { hasText: /^L1$/ }).click();
+        await waitRaf(page);
+        const first = await getActiveDoc(page);
+        const rail = first.entities.find(e => e.rail?.name === 'L1');
+        assert(rail && near(rail.p1.x, rail.p2.x, 1e-6), 'New vertical rail is missing');
+        await clickWorld(0, 50);
+        await annotateTool(/^Make Rail$/i);
+        await page.locator('.cli-opt-chip', { hasText: /^L2$/ }).click();
+        await waitRaf(page);
+        assert(byId(await getActiveDoc(page), rail.id)?.rail?.name === 'L2', 'Rail rename missed preselection');
+        await annotateTool(/^Connect Wire$/i);
+        await clickWorld(0, 20);
+        await esc();
+        assert(!(await getActiveDoc(page)).wireNets?.length, 'Escape left a branch');
+        await annotateTool(/^Connect Wire$/i);
+        await clickWorld(60, 0);
+        const before = await sceneSnapshot();
+        await clickWorld(0, 20);
+        await esc();
+        const wired = await getActiveDoc(page);
+        const branch = wired.wireNets?.[0];
+        assert(branch?.from.railKey === rail.rail.key && branch.to.pinId === 'A1', 'Rail must be first');
+        assert(await changedScenePixels(before, { x: 0, y: 20 }, 8) > 20, 'Rail tap is invisible');
+        await capture('rail-branch');
+        await annotateTool(/^Wire List$/i);
+        const row = page.getByTestId('wire-report-table').locator('tbody tr');
+        await row.waitFor({ state: 'visible', timeout: 3000 });
+        const cells = row.locator('td');
+        // The number and its edit pencil are separate controls in the first cell.
+        assert(await cells.first().getByRole('button', { name: 'W001', exact: true }).isVisible(), 'Rail wire number missing');
+        assert(await cells.first().getByTestId('wire-number-edit').isVisible(), 'Rail number is not editable');
+        const [, ...fields] = await cells.allInnerTexts();
+        assert(JSON.stringify(fields) === JSON.stringify(['L2', '', 'K1', 'A1', '']), `Wrong rail list fields: ${JSON.stringify(fields)}`);
+        await esc();
+        await clickWorld(0, 50);
+        await page.keyboard.press('Delete');
+        await waitRaf(page);
+        const deleted = await getActiveDoc(page);
+        assert(!byId(deleted, rail.id) && !byId(deleted, branch.entityId) && !byId(deleted, branch.labelEntityId), 'Rail deletion left geometry');
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        const restored = await getActiveDoc(page);
+        assert(byId(restored, rail.id) && byId(restored, branch.entityId) && byId(restored, branch.labelEntityId) &&
+          restored.wireNets?.length === 1, 'One Undo did not restore the circuit');
+        return 'L1 renamed to L2, one K1:A1 tap, list, deletion and undo';
       });
 
       let f2dPath = null;

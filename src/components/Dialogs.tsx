@@ -9,6 +9,10 @@ import { ProgressSettings } from './ProgressSettings';
 import { progress as trackActivity } from '@core/progressMetrics';
 import { useUiI18n, type UiI18nContextValue } from './UiLanguageContext';
 import { useMyBlocks } from './useMyBlocks';
+import { BlockChecklist, MB } from './BlockChecklist';
+import { formatUi } from '../libs/core/i18n';
+import { UNIT_NAMES } from '../libs/core/pasteUnits';
+import { blocksToFetch, fetchUnits, importStatusOf } from '@export/myBlocks';
 import { entityTypeLabel } from './entityTypeLabel';
 import { StartupFields } from './QuickSetup';
 import type { StartupPreferences } from '@core/startupPreferences';
@@ -130,7 +134,7 @@ import {
   resolveModelSelectionArea,
   type PlotSourceId,
 } from '@core/index';
-import { resizedSheetName, clearDemoTitleFields, defaultPublishLayouts, isPristineDefaultLayout, paperLayoutsForPublishing, resolveSheetTitle, typedSheetTitle, viewportScalesSummary } from '@core/paperSheet';
+import { sheetPrintsBorder, resizedSheetName, clearDemoTitleFields, defaultPublishLayouts, isPristineDefaultLayout, paperLayoutsForPublishing, resolveSheetTitle, typedSheetTitle, viewportScalesSummary } from '@core/paperSheet';
 import { isStoredUserSheetTitle } from '@core/titleBlockFile';
 import { drawingScaleOptions, formatDrawingScale } from '@core/drawingScale';
 
@@ -310,6 +314,10 @@ interface DialogsProps {
   ) => void;
   /** Insert Block › My Blocks: place a block kept on this computer (scale before the unit conversion). */
   onStartPlaceMyBlock?: (entryId: string, scaleX: number, scaleY: number, rotDeg: number) => void;
+  /** Insert Block › Fetch blocks from a file: read a DWG, DXF or .f2d (with OPEN's readers, without opening it). */
+  onReadBlockFile?: (file: File) => Promise<CadDocument>;
+  /** Fetch the ticked blocks of that file into the drawing (one Undo); returns their names in the drawing. */
+  onFetchBlocks?: (source: CadDocument, names: readonly string[], choice: 'replace' | 'keep', fileName: string) => { roots: string[]; inner: string[] } | null;
   onStartPlaceSymbol?: (block: BlockDefinition, displayName: string, scale: number, rotDeg: number) => void;
   /** Canvas-first placement with ghost + OSNAP for annotation objects built in a dialog. */
   onPickUnfold?: (prompt: string) => void;
@@ -370,6 +378,8 @@ interface DialogsProps {
   usageCounterEnabled?: boolean;
   hasUnsavedWork?: boolean;
   hasActiveBedit?: boolean;
+  hasDrawingVersions?: boolean;
+  hasAutosave?: boolean;
   onUpdateAppUpdateMode?: (mode: AppUpdateMode) => void;
   onUpdateTelemetryConsent?: (enabled: boolean) => void;
   onUpdateUsageCounterEnabled?: (enabled: boolean) => void;
@@ -532,6 +542,22 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
   // Dialogs App.tsx draws itself (studios, Save As, Rename…) mount their own backdrop and card: nothing here for them.
   const isExternalDialog = isAppRenderedDialog(dialog);
   const isOwnedDialog = Boolean(dialog && !isExternalDialog);
+  const [modalTitleId, setModalTitleId] = useState<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (!isOwnedDialog || !cardRef.current) {
+      setModalTitleId(undefined);
+      return;
+    }
+    const heading = cardRef.current.querySelector<HTMLElement>(
+      '.modal-header h1, .modal-header h2, .modal-header h3, h1, h2, h3',
+    );
+    if (!heading) {
+      setModalTitleId(undefined);
+      return;
+    }
+    if (!heading.id) heading.id = 'desk2d-modal-title';
+    setModalTitleId(heading.id);
+  }, [isOwnedDialog, dialog, props.dialogTab]);
   useLayoutEffect(() => {
     if (!isOwnedDialog) {
       const opener = openerRef.current;
@@ -699,7 +725,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         className={`modal-card${dialog === 'help' ? ' modal-help' : ''}${dialog === 'plot' ? ' modal-plot' : ''}${dialog === 'feedback' ? ' modal-feedback' : ''}${dialog === 'palettes' ? ' modal-palettes' : ''}${dialog === 'superhatch' ? ' modal-superhatch' : ''}${dialog === 'update' ? ' modal-update' : ''}${dialog === 'unfold' ? ' modal-unfold' : ''}${dialog === 'fingerBox' ? ' modal-fingerbox' : ''}${docked ? ' modal-docked' : ''}`}
         role="dialog"
         aria-modal={docked ? 'false' : 'true'}
-        aria-labelledby={dialog === 'shareViewer' ? 'share-review-title' : dialog === 'unfold' ? 'unfold-title' : dialog === 'workingDrawing' ? 'sheet-heading' : dialog === 'update' ? 'desk2d-modal-title' : dialog === 'help' ? 'help-modal-title' : undefined}
+        aria-labelledby={modalTitleId ?? (dialog === 'shareViewer' ? 'share-review-title' : dialog === 'unfold' ? 'unfold-title' : dialog === 'workingDrawing' ? 'sheet-heading' : dialog === 'update' ? 'desk2d-modal-title' : dialog === 'help' ? 'help-modal-title' : undefined)}
         tabIndex={-1}
         onMouseDown={(e) => e.stopPropagation()}
       >
@@ -796,6 +822,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onStartPlace={props.onStartPlaceBlock}
             onStartPlaceMyBlock={props.onStartPlaceMyBlock}
             onOpenSymbolLibrary={props.onOpenSymbolLibrary}
+            onReadBlockFile={props.onReadBlockFile}
+            onFetchBlocks={props.onFetchBlocks}
           />
         )}
         {dialog === 'bedit' && (
@@ -950,6 +978,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
           <HelpModal
             showPreviewFeatures={props.showPreviewFeatures}
             hiddenRibbonTabs={props.hiddenRibbonTabs}
+            hasDrawingVersions={props.hasDrawingVersions}
+            hasAutosave={props.hasAutosave}
             onClose={onClose}
             onRunCommand={props.onRunCommand}
             onOpenFeedback={props.onOpenFeedback}
@@ -1166,6 +1196,7 @@ const PlotModal: React.FC<{
         tileScale: base.tileScale ?? 1,
         autoDarkenLightColors: base.autoDarkenLightColors ?? true,
       };
+      if (!doc.layouts.length) c.showSheetBorder = memory?.modelOutput()?.showSheetBorder;
       if (tbDef) {
         const chosen = doc.layouts.length ? undefined : memory?.modelOutput()?.showTitleBlock;
         if (chosen !== undefined) c.showTitleBlock = chosen;
@@ -2419,6 +2450,16 @@ const PlotModal: React.FC<{
             </label>
             <OwnTitleBlockHint finding={ownTitle} on={cfg.showTitleBlock} testId="plot-own-title-block" />
             <label className="check-inline">
+              <input
+                type="checkbox"
+                data-testid="plot-sheet-border"
+                disabled={cfg.tiledPrint || cfg.pageMargin === 'full'}
+                checked={!cfg.tiledPrint && sheetPrintsBorder(plotDoc, effectiveCfg)}
+                onChange={(e) => setCfg({ ...cfg, showSheetBorder: e.target.checked })}
+              />
+              {tr("Print sheet border")}
+            </label>
+            <label className="check-inline">
               <input type="checkbox" checked={Boolean(cfg.includeLayers)} onChange={(e) => updateOutputChoice({ includeLayers: e.target.checked })} />
               {tr("Include Toggleable CAD Layers (PDF OCG)")}
             </label>
@@ -2911,8 +2952,65 @@ const BlockInsertModal: React.FC<{
   onStartPlace?: (name: string, sx: number, sy: number, rotDeg: number, fieldEntry?: { values: Record<string, string>; ask: boolean }) => void;
   onStartPlaceMyBlock?: (entryId: string, sx: number, sy: number, rotDeg: number) => void;
   onOpenSymbolLibrary?: () => void;
-}> = ({ doc, defaultPos, activeBeditBlock, onClose, onInsert, onStartPlace, onStartPlaceMyBlock, onOpenSymbolLibrary }) => {
+  onReadBlockFile?: (file: File) => Promise<CadDocument>;
+  onFetchBlocks?: (source: CadDocument, names: readonly string[], choice: 'replace' | 'keep', fileName: string) => { roots: string[]; inner: string[] } | null;
+}> = ({ doc, defaultPos, activeBeditBlock, onClose, onInsert, onStartPlace, onStartPlaceMyBlock, onOpenSymbolLibrary, onReadBlockFile, onFetchBlocks }) => {
   const { tr, trFmt, lang } = useUiI18n();
+  // mine-blokke-valg-01: fetch blocks from a DWG, DXF or .f2d into this drawing, in this dialog (no new tab).
+  const canFetch = Boolean(onReadBlockFile && onFetchBlocks) && !activeBeditBlock;
+  const fileRef = useRef<HTMLInputElement>(null);
+  type FetchState =
+    | { kind: 'idle' }
+    | { kind: 'reading'; file: string }
+    | { kind: 'error'; text: string }
+    | { kind: 'choose'; file: string; source: CadDocument; names: string[]; checked: Set<string>; choice: 'keep' | 'replace' };
+  const [fetchState, setFetchState] = useState<FetchState>({ kind: 'idle' });
+  const [fetchedNote, setFetchedNote] = useState<string | null>(null);
+  const readSeq = useRef(0);
+  const readFile = async (file: File) => {
+    if (!onReadBlockFile) return;
+    const seq = ++readSeq.current;
+    setFetchedNote(null);
+    setFetchState({ kind: 'reading', file: file.name });
+    let source: CadDocument;
+    try {
+      source = await onReadBlockFile(file);
+    } catch {
+      if (seq !== readSeq.current) return;
+      setFetchState({ kind: 'error', text: formatUi(tr('Desk2D could not read “{file}”. It may be damaged, or it is not a DWG, DXF or .f2d drawing. Choose another file.', MB), { file: file.name }) });
+      return;
+    }
+    if (seq !== readSeq.current) return;
+    const found = blocksToFetch(source);
+    if (found.length === 0) {
+      setFetchState({ kind: 'error', text: formatUi(tr('“{file}” has no named blocks to fetch. Choose another file, or open the Symbol Library.', MB), { file: file.name }) });
+      return;
+    }
+    setFetchState({ kind: 'choose', file: file.name, source, names: found, checked: new Set(found.length === 1 ? found : []), choice: 'keep' });
+  };
+  const choosing = fetchState.kind === 'choose' ? fetchState : null;
+  const fetchUnit = useMemo(() => (choosing ? fetchUnits(doc, choosing.source) : null), [choosing?.source, doc.settings]); // eslint-disable-line react-hooks/exhaustive-deps
+  const fetchStatus = useMemo(
+    () => (choosing && fetchUnit ? importStatusOf(doc, choosing.source, choosing.names, fetchUnit.factor) : {}),
+    [choosing?.source, choosing?.names, doc.blocks, fetchUnit], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const ticked = choosing ? choosing.names.filter((n) => choosing.checked.has(n) && fetchStatus[n] !== 'same') : [];
+  const tickedClash = ticked.some((n) => fetchStatus[n] === 'different');
+  const pickFile = () => fileRef.current?.click();
+  const fileInput = canFetch ? (
+    <input
+      ref={fileRef}
+      type="file"
+      accept=".dwg,.dxf,.f2d"
+      hidden
+      data-testid="insert-fetch-file-input"
+      onChange={(e) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (file) void readFile(file);
+      }}
+    />
+  ) : null;
   // Exclude the active BEDIT block (and any block transitively referencing it) so self-referencing cycles cannot be created!
   const names = Object.keys(doc.blocks).filter(
     (n) => !activeBeditBlock || !blockReferencesTarget(doc.blocks, n, activeBeditBlock),
@@ -2961,14 +3059,75 @@ const BlockInsertModal: React.FC<{
         <button type="button" onClick={onClose} aria-label={tr("Close dialog")} title={tr("Close (Esc)")}>✕</button>
       </div>
       <div className="modal-body grid-2">
+        {fileInput}
+        {choosing ? (
+          <div className="span-2 insert-fetch" data-testid="insert-fetch-panel">
+            <p className="prop-hint" style={{ margin: 0 }}>
+              {formatUi(tr('Blocks in “{file}”. Tick the ones to fetch into this drawing. Nothing is placed yet.', MB), { file: choosing.file })}
+            </p>
+            {fetchUnit?.kind === 'scaled' && (
+              <p className="prop-hint" style={{ margin: 0 }} data-testid="insert-fetch-units">
+                {formatUi(tr('Unit of the file: {from}. Unit of this drawing: {to}. The fetched blocks get the right size here.', MB), { from: tr(UNIT_NAMES[fetchUnit.from], 'app.history'), to: tr(UNIT_NAMES[fetchUnit.to], 'app.history') })}
+              </p>
+            )}
+            {fetchUnit?.kind === 'undeclared' && (
+              <p className="prop-hint" style={{ margin: 0 }} data-testid="insert-fetch-units">
+                {tr('The file or this drawing does not say which unit it uses, so the blocks keep their numbers.', MB)}
+              </p>
+            )}
+            <BlockChecklist
+              names={choosing.names}
+              blocks={choosing.source.blocks}
+              unit={choosing.source.settings.units}
+              checked={choosing.checked}
+              onChange={(next) => setFetchState({ ...choosing, checked: next })}
+              isDisabled={(n) => fetchStatus[n] === 'same'}
+              note={(n) =>
+                fetchStatus[n] === 'same'
+                  ? { text: tr('Already in this drawing', MB) }
+                  : fetchStatus[n] === 'different'
+                    ? { text: tr('This drawing has a different block with this name', MB), tone: 'warn' }
+                    : null}
+              legend={tr('Tick the blocks to fetch', MB)}
+              testId="insert-fetch-list"
+            />
+            {tickedClash && (
+              <fieldset className="insert-fetch-choice" data-testid="insert-fetch-choice">
+                <legend>{tr('A ticked block has the same name as a different block in this drawing:', MB)}</legend>
+                <label className="check-inline">
+                  <input type="radio" name="insert-fetch-choice" checked={choosing.choice === 'keep'} onChange={() => setFetchState({ ...choosing, choice: 'keep' })} />
+                  {tr('Keep both: the fetched block gets a new name, such as FRAME_2', MB)}
+                </label>
+                <label className="check-inline">
+                  <input type="radio" name="insert-fetch-choice" checked={choosing.choice === 'replace'} onChange={() => setFetchState({ ...choosing, choice: 'replace' })} />
+                  {tr('Replace: every copy of that block in this drawing changes', MB)}
+                </label>
+              </fieldset>
+            )}
+          </div>
+        ) : (<>
+        {fetchState.kind === 'reading' && (
+          <p className="span-2 prop-hint" role="status" data-testid="insert-fetch-reading">
+            {formatUi(tr('Reading “{file}”…', MB), { file: fetchState.file })}
+          </p>
+        )}
+        {fetchState.kind === 'error' && (
+          <p className="span-2 symlib-my-error" role="alert" data-testid="insert-fetch-error">
+            {fetchState.text}
+          </p>
+        )}
+        {fetchedNote && (
+          <p className="span-2 prop-hint" role="status" data-testid="insert-fetch-done">
+            {fetchedNote}
+          </p>
+        )}
         {names.length === 0 && myBlocks.length === 0 ? (
-          <p className="span-2 prop-hint">
-            {lang === 'da' ? (activeBeditBlock
-              ? `Ingen andre blokke kan indsættes i "${activeBeditBlock}". En blok må ikke indeholde sig selv.`
-              : 'Tegningen har ingen egne blokke endnu. Vælg et symbol i symbolbiblioteket, eller opret en blok med BLOCK.'
-            ) : activeBeditBlock
-              ? `No other blocks available to nest inside "${activeBeditBlock}" (self-referencing inserts are disallowed).`
-              : 'No custom blocks defined in this drawing yet. Browse the Symbol Library (56+ symbols & ISO M3–M24 parts) or create a block with BLOCK.'}
+          <p className="span-2 prop-hint" data-testid="insert-empty-hint">
+            {activeBeditBlock
+              ? formatUi(tr('No other blocks can be inserted in “{name}”. A block cannot hold itself.', MB), { name: activeBeditBlock })
+              : canFetch
+                ? tr('This drawing has no blocks yet. To use blocks from another drawing, choose Fetch blocks from a file… and pick a DWG, DXF or .f2d file. You can also place a symbol from the Symbol Library or make a block with Create Block.', MB)
+                : tr('This drawing has no blocks yet. Place a symbol from the Symbol Library or make a block with Create Block.', MB)}
           </p>
         ) : (
           <>
@@ -3044,14 +3203,50 @@ const BlockInsertModal: React.FC<{
             )}
           </>
         )}
+        </>)}
       </div>
       <div className="modal-footer">
+        {choosing ? (
+          <>
+            <button type="button" className="btn-secondary" data-testid="insert-fetch-cancel" onClick={() => setFetchState({ kind: 'idle' })}>{tr("Cancel")}</button>
+            <button
+              type="button"
+              className="btn-primary"
+              data-testid="insert-fetch-confirm"
+              disabled={ticked.length === 0}
+              onClick={() => {
+                const fetched = onFetchBlocks?.(choosing.source, ticked, choosing.choice, choosing.file) ?? null;
+                setFetchState({ kind: 'idle' });
+                if (!fetched || fetched.roots.length === 0) return;
+                const { roots, inner } = fetched;
+                setSelected(roots[0]);
+                const main = roots.length === 1
+                  ? formatUi(tr('Fetched “{name}” into this drawing. Choose Place on Canvas to place it.', MB), { name: roots[0] })
+                  : formatUi(tr('Fetched {count} blocks into this drawing. “{name}” is chosen: choose Place on Canvas to place it.', MB), { count: roots.length, name: roots[0] });
+                setFetchedNote(inner.length === 0 ? main : `${main} ${formatUi(tr('The blocks inside came along too: {names}.', MB), { names: inner.join(', ') })}`);
+              }}
+            >
+              {ticked.length === 0 ? tr('Fetch ticked blocks', MB) : ticked.length === 1 ? tr('Fetch 1 block', MB) : formatUi(tr('Fetch {count} blocks', MB), { count: ticked.length })}
+            </button>
+          </>
+        ) : (<>
         <button type="button" className="btn-secondary" onClick={onClose}>{tr("Cancel")}</button>
+        {canFetch && (
+          <button
+            type="button"
+            data-testid="insert-fetch-btn"
+            className={names.length === 0 && myBlocks.length === 0 ? 'btn-primary' : 'btn-secondary'}
+            disabled={fetchState.kind === 'reading'}
+            onClick={pickFile}
+          >
+            {fetchState.kind === 'error' ? tr('Choose another file…', MB) : tr('Fetch blocks from a file…', MB)}
+          </button>
+        )}
         {names.length === 0 && myBlocks.length === 0 && onOpenSymbolLibrary ? (
           <button
             type="button"
             data-testid="insert-browse-symbols-btn"
-            className="btn-primary"
+            className={canFetch ? 'btn-secondary' : 'btn-primary'}
             onClick={() => {
               onClose();
               onOpenSymbolLibrary();
@@ -3108,6 +3303,7 @@ const BlockInsertModal: React.FC<{
             </button>
           </>
         )}
+        </>)}
       </div>
     </>
   );
@@ -4146,6 +4342,7 @@ const UnitsModal: React.FC<{
       snapSpacing: Number.isFinite(s.snapSpacing) ? Math.max(0.001, Math.min(1e9, s.snapSpacing)) : 5,
       ltscale: Number.isFinite(s.ltscale) ? Math.max(0.001, Math.min(1e6, s.ltscale)) : 1,
       pdmode: Number.isFinite(s.pdmode) ? Math.max(0, Math.min(100, Math.round(s.pdmode))) : 34,
+      pdsize: Number.isFinite(s.pdsize) ? s.pdsize : 0,
     };
     if (newFileFormat !== defaultDrawingFormat) {
       onSaveDefaultDrawingFormat(newFileFormat);
@@ -4355,7 +4552,7 @@ const UnitsModal: React.FC<{
               </div>
             </div>
           )}
-          {__DESK2D_ENABLE_MCP__ && (
+          {(__FREE2DCAD_ENABLE_AI__ || (__DESK2D_ENABLE_MCP__ && Boolean(getTauriInvoke()))) && (
             <p className="prop-hint" data-testid="settings-preview-ai">
               {__tr("AI Chat is experimental. Enable Preview, then choose AI on the top bar. Your chosen AI client may receive messages, images and drawing data.")}
             </p>
@@ -4867,6 +5064,46 @@ const UnitsModal: React.FC<{
             <option value={34}>{__tr("Circle + Cross (34)")}</option>
           </select>
         </label>
+        <label>
+          {__tr("Point size (PDSIZE)")}
+          <NumberInput
+            data-testid="settings-pdsize"
+            step="any"
+            min={-100}
+            max={1000000000}
+            value={s.pdsize ?? 0}
+            onChange={(e) => { const v = Number(e.target.value); setS({ ...s, pdsize: Number.isFinite(v) ? v : s.pdsize }); }}
+          />
+          <span className="prop-hint" data-testid="settings-pdsize-hint">
+            {__tr("0 is 5 % of the screen height, a minus number is that percent of the screen, and a plus number is a size in drawing units.")}
+          </span>
+        </label>
+        <div className="span-2" data-testid="settings-selection-undo">
+          <label className="check-inline">
+            <input
+              type="checkbox"
+              data-testid="settings-persistsel"
+              checked={Boolean(s.persistentSelection)}
+              onChange={(e) => setS({ ...s, persistentSelection: e.target.checked })}
+            />
+            <span>{__tr("Keep objects selected after a command (PERSISTSEL)")}</span>
+          </label>
+          <p className="prop-hint" style={{ margin: '2px 0 6px' }} data-testid="settings-persistsel-hint">
+            {__tr("Objects stay selected after Move, Scale and similar commands, so the next command can use them at once.")}
+          </p>
+          <label className="check-inline">
+            <input
+              type="checkbox"
+              data-testid="settings-granularundo"
+              checked={s.granularUndo ?? true}
+              onChange={(e) => setS({ ...s, granularUndo: e.target.checked })}
+            />
+            <span>{__tr("Undo changes only the drawing (GRANULARUNDO)")}</span>
+          </label>
+          <p className="prop-hint" style={{ margin: '2px 0 6px' }} data-testid="settings-granularundo-hint">
+            {__tr("When this is on, Undo and Redo keep your view, current layer and object snap as they are.")}
+          </p>
+        </div>
 
         <div className="span-2 prop-section-title" style={{ marginTop: 8 }}>{__tr("Dimension Style (")}{dimStyle.name})</div>
         <div
@@ -5150,9 +5387,25 @@ function moveHelpRowFocus(from: HTMLElement, key: string): boolean {
   return true;
 }
 
+const COMMAND_CATEGORY_LABELS: Readonly<Record<string, string>> = {
+  annotate: 'Annotate',
+  blocks: 'Blocks',
+  draw: 'Draw',
+  express: 'Express',
+  file: 'File',
+  inquiry: 'Inquiry',
+  layers: 'Layers',
+  modify: 'Modify',
+  parametric: 'Parametric',
+  settings: 'Settings',
+  view: 'View',
+};
+
 const HelpModal: React.FC<{
   showPreviewFeatures: boolean;
   hiddenRibbonTabs?: readonly RibbonTabId[];
+  hasDrawingVersions?: boolean;
+  hasAutosave?: boolean;
   onClose: () => void;
   onRunCommand?: (cmd: string) => void;
   onOpenFeedback?: (mode?: 'bug' | 'feature') => void;
@@ -5162,6 +5415,8 @@ const HelpModal: React.FC<{
 }> = ({
   showPreviewFeatures,
   hiddenRibbonTabs,
+  hasDrawingVersions,
+  hasAutosave,
   onClose,
   onRunCommand,
   onOpenFeedback,
@@ -5206,8 +5461,15 @@ const HelpModal: React.FC<{
   // Functions with their buttons and places, ordered as the Ribbon (see helpButtons.ts).
   const narrow = useNarrowHelpRibbon();
   const placeCtx = useMemo<HelpPlaceContext>(
-    () => ({ lang: helpLang, showPreviewFeatures, hiddenTabs: hiddenRibbonTabs ?? [], narrow }),
-    [helpLang, showPreviewFeatures, hiddenRibbonTabs, narrow],
+    () => ({
+      lang: helpLang,
+      showPreviewFeatures,
+      hiddenTabs: hiddenRibbonTabs ?? [],
+      narrow,
+      hasDrawingVersions,
+      hasAutosave,
+    }),
+    [helpLang, showPreviewFeatures, hiddenRibbonTabs, narrow, hasDrawingVersions, hasAutosave],
   );
   const functions = useMemo(() => getHelpFunctions(placeCtx), [placeCtx, helpLocaleRev]);
   const fnById = useMemo(() => new Map(functions.map((f) => [f.id, f])), [functions]);
@@ -5626,7 +5888,7 @@ const HelpModal: React.FC<{
                     </section>
                   ) : previewHits.length === 0 && results.articles.length === 0 && (
                     <div className="help-empty">
-                      <p>{__tr("No function matched")} <strong>“{q}”</strong>.</p>
+                      <p>{trFmt('No function matched "{q}".', { q }, helpLang)}</p>
                       <p>{__tr("Try another word, e.g. what you want to do: round corners, measure distance, print.")}</p>
                     </div>
                   )}
@@ -5833,7 +6095,7 @@ const HelpModal: React.FC<{
                   className={`help-filter-pill ${cmdCategory === 'all' ? 'active' : ''}`}
                   onClick={() => setCmdCategory('all')}
                 >
-                  {__tr("All (")}{COMMAND_CATALOG.length})
+                  {__tr("All (")}{results.commands.length})
                 </button>
                 {commandCategories.map((cat) => (
                   <button
@@ -5842,7 +6104,7 @@ const HelpModal: React.FC<{
                     className={`help-filter-pill ${cmdCategory === cat ? 'active' : ''}`}
                     onClick={() => setCmdCategory(cat)}
                   >
-                    {cat}
+                    {__tr(COMMAND_CATEGORY_LABELS[cat] ?? cat)}
                   </button>
                 ))}
               </div>
@@ -6043,6 +6305,7 @@ const TableModal: React.FC<{
                     <td key={ci} style={{ padding: 2 }}>
                       <input
                         type="text"
+                        aria-label={trFmt('Row {r}, Column {c}', { r: ri + 1, c: ci + 1 }, uiLang)}
                         style={{ width: '100%', padding: '3px 5px', fontSize: 11 }}
                         value={val}
                         onChange={(e) => {

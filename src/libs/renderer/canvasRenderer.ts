@@ -1,3 +1,4 @@
+import { railMarks } from '@core/wireRails';
 import { paperBlockChild, forPaper } from '@core/paperHeight';
 import {
   analyzeHatchDensity,
@@ -6,6 +7,7 @@ import {
   bboxCenter,
   bboxSize,
   bboxUnion,
+  bulgeToArc,
   computeMLineOutlines,
   decomposePolyline,
   dist,
@@ -16,6 +18,8 @@ import {
   matBlockTransform,
   Point2D,
   polarPoint,
+  polylineHasVertexWidths,
+  polylineWidthBands,
   RAD2DEG,
   sampleEllipse,
   sampleEllipticalArc,
@@ -72,13 +76,14 @@ import {
   isEntityLocked,
   hasRichMTextCodes,
   isEntityVisible,
-  draftingPointSizePx,
+  plotPointMarkSizeMm,
   paperPointSizeMm,
   plotPointSettings,
   lowerLayerSet,
   modelPlotExtents,
   pointMarkerShape,
   POINT_DOT_MM,
+  POINT_SCREEN_MIN_PX,
   parseRichMText,
   PlotAreaChoice,
   plotExtents,
@@ -113,7 +118,7 @@ import {
   ARC_LENGTH_SYMBOL,
   ARC_SYMBOL_ADVANCE_EM,
   ARC_SYMBOL_ASCENT_EM,
-  ARC_SYMBOL_CURVE_EM,
+  ARC_SYMBOL_ARC_EM,
   ARC_SYMBOL_STROKE_EM,
   splitArcSymbolRuns,
   mtextLinePitch,
@@ -129,6 +134,7 @@ import {
   tableCellInset,
   tableTextBaseline,
   leaderTextPlacement,
+  underlayVisibleOutline,
 } from '@core/index';
 import { CAD_MONO, CAD_SANS, CAD_SERIF, cadFontMetrics, cadFontPx, fillCadText, hasCjk, measureCadText, setCadFont } from './cadText';
 /** Desk2D's title block is printed in Helvetica; on screen the same metrics family. */
@@ -153,6 +159,7 @@ import {
   drawSplineControlPolygon,
   drawToleranceEntity,
   drawTraceBannerAndOverlay,
+  drawInsertClipFrame,
   drawXrefFrame,
   getCachedConstraintBadges,
   LassoMode,
@@ -162,7 +169,7 @@ import {
   computePaperSheetTransform,
   computeViewportModelTransform,
   fitPlotViewport,
-  sheetHasOwnTitleArea,
+  sheetPrintsBorder,
   titleBlockTexts,
   titleBlockColumns,
   viewportModelCullBounds,
@@ -1038,7 +1045,7 @@ class StrokeBatcher {
       }
 
       case 'polyline': {
-        if (entity.width && entity.width > 0) return false;
+        if ((entity.width && entity.width > 0) || polylineHasVertexWidths(entity)) return false;
         const pieces = getCachedPolylinePieces(entity);
         if (pieces.length === 0) return true;
         const b = this.getBucket(entity, parentColor, overrideColor, widthBoost, parentIsColor7);
@@ -1334,7 +1341,14 @@ function drawCompiledInsertCulled(
   if (hasClip) {
     batcher.flushAll(ctx);
     ctx.restore();
+    if (!dc.plotCtx && !dc.isPaperSpace && !dc.ghost && !isSuperHatchTile(entity, doc)) {
+      drawInsertClipFrame(ctx, entity, dc.toScreen, ownColor, dc.selected, dc.hovered);
+    }
   }
+}
+
+function isSuperHatchTile(entity: Extract<CadEntity, { type: 'insert' }>, doc: CadDocument): boolean {
+  return Boolean(entity.groupId && doc.groups?.[entity.groupId]?.name?.startsWith('SUPERHATCH_'));
 }
 
 function drawDocumentEntitiesFast(
@@ -1506,6 +1520,15 @@ function drawDocumentEntitiesFast(
     });
   };
 
+  const drawMarks = () => {
+    for (const mark of railMarks(doc)) {
+      if (!isEntityVisible(mark, doc) || frozenLayers?.has(mark.layer.toLowerCase()) ||
+          hiddenLayers?.has(mark.layer) || hiddenLayers?.has(mark.layer.toLowerCase()) ||
+          (printableOnly && layerMap.get(mark.layer.toLowerCase())?.printable === false)) continue;
+      drawEntity(ctx, mark, doc, { ...dcBase, selected: false, hovered: false, ghost: false, bulkSelection });
+    }
+  };
+
   if (sceneIdx) {
     const pad = 20 / Math.max(dcBase.zoom, 1e-6);
     const qMinX = viewMinX - pad;
@@ -1523,6 +1546,7 @@ function drawDocumentEntitiesFast(
         drawOneTopEntity(i);
       }
       batcher.flushAll(ctx);
+      drawMarks();
       return;
     }
     const hitIndices = sceneIdx.topBvh.query(qMinX, qMinY, qMaxX, qMaxY);
@@ -1541,6 +1565,7 @@ function drawDocumentEntitiesFast(
   }
 
   batcher.flushAll(ctx);
+  drawMarks();
 }
 
 /** DWG Compare: the "other drawing" view (its blocks + layers), cached per compare result. */
@@ -2804,13 +2829,13 @@ function fillTextWithArcSymbol(
     ({ run, advance: run.kind === 'arcSymbol' ? ARC_SYMBOL_ADVANCE_EM * fontSize : ctx.measureText(run.text).width }));
   const total = runs.reduce((sum, r) => sum + r.advance, 0);
   let x = x0 - (align === 'center' ? total / 2 : align === 'right' ? total : 0);
-  const { start, control, end } = ARC_SYMBOL_CURVE_EM;
+  const { cx, cy, radius } = ARC_SYMBOL_ARC_EM;
   for (const { run, advance } of runs) {
     if (run.kind === 'text') ctx.fillText(run.text, x, y);
     else {
       ctx.beginPath();
-      ctx.moveTo(x + start.x * fontSize, y - start.y * fontSize);
-      ctx.quadraticCurveTo(x + control.x * fontSize, y - control.y * fontSize, x + end.x * fontSize, y - end.y * fontSize);
+      // Upper semicircle in y-down canvas coordinates: angle PI (left) clockwise through -PI/2 (top) to 0 (right).
+      ctx.arc(x + cx * fontSize, y - cy * fontSize, radius * fontSize, Math.PI, 0, false);
       ctx.strokeStyle = ctx.fillStyle;
       ctx.lineWidth = Math.max(1, ARC_SYMBOL_STROKE_EM * fontSize);
       ctx.lineCap = 'round';
@@ -3011,6 +3036,42 @@ function drawEntity(
     case 'polyline': {
       const pieces = getCachedPolylinePieces(entity);
       if (pieces.length === 0) break;
+      if (!dc.editStroke && polylineHasVertexWidths(entity)) {
+        // Start and end width per segment (PLINE Width): filled outlines, a hairline where a segment has none.
+        const { bands, hairlines } = polylineWidthBands(entity);
+        ctx.save();
+        ctx.fillStyle = ctx.strokeStyle;
+        ctx.setLineDash([]);
+        const fillBand = () => ctx.fill();
+        for (const band of bands) {
+          strokeWithFill(ctx, fillBand, (sink) => {
+            const p0 = toScreen(band[0]);
+            sink.moveTo(p0.x, p0.y);
+            for (let k = 1; k < band.length; k++) {
+              const pk = toScreen(band[k]);
+              sink.lineTo(pk.x, pk.y);
+            }
+            sink.closePath();
+          });
+        }
+        ctx.restore();
+        for (const [a, b, bulge] of hairlines) {
+          ctx.beginPath();
+          const path = new ScreenPath(ctx);
+          const s0 = toScreen(a);
+          path.moveTo(s0.x, s0.y);
+          const arc = Math.abs(bulge) > 1e-9 ? bulgeToArc(a, b, bulge) : null;
+          if (arc) {
+            const c = toScreen(arc.center);
+            path.arc(c.x, c.y, arc.radius * zoom, -arc.startAngle, -arc.endAngle, !arc.clockwise);
+          } else {
+            const s1 = toScreen(b);
+            path.lineTo(s1.x, s1.y);
+          }
+          ctx.stroke();
+        }
+        break;
+      }
       if (!dc.editStroke && entity.width && entity.width > 0) {
         ctx.lineWidth = Math.max(strokeWidth, entity.width * zoom);
       }
@@ -3122,7 +3183,7 @@ function drawEntity(
       const plot = dc.pointPlot;
       const sz = plot
         ? paperPointSizeMm(doc.settings.pdsize, zoom / plot.pxPerMm, plot.windowHeightMm, plot.fit) * plot.pxPerMm
-        : draftingPointSizePx(doc.settings.pdsize, dc.modelHeightPx);
+        : plotPointMarkSizeMm(doc.settings.pdsize, zoom, dc.modelHeightPx ?? 0, POINT_SCREEN_MIN_PX);
       if (plot && !dc.selected && !dc.hovered) ctx.lineWidth = Math.max(0.3 * 25.4 / 72, lwMm) * plot.pxPerMm;
       ctx.setLineDash([]);
       ctx.beginPath();
@@ -3502,6 +3563,15 @@ function drawEntity(
         ctx.lineTo(b.x, b.y);
         ctx.stroke();
       }
+      // The extension arc of a radius or diameter beyond its arc, drawn as an extension line (maal-hjaelpebue-01).
+      if (!hasBreaks && g.arcExtensions) {
+        for (const arc of g.arcExtensions) {
+          const c = toScreen(arc.center);
+          ctx.beginPath();
+          ctx.arc(c.x, c.y, arc.radius * zoom, -arc.startAngle, -arc.endAngle, true);
+          ctx.stroke();
+        }
+      }
 
       const drawResolvedTicks = () => {
         for (const tk of computeDimensionTicks(entity, g, doc)) {
@@ -3674,10 +3744,10 @@ function drawEntity(
       if (entity.text && entity.points.length > 0) {
         const rs = resolveLeaderTextStyle(doc, entity);
         const effH = effectiveLeaderTextHeight(doc, entity, dc.paperSpaceEntity);
-        const { position: origin, rotation } = leaderTextPlacement(entity, effH)!;
+        const { position: origin, rotation, align } = leaderTextPlacement(entity, effH)!;
         const textStr = evaluateFieldText(entity.text, doc, entity, { space: dc.fieldSpace ?? 'model' });
         if (rs.strokeFont) {
-          const strokes = layoutStrokeTextSegments(textStr, origin, effH, rotation, rs.strokeFont, rs.widthFactor, 'left');
+          const strokes = layoutStrokeTextSegments(textStr, origin, effH, rotation, rs.strokeFont, rs.widthFactor, align);
           ctx.save();
           ctx.setLineDash([]);
           ctx.beginPath();
@@ -3708,7 +3778,7 @@ function drawEntity(
         if (rotation) ctx.rotate(-rotation);
         if (hasTx) ctx.transform(rs.widthFactor, 0, -Math.tan(obl), 1, 0, 0);
         ctx.textBaseline = 'alphabetic';
-        fillCadText(ctx, textStr, 0, 0, Math.max(minCap, capPx), fam, weight, italic, 'left');
+        fillCadText(ctx, textStr, 0, 0, Math.max(minCap, capPx), fam, weight, italic, align);
         ctx.restore();
       }
       break;
@@ -3737,7 +3807,12 @@ function drawEntity(
         if (dc.plotCtx ? !isEntityPlotted(ch, doc) : !isEntityVisible(ch, doc)) continue;
         drawEntity(ctx, paperBlockChild(doc, ch), doc, { ...dc, parentColor: ownColor, parentIsColor7: ownIsColor7 }, depth + 1);
       }
-      if (hasClip) ctx.restore();
+      if (hasClip) {
+        ctx.restore();
+        if (depth === 0 && !dc.plotCtx && !dc.isPaperSpace && !dc.ghost && !isSuperHatchTile(entity, doc)) {
+          drawInsertClipFrame(ctx, entity, toScreen, color, dc.selected, dc.hovered);
+        }
+      }
       break;
     }
 
@@ -3806,7 +3881,7 @@ function drawEntity(
         }
       }
       ctx.restore();
-      if (!dc.plotCtx) {
+      if (!dc.plotCtx && !dc.isPaperSpace) {
         drawXrefFrame(ctx, entity, toScreen, color, dc.selected, dc.hovered, doc);
       }
       break;
@@ -3988,13 +4063,28 @@ function drawEntity(
         ctx.font = '11px Inter, sans-serif';
         ctx.fillText(entity.name || 'Image', 6, -hPx + 16);
       }
-      if (dc.selected || dc.hovered) {
+      const clippedImage = Boolean(entity.clipPolygon && entity.clipPolygon.length >= 3);
+      if ((dc.selected || dc.hovered) && !clippedImage) {
         ctx.globalAlpha = 1;
         ctx.strokeStyle = '#38bdf8';
         ctx.lineWidth = 1.5;
         ctx.strokeRect(0, -hPx, wPx, hPx);
       }
       ctx.restore();
+      if ((dc.selected || dc.hovered) && clippedImage) {
+        // The frame of a clipped picture is its visible edge, where its grips are (billede-placering-01).
+        const outline = underlayVisibleOutline(entity).map(toScreen);
+        ctx.save();
+        ctx.globalAlpha = 1;
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        outline.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
+        ctx.closePath();
+        ctx.stroke();
+        ctx.restore();
+      }
       break;
     }
 
@@ -4828,7 +4918,7 @@ export function renderPaperSpaceLayout(
   ctx.save();
   ctx.strokeStyle = '#1e293b';
   ctx.lineWidth = 1.4;
-  if (!isFullPage && (layout.showTitleBlock || !sheetHasOwnTitleArea(doc, layout))) {
+  if (sheetPrintsBorder(doc, layout)) {
     ctx.strokeRect(sx + margin, sy + margin, sheetW - margin * 2, sheetH - margin * 2);
   }
 
@@ -5015,145 +5105,7 @@ function drawUxCanvasOverlay(
     ctx.restore();
   }
 
-  // 2. Explicit inspection markers (issues, matches, gaps, points)
-  if (ux.markers && ux.markers.length > 0) {
-    const totalMarkers = ux.markers.length;
-    const crowded = totalMarkers > 24;
-    const MAX_GAP_LABELS = 12;
-    const placedLabels: Array<{ x0: number; y0: number; x1: number; y1: number }> = [];
-    const placedDots: Array<{ x: number; y: number }> = [];
-    let gapLabelsDrawn = 0;
-
-    // Draw the active marker first so it always receives priority for its full highlight & label.
-    const drawOrder: number[] = [];
-    const limit = Math.min(totalMarkers, UX_OVERLAY_MARKER_CAP);
-    const activeIdx =
-      ux.activeIndex !== undefined && ux.activeIndex >= 0 && ux.activeIndex < totalMarkers ? ux.activeIndex : -1;
-    if (activeIdx >= 0) drawOrder.push(activeIdx);
-    for (let i = 0; i < limit; i++) {
-      if (i !== activeIdx) drawOrder.push(i);
-    }
-
-    const overlapsAnyLabel = (x0: number, y0: number, x1: number, y1: number): boolean => {
-      for (let k = 0; k < placedLabels.length; k++) {
-        const b = placedLabels[k];
-        if (x0 < b.x1 + 3 && x1 > b.x0 - 3 && y0 < b.y1 + 3 && y1 > b.y0 - 3) return true;
-      }
-      return false;
-    };
-
-    const margin = Math.max(LABEL_MARGIN, 8);
-    const minLx = Math.max(0, safeInsets?.left ?? 0) + margin;
-    const maxLx = Math.max(minLx + 20, width - Math.max(0, safeInsets?.right ?? 0) - margin);
-    const minLy = Math.max(0, safeInsets?.top ?? 0) + margin;
-    const maxLy = Math.max(minLy + 20, height - Math.max(0, safeInsets?.bottom ?? 0) - margin);
-
-    for (let oi = 0; oi < drawOrder.length; oi++) {
-      const i = drawOrder[oi];
-      const m = ux.markers[i];
-      const isActive = i === activeIdx;
-      const color =
-        m.kind === 'gap' || m.kind === 'issue'
-          ? accentAmber
-          : m.kind === 'removed'
-            ? accentRemoved
-            : accentCyan;
-      if (m.box) {
-        drawBox(m.box, isActive ? accentAmber : color, isActive ? 2.5 : 1.5, m.kind === 'removed', m.label);
-      } else if (m.point) {
-        const sp = toScreen(m.point);
-        // Cull markers clearly outside the canvas viewport
-        if (sp.x < -30 || sp.x > width + 30 || sp.y < -30 || sp.y > height + 30) continue;
-
-        // Under heavy clutter (50+ gaps zoomed out), skip nearly-coincident inactive dots so the screen stays readable
-        if (crowded && !isActive && m.kind === 'gap') {
-          let nearExisting = false;
-          for (let k = 0; k < placedDots.length; k++) {
-            const dx = placedDots[k].x - sp.x;
-            const dy = placedDots[k].y - sp.y;
-            if (dx * dx + dy * dy < 100) {
-              nearExisting = true;
-              break;
-            }
-          }
-          if (nearExisting) continue;
-        }
-        placedDots.push(sp);
-
-        const r = isActive ? 11 : crowded && m.kind === 'gap' ? 5 : 8;
-        ctx.save();
-        // When zoomed in, draw the exact opening span [p1, p2] as a crisp dashed accent segment
-        if (m.span) {
-          const sa = toScreen(m.span[0]);
-          const sb = toScreen(m.span[1]);
-          const spanPx = Math.hypot(sb.x - sa.x, sb.y - sa.y);
-          if (spanPx >= 4) {
-            ctx.strokeStyle = isActive ? accentAmber : color;
-            ctx.lineWidth = isActive ? 2.5 : 2;
-            ctx.setLineDash([4, 3]);
-            ctx.beginPath();
-            ctx.moveTo(sa.x, sa.y);
-            ctx.lineTo(sb.x, sb.y);
-            ctx.stroke();
-            ctx.setLineDash([]);
-          }
-        }
-        ctx.strokeStyle = isActive ? accentAmber : color;
-        ctx.lineWidth = isActive ? 2.5 : crowded && m.kind === 'gap' ? 1.75 : 2;
-        ctx.setLineDash([]);
-        ctx.beginPath();
-        ctx.arc(sp.x, sp.y, r, 0, Math.PI * 2);
-        ctx.stroke();
-        // Leave the grip visible inside a terminal ring.
-        if (!m.terminal) {
-          // Distinct cross inside circle for color-blind accessibility
-          ctx.beginPath();
-          ctx.moveTo(sp.x - r * 0.55, sp.y - r * 0.55);
-          ctx.lineTo(sp.x + r * 0.55, sp.y + r * 0.55);
-          ctx.moveTo(sp.x + r * 0.55, sp.y - r * 0.55);
-          ctx.lineTo(sp.x - r * 0.55, sp.y + r * 0.55);
-          ctx.stroke();
-        }
-        if (m.label && (!crowded || m.kind !== 'gap' || isActive || gapLabelsDrawn < MAX_GAP_LABELS)) {
-          ctx.font = '700 11px Inter, system-ui, sans-serif';
-          const tw = ctx.measureText(m.label).width + 10;
-          const bh = 18;
-          const offset = r + 5;
-          let bx: number;
-          let by: number;
-          if (m.stackWithSnap) {
-            bx = m.terminal ? sp.x - tw / 2 : sp.x + offset;
-            if (bx + tw > maxLx) bx = Math.max(minLx, sp.x - offset - tw);
-            const top = snapLabelTop(sp.y, height);
-            const below = Math.max(sp.y + 5, top + SNAP_LABEL_HEIGHT + 5);
-            by = below + bh <= maxLy ? below : top - 5 - bh;
-            bx = Math.max(minLx, Math.min(maxLx - tw, bx));
-            by = Math.max(minLy, Math.min(maxLy - bh, by));
-          } else {
-            const placed = placeClampedMarkerLabel(sp, r, tw, bh, width, height, safeInsets, Boolean(m.terminal));
-            bx = placed.x;
-            by = placed.y;
-          }
-          const skipForOverlap = !isActive && m.kind === 'gap' && overlapsAnyLabel(bx, by, bx + tw, by + bh);
-          if (!skipForOverlap) {
-            placedLabels.push({ x0: bx, y0: by, x1: bx + tw, y1: by + bh });
-            if (m.kind === 'gap') gapLabelsDrawn++;
-            ctx.fillStyle = isDark ? 'rgba(11,18,32,0.92)' : 'rgba(255,255,255,0.95)';
-            ctx.fillRect(bx, by, tw, bh);
-            ctx.strokeStyle = isActive ? accentAmber : color;
-            ctx.lineWidth = isActive ? 1.5 : 1;
-            ctx.strokeRect(bx, by, tw, bh);
-            ctx.fillStyle = isDark ? '#f8fafc' : '#0f172a';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(m.label, bx + 5, by + bh / 2);
-          }
-        }
-        ctx.restore();
-      }
-    }
-  }
-
-  // 3. Transient post-action canvas flash (OVERKILL, JOIN, FLATTEN, BURST, Pre-Export Fix)
+  // 2. Transient post-action canvas flash (OVERKILL, JOIN, FLATTEN, BURST, Pre-Export Fix)
   if (ux.flash) {
     const fl = ux.flash;
     const elapsed = Math.max(0, performance.now() - fl.startedAt);
@@ -5223,6 +5175,173 @@ function drawUxCanvasOverlay(
         }
       }
       ctx.restore();
+    }
+  }
+
+  // 3. Draw inspection markers last so a highlighted edge cannot cross its own gap label.
+  if (ux.markers && ux.markers.length > 0) {
+    const totalMarkers = ux.markers.length;
+    const crowded = totalMarkers > 24;
+    const MAX_GAP_LABELS = 12;
+    const reservedRects: Array<{ x0: number; y0: number; x1: number; y1: number }> = [];
+    const placedDots: Array<{ x: number; y: number }> = [];
+    let gapLabelsDrawn = 0;
+
+    // Draw the active marker first so it always receives priority for its full highlight & label.
+    const drawOrder: number[] = [];
+    const limit = Math.min(totalMarkers, UX_OVERLAY_MARKER_CAP);
+    const activeIdx =
+      ux.activeIndex !== undefined && ux.activeIndex >= 0 && ux.activeIndex < totalMarkers ? ux.activeIndex : -1;
+    if (activeIdx >= 0) drawOrder.push(activeIdx);
+    for (let i = 0; i < limit; i++) {
+      if (i !== activeIdx) drawOrder.push(i);
+    }
+
+    // JOIN can label just one end of a measured gap. Reserve both rings before drawing
+    // the first label, including the ring without a label and any later open contours.
+    const gapRadius = crowded ? 5 : 8;
+    const joinGaps = ux.gapFor?.command === 'JOIN';
+    if (joinGaps) {
+      for (const i of drawOrder) {
+        const marker = ux.markers[i];
+        if (marker.kind !== 'gap' || !marker.point) continue;
+        const { x, y } = toScreen(marker.point);
+        const r = i === activeIdx ? 11 : gapRadius;
+        reservedRects.push({ x0: x - r, y0: y - r, x1: x + r, y1: y + r });
+      }
+    }
+
+    const overlapsReserved = (x0: number, y0: number, x1: number, y1: number): boolean => {
+      for (let k = 0; k < reservedRects.length; k++) {
+        const b = reservedRects[k];
+        if (x0 < b.x1 + 3 && x1 > b.x0 - 3 && y0 < b.y1 + 3 && y1 > b.y0 - 3) return true;
+      }
+      return false;
+    };
+
+    const margin = Math.max(LABEL_MARGIN, 8);
+    const minLx = Math.max(0, safeInsets?.left ?? 0) + margin;
+    const maxLx = Math.max(minLx + 20, width - Math.max(0, safeInsets?.right ?? 0) - margin);
+    const minLy = Math.max(0, safeInsets?.top ?? 0) + margin;
+    const maxLy = Math.max(minLy + 20, height - Math.max(0, safeInsets?.bottom ?? 0) - margin);
+
+    for (let oi = 0; oi < drawOrder.length; oi++) {
+      const i = drawOrder[oi];
+      const m = ux.markers[i];
+      const isActive = i === activeIdx;
+      const color =
+        m.kind === 'gap' || m.kind === 'issue'
+          ? accentAmber
+          : m.kind === 'removed'
+            ? accentRemoved
+            : accentCyan;
+      if (m.box) {
+        drawBox(m.box, isActive ? accentAmber : color, isActive ? 2.5 : 1.5, m.kind === 'removed', m.label);
+      } else if (m.point) {
+        const sp = toScreen(m.point);
+        // Cull markers clearly outside the canvas viewport
+        if (sp.x < -30 || sp.x > width + 30 || sp.y < -30 || sp.y > height + 30) continue;
+
+        // Under heavy clutter (50+ gaps zoomed out), skip nearly-coincident inactive dots so the screen stays readable
+        if (crowded && !isActive && m.kind === 'gap') {
+          let nearExisting = false;
+          for (let k = 0; k < placedDots.length; k++) {
+            const dx = placedDots[k].x - sp.x;
+            const dy = placedDots[k].y - sp.y;
+            if (dx * dx + dy * dy < 100) {
+              nearExisting = true;
+              break;
+            }
+          }
+          if (nearExisting) continue;
+        }
+        placedDots.push(sp);
+
+        const r = isActive ? 11 : m.kind === 'gap' ? gapRadius : 8;
+        ctx.save();
+        // When zoomed in, draw the exact opening span [p1, p2] as a crisp dashed accent segment
+        if (m.span) {
+          const sa = toScreen(m.span[0]);
+          const sb = toScreen(m.span[1]);
+          const spanPx = Math.hypot(sb.x - sa.x, sb.y - sa.y);
+          if (spanPx >= 4) {
+            ctx.strokeStyle = isActive ? accentAmber : color;
+            ctx.lineWidth = isActive ? 2.5 : 2;
+            ctx.setLineDash([4, 3]);
+            ctx.beginPath();
+            ctx.moveTo(sa.x, sa.y);
+            ctx.lineTo(sb.x, sb.y);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+        }
+        ctx.strokeStyle = isActive ? accentAmber : color;
+        ctx.lineWidth = isActive ? 2.5 : crowded && m.kind === 'gap' ? 1.75 : 2;
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, r, 0, Math.PI * 2);
+        ctx.stroke();
+        // Leave the grip visible inside a terminal ring.
+        if (!m.terminal) {
+          // Distinct cross inside circle for color-blind accessibility
+          ctx.beginPath();
+          ctx.moveTo(sp.x - r * 0.55, sp.y - r * 0.55);
+          ctx.lineTo(sp.x + r * 0.55, sp.y + r * 0.55);
+          ctx.moveTo(sp.x + r * 0.55, sp.y - r * 0.55);
+          ctx.lineTo(sp.x - r * 0.55, sp.y + r * 0.55);
+          ctx.stroke();
+        }
+        if (m.label && (!crowded || m.kind !== 'gap' || isActive || gapLabelsDrawn < MAX_GAP_LABELS)) {
+          ctx.font = '700 11px Inter, system-ui, sans-serif';
+          const tw = ctx.measureText(m.label).width + 10;
+          const bh = 18;
+          const offset = r + 5;
+          let bx: number;
+          let by: number;
+          if (m.stackWithSnap) {
+            bx = m.terminal ? sp.x - tw / 2 : sp.x + offset;
+            if (bx + tw > maxLx) bx = Math.max(minLx, sp.x - offset - tw);
+            const top = snapLabelTop(sp.y, height);
+            const below = Math.max(sp.y + 5, top + SNAP_LABEL_HEIGHT + 5);
+            by = below + bh <= maxLy ? below : top - 5 - bh;
+            bx = Math.max(minLx, Math.min(maxLx - tw, bx));
+            by = Math.max(minLy, Math.min(maxLy - bh, by));
+          } else {
+            const placed = placeClampedMarkerLabel(sp, r, tw, bh, width, height, safeInsets, Boolean(m.terminal));
+            bx = placed.x;
+            by = placed.y;
+          }
+          let skipForOverlap = m.kind === 'gap' && (joinGaps || !isActive) && overlapsReserved(bx, by, bx + tw, by + bh);
+          if (skipForOverlap && joinGaps) {
+            // Prefer the other side, then above or below when close to a panel.
+            const opposite = bx > sp.x ? sp.x - offset - tw : sp.x + offset;
+            const center = Math.max(minLx, Math.min(maxLx - tw, sp.x - tw / 2));
+            for (let side = 0; side < 3; side++) {
+              const x = side === 0 ? opposite : center;
+              const y = side === 0 ? by : side === 1 ? sp.y - offset - bh : sp.y + offset;
+              if (x < minLx || x + tw > maxLx || y < minLy || y + bh > maxLy) continue;
+              if (overlapsReserved(x, y, x + tw, y + bh)) continue;
+              bx = x;
+              by = y;
+              skipForOverlap = false;
+              break;
+            }
+          }
+          if (!skipForOverlap) {
+            reservedRects.push({ x0: bx, y0: by, x1: bx + tw, y1: by + bh });
+            if (m.kind === 'gap') gapLabelsDrawn++;
+            ctx.fillStyle = isDark ? 'rgba(11,18,32,0.92)' : 'rgba(255,255,255,0.95)';
+            ctx.fillRect(bx, by, tw, bh);
+            ctx.strokeStyle = isActive ? accentAmber : color;
+            ctx.lineWidth = isActive ? 1.5 : 1;
+            ctx.strokeRect(bx, by, tw, bh);
+            ctx.fillStyle = isDark ? '#f8fafc' : '#0f172a';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(m.label, bx + 5, by + bh / 2);
+          }
+        }
+        ctx.restore();
+      }
     }
   }
 }

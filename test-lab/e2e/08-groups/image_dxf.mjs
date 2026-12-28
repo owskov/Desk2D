@@ -139,7 +139,13 @@ export default {
           await clickRibbonTab(page, 'Insert');
           const [chooser] = await Promise.all([page.waitForEvent('filechooser'), tool('IMAGEATTACH')]);
           await chooser.setFiles(png);
+          // billede-placering-01: the picture hangs on the cursor; click its corner, then its width.
+          await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === n, 'IMAGEATTACH', { timeout: 10000 });
+          const cam = (await getActiveDoc(page)).camera;
+          await clickWorld(cam.x, cam.y);
+          await clickWorld(cam.x + 120, cam.y);
           const doc0 = await waitDoc((d) => pictures(d).length === 1);
+          assert(Math.abs(pictures(doc0)[0].width - 120) < 1e-6, `The second click sets the width 120, got ${pictures(doc0)[0].width}`);
           img = pictures(doc0)[0];
           assert(img && /^data:image\/png/.test(img.dataUrl), 'Image must place the picture');
           await clickRibbonTab(page, 'Home');

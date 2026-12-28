@@ -70,7 +70,7 @@ const blockOf = (doc: CadDocument, id: string) => (doc.entities.find((e) => e.id
 
 /** The connections as the user sees them: number, symbol and pin at each end, signal. */
 const connections = (doc: CadDocument) => (doc.wireNets ?? []).map((n) => [
-  n.wireNumber, `${blockOf(doc, n.from.insertId)}:${n.from.pinId}`, `${blockOf(doc, n.to.insertId)}:${n.to.pinId}`, n.signalName ?? '',
+  n.wireNumber, `${blockOf(doc, n.from.insertId!)}:${n.from.pinId}`, `${blockOf(doc, n.to.insertId)}:${n.to.pinId}`, n.signalName ?? '',
 ]);
 
 const byDxf = async (doc: CadDocument) => parseDxf(writeDxf(doc), 'Skema.dxf');
@@ -114,7 +114,7 @@ describe.each([
     };
     const after = rerouteConnectedWires(moved, new Set([pump.id])).doc;
     const wire = after.entities.find((e) => e.id === pipe.entityId) as PolylineEntity;
-    const start = pinPoint(after, pipe.from.insertId, pipe.from.pinId);
+    const start = pinPoint(after, pipe.from.insertId!, pipe.from.pinId!);
     const end = pinPoint(after, pipe.to.insertId, pipe.to.pinId);
     expect(wire.vertices[0].x).toBeCloseTo(start.x, 6);
     expect(wire.vertices[0].y).toBeCloseTo(start.y, 6);

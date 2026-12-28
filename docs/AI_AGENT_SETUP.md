@@ -189,7 +189,9 @@ The positions are relative to the bounding box and need a confirmed machining da
 An explicit `datum` requests a signed coordinate table. A corner needs meeting horizontal and
 vertical edges. Use `centre` for circular stock. P rows trace orthogonal outline vertices in order,
 including simple closed loops of individual lines.
-B rows give both endpoints of a labelled bend line. Check clearances and any suggested detail
+Each labelled bend line gets one B row: its distance from the reference edge, where it starts
+and ends, and its length. Direction, angle and inside radius print as `?`, because only a person
+can enter them in the Working Drawing dialog; `reference.bendLines` lists the lines. Check clearances and any suggested detail
 views in model coordinates. A pattern is a geometric observation. Confirm the functional
 reference before using it. Local checks flag issues such as dimension overrides, incomplete
 tolerances and skipped datum slots. Check block annotations, additional control frame rows and

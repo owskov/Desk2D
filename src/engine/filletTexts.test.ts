@@ -123,7 +123,7 @@ describe('FILLET radius prompt', () => {
         lang: uiLang,
         children: createElement(CommandBar, {
           uiLang, activeCommand, logs: [], logIds: [], logReset: 0, historyExpanded: false, inputRef: { current: null },
-          onSubmit() {}, onOptionClick() {}, onCancel() {},
+          onSubmit() {}, onOptionClick() {}, onEscape() {}, onCancelCommand() {},
         }),
       },
     ));

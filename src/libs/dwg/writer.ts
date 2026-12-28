@@ -31,10 +31,12 @@ import {
   CadDocument,
   CadEntity,
   computeDimensionGeometry,
+  joggedDimensionSegments,
   computeDimensionTextPos,
   dimensionLinePieces,
   getToleranceDisplayRows,
   computeDimensionTicks,
+  dimensionInspectionLayout,
   wallSegments,
   DimensionEntity,
   effectiveLinearRotation,
@@ -490,18 +492,20 @@ export function writeDwg(doc: CadDocument): Uint8Array {
 
   const writeRawPolyline = (
     layerIdx: number,
-    verts: readonly { x: number; y: number; bulge?: number }[],
+    verts: readonly { x: number; y: number; bulge?: number; startWidth?: number; endWidth?: number }[],
     closed: boolean,
     width?: number,
   ) => {
     if (verts.length < 2) return;
-    const hasWidth = typeof width === 'number' && width > 1e-6;
+    // Tapered segments (PLINE Width) keep their own start and end width on each VERTEX.
+    const vertexWidths = verts.some((v) => v.startWidth !== undefined || v.endWidth !== undefined);
+    const hasWidth = vertexWidths || (typeof width === 'number' && width > 1e-6);
     // AC1004 POLYLINE opts: 0x01=flag(u8), 0x02=start_width(f64), 0x04=end_width(f64)
     const plStart = writeEntHeader(19, layerIdx, (closed ? 0x01 : 0x00) | (hasWidth ? 0x06 : 0x00), true);
     if (closed) w.u8(1);
     if (hasWidth) {
-      w.f64(width!);
-      w.f64(width!);
+      w.f64(vertexWidths ? (verts[0].startWidth ?? width ?? 0) : width!);
+      w.f64(vertexWidths ? (verts[0].endWidth ?? width ?? 0) : width!);
     }
     w.patchU16(plStart + 2, w.pos - plStart);
 
@@ -512,8 +516,8 @@ export function writeDwg(doc: CadDocument): Uint8Array {
       w.f64(v.x);
       w.f64(v.y);
       if (hasWidth) {
-        w.f64(width!);
-        w.f64(width!);
+        w.f64(v.startWidth ?? width ?? 0);
+        w.f64(v.endWidth ?? width ?? 0);
       }
       if (hasBulge) w.f64(v.bulge!);
       w.patchU16(vStart + 2, w.pos - vStart);
@@ -527,7 +531,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
 
   const writePolyline = (
     layerIdx: number,
-    verts: readonly { x: number; y: number; bulge?: number }[],
+    verts: readonly { x: number; y: number; bulge?: number; startWidth?: number; endWidth?: number }[],
     closed: boolean,
     width?: number,
   ) => {
@@ -651,10 +655,16 @@ export function writeDwg(doc: CadDocument): Uint8Array {
     const sc = e.dimScale ?? ds.scale ?? 1;
     const th = ds.textHeight * sc;
     const dimArc = e.dimType === 'arcLength' && g.arc ? arcLengthPrimitives(e, g, doc, 'AC1004') : undefined;
+    // DIMINSPECT: the frame, its label and its rate, as on screen (maal-hjaelpebue-02 r2 N1).
+    const writeInspection = () => {
+      const insp = dimensionInspectionLayout(e, g, th);
+      for (const stroke of insp?.strokes ?? []) for (let i = 1; i < stroke.length; i++) writeLine(layerIdx, stroke[i - 1], stroke[i]);
+      for (const t of insp?.texts ?? []) writeText(layerIdx, t.pos, insp!.fontHeight, t.text, insp!.angle, 'center');
+    };
     if (dimArc) {
       for (const arc of dimArc.arcs) writeArc(layerIdx, arc.center, arc.radius, arc.startAngle, arc.endAngle);
     } else if (g.jogPath && g.jogPath.length >= 2) {
-      writePolyline(layerIdx, g.jogPath, false);
+      for (const [a, z] of joggedDimensionSegments(e, g, doc)) writeLine(layerIdx, a, z);
     } else if (g.arc) {
       writeArc(layerIdx, g.arc.center, g.arc.radius, g.arc.startAngle, g.arc.endAngle);
       for (const [a, b] of g.extraLines ?? []) writeLine(layerIdx, a, b);
@@ -672,11 +682,14 @@ export function writeDwg(doc: CadDocument): Uint8Array {
     if (dimArc) {
       for (const [a, b] of dimArc.lines) writeLine(layerIdx, a, b);
       for (const { position, text } of dimArc.labels) writeText(layerIdx, position, th, text, g.textAngle, 'center');
+      writeInspection();
       return;
     }
     if (g.ext1Start && g.ext1End) writeLine(layerIdx, g.ext1Start, g.ext1End);
     if (g.ext2Start && g.ext2End) writeLine(layerIdx, g.ext2Start, g.ext2End);
+    for (const arc of g.arcExtensions ?? []) writeArc(layerIdx, arc.center, arc.radius, arc.startAngle, arc.endAngle);
     writeText(layerIdx, computeDimensionTextPos(g, th), th, g.label, g.textAngle, 'center');
+    writeInspection();
   };
 
   /**
@@ -919,7 +932,8 @@ export function writeDwg(doc: CadDocument): Uint8Array {
         }
         if (e.text && e.points.length > 0) {
           const leaderText = leaderTextPlacement(e);
-          if (leaderText) writeText(li, leaderText.position, e.textHeight, evaluateFieldText(e.text, doc, e, { space: currentFieldSpace }), leaderText.rotation);
+          if (leaderText) writeText(li, leaderText.position, e.textHeight, evaluateFieldText(e.text, doc, e, { space: currentFieldSpace }), leaderText.rotation, leaderText.align);
+
         }
         break;
       }
@@ -1255,7 +1269,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
     curColorAci = ad.colorAci;
     curLtypeIdx = ad.ltypeIdx;
     try {
-      emitExplodedDimension(ad.layerIdx, ad.dim, computeDimensionGeometry(ad.dim, doc));
+      emitExplodedDimension(ad.layerIdx, ad.dim, computeDimensionGeometry(ad.dim, doc, true));
     } finally {
       curColorAci = savedColor;
       curLtypeIdx = savedLtype;

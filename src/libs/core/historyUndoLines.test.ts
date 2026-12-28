@@ -4,7 +4,7 @@ import { buildModelPlotBaseLayout, createBlankDocument, makeBaseProps, sheetPrin
 import { exportDocumentToPdf } from '../export/pdfExporter';
 import { summarizePdfExportSimplifications } from '../export/multiPagePdf';
 import { buildPdfExportFeedback, buildPlotPdfFileName } from '../export/exportFeedback';
-import { SUPPORTED_APP_LANGUAGES, loadAppLanguage, type AppLanguage } from './i18n';
+import { SUPPORTED_APP_LANGUAGES, hasUiKey, loadAppLanguage, type AppLanguage } from './i18n';
 import { paramMsg } from '../parametric/parametricText';
 
 // #284: the Undo/Redo lines and the PDF plot line in the command history are shown in the UI language.
@@ -40,6 +40,16 @@ const sample = (template: string): string[] => {
 const literalsOn = (line: string) => [...line.matchAll(LITERAL)].map((m) => m[1] ?? m[2]);
 
 describe('Undo/Redo and plot history lines (#284)', () => {
+  it('names sheet creation separately from plotting in the app language', () => {
+    const app = sourceFiles.find(({ file }) => file === 'App.tsx')!.text;
+    const label = /case 'workingDrawing':\s*return '([^']+)'/.exec(app)?.[1];
+    expect(commandHistoryLine(`UNDO: ${label}`, 'da')).toBe('Fortrudt: Arbejdstegning');
+    expect(commandHistoryLine(`REDO: ${label}`, 'da')).toBe('Gentaget: Arbejdstegning');
+    expect(commandHistoryLine(`UNDO: ${label}`, 'en')).toBe('UNDO: Working Drawing');
+    expect(commandHistoryLine(`REDO: ${label}`, 'en')).toBe('REDO: Working Drawing');
+    expect(app).toMatch(/case 'plot':\s*return 'Plot \/ PDF'/);
+  });
+
   it('translates the UNDO prefix and the sheet label in German and Danish, keeping the sheet name', () => {
     const line = 'UNDO: Sheet "Layout 1 (A4)" (A4)';
     expect(commandHistoryLine(line, 'de')).toBe('Rückgängig: Blatt "Layout 1 (A4)" (A4)');
@@ -146,7 +156,9 @@ describe('Undo/Redo and plot history lines (#284)', () => {
     for (const lang of OTHER_LANGS) {
       for (const { file, label } of undoLabels()) {
         const shown = commandHistoryLine(`UNDO: ${label}`, lang);
-        expect(shown.endsWith(label), `${lang}: ${file}: ${label} → ${shown}`).toBe(false);
+        const translated = !shown.endsWith(label) || hasUiKey(`cmdLabel::${label}`, lang) || hasUiKey(label, lang);
+        expect(translated, `${lang}: ${file}: ${label} → ${shown}`).toBe(true);
+        expect(shown.startsWith('UNDO:'), `${lang}: ${file}: ${label} → ${shown}`).toBe(false);
       }
     }
   });

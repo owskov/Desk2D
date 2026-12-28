@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  withAcademyPage,
   attachDesk2dPageGuards,
   launchEdgeBrowser,
   submitCli,
@@ -109,11 +110,17 @@ function createGroupFailureEvidence() {
     if (traceOn) await context.tracing.stop({ path: path.join(dir, `context-${n}-trace.zip`) }).catch(() => {});
   };
 
+  const startTrace = async (context) => {
+    if (traceOn) await context.tracing.start({ screenshots: traceFull, snapshots: traceFull, title: `8.G[${group}]` }).catch(() => {});
+  };
+
   return {
+    startTrace,
+    capture,
     async watch(result) {
       const { context } = result;
       if (!group) return result;
-      if (traceOn) await context.tracing.start({ screenshots: traceFull, snapshots: traceFull, title: `8.G[${group}]` }).catch(() => {});
+      await startTrace(context);
       const close = context.close.bind(context);
       let closing = null;
       context.close = (...args) => {
@@ -758,15 +765,13 @@ export async function runCadWorkflowsSuite({
         clicks++;
         await page.waitForSelector('[data-testid="symbol-palette"]', { timeout: 3000 });
         await clickEl('[data-testid="symbol-place-DOOR-SINGLE-90"]');
-        // A door or window placed on a wall is centred on the click and cuts its opening in the same step; where the
-        // opening would pass the wall's end the wall stays whole and the Command Line says so (plantegning-aabninger,
-        // 2d613aad0, floorPlanPlacement.test.ts). So the first door is clicked where its 980 mm opening fits (x 1000,
-        // not 500: centred there it would pass the wall end at x 0 by about 5 mm).
+        // The click sets the symbol's base point along the wall. Each door spans x - 40 to x + 940 mm.
         const doorXs = [1000, 2300, 3600, 4900, 6200];
         for (const x of doorXs) await clickWorld(x, 75);
         assert(await page.locator('[data-testid="symbol-palette"]').isVisible(), 'Palette closed while stamping doors');
         await clickEl('[data-testid="symbol-place-WINDOW-120"]');
-        for (const x of [8000, 9500, 11000]) await clickWorld(x, 75);
+        // Each window starts at the click. Keep 300 mm between openings and 200 mm to the wall end.
+        for (const x of [7600, 9100, 10600]) await clickWorld(x, 75);
         await clickEl('[data-testid="symbol-place-ELEC-LAMP-PILOT"]');
         await clickWorld(1000, -1000);
         await clickWorld(2000, -1000);
@@ -796,7 +801,7 @@ export async function runCadWorkflowsSuite({
         await clickRibbonTab(page, 'Home');
         await clickRibbonTool(page, /^Wall Opening$/i);
         clicks++;
-        for (const x of doorXs) await clickWorld(x, 95); // on the door leaf (the door is centred on x)
+        for (const x of doorXs) await clickWorld(x, 95); // on the door leaf near the hinge
         const openingClicks = clicks;
         await page.mouse.move(5, 5);
         await page.keyboard.press('Escape');
@@ -2511,6 +2516,12 @@ export async function runCadWorkflowsSuite({
       recordStep,
       openWorkflowPage: async (opts = {}) =>
         evidence.watch(await openWorkflowPage(browser, srv.baseUrl, opts.viewport, { enablePreview: opts.enablePreview ?? true })),
+      withAcademyPage: ({ viewport, enablePreview }, run) =>
+        withAcademyPage(browser, srv.baseUrl, { viewport, acceptDownloads: true }, async (result) => {
+          if (enablePreview) await ensurePreviewFeaturesEnabled(result.page);
+          await evidence.startTrace(result.context);
+          return run(result);
+        }, evidence.capture),
       ensurePreviewFeaturesEnabled,
       startBlankViaRibbon,
       startSampleViaQuickSetup,
@@ -2525,15 +2536,22 @@ export async function runCadWorkflowsSuite({
     for (const group of groups) {
       await runner.test(`8.G[${group.id}] ${group.title}`, async () => {
         evidence.begin(group.id);
-        let failed = true;
+        const errors = [];
+        let details;
         try {
-          const details = await group.run(groupCtx);
-          failed = false;
-          return details;
-        } finally {
-          const kept = await evidence.end(failed);
-          if (kept) console.log(`    8.G[${group.id}] failure evidence -> ${kept}`);
+          details = await group.run(groupCtx);
+        } catch (error) {
+          errors.push(error);
         }
+        try {
+          const kept = await evidence.end(errors.length > 0);
+          if (kept) console.log(`    8.G[${group.id}] failure evidence -> ${kept}`);
+        } catch (error) {
+          errors.push(error);
+        }
+        if (errors.length === 1) throw errors[0];
+        if (errors.length) throw new AggregateError(errors, errors.map(String).join(' | '), { cause: errors[0] });
+        return details;
       });
     }
   } finally {

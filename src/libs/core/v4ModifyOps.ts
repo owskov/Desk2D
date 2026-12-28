@@ -824,7 +824,7 @@ export function multiWindowStretch(
 
   const entities = doc.entities.map((ent) => {
     if (!isEntityVisible(ent, doc) || isEntityLocked(ent, doc)) return ent;
-    const candidate = stretchEntityMulti(ent, windows, delta);
+    const candidate = stretchEntityMulti(ent, windows, delta, doc);
     if (candidate !== ent) {
       stretchedCount++;
       return candidate;
@@ -1872,7 +1872,7 @@ export function updateAssociativeArray(
     : doc.constraints;
   const wireNets = removed.size && doc.wireNets?.length
     ? doc.wireNets.flatMap((n) => {
-        if (removed.has(n.entityId) || removed.has(n.from.insertId) || removed.has(n.to.insertId)) return [];
+        if (removed.has(n.entityId) || (n.from.kind !== 'rail' && removed.has(n.from.insertId)) || removed.has(n.to.insertId)) return [];
         if (n.labelEntityId && removed.has(n.labelEntityId)) return [{ ...n, labelEntityId: undefined }];
         return [n];
       })

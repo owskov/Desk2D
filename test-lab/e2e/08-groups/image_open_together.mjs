@@ -312,6 +312,13 @@ export default {
           document.querySelector('.cad-app').dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }));
         });
       };
+      // billede-placering-01: a picture dropped on its own hangs on the cursor; Enter twice places it in the middle of
+      // the view at the size offered, where it used to land.
+      const placeWithEnter = async () => {
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'IMAGEATTACH', null, { timeout: 8000 });
+        await ctx.submitCli(page, '');
+        await ctx.submitCli(page, '');
+      };
       /** Read the actual RGBA pixel on the scene canvas at the center of `img` without touching mouse or keyboard. */
       const sampleImageCenterPixel = async (img, p = page) => {
         const doc = await getActiveDoc(p);
@@ -579,14 +586,14 @@ export default {
           const startDoc = await getActiveDoc(page);
           const dkPic = write('kollega/Køkken foto å.png', pngRgb(640, 480, 235, 35, 35));
           const zhPic = write('kollega/平面图.png', pngRgb(640, 480, 35, 70, 235));
-          await drop([dkPic]);
+          await drop([dkPic]); await placeWithEnter();
           await waitFor((d) => d.id === startDoc.id && shown(d).length === 1, 8000);
           // Move the first image left so the two images sit side-by-side (non-overlapping) for clean pixel verification
           await ctx.submitCli(page, 'MOVE');
           await ctx.submitCli(page, '0,0');
           await ctx.submitCli(page, '-220,0');
           await page.waitForTimeout(150);
-          await drop([zhPic]);
+          await drop([zhPic]); await placeWithEnter();
           const original = await waitFor((d) => d.id === startDoc.id && shown(d).length === 2, 8000);
           assert(original.id && original.id === startDoc.id && pictures(original).length === 2 && shown(original).length === 2,
             'Expected exactly two visible pictures in the new drawing before export');

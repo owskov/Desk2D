@@ -161,7 +161,7 @@ export default {
           const tplIdx = btnIds.indexOf('file-menu-new-from-template');
           assert(newIdx >= 0 && tplIdx === newIdx + 1, `New from Template must sit directly below New Blank Drawing: ${JSON.stringify(btnIds.slice(0, 5))}`);
           await fileMenu.getByTestId('file-menu-new-from-template').click();
-          const sub = fileMenu.getByTestId('file-menu-templates-list');
+          const sub = page.getByTestId('file-menu-templates-list');
           await sub.waitFor({ state: 'visible', timeout: 4000 });
           const subText = await sub.textContent();
           assert(subText.includes('mm · 1:1 · Plates, brackets & workshop parts'), `File ▾ submenu missing workshop description: ${subText}`);
@@ -207,6 +207,105 @@ export default {
 
           assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length, 'Unexpected browser errors');
           return '+, + ▾, File ▾ → New from Template, and Drawings… all worked with matching groups and names';
+        } finally {
+          await context.close();
+        }
+      });
+
+      await recordStep('skabelon-indgange-01: File → New from Template opens beside the menu with mouse and keyboard, fully on screen at 1366x768 in all 13 languages, with the same list and mark as + ▾', 'File ▾ → hover / ArrowRight → template; + ▾', '1366x768, 13 languages', async () => {
+        const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1366, height: 768 }, enablePreview: false });
+        try {
+          const setup = page.locator('#quick-setup');
+          if (await setup.waitFor({ timeout: 3000 }).then(() => true, () => false)) {
+            await setup.locator('.btn-secondary').click();
+            await setup.waitFor({ state: 'detached', timeout: 4000 });
+          }
+          const offScreen = (sel) => page.evaluate((sel) => {
+            const el = document.querySelector(sel);
+            if (!el) return [`${sel} missing`];
+            const r = el.getBoundingClientRect();
+            const bad = [];
+            if (r.top < 0 || r.left < 0 || r.bottom > innerHeight || r.right > innerWidth) bad.push(`${sel} outside the window (${Math.round(r.left)},${Math.round(r.top)})-(${Math.round(r.right)},${Math.round(r.bottom)})`);
+            if (el.scrollHeight > el.clientHeight + 1) bad.push(`${sel} must scroll to show every item (${el.scrollHeight} > ${el.clientHeight})`);
+            return bad;
+          }, sel);
+          const at = () => page.evaluate(() => document.activeElement?.getAttribute('data-testid'));
+          // The status bar's language list; Chinese sets lang="zh-Hans" on the page.
+          const pickLanguage = async (pg, code) => {
+            const tag = code === 'zh' ? 'zh-Hans' : code;
+            if (await pg.locator('html').getAttribute('lang') !== tag) {
+              await pg.getByTestId('lang-toggle-btn').click();
+              await pg.getByTestId('lang-opt-' + code).click();
+            }
+            await pg.waitForFunction((t) => document.documentElement.lang === t, tag, { timeout: 3000 });
+          };
+          for (const lang of ['en', 'da', 'de', 'es', 'fr', 'it', 'nl', 'no', 'pl', 'pt', 'sv', 'tr', 'zh']) {
+            await pickLanguage(page, lang);
+            await page.getByTestId('ribbon-file-menu').click();
+            await page.getByTestId('file-menu-dropdown').waitFor({ state: 'visible', timeout: 4000 });
+            // Mouse: hovering New from Template opens the templates beside the menu; the File menu does not grow.
+            await page.getByTestId('file-menu-new-from-template').hover();
+            const fly = page.getByTestId('file-menu-templates-list');
+            await fly.waitFor({ state: 'visible', timeout: 3000 });
+            await waitRaf(page);
+            const bad = [...await offScreen('[data-testid="file-menu-dropdown"]'), ...await offScreen('[data-testid="file-menu-templates-list"]')];
+            assert(!bad.length, `[${lang}] ${bad.join('; ')}`);
+            const fileList = await fly.locator('button').allInnerTexts();
+            await page.keyboard.press('Escape');
+            await page.getByTestId('file-menu-dropdown').waitFor({ state: 'detached', timeout: 3000 });
+            await page.getByTestId('tabs-new-template-menu').click();
+            const plus = page.getByTestId('new-template-menu');
+            await plus.waitFor({ state: 'visible', timeout: 3000 });
+            const plusBad = await offScreen('[data-testid="new-template-menu"]');
+            assert(!plusBad.length, `[${lang}] ${plusBad.join('; ')}`);
+            const plusList = await plus.locator('button').allInnerTexts();
+            assert(JSON.stringify(plusList) === JSON.stringify(fileList), `[${lang}] + ▾ and File → New from Template differ:\n${plusList.join(' | ')}\n${fileList.join(' | ')}`);
+            const marked = plusList.filter((t) => t.includes('✓'));
+            assert(marked.length === 1, `[${lang}] expected one marked start template, got ${JSON.stringify(marked)}`);
+            await page.keyboard.press('Escape');
+            // Each way in gives the same tab mark, and the line in the command window is in the app's language.
+            await page.getByTestId('ribbon-file-menu').click();
+            await page.getByTestId('file-menu-new-from-template').click();
+            await page.getByTestId('file-menu-template-blank-mm').click();
+            const viaFile = await page.locator('.doc-tab.active .doc-tab-template').innerText();
+            await page.getByTestId('tabs-new-template-menu').click();
+            await page.getByTestId('new-template-blank-mm').click();
+            const viaPlus = await page.locator('.doc-tab.active .doc-tab-template').innerText();
+            assert(viaFile === viaPlus, `[${lang}] tab mark differs: ${viaFile} / ${viaPlus}`);
+            await page.locator('.cad-doc-tabs-actions .doc-tab-add:not(.doc-tab-menu-btn)').click();
+            const line = (await page.getByTestId('cli-history').innerText()).trim().split('\n').pop();
+            if (lang !== 'en') assert(!/^NEW: Opened/.test(line), `[${lang}] the new drawing line is in English: ${line}`);
+            for (let i = 0; i < 3; i++) await page.locator('.doc-tab.active .doc-tab-close').click();
+          }
+          // Keyboard: Enter opens File on its first item; arrows move; ArrowRight opens the templates; ArrowLeft and Escape go back.
+          await pickLanguage(page, 'en');
+          const tabsBefore = await page.locator('.cad-doc-tabs-scroll .doc-tab').count();
+          await page.getByTestId('ribbon-file-menu').focus();
+          await page.keyboard.press('Enter');
+          await page.getByTestId('file-menu-dropdown').waitFor({ state: 'visible', timeout: 3000 });
+          const path = [await at()];
+          for (const key of ['ArrowDown', 'ArrowRight', 'ArrowDown', 'ArrowLeft', 'Enter', 'ArrowDown']) {
+            await page.keyboard.press(key);
+            await waitRaf(page);
+            path.push(await at());
+          }
+          assert(JSON.stringify(path) === JSON.stringify(['file-menu-new', 'file-menu-new-from-template', 'file-menu-template-blank-mm', 'file-menu-template-blank-in', 'file-menu-new-from-template', 'file-menu-template-blank-mm', 'file-menu-template-blank-in']), `Keyboard path through File → New from Template: ${path.join(' → ')}`);
+          await page.keyboard.press('Enter');
+          await page.getByTestId('file-menu-dropdown').waitFor({ state: 'detached', timeout: 3000 });
+          assert(await page.locator('.cad-doc-tabs-scroll .doc-tab').count() === tabsBefore + 1, 'Enter on a template did not open it');
+          assert((await getActiveDoc(page)).settings.units === 'in', 'Keyboard choice did not open Blank Imperial (in)');
+          await page.getByTestId('tabs-new-template-menu').focus();
+          await page.keyboard.press('Enter');
+          await page.getByTestId('new-template-menu').waitFor({ state: 'visible', timeout: 3000 });
+          const plusPath = [await at()];
+          for (const key of ['ArrowDown', 'End', 'Escape']) {
+            await page.keyboard.press(key);
+            await waitRaf(page);
+            plusPath.push(await at());
+          }
+          assert(JSON.stringify(plusPath) === JSON.stringify(['new-template-blank-mm', 'new-template-blank-in', 'new-template-open-file', 'tabs-new-template-menu']), `Keyboard path through + ▾: ${plusPath.join(' → ')}`);
+          assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length, 'Unexpected browser errors');
+          return 'Templates open beside File by hover and keys, fit at 1366x768 in 13 languages, and match + ▾ (names, order, mark, tab mark, translated line)';
         } finally {
           await context.close();
         }

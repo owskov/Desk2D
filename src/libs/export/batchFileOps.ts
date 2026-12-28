@@ -15,7 +15,7 @@ import { serializeDrawingDwg } from './drawingDwg';
 import { describeBlockMetaDropped, describeLayoutViewportReport } from '@dwg/r2000Writer';
 import type { AppLanguage } from '@core/i18n';
 import { findOwnTitleBlock, titleBlockIsDefault } from '@core/titleBlockDetect';
-import { isPristineDefaultLayout, resolveSheetTitle } from '@core/paperSheet';
+import { isPristineDefaultLayout, isUntouchedPublishSheet, resolveSheetTitle } from '@core/paperSheet';
 import type { PlotChoiceFields } from '@core/plotChoices';
 import { noteFileWrite } from '@core/savedDrawing';
 import { inspectDxfExport, summarizeDxfExportSimplifications, writeDxf, writeDxfBlobAsync } from '@dxf/writer';
@@ -37,6 +37,12 @@ export interface BatchTabSource {
   readonly dirty?: boolean;
   /** Last completed PDF in this tab, for drawings without sheets only. */
   readonly modelOutput?: PlotChoiceFields;
+  /**
+   * The bytes of the file this tab was opened from, given only while the drawing is unchanged since it was
+   * opened and keeps that file's name. Save All then copies them as they are instead of writing the drawing
+   * again (an unchanged AC1009 DXF stays the same file, skabelon-indgange-01).
+   */
+  readonly unchangedBytes?: Uint8Array | null;
 }
 
 export interface SerializedDrawingFile {
@@ -53,13 +59,22 @@ export interface SerializedDrawingFile {
 export interface SaveAllArtifact extends SerializedDrawingFile {
   readonly tabIndex: number;
   readonly format: DefaultDrawingFormat;
+  /** The drawing had no changes: these are the bytes of the file it was opened from, not written again. */
+  readonly unchanged?: boolean;
 }
+
+const DRAWING_MIME: Record<DefaultDrawingFormat, string> = {
+  dwg: 'application/octet-stream',
+  dxf: 'application/dxf',
+  f2d: 'application/json',
+};
 
 export interface BatchPdfConfig {
   readonly paperSize: PaperSizeName;
   readonly orientation: 'landscape' | 'portrait';
   readonly monochrome: boolean;
   readonly includeTitleBlock: boolean;
+  readonly includeSheetBorder?: boolean;
   readonly includeLayers: boolean;
   readonly pdfA: boolean;
   readonly useDocLayoutSettings: boolean;
@@ -78,6 +93,7 @@ export const BATCH_PDF_DEFAULTS: Omit<BatchPdfConfig, 'archiveBaseName' | 'lang'
   orientation: 'landscape',
   monochrome: false,
   includeTitleBlock: true,
+  includeSheetBorder: true,
   includeLayers: true,
   pdfA: false,
   useDocLayoutSettings: false,
@@ -314,6 +330,13 @@ export function buildSaveAllArtifacts(
   );
 
   return selected.map(({ tab, tabIndex, format }, idx) => {
+    // Only a file already in the format it is saved as (a .dxf stays .dxf); an opened PDF or SVG is written as a drawing.
+    if (tab.unchangedBytes && !tab.dirty && tab.sourceFileName?.toLowerCase().endsWith(`.${format}`)) {
+      return {
+        fileName: uniqueNames[idx], bytes: tab.unchangedBytes, mimeType: DRAWING_MIME[format],
+        format, notices: [], info: [], tabIndex, unchanged: true,
+      };
+    }
     const serialized = serializeDrawingForFormat(tab.doc, format, undefined, options?.lang);
     return {
       ...serialized,
@@ -393,7 +416,7 @@ function batchSheetsOf(doc: CadDocument, includeAllLayouts: boolean): { sheets: 
   if (layouts.length === 0) return { sheets: [createDefaultLayouts(doc.settings.units)[0]], untouchedLeftOut: 0 };
   const active = layouts.find((l) => l.id === doc.activeSpace);
   if (!includeAllLayouts) return { sheets: [active ?? layouts[0]], untouchedLeftOut: 0 };
-  const own = layouts.filter((l) => !isPristineDefaultLayout(l));
+  const own = layouts.filter((l) => !isUntouchedPublishSheet(l));
   const sheets = own.length > 0 ? own : [active ?? layouts[0]];
   return { sheets, untouchedLeftOut: layouts.length - sheets.length };
 }
@@ -447,6 +470,7 @@ function resolveBatchSheet(tab: BatchTabSource, layout: LayoutConfig, config: Ba
     monochrome: config.monochrome,
     // Off for all, or each sheet's own choice (a sheet with its own title block stays without Desk2D's).
     showTitleBlock: config.includeTitleBlock && titleBlock,
+    showSheetBorder: config.includeSheetBorder === false ? false : base.showSheetBorder,
     includeLayers: config.includeLayers,
     pdfA: config.pdfA,
     title,
