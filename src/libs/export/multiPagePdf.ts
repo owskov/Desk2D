@@ -2074,7 +2074,9 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         const { bands, hairlines } = polylineWidthBands(entity);
         solid();
         for (const band of bands) ops.push(`${pathOps(band.map(tx))} h B`);
-        for (const [a, b, bulge] of hairlines) stroke(polylinePoints([{ x: a.x, y: a.y, bulge }, { x: b.x, y: b.y }], false));
+        for (const [a, b, bulge] of hairlines) {
+          stroke(polylinePoints([{ x: a.x, y: a.y, bulge }, { x: b.x, y: b.y }], false, ptPerUnit));
+        }
         ops.push(dashOp);
         break;
       }
