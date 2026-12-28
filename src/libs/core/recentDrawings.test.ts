@@ -1,10 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
+import { deserializeProject, serializeProject } from '../export/projectIO';
+import { createBlankDocument, type LineEntity } from './types';
+import { fileFingerprint } from './duplicateOpen';
 import {
   COPIES_MAX_BYTES,
   COPY_MAX_BYTES,
   RECENT_MAX,
   STORAGE_RESERVE_BYTES,
   copyFits,
+  copyFileOf,
+  findSameRecent,
   readRecent,
   recentDrawingsAvailable,
   recentKindOf,
@@ -97,6 +102,120 @@ describe('recent drawings (browser edition)', () => {
       { now: 40_000 });
     expect(newerOnDisk.newer).toBeUndefined();
     expect(await (newerOnDisk.entry!.copy as Blob).text()).toBe('three');
+  });
+
+  describe('opening another version', () => {
+    const name = 'Plate.f2d';
+    const handleFor = (file: File) => ({
+      name, isSameEntry: async (other: FileSystemFileHandle) => await other.getFile() === file,
+      getFile: async () => file, createWritable: vi.fn(),
+    }) as unknown as FileSystemFileHandle;
+
+    it.each(['download', 'same handle', 'recent handle', 'file input'] as const)(
+      'offers the saved bytes without writing either version (%s)', async (via) => {
+        const store = memoryBackend();
+        const disk = new File(['one'], name, { lastModified: 7999 });
+        const handle = handleFor(disk);
+        const saved = await rememberRecent(store, {
+          name, how: via === 'download' ? 'downloaded' : 'picked', bytes: blob('two'), hash: 'new',
+          handle: via === 'download' ? undefined : handleFor(disk),
+        }, { now: 10_000 });
+        const put = vi.spyOn(store, 'put');
+        const result = await rememberRecent(store, {
+          name, how: via === 'recent handle' ? 'picked' : 'opened', bytes: disk, hash: 'old',
+          handle: via === 'file input' ? undefined : handle, fileTime: disk.lastModified,
+        });
+        expect(result.newer).toBe(saved.entry);
+        expect(put).not.toHaveBeenCalled();
+        expect(await copyFileOf(result.newer!)!.text()).toBe('two');
+        expect(await (await handle.getFile()).text()).toBe('one');
+        expect(handle.createWritable).not.toHaveBeenCalled();
+      });
+
+    it.each([
+      { fileTime: 8000, hash: 'different' }, { fileTime: 10_000, hash: 'different' },
+      { fileTime: 5000, hash: null }, { fileTime: undefined, hash: 'different' },
+    ])('preserves uncertain versions without calling one newer (%o)', async ({ fileTime, hash }) => {
+      const store = memoryBackend();
+      const saved = await rememberRecent(store, { name, how: 'downloaded', bytes: blob('two'), hash: 'new' }, { now: 10_000 });
+      const result = await rememberRecent(store, { name, how: 'opened', bytes: blob('one'), fileTime, hash });
+      expect(result.newer).toBeUndefined();
+      expect(await store.all()).toEqual([saved.entry]);
+    });
+
+    it('saves and reopens both F2D drawings with their original line endpoints', async () => {
+      const store = memoryBackend();
+      const doc = createBlankDocument('Plate');
+      const line = (x: number): LineEntity => ({
+        id: 'line' + x, type: 'line', layer: '0', color: 'BYLAYER', linetype: 'BYLAYER',
+        ltscale: 1, lineweight: -1, p1: { x, y: 0 }, p2: { x: x + 40, y: 0 },
+      });
+      doc.entities = [line(0)];
+      const old = new File([serializeProject(doc)], name, { lastModified: 1000 });
+      doc.entities.push(line(100));
+      const saved = blob(serializeProject(doc));
+      const handle = handleFor(old);
+      await rememberRecent(store, { name, how: 'downloaded', bytes: saved, hash: await fileFingerprint(saved) }, { now: 10_000 });
+      const result = await rememberRecent(store, {
+        name, how: 'opened', bytes: old, fileTime: old.lastModified, handle, hash: await fileFingerprint(old),
+      });
+      expect(result.newer).toBeDefined();
+      const versions = [await handle.getFile(), copyFileOf(result.newer!)!];
+      for (const [i, file] of versions.entries()) {
+        const bytes = blob(serializeProject(deserializeProject(await file.text())));
+        await rememberRecent(store, { name: 'copy-' + i + '.f2d', how: 'downloaded', bytes, hash: await fileFingerprint(bytes) });
+      }
+      for (const [i, file] of versions.entries()) {
+        const row = (await store.all()).find(e => e.name === 'copy-' + i + '.f2d')!;
+        const read = await readRecent(row);
+        expect(read.kind).toBe('copy');
+        if (read.kind !== 'copy') throw Error('Missing local copy');
+        const geometry = (text: string) => deserializeProject(text).entities.map(e => e.type === 'line' && [e.p1, e.p2]);
+        const expected = doc.entities.slice(0, i + 1).map(e => e.type === 'line' && [e.p1, e.p2]);
+        expect(geometry(await read.file.text())).toEqual(expected);
+        expect(geometry(await file.text())).toEqual(expected);
+      }
+    });
+
+    it('refreshes an opened file when the same handle returns a later edit within two seconds', async () => {
+      const store = memoryBackend();
+      const handle = handleFor(new File(['edited'], name));
+      for (const [fileTime, hash] of [[1000, 'original'], [1100, 'edited']] as const) {
+        await rememberRecent(store, { name, how: 'opened', bytes: blob(hash), hash, handle, fileTime }, { now: fileTime + 250 });
+      }
+      const rows = await store.all();
+      expect(rows).toHaveLength(1);
+      expect(await copyFileOf(rows[0])!.text()).toBe('edited');
+    });
+
+    it('does not backdate the saved bytes when an identical older file is opened first', async () => {
+      const store = memoryBackend();
+      const handle = handleFor(new File(['same'], name));
+      await rememberRecent(store, { name, how: 'downloaded', bytes: blob('same'), hash: 'same' }, { now: 10_000 });
+      const same = await rememberRecent(store, { name, how: 'opened', handle, bytes: blob('same'), hash: 'same', fileTime: 1000 });
+      expect(same.newer).toBeUndefined();
+      const other = await rememberRecent(store, { name, how: 'opened', handle, bytes: blob('other'), hash: 'other', fileTime: 2000 });
+      expect(other.newer?.hash).toBe('same');
+    });
+
+    it('keeps distinct same-name handles separate and prefers identity to a name match', async () => {
+      const store = memoryBackend();
+      const one = new File(['one'], name);
+      const two = new File(['two'], name);
+      for (const file of [one, two]) {
+        const result = await rememberRecent(store, { name, how: 'opened', bytes: file,
+          hash: await file.text(), handle: handleFor(file), fileTime: 1000 });
+        expect(result.newer).toBeUndefined();
+      }
+      const rows = await store.all();
+      expect(rows).toHaveLength(2);
+      const download = { ...rows[0], handle: undefined, id: 'download' };
+      expect(await findSameRecent([download, ...rows], 'drawing', name, handleFor(two))).toBe(rows[1]);
+      for (const [index, row] of rows.entries()) {
+        const read = await readRecent(row);
+        expect(read.kind === 'file' && await read.file.text()).toBe(['one', 'two'][index]);
+      }
+    });
   });
 
   it('opening from the list keeps the line\'s handle and copy and moves it to the top', async () => {
