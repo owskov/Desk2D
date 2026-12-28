@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   applyDimScalePatch,
   applyLegibleDimScale,
+  applyPlotFix,
   checkDimLegibility,
   otherSheetDims,
   planDimFix,
@@ -65,6 +66,32 @@ const plan = (doc: CadDocument, id: string, name = sheetOf(doc, id).name) =>
 const textOn = (doc: CadDocument, id: string) => sheetDimUses(doc, sheetOf(doc, id)).map((u) => Number(u.textMm.toFixed(2)));
 
 describe('dimension check per sheet (Publish and Plot)', () => {
+  it('checks notes and dimensions at the visible viewport scale without changing the other sheet', () => {
+    const doc = twoSheets();
+    const frame = sheetOf(doc, 's2');
+    frame.scale = 1; // The frame viewport explicitly prints at 1:5.
+    const note = { ...makeBaseProps(doc), type: 'text' as const, text: 'FRAME', height: 3.5, standardHeight: 3.5, rotation: 0, align: 'left' as const };
+    doc.entities.push(
+      { ...note, id: 'flange-note', position: { x: 20, y: 30 } },
+      { ...note, id: 'frame-note', position: { x: 900, y: 400 } },
+    );
+    const check = checkDimLegibility(doc, frame);
+    expect(check).toMatchObject({ scale: 5, textMm: 0.7, notes: { scale: 5, small: 1, automatic: 1 } });
+    expect([...check!.notes!.ids]).toEqual(['frame-note']);
+    const proposal = plan(doc, 's2');
+    expect(proposal?.kind).toBe('sheetOnly');
+    if (proposal?.kind !== 'sheetOnly') throw new Error('Expected a sheet-only fix');
+    const fixed = deserializeProject(serializeProject(applyPlotFix(doc, proposal.patch)));
+    expect(publishDimChecks(fixed, fixed.layouts)).toEqual([]);
+    const remaining = checkDimLegibility(fixed, sheetOf(fixed, 's2'));
+    expect(remaining).toMatchObject({ checked: 0, notes: { small: 1 } });
+    expect(checkDimLegibility(fixed, sheetOf(fixed, 's1'))).toBeNull();
+    const adjusted = applyPlotFix(fixed, { styles: [], entities: new Map() }, remaining!.notes);
+    expect(adjusted.entities.slice(-2)).toMatchObject([{ height: 3.5 }, { height: 17.5 }]);
+    expect(textOn(adjusted, 's1')).toEqual([3.5, 3.5]);
+    expect(checkDimLegibility(adjusted, sheetOf(adjusted, 's2'))).toBeNull();
+  });
+
   it('respects fixed paper heights in selected sheets and only adjusts the remaining dimension', () => {
     const doc = twoSheets();
     doc.entities = doc.entities.map((e) => e.type === 'dimension' && e.id === 'fr-w' ? { ...e, paperHeightMm: 3.5 } : e);

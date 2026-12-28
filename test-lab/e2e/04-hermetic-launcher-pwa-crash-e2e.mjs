@@ -23,41 +23,17 @@ import {
   waitForPaintRevision,
   waitForPageCondition,
 } from '../harness/browser.mjs';
+import { crashAfterHeartbeat, tier1StorageChecks } from '../harness/crashRecovery.mjs';
 import { createIsolatedTempDir } from '../harness/mcpClient.mjs';
 import { LabSuiteRunner, LAB_ROOT, REPO_ROOT, assert } from '../harness/runner.mjs';
 import { startCanaryTargetServer, startStaticAppServer } from '../harness/staticServer.mjs';
 import { PACKS_DIR, verifyPackFixtureHash } from '../fixtures/producer.mjs';
 import { pointDistance } from '../oracle/geomInvariants.mjs';
 
+export { crashAfterHeartbeat, tier1StorageChecks };
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BUILDS = path.join(LAB_ROOT, '.builds');
-
-/**
- * Shared Tier 1 storage integrity check (reused directly by `run-mutants.mjs` for M13_AUTOSAVE_CORRUPT!).
- */
-export const tier1StorageChecks = {
-  async checkLocalStorageAutosaveIntegrity(page, { expectedCircleRadius = 33 } = {}) {
-    const ack = await waitForAutosaveRevision(page, 1, 'localStorage', 15000);
-    assert(ack.backend === 'localStorage', `Expected localStorage backend for small drawing, got ${ack.backend}`);
-    const rawSlot = await page.evaluate(
-      (instId) => localStorage.getItem(`free2dcad_autosave_inst_${instId}`),
-      ack.instanceId,
-    );
-    assert(typeof rawSlot === 'string' && rawSlot.length > 0, 'Autosave payload in localStorage is corrupted (empty/missing slot)');
-    let parsed;
-    try {
-      parsed = JSON.parse(rawSlot);
-    } catch (err) {
-      throw new Error(`Autosave payload in localStorage is corrupted (invalid JSON: ${err.message})`);
-    }
-    const ents = parsed?.document?.entities || [];
-    assert(
-      ents.length === 1 && ents[0]?.type === 'circle' && Math.abs(ents[0]?.radius - expectedCircleRadius) < 1e-3,
-      `Autosave payload in localStorage is corrupted (missing saved R${expectedCircleRadius} circle)`,
-    );
-    return ack;
-  },
-};
 
 export async function runSuite04({ releaseCandidate = false } = {}) {
   const runner = new LabSuiteRunner('04-launcher-pwa-crash-perf', { releaseCandidate });
@@ -331,12 +307,22 @@ export async function runSuite04({ releaseCandidate = false } = {}) {
   // 4.3 Dual-Backend Crash Recovery: `<=4k` localStorage + `>4k` heavy-105k IndexedDB + real CDP Page.crash + `+120s` future heartbeat seed
   await runner.test('4.3 Dual-backend crash recovery (localStorage <=4k & IndexedDB heavy-105k) + real CDP Page.crash + future +120s heartbeat seed', async () => {
     const srv = await startStaticAppServer({ distDir: path.join(BUILDS, 'dist-v1-test') });
+    const opened = new Set();
+    const launchRecovery = async (profile) => {
+      const context = await launchPersistentEdgeContext(profile, {
+        headless: true,
+        extraArgs: ['--disable-sync', '--disable-features=msEdgeSignIn', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'],
+      });
+      opened.add(context);
+      context.once('close', () => opened.delete(context));
+      return context;
+    };
     const profileSmall = createIsolatedTempDir('desk2d-crash-ls-');
     const profileHeavy = createIsolatedTempDir('desk2d-crash-idb-');
     try {
       // A. Small drawing (`localStorage` backend) + REAL `free2dcad_autosave_live_v3` future-dated (+61_000ms) heartbeat + CDP Page.crash!
       {
-        const ctx1 = await launchPersistentEdgeContext(profileSmall, { headless: true });
+        const ctx1 = await launchRecovery(profileSmall);
         const p1 = ctx1.pages()[0] || (await ctx1.newPage());
         await attachDesk2dPageGuards(p1);
         await p1.goto(srv.baseUrl + '/', { waitUntil: 'load' });
@@ -346,26 +332,15 @@ export async function runSuite04({ releaseCandidate = false } = {}) {
         await submitCli(p1, 'CIRCLE');
         await submitCli(p1, '77,88');
         await submitCli(p1, '33');
-        const ack = await tier1StorageChecks.checkLocalStorageAutosaveIntegrity(p1, { expectedCircleRadius: 33 });
+        const ack = await tier1StorageChecks.checkLocalStorageAutosaveIntegrity(p1, { origin: srv.origin, expectedCircleRadius: 33 });
 
         // Seed a future-dated (+120_000ms -> safely > +60s even after browser restart) heartbeat under the REAL product key `free2dcad_autosave_live_v3`
         // (instanceAutosave.ts treats >+60s skew as non-live immediately on boot!)
-        await p1.evaluate((instId) => {
-          const raw = localStorage.getItem('free2dcad_autosave_live_v3');
-          const map = raw ? JSON.parse(raw) : {};
-          map[instId] = Date.now() + 120000;
-          localStorage.setItem('free2dcad_autosave_live_v3', JSON.stringify(map));
-        }, ack.instanceId);
-        await ctx1.storageState(); // Flush renderer DOMStorage IPC writes to browser LevelDB before hard crash
-        // Force an authentic renderer crash via CDP `Page.crash` (no beforeunload/pagehide cleanup!)
-        const cdp1 = await ctx1.newCDPSession(p1);
-        const crash1 = p1.waitForEvent('crash', { timeout: 5000 }).catch(() => {});
-        void cdp1.send('Page.crash').catch(() => {});
-        await crash1;
+        await crashAfterHeartbeat(p1, srv.baseUrl, ack.instanceId, 120000);
         await ctx1.close();
 
         // Relaunch on EXACT SAME preserved origin (srv.baseUrl)!
-        const ctx2 = await launchPersistentEdgeContext(profileSmall, { headless: true });
+        const ctx2 = await launchRecovery(profileSmall);
         const p2 = ctx2.pages()[0] || (await ctx2.newPage());
         await attachDesk2dPageGuards(p2);
         await p2.goto(srv.baseUrl + '/', { waitUntil: 'load' });
@@ -393,7 +368,7 @@ export async function runSuite04({ releaseCandidate = false } = {}) {
       let heavyLoadMs = 0;
       let heavyZoomMs = 0;
       {
-        const ctx1 = await launchPersistentEdgeContext(profileHeavy, { headless: true });
+        const ctx1 = await launchRecovery(profileHeavy);
         const p1 = ctx1.pages()[0] || (await ctx1.newPage());
         await attachDesk2dPageGuards(p1);
         await p1.goto(srv.baseUrl + '/', { waitUntil: 'load' });
@@ -421,20 +396,10 @@ export async function runSuite04({ releaseCandidate = false } = {}) {
         heavyZoomMs = Date.now() - tZoom0;
 
         // Age heartbeat past 180s TTL under the REAL key `free2dcad_autosave_live_v3` + real CDP Page.crash!
-        await p1.evaluate((instId) => {
-          const raw = localStorage.getItem('free2dcad_autosave_live_v3');
-          const map = raw ? JSON.parse(raw) : {};
-          map[instId] = Date.now() - 185000;
-          localStorage.setItem('free2dcad_autosave_live_v3', JSON.stringify(map));
-        }, ackIdb.instanceId);
-        await ctx1.storageState(); // Flush renderer DOMStorage IPC writes to browser LevelDB before hard crash
-        const cdp2 = await ctx1.newCDPSession(p1);
-        const crash2 = p1.waitForEvent('crash', { timeout: 5000 }).catch(() => {});
-        void cdp2.send('Page.crash').catch(() => {});
-        await crash2;
+        await crashAfterHeartbeat(p1, srv.baseUrl, ackIdb.instanceId, -185000);
         await ctx1.close();
 
-        const ctx2 = await launchPersistentEdgeContext(profileHeavy, { headless: true });
+        const ctx2 = await launchRecovery(profileHeavy);
         const p2 = ctx2.pages()[0] || (await ctx2.newPage());
         await attachDesk2dPageGuards(p2);
         await p2.goto(srv.baseUrl + '/', { waitUntil: 'load' });
@@ -459,6 +424,7 @@ export async function runSuite04({ releaseCandidate = false } = {}) {
 
       return { heavyLoadMs, heavyZoomMs, recoveredTopLevelEntities: 4201, expandedLeaves: 105000 };
     } finally {
+      await Promise.all([...opened].map((context) => context.close()));
       await srv.close();
       await new Promise((r) => setTimeout(r, 350));
       await safeRmDir(profileSmall);

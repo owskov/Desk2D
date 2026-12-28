@@ -1139,8 +1139,12 @@ describe('Power Edit — council round 1 fixes', () => {
     expect(st.docPatch).toBeUndefined();
     expect(st.nextState?.mode).toBe('SELECT');
     const all = input(st, 'ALL', doc);
-    expect(all.nextState).toBeNull();
-    expect(all.logs?.join(' ')).toMatch(/of 1 polyline/);
+    // simplify-tolerance-01: a preview with the tolerance first; Enter applies.
+    expect(all.docPatch).toBeUndefined();
+    expect(all.nextState?.mode).toBe('TOL');
+    const done = input(all, '', doc);
+    expect(done.nextState).toBeNull();
+    expect(done.logs?.join(' ')).toMatch(/Simplified 1 polyline: 41 →/);
   });
 
   it('Window / Crossing picks keep only objects the command can use; single-pick commands go straight on', () => {

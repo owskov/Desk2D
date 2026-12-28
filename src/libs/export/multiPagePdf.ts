@@ -139,11 +139,12 @@ import {
   normalizeViewportTwistRad,
   resolveSheetTitle,
   sheetHasOwnTitleArea,
-  sheetScaleLabel,
+  docUnitToMm,
   titleBlockLabels,
   titleBlockTexts,
   titleBlockColumns,
   viewportModelCullBounds,
+  viewportPrintsBorder,
 } from '@core/paperSheet';
 import { trUi, type AppLanguage } from '@core/i18n';
 import { formatDrawingScale } from '@core/drawingScale';
@@ -2786,7 +2787,7 @@ function renderModelWindow(
   /** Explicit world-space crop box when plotting a mouse-picked Window area. */
   windowBox?: BBox,
   viewTwistAngle = 0,
-): void {
+): number {
   let { doc } = ctx;
   const frozen = lowerLayerSet(frozenLayers);
   const twistRad = normalizeViewportTwistRad(viewTwistAngle);
@@ -2918,6 +2919,7 @@ function renderModelWindow(
     }
   }
   ops.push('Q');
+  return docUnitToMm(doc.settings.units) * MM_TO_PT / ptPerUnit;
 }
 
 function viewportRect(vp: PaperViewport): Rect {
@@ -3040,6 +3042,7 @@ function renderLayoutPage(
   const ctx = plotContext(doc, layout);
   const achromatic = ctx.monochrome || ctx.grayscale;
   const ops: string[] = ['1 J 1 j'];
+  let plottedScale = layout.scale;
 
   if (layout.viewports && layout.viewports.length > 0) {
     for (const source of layout.viewports) {
@@ -3053,18 +3056,21 @@ function renderLayoutPage(
       const vpCtx = vpDoc === doc ? ctx : { ...ctx, doc: vpDoc };
       renderModelWindow(vpCtx, ops, rect, vp.scale, vp.camera, vp.frozenLayers ?? [], clip, imageRegistry, ocgByLayer, 'viewport', undefined, vp.viewTwistAngle ?? 0);
 
-      ops.push(achromatic ? '0.58 0.58 0.58 RG [] 0 d 0.35 w' : '0.55 0.58 0.62 RG [] 0 d 0.35 w');
-      ops.push(
-        clip && clip.length >= 3
-          ? `${pathOps(clip)} h S`
-          : `${n(rect.x)} ${n(rect.y)} ${n(rect.width)} ${n(rect.height)} re S`,
-      );
+      // The frame only with Print border on and on a printing layer (never DEFPOINTS); the view itself always prints.
+      if (viewportPrintsBorder(doc, vp)) {
+        ops.push(achromatic ? '0.58 0.58 0.58 RG [] 0 d 0.35 w' : '0.55 0.58 0.62 RG [] 0 d 0.35 w');
+        ops.push(
+          clip && clip.length >= 3
+            ? `${pathOps(clip)} h S`
+            : `${n(rect.x)} ${n(rect.y)} ${n(rect.width)} ${n(rect.height)} re S`,
+        );
+      }
     }
   } else {
     const rect = layoutModelWindowPt(layout);
     const { doc: areaDoc, windowBox } = resolvePlotArea(doc, plotArea);
     const areaCtx = areaDoc === doc ? ctx : { ...ctx, doc: areaDoc };
-    renderModelWindow(areaCtx, ops, rect, layout.scale, null, [], undefined, imageRegistry, ocgByLayer, 'plot', windowBox);
+    plottedScale = renderModelWindow(areaCtx, ops, rect, layout.scale, null, [], undefined, imageRegistry, ocgByLayer, 'plot', windowBox);
   }
 
   // Page border & Title Block (a sheet with its own title block or Full page mode keeps no Desk2D outer frame)
@@ -3073,7 +3079,8 @@ function renderLayoutPage(
     ops.push(`${n(MARGIN_PT)} ${n(MARGIN_PT)} ${n(pageW - 2 * MARGIN_PT)} ${n(pageH - 2 * MARGIN_PT)} re S`);
   }
   if (layout.showTitleBlock) {
-    renderTitleBlock(ops, doc, layout, pageW, sheet, sheetCount, lang, achromatic, sheetName);
+    const titleLayout = layout.scale === 0 && plottedScale > 0 && plottedScale < 1 ? { ...layout, scale: 1 / Number((1 / plottedScale).toFixed(2)) } : layout;
+    renderTitleBlock(ops, doc, titleLayout, pageW, sheet, sheetCount, lang, achromatic, sheetName);
     renderNestSheetSummaryLine(ops, doc, pageW, lang, achromatic, layout.viewports?.length ? undefined : plotArea);
   }
 
