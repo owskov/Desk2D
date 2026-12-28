@@ -2183,6 +2183,7 @@ export const App: React.FC = () => {
   const uxOverlayRef = useRef<UxCanvasOverlay | null>(null);
   uxOverlayRef.current = uxOverlay;
   const [commandOutcome, setCommandOutcome] = useState<CommandOutcomeBanner | null>(null);
+  const [smartDimDock, setSmartDimDock] = useState<HTMLDivElement | null>(null);
   /** Set below once the outcome bar helpers exist; Ctrl+X (declared earlier) uses it (laast-lag-besked-01). */
   const showLockedRefusalRef = useRef<((cmd: string, split: Pick<LockedSplit, 'locked' | 'layers'>) => void) | null>(null);
   const outcomeSeqRef = useRef(0);
@@ -16402,6 +16403,7 @@ export const App: React.FC = () => {
           theme={theme}
           modalOpen={Boolean((dialog && dialog !== 'parameters' && dialog !== 'constraints') || confirmRequest || downloadQuestion || closeConfirmState || windowClosePrompt || commaQuestion)}
           keepDrawingWhole={fileCardShown}
+          promptDock={activeCommand?.name === 'SMARTDIM' ? smartDimDock : null}
           quickMeasureActive={activeCommand?.name === 'MEASUREGEOM' && activeCommand.mode === 'QUICK'}
           compareOverlay={currentTab.compareOverlay}
           uxOverlay={uxOverlay}
@@ -16460,6 +16462,7 @@ export const App: React.FC = () => {
               ) : null}
               <CommandOutcomeBar
                 outcome={commandOutcome}
+                dock={commandOutcome?.cmd === 'SMARTDIM' ? smartDimDock : null}
                 canUndoTop={Boolean(
                   commandOutcome &&
                     commandOutcome.undoDepth !== undefined &&
@@ -17178,6 +17181,7 @@ export const App: React.FC = () => {
 
       {/* Interactive Command Line */}
       <CommandBar
+        smartDimDockRef={setSmartDimDock}
         units={doc.settings.units}
         actionsRef={cliActions}
         hatchRepair={activeCommand?.name === 'HATCH' && activeCommand.pendingHatchGap
