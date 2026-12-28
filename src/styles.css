@@ -15661,6 +15661,19 @@ div.ribbon-smart-wide {
   pointer-events: auto;
 }
 
+/* Templates flyout beside File → New from Template (skabelon-indgange-01): same list as + ▾, on screen at 1366×768. */
+.cad-file-menu.file-menu-flyout {
+  z-index: 1201;
+}
+.cad-file-menu > button.is-open {
+  background: var(--bg-hover);
+}
+.template-menu-item-mark {
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
 /* skravering-maal-i-mm-01: a rejected or very large hatch size, said where the user is typing. */
 .hatch-size-problem {
   display: block;
