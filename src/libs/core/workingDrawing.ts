@@ -229,7 +229,7 @@ function planSheet(doc:CadDocument,o:ReturnType<typeof validateSheet>,selection?
         const camera={...doc.camera,x:(bounds.minX+bounds.maxX)/2,y:(bounds.minY+bounds.maxY)/2};
         const layout: LayoutConfig={id:workingSheetId+createId(),name:'Working drawing',paperSize,orientation,scale,
           title,author:'',revision:o.revision??'',drawingNumber:o.drawingNumber??'',monochrome:true,showTitleBlock:false,
-          viewports:[{...frame,camera,scale,locked:true,frozenLayers:[],id:createId('vp')}]};
+          viewports:[{...frame,camera,scale,locked:true,frozenLayers:[],plotBorder:false,id:createId('vp')}]};
         try {
           layout.paperEntities=sheetGraphics(doc,layout,o,rows,reference.virtual?'virtual lower left':reference.name,perColumn,colWidth,existing?.name??layer);
         } catch(err) { problem=(err as Error).message; break; }

@@ -36,11 +36,17 @@ export default {
       await page.mouse.click(p.x, p.y);
       await waitRaf(page);
     };
-    const exportSvg = async () => {
+    // `ask`: the drawing has no packed parts, so Export SVG first asks what the file is for (svg-folie-uden-ark-01).
+    const exportSvg = async (ask = false) => {
       await clickRibbonTab(page, 'Output');
       const btn = page.locator('.cad-ribbon-strip [data-ribbon-cmd="SVGOUT"]').first();
       await btn.waitFor({ state: 'visible', timeout: 4000 });
-      const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 12000 }), btn.click()]);
+      const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 12000 }), (async () => {
+        await btn.click();
+        if (!ask) return;
+        await page.getByTestId('svg-purpose-view').click();
+        await page.getByTestId('svg-export-confirm').click();
+      })()]);
       return fs.readFileSync(await dl.path()).toString('utf8');
     };
     const openFixture = async (name, entities) => {
@@ -65,14 +71,18 @@ export default {
       await ctx.startBlankViaRibbon(page);
       await openFixture('Sign plate', [plate]);
 
-      await recordStep('Draw an XLINE and a RAY with the mouse', 'Ribbon › Insert › XLine / Ray › click, click', 'Verb-First (0 selection)', async () => {
-        await clickRibbonTab(page, 'Insert');
-        await page.locator('.cad-ribbon-strip [data-ribbon-cmd="XLINE"]').first().click();
+      await recordStep('Draw an XLINE and a RAY with the mouse', 'Ribbon › Home › Draw · More curves › XLine / Ray › click, click', 'Verb-First (0 selection)', async () => {
+        await clickRibbonTab(page, 'Home');
+        await page.getByTestId('ribbon-draw-more').click();
+        await waitRaf(page);
+        await page.locator('[data-testid="ribbon-draw-more-panel"] [data-ribbon-cmd="XLINE"]').first().click();
         await clickAt(20, 50);
         await clickAt(180, 50);
         await page.keyboard.press('Escape');
-        await clickRibbonTab(page, 'Insert');
-        await page.locator('.cad-ribbon-strip [data-ribbon-cmd="RAY"]').first().click();
+        await clickRibbonTab(page, 'Home');
+        await page.getByTestId('ribbon-draw-more').click();
+        await waitRaf(page);
+        await page.locator('[data-testid="ribbon-draw-more-panel"] [data-ribbon-cmd="RAY"]').first().click();
         await clickAt(0, 0);
         await clickAt(100, 100);
         await page.keyboard.press('Escape');
@@ -83,7 +93,7 @@ export default {
       });
 
       await recordStep('Export SVG: both drawn trimmed to the plate\'s frame', 'Ribbon › Output › Export SVG', 'Download → file', async () => {
-        const { frame, lines } = readSvg(await exportSvg());
+        const { frame, lines } = readSvg(await exportSvg(true));
         // The plate's own frame: 200 × 100 plus 5 % of the span on every side; the construction lines never make it larger.
         assert.ok(Math.abs(frame.minX + 10) < 1e-6 && Math.abs(frame.maxX - 210) < 1e-6 && Math.abs(frame.minY + 10) < 1e-6 && Math.abs(frame.maxY - 110) < 1e-6,
           `SVG frame ${JSON.stringify(frame)} is not the plate's`);

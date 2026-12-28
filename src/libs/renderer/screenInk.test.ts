@@ -272,9 +272,9 @@ describe('inch and foot dimensions at drawing extents', () => {
       const labelPoint = { x: n / 2, y: n / 10 + 11 / zoom };
       // Only a screen pick gets the enlarged label. Plot, export and snap geometry stay exact.
       expect(pickBestEntity(doc, labelPoint, 8 / zoom)).toBeNull();
-      expect(pickBestEntity(doc, labelPoint, 8 / zoom, undefined, false, zoom)?.id)
+      expect(pickBestEntity(doc, labelPoint, 8 / zoom, undefined, false, false, zoom)?.id)
         .toBe(units === 'mm' ? undefined : 'span');
-      expect(pickBestEntity(doc, { ...labelPoint, y: n / 10 + 19 / zoom }, 8 / zoom, undefined, false, zoom)).toBeNull();
+      expect(pickBestEntity(doc, { ...labelPoint, y: n / 10 + 19 / zoom }, 8 / zoom, undefined, false, false, zoom)).toBeNull();
       doc.camera.zoom /= 100;
       expect(fonts()).toEqual([]);
     });

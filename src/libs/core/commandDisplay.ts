@@ -14,6 +14,7 @@ import { appHistoryLine } from './appHistoryText';
 import { commandFileHistoryLine, writtenHistoryLine } from './historyMessage';
 import { previewGateHistoryLine } from './previewGate';
 import { placementPromptText } from './placementPromptText';
+import { isoLinkDisplayText } from './isoLinkText';
 
 /** First line of every LIST report in the command history. */
 export const LIST_REPORT_HEADER = '--- LIST REPORT ---';
@@ -282,13 +283,20 @@ function pickStepHistoryLine(line: string, lang: AppLanguage): string | null {
   return null;
 }
 
-type PromptState = { prompt: string; promptDa?: string; name?: string; options?: readonly CommandChoice[] };
+type PromptState = { mode?: string; prompt: string; promptDa?: string; name?: string; options?: readonly CommandChoice[] };
 
 /**
  * The prompt of the active command step in the UI language. The texts written for Danish, Turkish and Chinese
  * come first; a prompt they leave in English uses its `prompt.*` catalog key, which every language has (F9).
  */
 export function commandPrompt(state: PromptState, lang: AppLanguage): string {
+  if (state.name === 'PLACEBLOCK') {
+    if (state.mode === 'NORTH_BASE' || state.mode === 'NORTH_DIRECTION') {
+      return trUi('Click the base, then the north direction.', lang, 'site');
+    }
+    const bar = /^PLACEBLOCK "SCALEBAR 1:([^"]+)" .*rot ([^°]+)°/.exec(state.prompt);
+    if (bar) return trUi('Scale bar', lang) + ' 1:' + bar[1] + ' · ' + bar[2] + '° · R +90° · Esc / Enter';
+  }
   const command = state.name ?? state.prompt.split(/[ :]/)[0];
   if (command === 'DIMLUNIT') return state.prompt.replace(/Decimal|Engineering|Architectural|Fractional/g, word => trUi(word, lang));
   const buttons = (list: string) => promptOptionList(list, state.options, command, lang);
@@ -329,8 +337,8 @@ export function promptOptionList(list: string, options: readonly CommandChoice[]
 
 function builtInPrompt({ prompt, promptDa, name, options }: PromptState, lang: AppLanguage): string {
   if (lang === 'en') return prompt;
-  // LAYMRG, LAYDEL and verb-first layer pick commands write their prompts with historyLine (cmd.history catalog).
-  if (/^(?:DOGBONE|LAYMRG|LAYDEL|LAYMCUR|LAYFRZ|LAYOFF|LAYLCK|LAYULK|LAYISO): /.test(prompt)) {
+  // Clipping, DOGBONE and layer commands write their prompts with historyLine (cmd.history catalog).
+  if (/^(?:DOGBONE|LAYMRG|LAYDEL|LAYMCUR|LAYFRZ|LAYOFF|LAYLCK|LAYULK|LAYISO): /.test(prompt) || prompt.startsWith('XCLIP') || prompt.startsWith('IMAGECLIP')) {
     const merge = commandFileHistoryLine(prompt, lang);
     if (merge !== null) return merge;
   }
@@ -348,6 +356,8 @@ function builtInPrompt({ prompt, promptDa, name, options }: PromptState, lang: A
     const smart = smartDimPrompt(prompt, lang);
     if (smart !== null) return smart;
   }
+  const isoLink = isoLinkDisplayText(prompt, lang);
+  if (isoLink) return isoLink;
   if (lang === 'da' && prompt === 'BOUNDARY Pick internal point inside any enclosed region of lines/arcs/polylines:') {
     return 'BOUNDARY Klik inde i et lukket område af linjer, buer eller polylinjer:';
   }
@@ -404,6 +414,7 @@ function builtInPrompt({ prompt, promptDa, name, options }: PromptState, lang: A
   return prompt
     .replace(/^OFFSET Specify distance <([^>]+)> or click object/, 'OFFSET Angiv afstand <$1> eller klik på objektet')
     .replace(/^OFFSET \(Dist=([^)]+)\) (Select object or enter distance|Select object to offset|Select next object to offset or type new distance) ·/, 'OFFSET ($1) Vælg objekt eller angiv afstand ·')
+    .replace(/^OFFSET Specify distance <([^>]+)> ·/, 'OFFSET Angiv afstand <$1> ·')
     .replace('Layer: Current', 'Lag: Aktivt lag')
     .replace('Layer: Source', 'Lag: Kildelag')
     .replace(/^OFFSET Specify offset distance <([^>]+)> or click object to offset:$/, 'OFFSET Angiv afstand <$1> eller klik på objektet:')
@@ -553,7 +564,13 @@ const CATALOG_HISTORY_LINES: ReadonlySet<string> = new Set([
   'JOIN: No touching endpoints found among selected objects.',
   'No touching endpoints found among selected objects.',
   'EXPLODE: Selected object(s) cannot be exploded further.',
+  'EXPLODE: Arc text cannot be exploded. Use Text to Lines (TXTEXP) to turn it into lines.',
   'UNGROUP: Selected objects are not in a group.',
+  // GROUP names (gruppe-navn-01).
+  'GROUP: To give it a name, type it in Properties, or type GROUP and the name.',
+  'GROUP: The selected objects are already a group. To name it, type GROUP and the name, or use Properties.',
+  'GROUP: A group name can have at most 255 characters. Nothing was changed.',
+  'GROUP: Type a name for the group. Nothing was changed.',
   'UNISOLATEOBJECTS: All hidden objects restored.',
   'DRAWORDER: Select objects first.',
   'DRAWORDER: Brought selected object(s) to front.',
@@ -583,6 +600,14 @@ const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: R
   [/^(Desk2D v\S+) (— Strictly 2D CAD Studio: .+)$/, (m) => `{version} ${m[2]}`, ['version']],
   [/^NEW: Opened blank (\w+) drawing (".+" \([^)]+\))\.$/, 'NEW: Opened blank {format} drawing {file}.', ['format', 'file']],
   [/^Already open: (".+")\. Switched to its tab\.$/s, 'Already open: {file}. Switched to its tab.', ['file']],
+  // fortryd-graense (skabelon-indgange-01): the oldest Undo steps of a drawing are dropped.
+  [/^UNDO: Desk2D keeps the last (\d+) steps of this drawing\. Older steps are removed as you work; the drawing itself does not change\.$/,
+    'UNDO: Desk2D keeps the last {count} steps of this drawing. Older steps are removed as you work; the drawing itself does not change.', ['count']],
+  [/^Nothing more to undo: only the last (\d+) steps of this drawing are kept\. Older steps were removed\.$/,
+    'Nothing more to undo: only the last {count} steps of this drawing are kept. Older steps were removed.', ['count']],
+  // gem-alle (skabelon-indgange-01): Save All names its files and the ones copied unchanged.
+  [/^SAVEALL: Files: (.+)\.$/s, 'SAVEALL: Files: {files}.', ['files']],
+  [/^SAVEALL: Unchanged, copied as opened: (.+)\.$/s, 'SAVEALL: Unchanged, copied as opened: {files}.', ['files']],
   [/^ARRAY \(Rectangular\): Created (\d+) associative copies \((\d+)×(\d+)\)\. Edit live with ARRAYEDIT \(AE\)\.$/,
     'ARRAY (Rectangular): Created {count} associative copies ({rows}×{cols}). Edit live with ARRAYEDIT (AE).', ['count', 'rows', 'cols']],
   [/^ARRAY \(Polar\): Created (\d+) associative copies \((\d+) total items over (-?\d+(?:\.\d+)?)°\)\. Edit live with ARRAYEDIT \(AE\)\.$/,
@@ -650,6 +675,18 @@ const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: R
   [/^ERASE: Deleted (\d+) objects? from the sheet\. \(Ctrl\+Z to undo\.\)$/,
     (m) => (m[1] === '1' ? 'ERASE: Deleted 1 object from the sheet. (Ctrl+Z to undo.)' : 'ERASE: Deleted {count} objects from the sheet. (Ctrl+Z to undo.)'), ['count']],
   [/^GROUP: Grouped (\d+) objects\.$/, 'GROUP: Grouped {count} objects.', ['count']],
+  // The group name stays as written (gruppe-navn-01).
+  [/^GROUP: Grouped (\d+) objects as (".+")\.$/s, 'GROUP: Grouped {count} objects as {name}.', ['count', 'name']],
+  [/^GROUP: The selected objects are already the group (".+")\. To rename it, type GROUP and the new name, or use Properties\.$/s,
+    'GROUP: The selected objects are already the group {name}. To rename it, type GROUP and the new name, or use Properties.', ['name']],
+  [/^GROUP: The group is already named (".+")\.$/s, 'GROUP: The group is already named {name}.', ['name']],
+  [/^GROUP: Renamed the group (".+") to (".+")\.$/s, 'GROUP: Renamed the group {old} to {name}.', ['old', 'name']],
+  [/^GROUP: Named the group (".+")\.$/s, 'GROUP: Named the group {name}.', ['name']],
+  [/^GROUP: The new group will be named (".+")\.$/s, 'GROUP: The new group will be named {name}.', ['name']],
+  [/^GROUP: There is already a group named (".+")\. Nothing was changed\. Type another name\.$/s,
+    'GROUP: There is already a group named {name}. Nothing was changed. Type another name.', ['name']],
+  [/^GROUP: A group name cannot start with \* or contain these characters: (.+)\. Nothing was changed\.$/s,
+    'GROUP: A group name cannot start with * or contain these characters: {chars}. Nothing was changed.', ['chars']],
   [/^UNGROUP: Ungrouped (\d+) group\(s\)\.$/,
     (m) => (m[1] === '1' ? 'UNGROUP: Ungrouped 1 group.' : 'UNGROUP: Ungrouped {count} groups.'), ['count']],
   [/^ISOLATEOBJECTS: Isolated (\d+) object\(s\)\. Run UNISOLATEOBJECTS to restore all\.$/,
@@ -831,6 +868,8 @@ const UNDO_LABEL_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: RegExp
   [/^Rectangular Array \((\d+)×(\d+)\)$/, 'Rectangular Array ({rows}×{cols})', ['rows', 'cols']],
   [/^Path Array \(1 copy\)$/, 'Path Array (1 copy)', []],
   [/^Path Array \((\d+) copies\)$/, 'Path Array ({count} copies)', ['count']],
+  [/^Copy \((\d+) copies\)$/, 'Copy ({count} copies)', ['count']],
+  [/^Grip edit$/, 'Grip edit', []],
   [/^Sheet (".*") \(([^()]+)\)$/s, 'Sheet {name} ({paper})', ['name', 'paper']],
   [/^(Create|Delete) Block (".*")$/s, (m) => `${m[1]} Block {name}`, ['', 'name']],
   [/^(Save|Restore|Delete) Layer State (.+)$/s, (m) => `${m[1]} Layer State {name}`, ['', 'name']],
@@ -839,8 +878,14 @@ const UNDO_LABEL_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: RegExp
   [/^Clean & prepare$/, 'Clean & prepare', []],
   [/^Point style$/, 'Point style', []],
   [/^Point size$/, 'Point size', []],
+  // Linked Iso View (ISOLINK): placing a view, Break link and Switch projection.
+  [/^(Linked iso view|Break iso link|Switch iso projection|Add iso originals|Remove iso originals)$/, (m) => m[1], ['']],
+  // skitsemaal-eksport-01: sketch dimensions made into drawing dimensions (Save question, Parameters).
+  [/^Show sketch dimensions as dimensions$/, 'Show sketch dimensions as dimensions', []],
   // maal-paa-valgt-lag-01: the layer for new dimensions (Dim Styles) and the one-click move in the result banner.
-  [/^(Layer for new dimensions|Move to current layer)$/, (m) => m[1], ['']],
+  [/^(Layer for new dimensions|Move to current layer|Link dimensions|Include next room)$/, (m) => m[1], ['']],
+  // stregtype-indgang-01: Home › Linetype on the selected objects.
+  [/^Linetype$/, 'Linetype', []],
   [/^(Section Style|Text Style|Apply Text Style|Dim Style|Active Dim Style|Apply Dim Style): (.*)$/s, (m) => `${m[1]}: {name}`, ['', 'name']],
   [/^Spell: (".*") → (".*")$/s, 'Spell: {from} → {to}', ['from', 'to']],
   [/^Overkill \((\d+)\)$/, 'Overkill ({count})', ['count']],
@@ -850,10 +895,13 @@ const UNDO_LABEL_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: RegExp
   [/^Close gap \((\S+) (\S+)\)$/, 'Close gap ({gap} {unit})', ['gap', 'unit']],
   [/^Smart Dimension$/, 'Smart Dimension', []],
   [/^Flatten \((\d+)\)$/, 'Flatten ({count})', ['count']],
+  // mine-blokke-valg-01: INSERT › Fetch blocks from a file.
+  [/^Fetch blocks from a file$/, 'Fetch blocks from a file', []],
   [/^Burst \((\d+) blocks?\)$/, (m) => (m[1] === '1' ? 'Burst (1 block)' : 'Burst ({count} blocks)'), ['count']],
   [/^Find Blocks "(.*)" \((\d+)\)$/s, 'Find Blocks "{name}" ({count})', ['name', 'count']],
   [/^Find & Replace \((".*") → (".*")\)$/s, 'Find & Replace ({from} → {to})', ['from', 'to']],
   [/^Replace All \((\d+) × (".*")\)$/s, 'Replace All ({count} × {text})', ['count', 'text']],
+  [/^Add Ø([^ ]+) hole dimension$/, 'Add Ø{dia} hole dimension', ['dia']],
 ];
 
 function fillCatalogTemplate(
@@ -1048,6 +1096,12 @@ function translateJoinHistoryLine(line: string, lang: AppLanguage): string | nul
 export function commandHistoryLine(line: string, lang: AppLanguage): string {
   if (lang === 'en') return line;
   if (line.startsWith('Try again · ')) return trUi('Try again', lang) + line.slice('Try again'.length);
+  if (line.startsWith('ISOPROJECT ') || line.startsWith('PURE2D: ')) {
+    const prompt = catalogPrompt(line, lang);
+    if (prompt) return prompt;
+  }
+  const isoLink = isoLinkDisplayText(line, lang);
+  if (isoLink) return isoLink;
   const previewGate = previewGateHistoryLine(line, lang);
   if (previewGate) return previewGate;
   // oversaet-rest-kommandoer-01: a line written with its catalog key and values is shown from that key first.
@@ -1162,17 +1216,26 @@ export function commandOutcomeDetail(cmd: string, detail: string, lang: AppLangu
     : trFmt('Block: {v0}', { v0: m[2] }, lang, 'purge');
 }
 
-// Undo/Redo history lines (#284): "UNDO", "REDO" and "UNDO: <label>". The prefix is translated, and so is a
-// fixed label from UNDO_LABEL_TEMPLATES. Names in the label and unknown labels are copied unchanged.
+// Undo/Redo history lines (#284, fortryd-navne-01): "UNDO", "REDO", "UNDO: <label>", and "REDO: <label>".
+// The prefix is translated, and so is any label from UNDO_LABEL_TEMPLATES, cmdLabel::<label>, or UI catalog.
+// Names in the label and unknown labels are copied unchanged.
+function translateUndoStepLabel(label: string, lang: AppLanguage): string {
+  const preExport = /^Pre-Export: (.*)$/s.exec(label);
+  if (preExport) return trFmt('Pre-Export: {title}', { title: trUi(preExport[1], lang) }, lang);
+  const templated = fillCatalogTemplate(label, UNDO_LABEL_TEMPLATES, lang);
+  if (templated !== null) return templated;
+  if (hasUiKey(`cmdLabel::${label}`, lang)) return trUi(label, lang, 'cmdLabel');
+  if (hasUiKey(label, lang)) return trUi(label, lang);
+  return label;
+}
+
 function undoRedoHistoryLine(line: string, lang: AppLanguage): string | null {
   if (line === 'UNDO' || line === 'REDO') return trUi(line, lang, 'history');
-  if (!line.startsWith('UNDO: ')) return null;
-  const label = line.slice('UNDO: '.length);
-  const preExport = /^Pre-Export: (.*)$/s.exec(label);
-  // The Pre-Export category title is application text, so it is translated when the catalog has it.
-  const text = preExport ? trFmt('Pre-Export: {title}', { title: trUi(preExport[1], lang) }, lang)
-    : fillCatalogTemplate(label, UNDO_LABEL_TEMPLATES, lang) ?? label;
-  return trFmt('UNDO: {label}', { label: text }, lang, 'log');
+  const kind = line.startsWith('UNDO: ') ? 'UNDO' : line.startsWith('REDO: ') ? 'REDO' : null;
+  if (!kind) return null;
+  const label = line.slice(kind.length + 2);
+  const text = translateUndoStepLabel(label, lang);
+  return trFmt(`${kind}: {label}`, { label: text }, lang, 'log');
 }
 
 function danishMviewLine(line: string): string {

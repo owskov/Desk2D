@@ -191,8 +191,8 @@ describe('komma-forvalg-tal-01: single-number steps never misread a comma-pair a
       { name: 'MLINE width', build: () => walkToState(createBlankDocument(), 'MLINE', [{ text: 'W' }]), input: '12,5' },
       { name: 'UCS angle', build: () => walkToState(createBlankDocument(), 'UCS', [{ text: 'A' }]), input: '12,5' },
       { name: 'XLINE angle', build: () => walkToState(createBlankDocument(), 'XLINE', [{ text: 'A' }]), input: '12,5' },
-      { name: 'DONUT inside', build: () => walkToState(createBlankDocument(), 'DONUT', [{ text: 'D' }]), input: '12,5' },
-      { name: 'DONUT outside', build: () => walkToState(createBlankDocument(), 'DONUT', [{ text: 'D' }, { text: '5' }]), input: '12,5' },
+      { name: 'DONUT inside', build: () => walkToState(createBlankDocument(), 'DONUT', []), input: '12,5' },
+      { name: 'DONUT outside', build: () => walkToState(createBlankDocument(), 'DONUT', [{ text: '5' }]), input: '12,5' },
       { name: 'DIMLINEAR R_ANGLE', build: () => walkToState(createBlankDocument(), 'DIMLINEAR', [{ pt: { x: 0, y: 0 } }, { pt: { x: 100, y: 0 } }, { text: 'R' }]), input: '12,5' },
       { name: 'DIVIDE segments', build: () => walkToState(docWithLine(), 'DIVIDE', [{ pt: { x: 50, y: 0 } }]), input: '4,5' },
       { name: 'MEASURE interval', build: () => walkToState(docWithLine(), 'MEASURE', [{ pt: { x: 50, y: 0 } }]), input: '12,5' },
@@ -250,6 +250,7 @@ describe('komma-forvalg-tal-01: single-number steps never misread a comma-pair a
         return { doc, state: { name: 'FINDBLOCKS', step: 0, mode: 'TOL', entityIds: [doc.entities[0].id], numbers: [0.001, 0.001], prompt: 'FINDBLOCKS: Enter tolerance:', options: [], points: [] } };
       }, input: '0,5' },
       { name: 'CANNOSCALE', build: () => walkToState(createBlankDocument(), 'CANNOSCALE', []), input: '2,5' },
+      { name: 'SIMPLIFYCURVES tolerance', build: () => walkToState(docWithRect(), 'SIMPLIFYCURVES', [], true), input: '0,5' },
     { name: 'DIMSCALE', build: () => walkToState(createBlankDocument(), 'DIMSCALE', []), input: '2,5' },
       { name: 'DCHORIZ value', build: () => walkToState(docWithLine(), 'DCHORIZ', [], true), input: '80,5' },
       { name: 'SKETCHDIM value', build: () => walkToState(docWithLine(), 'SKETCHDIM', [{ pt: { x: 50, y: 0 } }, { pt: { x: 50, y: 20 } }]), input: '80,5' },
@@ -293,6 +294,7 @@ describe('komma-forvalg-tal-01: single-number steps never misread a comma-pair a
         return walkToState(doc, 'DIMEDIT', [], true);
       } },
       { name: 'SCALE REF_BASE', build: () => walkToState(docWithLine(), 'SCALE', [{ pt: { x: 100, y: 100 } }, { text: 'R' }], true) },
+      { name: 'SCALE REF_SECOND', build: () => walkToState(docWithLine(), 'SCALE', [{ pt: { x: 100, y: 100 } }, { text: 'R' }, { pt: { x: 0, y: 0 } }], true) },
       { name: 'SCALE REF_NEW', build: () => walkToState(docWithLine(), 'SCALE', [{ pt: { x: 100, y: 100 } }, { text: 'R' }, { text: '50' }], true) },
       { name: 'ROTATE angle', build: () => walkToState(docWithLine(), 'ROTATE', [{ pt: { x: 100, y: 100 } }], true) },
       { name: 'ROTATE REF_NEW', build: () => walkToState(docWithLine(), 'ROTATE', [{ pt: { x: 100, y: 100 } }, { text: 'R' }, { text: '30' }], true) },
@@ -340,7 +342,7 @@ describe('komma-forvalg-tal-01: single-number steps never misread a comma-pair a
       'RECTANG', 'OFFSET', 'CIRCLE', 'FILLET', 'FILLETRAD', 'CHAMFER', 'SCALE', 'ROTATE', 'ELLIPSE', 'POLYGON',
       'ARC', '-ARRAY', 'LENGTHEN', 'TEXT', 'ARCTEXT', 'DIMLINEAR', 'DIMEDIT', 'SKETCHDIM', 'DONUT', 'MLINE', 'UCS', 'XLINE',
       'DIVIDE', 'MEASURE', 'PEDIT', 'PLACEBLOCK', 'XATTACH', 'SPIRAL', 'CETRANSPARENCY', 'SKETCH', 'SYMOFFSET',
-      'SLOT', 'SLOTEQUAL', 'HPGAPTOL', 'CALIBRATE', 'ISOPROJECT', 'DOGBONE', 'KERFCOMP', 'FINDBLOCKS', 'CANNOSCALE', 'DIMSCALE',
+      'SLOT', 'SLOTEQUAL', 'HPGAPTOL', 'CALIBRATE', 'ISOPROJECT', 'DOGBONE', 'KERFCOMP', 'FINDBLOCKS', 'CANNOSCALE', 'DIMSCALE', 'SIMPLIFYCURVES',
       'DCHORIZ', 'DCVERT', 'DCALIGNED', 'DCDISTANCE', 'DCRADIUS', 'DCDIAMETER', 'DCANGLE',
       'HATCH',
     ]);

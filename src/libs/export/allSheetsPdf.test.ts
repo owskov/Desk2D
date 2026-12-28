@@ -141,14 +141,14 @@ describe('a new drawing: Layout 1 and Layout 2 print the same way (ark-sorthvid-
 });
 
 describe('what the dialog says before the export is what the PDF gets', () => {
-  it('keeps the existing multi-sheet titles while file names and bookmarks follow renames', () => {
+  it('uses the same sheet titles while file names and bookmarks follow renames', () => {
     const doc = drawing('Plan', [['A3', 'landscape'], ['A4', 'portrait']]);
     Object.assign(doc.layouts[0], { name: 'North', title: '' });
     Object.assign(doc.layouts[1], { name: 'South', title: 'Elevation' });
     for (const name of ['Detail', 'North', 'Detail']) {
       doc.layouts[0].name = name;
       expect(planBatchPdf([{ doc }], CFG).pages.map((p) => [p.baseName, p.layout.title]))
-        .toEqual([['Plan_' + name, 'Plan — ' + name], ['Plan_South', 'Elevation']]);
+        .toEqual([['Plan_' + name, name], ['Plan_South', 'Elevation']]);
       const pdf = new TextDecoder('latin1').decode(buildBatchPdfExport([{ doc }], 'merged', CFG).bytes);
       const pages = [...pdf.matchAll(/(\d+) 0 obj\n<< \/Type \/Page /g)].map((m) => m[1]);
       expect(pdf).toContain('/Outlines ');
@@ -159,10 +159,10 @@ describe('what the dialog says before the export is what the PDF gets', () => {
     }
   });
 
-  it('uses the drawing name for a single sheet without its own title in Export All', () => {
+  it('uses the sheet name for a single sheet without its own title in Export All', () => {
     const doc = drawing('Montage', [['A3', 'landscape']]);
     Object.assign(doc.layouts[0], { name: 'Plan', title: '' });
-    expect(planBatchPdf([{ doc }], CFG).pages[0].layout.title).toBe('Montage');
+    expect(planBatchPdf([{ doc }], CFG).pages[0].layout.title).toBe('Plan');
   });
 
   it('escapes bookmark names and follows the selected page order', () => {

@@ -54,6 +54,10 @@ import {
   resolveInsertEntities,
   clipImageEntity,
   clipXrefEntity,
+  setImageClipOff,
+  setXrefClipOff,
+  ucsRotation,
+  type UcsState,
   cloneEntity,
   cloneEntitySetWithRemap,
   createArcTextEntity,
@@ -91,9 +95,8 @@ import {
   type CadUnit,
   DimensionalConstraintKind,
   entityDistanceToPoint,
-  explodeTextToPolylines,
-  missingStrokeGlyphs,
-  shownEngravingLines,
+  isEngravableText,
+  textToEngravingStrokes,
   flattenDocument2D,
   flattenDocument2DWithStats,
   GeometricConstraintKind,
@@ -158,6 +161,8 @@ import {
   addRuleKeepingCorners,
   updateRuleKeepingCorners,
   polylineSegmentArc,
+  pickCurveTarget,
+  polylineSegmentRefs,
   redundantRuleFeedback,
 } from '@parametric/index';
 import type { ActiveCommandState, CommandActionResult, CommandPointMeta, CommandPreview } from './commandRunner';
@@ -168,6 +173,7 @@ import { historyCount, historyJoin, historyLine, historyLineCount, historyPart, 
 import { withInsertClip, withInsertClipOff } from '@core/blockClip';
 import { startLayerDelete } from './layerDeleteCommand';
 import { formatDrawingScale, parseDrawingScale, QUICK_DRAWING_SCALES } from '@core/drawingScale';
+import { clipTargetLabel, createClipState } from './blockXrefCommands';
 import { evaluateFieldText } from '@scripting/index';
 
 /** Max radial chord deviation (sagitta) for polyline arcs in 2D Regions & Booleans: 0.005 mm (5 µm). */
@@ -2340,18 +2346,19 @@ export function tryStartV3Command(
         return { nextState: pickState(paramMsg('figPickFirst', { cmd, label: constraintKindName(dcSpec.kind) })) };
       }
       const label = figurePartLabel(dcSpec.kind, span.part);
+      const canPickSide = span.edge.entity.type === 'polyline';
       const mid = { x: (span.edge.a.x + span.edge.b.x) / 2, y: (span.edge.a.y + span.edge.b.y) / 2 };
       return {
         nextState: {
           name: cmd,
           step: 2,
-          mode: 'VALUE',
+          mode: canPickSide ? 'PICK_OR_VALUE' : 'VALUE',
           entityIds: [span.edge.entity.id],
           clickPoints: [mid],
           numbers: [span.value],
           points: [],
           dimFigurePart: { part: span.part, pointIndices: span.pointIndices },
-          prompt: paramMsg('dcValue', { cmd, label, val: span.value.toFixed(prec) }),
+          prompt: paramMsg(canPickSide ? 'dcFigureOrEdge' : 'dcValue', { cmd, label, val: span.value.toFixed(prec) }),
           options: [{ label: paramMsg('lockChip', { val: span.value.toFixed(prec) }), keyword: exactValueText(span.value) }],
         },
       };
@@ -2865,35 +2872,33 @@ export function tryStartV3Command(
     }
     case 'TXTEXP': {
       const targets = doc.entities.filter(
-        (e) => selectedIds.has(e.id) && (e.type === 'text' || e.type === 'mtext') && !isEntityLocked(e, doc),
+        (e) => selectedIds.has(e.id) && isEngravableText(e) && !isEntityLocked(e, doc),
       );
-      if (targets.length === 0) return { nextState: null, logs: ['TXTEXP: Select TEXT or MTEXT objects first.'] };
+      if (targets.length === 0) return { nextState: null, logs: ['TXTEXP: Select text objects first.'] };
       const strokes: CadEntity[] = [];
       const rm = new Set<string>();
       const missing = new Set<string>();
       let blank = 0;
       let stacked = 0;
       for (const t of targets) {
-        if (t.type !== 'text' && t.type !== 'mtext') continue;
+        if (!isEngravableText(t)) continue;
         // Engrave what the drawing shows: field values and MTEXT formatting resolved.
-        const shownText = t.fieldExpr ? { ...t, text: evaluateFieldText(t.fieldExpr, doc, t, { space: 'model' }) } : t;
-        const { lines, stackedFractions } = shownEngravingLines(shownText);
-        if (stackedFractions) {
+        const shown = evaluateFieldText(t.type === 'arctext' ? t.text : t.fieldExpr || t.text, doc, t, { space: 'model' });
+        const res = textToEngravingStrokes(t, shown, doc);
+        if (res.stacked) {
           stacked++;
           continue;
         }
-        const unsupported = missingStrokeGlyphs(lines.map((l) => l.spans.map((s) => s.text).join('')).join('\n'));
-        if (unsupported.length > 0) {
-          for (const ch of unsupported) missing.add(ch);
+        if (res.missing.length > 0) {
+          for (const ch of res.missing) missing.add(ch);
           continue;
         }
-        const converted = explodeTextToPolylines(shownText, doc);
-        if (converted.length === 0) {
+        if (res.strokes.length === 0) {
           blank++;
           continue;
         }
         rm.add(t.id);
-        strokes.push(...converted);
+        strokes.push(...res.strokes);
       }
       const logs = [];
       if (missing.size > 0) {
@@ -3345,8 +3350,59 @@ export function tryStartV3Command(
   }
 }
 
+/** Rectangular clip boundary aligned with the active UCS (xclip-drejet-ucs). Null when corners coincide on either axis. */
+function clipRectPolygon(p1: Point2D, p2: Point2D, ucs?: UcsState | null): Point2D[] | null {
+  const rot = ucsRotation(ucs);
+  if (rot === 0) {
+    if (Math.abs(p2.x - p1.x) < 1e-6 || Math.abs(p2.y - p1.y) < 1e-6) return null;
+    return [
+      { x: Math.min(p1.x, p2.x), y: Math.min(p1.y, p2.y) },
+      { x: Math.max(p1.x, p2.x), y: Math.min(p1.y, p2.y) },
+      { x: Math.max(p1.x, p2.x), y: Math.max(p1.y, p2.y) },
+      { x: Math.min(p1.x, p2.x), y: Math.max(p1.y, p2.y) },
+    ];
+  }
+  const ox = ucs?.origin.x ?? 0;
+  const oy = ucs?.origin.y ?? 0;
+  const c = Math.cos(rot);
+  const s = Math.sin(rot);
+  const toLocal = (p: Point2D) => {
+    const dx = p.x - ox;
+    const dy = p.y - oy;
+    return { x: dx * c + dy * s, y: -dx * s + dy * c };
+  };
+  const toW = (u: Point2D) => ({ x: ox + u.x * c - u.y * s, y: oy + u.x * s + u.y * c });
+  const u1 = toLocal(p1);
+  const u2 = toLocal(p2);
+  if (Math.abs(u2.x - u1.x) < 1e-6 || Math.abs(u2.y - u1.y) < 1e-6) return null;
+  const minX = Math.min(u1.x, u2.x);
+  const maxX = Math.max(u1.x, u2.x);
+  const minY = Math.min(u1.y, u2.y);
+  const maxY = Math.max(u1.y, u2.y);
+  return [
+    toW({ x: minX, y: minY }),
+    toW({ x: maxX, y: minY }),
+    toW({ x: maxX, y: maxY }),
+    toW({ x: minX, y: maxY }),
+  ];
+}
+
+function clipOppositeCornerState(state: ActiveCommandState, pt: Point2D, target?: CadEntity): ActiveCommandState {
+  return {
+    ...state,
+    mode: undefined,
+    step: 1,
+    points: [pt],
+    basePoint: pt,
+    options: [],
+    prompt: target
+      ? historyLine('{cmd} ({target}): Pick opposite corner of rectangular clip boundary:', { cmd: state.name, target: clipTargetLabel(target) })
+      : `${state.name}: Pick opposite corner of rectangular clip boundary:`,
+  };
+}
+
 /** XCLIP polygon: the next corner (blok-beskaering-01). Enter or Close applies it from 3 corners. */
-function clipPolygonState(state: ActiveCommandState, points: Point2D[]): ActiveCommandState {
+function clipPolygonState(state: ActiveCommandState, points: Point2D[], target?: CadEntity): ActiveCommandState {
   const options = [
     ...(points.length ? [{ label: 'Undo', labelDa: 'Fortryd', keyword: 'U' }] : []),
     ...(points.length >= 3 ? [{ label: 'Close', labelDa: 'Luk', keyword: 'C' }] : []),
@@ -3358,7 +3414,9 @@ function clipPolygonState(state: ActiveCommandState, points: Point2D[]): ActiveC
     basePoint: points[points.length - 1] ?? null,
     options,
     prompt: points.length === 0
-      ? `${state.name}: Click the first corner of the clip polygon:`
+      ? (target
+        ? historyLine('{cmd} ({target}): Click the first corner of the clip polygon:', { cmd: state.name, target: clipTargetLabel(target) })
+        : `${state.name}: Click the first corner of the clip polygon:`)
       : `${state.name}: Click the next corner of the clip polygon (${points.length} so far), or [${options.map((o) => o.label).join('/')}]:`,
   };
 }
@@ -3687,15 +3745,15 @@ export function tryHandleV3CommandPoint(
         };
       }
       const parts = breakEntityAtPoints(target, pt, pt);
-      if (!parts || parts.length === 0) {
-        return { nextState: state, logs: ['BREAKATPOINT: Could not split selected object at that point.'] };
-      }
       const isClosedCurve = (target.type === 'polyline' || target.type === 'spline') && Boolean(target.closed);
-      if (!isClosedCurve && parts.length < 2) {
+      if (!isClosedCurve && (!parts || parts.length < 2)) {
         return {
           nextState: state,
           logs: ['BREAKATPOINT: Pick a point between the endpoints of the object.'],
         };
+      }
+      if (!parts || parts.length === 0) {
+        return { nextState: state, logs: ['BREAKATPOINT: Could not split selected object at that point.'] };
       }
       const { next, removed, detached } = prepareSplitTransfer(doc, target, parts, resolveSplitPair);
       return {
@@ -3710,22 +3768,49 @@ export function tryHandleV3CommandPoint(
     case 'DIMJOGGED': {
       if (state.step === 0) {
         const preId = state.entityIds?.[0];
-        const hit = doc.entities
-          .filter((e) => isEntityVisible(e, doc) && (e.type === 'circle' || e.type === 'arc') && (!preId || e.id === preId))
-          .map((e) => ({ e, d: entityDistanceToPoint(e, pt, doc) }))
-          .sort((a, b) => a.d - b.d)[0];
-        if (!hit || hit.d > pickTol * 2.5 || (hit.e.type !== 'circle' && hit.e.type !== 'arc')) {
+        if (preId) {
+          const hit = doc.entities
+            .filter((e) => isEntityVisible(e, doc) && (e.type === 'circle' || e.type === 'arc') && e.id === preId)
+            .map((e) => ({ e, d: entityDistanceToPoint(e, pt, doc) }))
+            .sort((a, b) => a.d - b.d)[0];
+          if (!hit || hit.d > pickTol * 2.5 || (hit.e.type !== 'circle' && hit.e.type !== 'arc')) {
+            return {
+              nextState: state,
+              logs: ['DIMJOGGED: Click on the rim of the selected circle/arc (Esc to start over and pick another).'],
+            };
+          }
+          const rimAng = angleBetweenPoints(hit.e.center, pt);
+          const rimPt = {
+            x: hit.e.center.x + hit.e.radius * Math.cos(rimAng),
+            y: hit.e.center.y + hit.e.radius * Math.sin(rimAng),
+          };
           return {
-            nextState: state,
-            logs: [preId ? 'DIMJOGGED: Click on the rim of the selected circle/arc (Esc to start over and pick another).' : 'DIMJOGGED: Pick a Circle or Arc.'],
+            nextState: {
+              ...state,
+              step: 1,
+              entityIds: [hit.e.id],
+              points: [hit.e.center, rimPt],
+              prompt: 'DIMJOGGED: Specify jogged override center location:',
+            },
           };
         }
+        const pick = pickCurveTarget(doc, pt, pickTol * 2.5);
+        if (pick.kind !== 'curve') {
+          return {
+            nextState: state,
+            logs: ['DIMJOGGED: Pick a Circle or Arc.'],
+          };
+        }
+        const t = pick.target;
+        const rimAng = angleBetweenPoints(t.center, pt);
+        const rimPt = { x: t.center.x + t.radius * Math.cos(rimAng), y: t.center.y + t.radius * Math.sin(rimAng) };
         return {
           nextState: {
             ...state,
             step: 1,
-            entityIds: [hit.e.id],
-            points: [hit.e.center, pt],
+            entityIds: t.entityId ? [t.entityId] : [],
+            numbers: t.segment !== undefined ? [t.segment] : undefined,
+            points: [t.center, rimPt],
             prompt: 'DIMJOGGED: Specify jogged override center location:',
           },
         };
@@ -3742,12 +3827,18 @@ export function tryHandleV3CommandPoint(
       }
       const [center, rim, jogCenter] = state.points;
       const rawDim = createJoggedRadiusDim(doc, center, rim, jogCenter, pt);
-      const dim = bindDimensionAssociations(
-        { ...rawDim, layer: annotationLayerFor(doc, 'dim'), ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}) },
-        doc,
-        1e-2,
-        state.entityIds?.[0],
-      );
+      const styled: DimensionEntity = {
+        ...rawDim,
+        layer: annotationLayerFor(doc, 'dim'),
+        ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}),
+      };
+      const entityId = state.entityIds?.[0];
+      const seg = state.numbers?.[0];
+      const dim = entityId && seg !== undefined
+        ? { ...styled, ...polylineSegmentRefs(entityId, seg, 'radial', angleBetweenPoints(styled.p1, styled.p2)) }
+        : entityId
+          ? bindDimensionAssociations(styled, doc, 1e-2, entityId)
+          : styled;
       const blocked = unusableLayerMessage(doc, [dim.layer], 'DIMJOGGED');
       if (blocked) return { nextState: state, logs: [blocked] };
       return {
@@ -3786,20 +3877,31 @@ export function tryHandleV3CommandPoint(
 
     case 'XCLIP':
     case 'IMAGECLIP': {
-      // Polygonal boundary (blok-beskaering-01): one click per corner, Enter or Close applies it.
-      if (state.mode === 'POLY') return { nextState: clipPolygonState(state, [...state.points, pt]) };
-      if (state.step === 0) {
+      const targetId = state.entityIds?.[0];
+      const target = doc.entities.find((e) => e.id === targetId);
+      if (state.mode === 'EXISTING') {
         return {
-          nextState: { ...state, step: 1, points: [pt], basePoint: pt, options: [], prompt: `${state.name}: Pick opposite corner of rectangular clip boundary:` },
+          nextState: state,
+          logs: [historyLine('{cmd}: {target} already has a clip — choose New boundary, Off/On, Delete, or press Esc.', {
+            cmd: state.name,
+            target: target ? clipTargetLabel(target) : historyPart('this object'),
+          })],
         };
       }
-      const p1 = state.points[0];
-      const poly: Point2D[] = [
-        { x: Math.min(p1.x, pt.x), y: Math.min(p1.y, pt.y) },
-        { x: Math.max(p1.x, pt.x), y: Math.min(p1.y, pt.y) },
-        { x: Math.max(p1.x, pt.x), y: Math.max(p1.y, pt.y) },
-        { x: Math.min(p1.x, pt.x), y: Math.max(p1.y, pt.y) },
-      ];
+      // Polygonal boundary (blok-beskaering-01): one click per corner, Enter or Close applies it.
+      if (state.mode === 'POLY') return { nextState: clipPolygonState(state, [...state.points, pt], target) };
+      if (state.step === 0) {
+        return {
+          nextState: clipOppositeCornerState(state, pt, target),
+        };
+      }
+      const poly = clipRectPolygon(state.points[0], pt, doc.ucs);
+      if (!poly) {
+        return {
+          nextState: state,
+          logs: [historyLine('{cmd}: Corners are too close — pick the opposite corner further away.', { cmd: state.name })],
+        };
+      }
       return applyClipBoundary(state, poly, historyLine('{cmd}: Applied rectangular clip boundary.', { cmd: state.name }));
     }
 
@@ -3920,6 +4022,14 @@ export function tryHandleV3CommandPoint(
       const dcSpec = DIRECT_DIM_CONSTRAINTS[state.name];
       if (dcSpec) {
         const prec = doc.settings.precision;
+        // A selected polyline proposes its overall span. A canvas click replaces that proposal with a
+        // fresh first pick. Discard both the span indices and its default value, even on a missed click.
+        if (state.dimFigurePart && state.mode === 'PICK_OR_VALUE') {
+          state = {
+            ...state, step: 0, mode: 'PICK', dimFigurePart: undefined, entityIds: [], clickPoints: [],
+            numbers: [], options: [], prompt: paramMsg('dcFirst', { cmd: state.name, label: constraintKindName(dcSpec.kind) }),
+          };
+        }
         const prevIds = state.entityIds ?? [];
         const prevEnts = prevIds
           .map((id) => doc.entities.find((e) => e.id === id))
@@ -3933,6 +4043,7 @@ export function tryHandleV3CommandPoint(
           pickTol,
           (e) => !isEntityLocked(e, doc) &&
             (isEntityCompatibleForConstraint(dcSpec.kind, e, slotIdx, prevEnts) || (radial && hasArcSegment(e))),
+          false, radial,
         );
         if (hit && radial && hit.type === 'polyline') {
           // Only the curved segment of a polyline has a radius: a straight one gets a clear way on, nothing else.
@@ -4464,6 +4575,7 @@ export function tryHandleV3CommandInput(
         endAngle: arc.endAngle,
         text,
         height: doc.settings.textHeight || defaultTextHeightForUnits(doc.settings.units),
+        standardHeight: doc.settings.textHeight,
         side: 'convex',
         offsetFromArc: 4,
       });
@@ -4551,7 +4663,7 @@ export function tryHandleV3CommandInput(
       const targetId = state.entityIds?.[0];
       const target = doc.entities.find((e) => e.id === targetId);
       if (state.mode === 'POLY') {
-        if (kw === 'U' || kw === 'UNDO') return { nextState: clipPolygonState(state, state.points.slice(0, -1)) };
+        if (kw === 'U' || kw === 'UNDO') return { nextState: clipPolygonState(state, state.points.slice(0, -1), target) };
         if (kw === '' || kw === 'C' || kw === 'CLOSE') {
           if (state.points.length < 3) {
             return { nextState: state, logs: [historyLine('{cmd}: A clip polygon needs at least 3 corners — click more corners, or press Esc.', { cmd: state.name })] };
@@ -4561,7 +4673,12 @@ export function tryHandleV3CommandInput(
         return null;
       }
       if (state.step !== 0) return null;
-      if (kw === 'P' || kw === 'POLYGONAL') return { nextState: clipPolygonState({ ...state, mode: 'POLY' }, []) };
+      if (state.mode === 'EXISTING' && (kw === 'N' || kw === 'NEW' || kw === 'R' || kw === 'RECT' || kw === 'RECTANGULAR')) {
+        return {
+          nextState: createClipState(state.name as 'XCLIP' | 'IMAGECLIP', targetId ?? '', target, { replace: true }),
+        };
+      }
+      if (kw === 'P' || kw === 'POLYGONAL') return { nextState: clipPolygonState({ ...state, mode: 'POLY' }, [], target) };
       if (kw === 'F' || kw === 'FRAME') {
         const show = !doc.settings.clipFrame;
         return {
@@ -4573,43 +4690,14 @@ export function tryHandleV3CommandInput(
             : historyLine('{cmd}: Clip frames are hidden.', { cmd: state.name })],
         };
       }
-      if (target?.type === 'insert') {
-        if (kw === 'D' || kw === 'DELETE') {
-          return {
-            nextState: null,
-            docPatch: (d) => ({ ...d, entities: d.entities.map((e) => (e.id === targetId && e.type === 'insert' ? withInsertClip(e, undefined) : e)) }),
-            pushUndo: true,
-            logs: [historyLine('{cmd}: Removed clip boundary.', { cmd: state.name })],
-          };
-        }
-        if (kw === 'OFF' || kw === 'ON') {
-          const off = kw === 'OFF';
-          if (!withInsertClipOff(target, off, doc)) {
-            return { nextState: state, logs: [off
-              ? historyLine('{cmd}: This block has no clip that is on.', { cmd: state.name })
-              : historyLine('{cmd}: This block has no clip that is off.', { cmd: state.name })] };
-          }
-          return {
-            nextState: null,
-            docPatch: (d) => ({
-              ...d,
-              entities: d.entities.map((e) => (e.id === targetId && e.type === 'insert' ? withInsertClipOff(e, off, d) ?? e : e)),
-            }),
-            pushUndo: true,
-            logs: [off
-              ? historyLine('{cmd}: Clip turned off — the whole block shows and the boundary is kept (On turns it on again).', { cmd: state.name })
-              : historyLine('{cmd}: Clip turned on again.', { cmd: state.name })],
-          };
-        }
-        return null;
-      }
-      if (kw === 'OFF' || kw === 'D' || kw === 'DELETE') {
+      if (kw === 'D' || kw === 'DELETE') {
         return {
           nextState: null,
           docPatch: (d) => ({
             ...d,
             entities: d.entities.map((e) => {
               if (e.id !== targetId) return e;
+              if (e.type === 'insert') return withInsertClip(e, undefined);
               if (e.type === 'xref') return clipXrefEntity(e, undefined);
               if (e.type === 'image') return clipImageEntity(e, undefined);
               return e;
@@ -4617,6 +4705,63 @@ export function tryHandleV3CommandInput(
           }),
           pushUndo: true,
           logs: [historyLine('{cmd}: Removed clip boundary.', { cmd: state.name })],
+        };
+      }
+      if (kw === 'OFF' || kw === 'ON') {
+        const off = kw === 'OFF';
+        const toggled =
+          target?.type === 'insert'
+            ? withInsertClipOff(target, off, doc)
+            : target?.type === 'xref'
+              ? setXrefClipOff(target, off)
+              : target?.type === 'image'
+                ? setImageClipOff(target, off)
+                : null;
+        if (!toggled) {
+          return {
+            nextState: state,
+            logs: [off
+              ? (target?.type === 'insert'
+                ? historyLine('{cmd}: This block has no clip that is on.', { cmd: state.name })
+                : historyLine('{cmd}: This object has no clip that is on.', { cmd: state.name }))
+              : (target?.type === 'insert'
+                ? historyLine('{cmd}: This block has no clip that is off.', { cmd: state.name })
+                : historyLine('{cmd}: This object has no clip that is off.', { cmd: state.name }))],
+          };
+        }
+        return {
+          nextState: null,
+          docPatch: (d) => ({
+            ...d,
+            entities: d.entities.map((e) => {
+              if (e.id !== targetId) return e;
+              if (e.type === 'insert') return withInsertClipOff(e, off, d) ?? e;
+              if (e.type === 'xref') return setXrefClipOff(e, off) ?? e;
+              if (e.type === 'image') return setImageClipOff(e, off) ?? e;
+              return e;
+            }),
+          }),
+          pushUndo: true,
+          logs: [off
+            ? historyLine('{cmd}: Clip turned off — the whole object shows and the boundary is kept (On turns it on again).', { cmd: state.name })
+            : historyLine('{cmd}: Clip turned on again.', { cmd: state.name })],
+        };
+      }
+      if (state.mode === 'EXISTING') {
+        // Scripts, macros and MCP that pass explicit coordinates directly on an already-clipped object continue to work.
+        const trimmed = rawInput.trim();
+        if (trimmed) {
+          const parsed = parseCadInput(trimmed, null, null, doc.ucs);
+          if (parsed.kind === 'point') {
+            return { nextState: clipOppositeCornerState(state, parsed.point, target) };
+          }
+        }
+        return {
+          nextState: state,
+          logs: [historyLine('{cmd}: {target} already has a clip — choose New boundary, Off/On, Delete, or press Esc.', {
+            cmd: state.name,
+            target: target ? clipTargetLabel(target) : historyPart('this object'),
+          })],
         };
       }
       return null;
@@ -5074,12 +5219,16 @@ export function tryComputeV3Preview(
   }
   if ((state.name === 'XCLIP' || state.name === 'IMAGECLIP') && state.step === 1 && state.points.length === 1) {
     const p1 = state.points[0];
+    const verts = clipRectPolygon(p1, cursor, doc.ucs);
+    if (!verts) {
+      return { entities: [], rubberBands: [{ p1, p2: cursor, dashed: true }] };
+    }
     return {
       entities: [
         {
           ...makeBaseProps(doc),
           type: 'polyline',
-          vertices: [p1, { x: cursor.x, y: p1.y }, cursor, { x: p1.x, y: cursor.y }],
+          vertices: verts,
           closed: true,
         },
       ],

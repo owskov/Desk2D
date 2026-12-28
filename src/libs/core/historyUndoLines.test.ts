@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { commandHistoryLine } from './commandDisplay';
-import { SUPPORTED_APP_LANGUAGES, loadAppLanguage, type AppLanguage } from './i18n';
+import { SUPPORTED_APP_LANGUAGES, hasUiKey, loadAppLanguage, type AppLanguage } from './i18n';
 import { paramMsg } from '../parametric/parametricText';
 
 // #284: the Undo/Redo lines and the PDF plot line in the command history are shown in the UI language.
@@ -31,7 +31,7 @@ const sample = (template: string): string[] => {
     return [ternary[1], ternary[2]].flatMap((pick) => sample(template.replace(ternary[0], pick)));
   }
   return [template.replace(/\$\{([^{}]*)\}/g, (_, expr: string) =>
-    /orientation/.test(expr) ? 'landscape' : /paperSize/.test(expr) ? 'A4' : '2')];
+    expr === 'fileName' ? '2_5-1_A4.pdf' : /orientation/.test(expr) ? 'landscape' : /paperSize/.test(expr) ? 'A4' : '2')];
 };
 const literalsOn = (line: string) => [...line.matchAll(LITERAL)].map((m) => m[1] ?? m[2]);
 
@@ -102,7 +102,7 @@ describe('Undo/Redo and plot history lines (#284)', () => {
   it('finds the known labels and lines in the source', () => {
     expect(undoLabels().map((u) => u.label)).toEqual(expect.arrayContaining(['Sheet "2" (A4)', 'Create Block "2"', 'Burst (2 block)']));
     expect(undoLabels().length).toBeGreaterThanOrEqual(25);
-    expect(historyLines().map((h) => h.line)).toEqual(expect.arrayContaining(['UNDO', 'REDO', 'Plotted Vector PDF "2_A4.pdf" (A4 landscape, 2).']));
+    expect(historyLines().map((h) => h.line)).toEqual(expect.arrayContaining(['UNDO', 'REDO', 'Plotted Vector PDF "2_5-1_A4.pdf" (A4 landscape, 2).']));
     expect(historyLines().length).toBeGreaterThanOrEqual(20);
   });
 
@@ -110,7 +110,9 @@ describe('Undo/Redo and plot history lines (#284)', () => {
     for (const lang of OTHER_LANGS) {
       for (const { file, label } of undoLabels()) {
         const shown = commandHistoryLine(`UNDO: ${label}`, lang);
-        expect(shown.endsWith(label), `${lang}: ${file}: ${label} → ${shown}`).toBe(false);
+        const translated = !shown.endsWith(label) || hasUiKey(`cmdLabel::${label}`, lang) || hasUiKey(label, lang);
+        expect(translated, `${lang}: ${file}: ${label} → ${shown}`).toBe(true);
+        expect(shown.startsWith('UNDO:'), `${lang}: ${file}: ${label} → ${shown}`).toBe(false);
       }
     }
   });

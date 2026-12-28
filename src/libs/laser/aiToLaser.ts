@@ -19,6 +19,7 @@
  *    smooth high-speed G02/G03 laser cutting and universal DXF R12/R2000/SVG compatibility.
  * 6. Inside-First Cut Ordering & Manufacturability QA (thin webs, tiny features, physical mm size).
  */
+import { withoutSurfaceMarks } from '@core/cutAnnotations';
 import {
   booleanLoops2D,
   pointInPolygon,
@@ -65,7 +66,8 @@ import {
 } from './laserHealGeometry';
 import { trBi, trFmt } from '@core/i18n';
 import { sheetThicknessMm } from './cutPathCheck';
-import { classifyLayerAutoRole } from './layerRoles';
+import { classifyColorRole, classifyLayerAutoRole, isLaserLayerNameKnown } from './layerRoles';
+import { LC_STUDIO, lcText } from './laserCleanText';
 import { brokenOutlinePaths, findOutlineGapBridges, type OutlineGapBridge } from './outlineGaps';
 export { classifyLayerAutoRole };
 
@@ -90,6 +92,11 @@ export interface AiLaserOptions {
   ignoreMarkLayers?: boolean;
   /** Per-layer role override (`layerName -> 'auto' | 'cut' | 'score' | 'engrave' | 'ignore'`). */
   layerRoles: Record<string, AiLaserLayerOverride>;
+  /**
+   * The drawing is .ai, SVG or PDF artwork: a program's default layer name (`Layer 1`, `Lag 1`) is no real name there,
+   * so such a layer follows its colour without asking. In a CAD drawing (DXF, DWG, the open drawing) it is a name.
+   */
+  artworkLayerNames?: boolean;
   /** Join open segment chains whose endpoints are within this tolerance (mm). */
   joinToleranceMm: number;
   /** Auto-close a single open contour when its own start/end gap is <= this distance (mm). */
@@ -294,6 +301,11 @@ export interface AiLaserLayerInfo {
   textCount: number;
   autoRole: AiLaserRole;
   effectiveRole: AiLaserRole;
+  /**
+   * No word list knows the layer's name and the user has not chosen its role: it is cut, scored or engraved only
+   * because of its colour or by default, so the studio warns and offers Cut / Engrave / Leave out (ailaser-ukendt-lag-01).
+   */
+  unknown?: boolean;
 }
 
 /**
@@ -6177,6 +6189,7 @@ export function prepareAiForLaser(
   lang: import('@core/i18n').AppLanguage = 'en',
   onProgress?: (p: AiLaserProgress) => void,
 ): AiLaserResult {
+  doc = withoutSurfaceMarks(doc);
   const target = options.targetWidthMm;
   const aimed = !!target && target > 0;
   // With a target width up to three passes can run; each gets its own third of the progress bar.
@@ -6427,7 +6440,7 @@ function prepareAiForLaserPass(
   };
 
   for (const e of doc.entities) {
-    if (scopeIds && !scopeIds.has(e.id)) continue;
+    if (e.isoLinkId || (scopeIds && !scopeIds.has(e.id))) continue;
     if (e.visible === false) continue;
     const l = getLayer(doc, e.layer);
     const lVis = l ? l.visible && !l.frozen : true;
@@ -6500,6 +6513,18 @@ function prepareAiForLaserPass(
     const override = options.layerRoles[name];
     const effectiveRole: AiLaserRole = override && override !== 'auto' ? override : autoRole;
     layerRoleMap.set(name, effectiveRole);
+    // Paths on a layer whose name says nothing, with no choice made: same warning as Laser Clean (ailaser-ukendt-lag-01).
+    // In .ai / SVG / PDF artwork the laser colours (red cut, blue score, green engrave) are the usual way to say it:
+    // a layer with any line in a laser colour follows the colours (User Test R1: "Art" with red, blue and green lines).
+    // A layer the .ai / PDF importer made keeps that note, also when the imported drawing is the open drawing.
+    const artwork = options.artworkLayerNames === true || /^Imported /.test(getLayer(doc, name)?.description ?? '');
+    const laserColoured = artwork && [domColor, ...st.colors.keys()].some((c) => classifyColorRole(c) !== null);
+    const unknown =
+      (!override || override === 'auto') &&
+      effectiveRole !== 'ignore' &&
+      st.closedCount + st.openCount > 0 &&
+      !isLaserLayerNameKnown(name, artwork) &&
+      !laserColoured;
     layers.push({
       name,
       visible: st.visible,
@@ -6510,6 +6535,7 @@ function prepareAiForLaserPass(
       textCount: st.textCount,
       autoRole,
       effectiveRole,
+      ...(unknown ? { unknown: true } : {}),
     });
   }
 
@@ -8676,6 +8702,12 @@ function prepareAiForLaserPass(
   const pl = (n: number, en1: string, enN: string, da1: string, daN: string) =>
     `${n} ${da ? (n === 1 ? da1 : daN) : n === 1 ? en1 : enN}`;
 
+  // One line per unknown layer, before the others: the file is not laser-ready without a warning until it is chosen.
+  for (const l of layers) {
+    if (!l.unknown) continue;
+    const text = l.effectiveRole === 'engrave' ? LC_STUDIO.planUnknownEngraved : l.effectiveRole === 'score' ? LC_STUDIO.planUnknownScored : LC_STUDIO.planUnknown;
+    warnings.push(lcText(text, lang, { name: l.name }));
+  }
   if (allEntities.length === 0) {
     warnings.push(
       trBi("No laser output geometry remains. Check layer role overrides or uncheck \"Ignore hidden layers\".", "Ingen laser-geometri tilbage. Tjek lag-mapping eller slå \"Ignorér skjulte lag\" fra.", lang),
@@ -9040,7 +9072,7 @@ export function applyAiLaserToDocument(
   if (!result.allEntities.length && result.stats.dustRemoved > 0) {
     if (opts?.append) return doc;
     const scope = opts?.scopeIds;
-    return { ...doc, entities: scope?.size ? doc.entities.filter(e => !scope.has(e.id)) : [] };
+    return { ...doc, entities: doc.entities.filter(e => e.isoLinkId || (scope?.size && !scope.has(e.id))) };
   }
   const built = buildAiLaserDocument(result, doc.name);
   const existing = new Map(doc.layers.map((l) => [l.name, l]));
@@ -9065,8 +9097,8 @@ export function applyAiLaserToDocument(
   const entities = opts?.append
     ? [...doc.entities, ...placed]
     : opts?.scopeIds && opts.scopeIds.size > 0
-      ? [...doc.entities.filter((e) => !opts.scopeIds!.has(e.id)), ...scaledBuilt]
-      : scaledBuilt;
+      ? [...doc.entities.filter((e) => e.isoLinkId || !opts.scopeIds!.has(e.id)), ...scaledBuilt]
+      : doc.isoLinks?.length ? [...doc.entities.filter(e => e.isoLinkId), ...scaledBuilt] : scaledBuilt;
   return {
     ...doc,
     settings: { ...doc.settings, units: keepDestUnits ? doc.settings.units : 'mm' },

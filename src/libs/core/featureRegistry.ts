@@ -32,6 +32,7 @@ export type FeatureGroupId =
   | 'experimental_ai'
   | 'core_drafting'
   | 'nesting_2d'
+  | 'sheet_unfold'
   | 'nesting_remnant'
   | 'parametric_constraints'
   | 'cam_nesting'
@@ -54,7 +55,8 @@ export type FeatureGroupId =
   | 'sketch_dimensions'
   | 'find_blocks'
   | 'laser_box_maker'
-  | 'laser_heal';
+  | 'laser_heal'
+  | 'linked_iso_views';
 
 export type RibbonTabId = 'home' | 'insert' | 'annotate' | 'parametric' | 'view' | 'tools' | 'poweredit' | 'output';
 
@@ -100,7 +102,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       // Draw
       'LINE', 'PLINE', 'CIRCLE', 'ARC', 'RECTANG', 'POLYGON', 'ELLIPSE', 'SPLINE',
       'XLINE', 'RAY', 'POINT', 'DONUT', 'HATCH', 'BOUNDARY', 'MLINE', 'WIPEOUT',
-      'IMAGEATTACH', 'REVCLOUD',
+      'IMAGEATTACH',
       // Modify
       'MOVE', 'COPY', 'ROTATE', 'SCALE', 'MIRROR', 'OFFSET', 'TRIM', 'EXTEND',
       'FILLET', 'CHAMFER', 'STRETCH', 'ARRAY', 'LENGTHEN', 'OVERKILL', 'GROUP',
@@ -109,7 +111,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       // Annotate
       'TEXT', 'MTEXT', 'DIMLINEAR', 'DIMALIGNED', 'DIMEDIT', 'DIMANGULAR', 'DIMRADIUS',
       'DIMDIAMETER', 'DIMARC', 'DIMORDINATE', 'DIMCONTINUE', 'DIMBASELINE',
-      'CENTERMARK', 'CENTERLINE', 'BOLTHOLES', 'LEADER', 'FIND', 'SMARTDIM', 'DIMSCALE', 'DIMLUNIT',
+      'CENTERMARK', 'CENTERLINE', 'BOLTHOLES', 'LEADER', 'REVCLOUD', 'FIND', 'SMARTDIM', 'DIMSCALE', 'DIMLUNIT',
       // Basic Blocks
       'BLOCK', 'INSERT', 'RENAME',
       // Inquiry & View
@@ -119,7 +121,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       // Layers, Selection, Settings & File I/O
       'UNDO', 'REDO', 'SELECT', 'SELECTALL', 'QSELECT',
       'LAYER', 'LAYISO', 'LAYUNISO', 'LAYOFF', 'LAYON', 'LAYLCK', 'LAYULK',
-      'LAYFRZ', 'LAYTHW', 'LAYMCUR', 'LAYMRG', 'LAYDEL', 'CETRANSPARENCY', 'PURGE',
+      'LAYFRZ', 'LAYTHW', 'LAYMCUR', 'LAYMRG', 'LAYDEL', 'CETRANSPARENCY', 'LINETYPE', 'PURGE',
       'PROPERTIES', 'UNITS', 'PDMODE', 'PDSIZE', 'OPTIONS', 'DEFAULTAPPS', 'LANGUAGE', 'CAL', 'HELP', 'TEXTSCR', 'GRAPHSCR', 'FEEDBACK', 'CHECKUPDATE',
       'ORTHO', 'GRID', 'SNAP', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT',
       'PERSISTSEL', 'GRANULARUNDO', 'HPGAPTOL', 'HATCHLEAKS', 'UNITSWITCH',
@@ -130,7 +132,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       'IMAGECLIP', 'STDPART', 'GEAR',
     ],
     primaryCommands: [
-      'LINE', 'PLINE', 'CIRCLE', 'MOVE', 'TRIM', 'OFFSET',
+      'LINE', 'PLINE', 'CIRCLE', 'DONUT', 'XLINE', 'RAY', 'MOVE', 'TRIM', 'BREAK', 'OFFSET',
       'DIMLINEAR', 'TEXT', 'HATCH', 'BLOCK', 'INSERT', 'LAYER',
       'PLOT', 'EXPORTALLPDF', 'BATCHEXPORT', 'STDPART', 'GEAR', 'SVGIMPORT', 'IMAGECLIP',
     ],
@@ -168,6 +170,18 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     commands: ['NEST'],
     primaryCommands: ['NEST'],
     ribbonTabs: ['tools', 'output'],
+  },
+  {
+    id: 'sheet_unfold',
+    label: 'Unfold sheet',
+    summary: 'Flat pattern with bend lines',
+    tier: 'preview',
+    l3TestLabVerified: false,
+    ownerApproved: false,
+    flowDoc: 'test-lab/e2e/08-groups/sheet_unfold.mjs',
+    commands: ['UNFOLD'],
+    primaryCommands: ['UNFOLD'],
+    ribbonTabs: ['output'],
   },
   {
     id: 'nesting_remnant',
@@ -216,9 +230,9 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     approvedAt: '2026-12-08',
     flowDoc: 'test-lab/e2e/08-groups/symbol_library.mjs',
     commands: [
-      'TOOLPALETTES', 'WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'AUTOWIRENUM', 'WIREREPORT',
+      'SCALEBAR', 'NORTHARROW', 'TOOLPALETTES', 'WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'AUTOWIRENUM', 'WIREREPORT',
     ],
-    primaryCommands: ['TOOLPALETTES', 'WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'WIREREPORT', 'AUTOWIRENUM'],
+    primaryCommands: ['TOOLPALETTES', 'SCALEBAR', 'NORTHARROW', 'WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'WIREREPORT', 'AUTOWIRENUM'],
     // Home › Floor Plan (Door / Window, Wall Opening, Room Tag), Insert › Symbol Library, Annotate › Wiring
     ribbonTabs: ['home', 'insert', 'annotate'],
   },
@@ -416,7 +430,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
   },
   {
     id: 'ai_laser_studio',
-    label: 'Adobe Illustrator (.ai) & Illustrator → Laser Studio',
+    label: 'Adobe Illustrator (.ai) & Laser Studio',
     summary: 'Import Adobe Illustrator (.ai) files directly and convert complex .ai, SVG & PDF artwork into laser-ready CUT / SCORE / ENGRAVE files with auto-repair, stencil bridges, layer roles and batch DXF/SVG export.',
     tier: 'preview',
     l3TestLabVerified: true,
@@ -425,7 +439,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     flowDoc: 'test-lab/e2e/08-groups/ai_laser_studio.mjs',
     commands: ['AIIMPORT', 'AILASER'],
     primaryCommands: ['AIIMPORT', 'AILASER'],
-    ribbonTabs: ['insert', 'tools'],
+    ribbonTabs: ['insert', 'tools', 'output'],
   },  {
     id: 'academy_mode',
     label: 'Academy Mode (Command Videos)',
@@ -492,8 +506,8 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
   {
     // F-002: the kerf-based action plan inside Illustrator → Laser Studio. Ole 22/12: released as Preview only.
     id: 'laser_heal',
-    label: 'Laser-Heal action plan (Illustrator → Laser Studio)',
-    summary: 'Kerf-based Laser-Heal plan in Illustrator → Laser Studio: finds dust, small gaps, micro-holes, double cuts, ultra-sharp corners, over-detailed curves, thin slits and loose islands, shows each rule with its findings, recommended value and your value, and applies the plan to the drawing in one Undo step.',
+    label: 'Laser-Heal action plan (Laser Studio)',
+    summary: 'Kerf-based Laser-Heal plan in Laser Studio: finds dust, small gaps, micro-holes, double cuts, ultra-sharp corners, over-detailed curves, thin slits and loose islands, shows each rule with its findings, recommended value and your value, and applies the plan to the drawing in one Undo step.',
     tier: 'preview',
     l3TestLabVerified: true,
     ownerApproved: false,
@@ -501,6 +515,19 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     commands: ['LASERHEAL'],
     primaryCommands: ['LASERHEAL'],
     ribbonTabs: ['output'],
+  },
+  {
+    // Associative (linked) iso views. Preview until the owner decides otherwise.
+    id: 'linked_iso_views',
+    label: 'Linked Iso Views',
+    summary: 'Iso views that stay linked to their originals and update in the same undo step. Switch projection, add or remove originals or break the link with one click.',
+    tier: 'preview',
+    l3TestLabVerified: true,
+    ownerApproved: false,
+    flowDoc: 'test-lab/e2e/08-groups/linked_iso_views.mjs',
+    commands: ['ISOLINK'],
+    primaryCommands: ['ISOLINK'],
+    ribbonTabs: ['poweredit'],
   },
 ];
 
@@ -652,8 +679,8 @@ export const RIBBON_TAB_DISPLAY_INFO: Readonly<Record<RibbonTabId, RibbonTabDisp
     id: 'tools',
     labelEn: 'Tools',
     labelDa: 'Værktøjer',
-    summaryEn: 'Measure, Nesting, Illustrator → Laser, Scripts',
-    summaryDa: 'Mål, Nesting, Illustrator → Laser, Scripts',
+    summaryEn: 'Measure, Nesting, Laser Studio, Scripts',
+    summaryDa: 'Mål, Nesting, Laser Studio, Scripts',
   },
   poweredit: {
     id: 'poweredit',

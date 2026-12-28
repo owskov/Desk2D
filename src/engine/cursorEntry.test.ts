@@ -59,8 +59,9 @@ const rows: Row[] = [
   { prompt: 'SLOT: Enter slot width:', kind: 'width', start: 'SLOT', flow: [P(0, 0), I('W')] },
   { prompt: 'SPIRAL: Number of turns <*>:', kind: 'count', start: 'SPIRAL', flow: [P(0, 0), I('T')] },
   // Sizes measured from the base point. The bare number and a point that far away give the same result.
-  { prompt: 'SCALE (Reference) Enter reference length:', kind: 'length', start: 'SCALE', select: 'rect', flow: [P(0, 0), I('R')] },
-  { prompt: 'SCALE (Ref=*) Enter new length:', kind: 'length', start: 'SCALE', select: 'rect', flow: [P(0, 0), I('R'), I('10')] },
+  { prompt: 'SCALE (Reference) Pick first reference point or enter reference length:', kind: 'none', start: 'SCALE', select: 'rect', flow: [P(0, 0), I('R')] },
+  { prompt: 'SCALE (Reference) Pick second reference point or enter reference length:', kind: 'length', start: 'SCALE', select: 'rect', flow: [P(0, 0), I('R'), P(0, 0)] },
+  { prompt: 'SCALE (Ref=*) Enter new length, click from base point, or [Points]:', kind: 'length', start: 'SCALE', select: 'rect', flow: [P(0, 0), I('R'), I('10')] },
   { prompt: 'CIRCLE Specify radius or [Diameter]:', kind: 'length', start: 'CIRCLE', flow: [P(0, 0)] },
   { prompt: 'CIRCLE Specify diameter of circle:', kind: 'length', start: 'CIRCLE', flow: [P(0, 0), I('D')] },
   { prompt: 'CIRCLE (2P) Specify second endpoint of diameter:', kind: 'length', start: 'CIRCLE', flow: [I('2P'), P(0, 0)] },
@@ -90,10 +91,9 @@ const rows: Row[] = [
   { prompt: 'RECTANG Specify chamfer distance for rectangles:', kind: 'none', start: 'RECTANG', flow: [I('C')] },
   { prompt: 'RECTANG Specify fillet radius for rectangles:', kind: 'none', start: 'RECTANG', flow: [I('F')] },
   { prompt: 'POLYGON Enter number of sides <*>, [Edge], or click center:', kind: 'none', start: 'POLYGON' },
-  { prompt: 'DONUT Specify center point (Inner Ø=*, Outer Ø=*) or [Diameters]:', kind: 'none', start: 'DONUT' },
-  { prompt: 'DONUT Enter inside diameter:', kind: 'none', start: 'DONUT', flow: [I('D')] },
-  { prompt: 'DONUT Enter outside diameter (current *):', kind: 'none', start: 'DONUT', flow: [I('5')] },
-  { prompt: 'DONUT Enter outside diameter:', kind: 'none', start: 'DONUT', flow: [I('D'), I('5')] },
+  { prompt: 'DONUT Specify inside diameter <*>:', kind: 'none', start: 'DONUT' },
+  { prompt: 'DONUT Specify outside diameter <*>:', kind: 'none', start: 'DONUT', flow: [I('5')] },
+  { prompt: 'DONUT Specify center point (Inner Ø=*, Outer Ø=*) or [Diameters]:', kind: 'none', start: 'DONUT', flow: [I('5'), I('12')] },
   { prompt: 'OFFSET Specify distance <*> or click object · Layer: Source [Source/Current]:', kind: 'none', start: 'OFFSET' },
   { prompt: 'OFFSET (Dist=*) Select object or enter distance · Layer: * [Source/Current]:', kind: 'none', start: 'OFFSET', flow: [I('S')] },
   { prompt: 'OFFSET (Dist=*) Select next object to offset or type new distance · Layer: *', kind: 'none', start: 'OFFSET', flow: [P(0, 25), P(0, 40)] },
@@ -237,8 +237,10 @@ describe('a number typed at the cursor gives what the command line gives', () =>
     // Reference: the new length over the reference length, as the click applies it.
     const ref = reach(rows.find((r) => r.prompt.startsWith('SCALE (Ref='))!);
     expect(width(computeCommandPreview(ref.state, { x: 30, y: 0 }, ref.doc))).toBeCloseTo(20 * 3, 9);
-    const refPick = reach(rows.find((r) => r.prompt.startsWith('SCALE (Reference)'))!);
+    const refPick = reach(rows.find((r) => r.prompt.startsWith('SCALE (Reference) Pick first'))!);
     expect(computeCommandPreview(refPick.state, { x: 30, y: 0 }, refPick.doc).entities).toEqual([]);
+    const refSecond = reach(rows.find((r) => r.prompt.startsWith('SCALE (Reference) Pick second'))!);
+    expect(computeCommandPreview(refSecond.state, { x: 30, y: 0 }, refSecond.doc).entities).toEqual([]);
   });
 
   it('Enter on an empty field: SCALE applies the shown factor like a click; width and count keep the default like Enter', () => {

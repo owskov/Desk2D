@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  withAcademyPage,
   attachDesk2dPageGuards,
   launchEdgeBrowser,
   submitCli,
@@ -43,6 +44,7 @@ export const SUITE08_VERIFIED_COMMANDS = [
   'DIMCONSTRAINT',
   'PARAMETERS',
   'NEST',
+  'UNFOLD',
   'MTEXT',
   'LAYER',
   'PROPERTIES',
@@ -108,11 +110,17 @@ function createGroupFailureEvidence() {
     if (traceOn) await context.tracing.stop({ path: path.join(dir, `context-${n}-trace.zip`) }).catch(() => {});
   };
 
+  const startTrace = async (context) => {
+    if (traceOn) await context.tracing.start({ screenshots: traceFull, snapshots: traceFull, title: `8.G[${group}]` }).catch(() => {});
+  };
+
   return {
+    startTrace,
+    capture,
     async watch(result) {
       const { context } = result;
       if (!group) return result;
-      if (traceOn) await context.tracing.start({ screenshots: traceFull, snapshots: traceFull, title: `8.G[${group}]` }).catch(() => {});
+      await startTrace(context);
       const close = context.close.bind(context);
       let closing = null;
       context.close = (...args) => {
@@ -479,7 +487,7 @@ export async function runCadWorkflowsSuite({
         assert(await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="INTERSECT"]').count() >= 1, 'Graduated Intersect missing on Insert in Core mode');
         assert(
           (await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="AIIMPORT"]').count()) >= 1,
-          'Graduated AI Import missing on Insert in Core mode',
+          'Graduated Illustrator Import missing on Insert in Core mode',
         );
         await clickRibbonTab(page, 'Tools');
         assert(
@@ -488,7 +496,7 @@ export async function runCadWorkflowsSuite({
         );
         await clickRibbonTab(page, 'Home');
         assert(await page.locator('[data-testid="ribbon-draw-more"]').count() >= 1, 'Graduated Draw · More curves slide-out missing on Home in Core mode');
-        return `Verified default Core top-menu tabs [${coreTabs.join(', ')}]: graduated groups active (incl. AI Import / Illustrator → Laser, Laser Clean, Nest on Remnant, Box Maker, Academy, Find Blocks, Scripts & Macros) & Preview-only groups (CAM, Split Parts, GD&T) gated off`;
+        return `Verified default Core top-menu tabs [${coreTabs.join(', ')}]: graduated groups active (incl. Illustrator Import / Laser Studio, Laser Clean, Nest on Remnant, Box Maker, Academy, Find Blocks, Scripts & Macros) & Preview-only groups (CAM, Split Parts, GD&T) gated off`;
       });
 
       if (discoverabilityOnly) {
@@ -497,7 +505,7 @@ export async function runCadWorkflowsSuite({
         return { discoverability: true };
       }
       await ensurePreviewFeaturesEnabled(page);
-      const SKIP_LABELS = /^(PDF Import|SVG Import|AI Import|Image|WBlock|Attach Xref|eTransmit ZIP|Export DWG|Export DXF|Save \.f2d|Export SVG|Export PNG|Save \.dwt|Delete Constr)$/i;
+      const SKIP_LABELS = /^(PDF Import|SVG Import|Illustrator Import|Image|WBlock|Attach Xref|eTransmit ZIP|Export DWG|Export DXF|Save \.f2d|Export SVG|Export PNG|Save \.dwt|Delete Constr)$/i;
       let buttonsTested = 0;
       const deadEnds = [];
       const routingChecks = {
@@ -757,15 +765,13 @@ export async function runCadWorkflowsSuite({
         clicks++;
         await page.waitForSelector('[data-testid="symbol-palette"]', { timeout: 3000 });
         await clickEl('[data-testid="symbol-place-DOOR-SINGLE-90"]');
-        // A door or window placed on a wall is centred on the click and cuts its opening in the same step; where the
-        // opening would pass the wall's end the wall stays whole and the Command Line says so (plantegning-aabninger,
-        // 2d613aad0, floorPlanPlacement.test.ts). So the first door is clicked where its 980 mm opening fits (x 1000,
-        // not 500: centred there it would pass the wall end at x 0 by about 5 mm).
+        // The click sets the symbol's base point along the wall. Each door spans x - 40 to x + 940 mm.
         const doorXs = [1000, 2300, 3600, 4900, 6200];
         for (const x of doorXs) await clickWorld(x, 75);
         assert(await page.locator('[data-testid="symbol-palette"]').isVisible(), 'Palette closed while stamping doors');
         await clickEl('[data-testid="symbol-place-WINDOW-120"]');
-        for (const x of [8000, 9500, 11000]) await clickWorld(x, 75);
+        // Each window starts at the click. Keep 300 mm between openings and 200 mm to the wall end.
+        for (const x of [7600, 9100, 10600]) await clickWorld(x, 75);
         await clickEl('[data-testid="symbol-place-ELEC-LAMP-PILOT"]');
         await clickWorld(1000, -1000);
         await clickWorld(2000, -1000);
@@ -795,7 +801,7 @@ export async function runCadWorkflowsSuite({
         await clickRibbonTab(page, 'Home');
         await clickRibbonTool(page, /^Wall Opening$/i);
         clicks++;
-        for (const x of doorXs) await clickWorld(x, 95); // on the door leaf (the door is centred on x)
+        for (const x of doorXs) await clickWorld(x, 95); // on the door leaf near the hinge
         const openingClicks = clicks;
         await page.mouse.move(5, 5);
         await page.keyboard.press('Escape');
@@ -1761,7 +1767,12 @@ export async function runCadWorkflowsSuite({
       await recordStep('Annotate, Layers & Properties Panels', 'Ribbon Annotate + View', 'Non-Blocking Dock + Modal', async () => {
         await clickRibbonTab(page, 'Annotate');
         await clickRibbonTool(page, /^MText$/i);
+        await waitRaf(page);
+        assert((await page.locator('.modal-card').count()) === 0, 'Ribbon MText must ask for a placement point before opening the modal');
+        const mtextPt = await worldToPagePoint(page, 40, 30);
+        await page.mouse.click(mtextPt.x, mtextPt.y);
         await page.waitForSelector('.modal-card textarea', { timeout: 3000 });
+        assert((await page.locator('.modal-card textarea').inputValue()) === '', 'MText dialog must open with an empty text box');
         await page.locator('.modal-card textarea').fill('UX AUDIT NOTE');
         await page.locator('.modal-card button.btn-primary').click();
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
@@ -1814,15 +1825,25 @@ export async function runCadWorkflowsSuite({
         );
         assert(docAfterLayout.activeSpace !== 'model', 'LAYOUT creation did not activate the newly created Paper Space sheet');
 
-        // Clicking Ribbon Insert -> Symbol Library in Paper Space MUST be blocked (no modal, no PLACEBLOCK, no doc mutation!)
+        // On a sheet only the two north arrows and the scale bar are available. Opening
+        // the palette must not start placement or register any blocks in the drawing.
         await clickRibbonTab(page, 'Insert');
         await clickRibbonTool(page, /^Symbol Library$/i);
         await waitRaf(page);
         assert(!(await page.locator('.modal-card').isVisible()), 'Paper Space allowed Symbol Library modal to open!');
-        assert((await page.locator('[data-testid="symbol-palette"]').count()) === 0, 'Paper Space opened the Symbol Library palette!');
+        const sheetPalette = page.getByTestId('symbol-palette');
+        await sheetPalette.waitFor({ state: 'visible', timeout: 3000 });
+        const sheetTiles = await sheetPalette.locator('[data-testid^="symbol-place-"]').evaluateAll(
+          (nodes) => nodes.map((node) => node.dataset.testid.slice('symbol-place-'.length)).sort(),
+        );
+        assert(sheetTiles.join(',') === 'NORTH-ARROW,SITE-BAR,SITE-NORTH', `Unexpected paper symbols: ${sheetTiles.join(', ')}`);
         assert((await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().activeCommand)) === null, 'Paper Space activated PLACEBLOCK!');
-        assert((await getActiveDoc(page)).entities.length === entsBeforePaper, 'Paper Space mutated Model Space entities!');
-        assert(Object.keys((await getActiveDoc(page)).blocks).length === blocksBeforePaper, 'Paper Space mutated doc.blocks!');
+        const docWithPalette = await getActiveDoc(page);
+        assert(docWithPalette.entities.length === entsBeforePaper, 'Paper Space mutated Model Space entities!');
+        assert(Object.keys(docWithPalette.blocks).length === blocksBeforePaper, 'Paper Space mutated doc.blocks!');
+        assert(JSON.stringify(docWithPalette.layouts) === JSON.stringify(docAfterLayout.layouts), 'Opening symbols changed the sheet!');
+        await sheetPalette.getByRole('button', { name: 'Close Symbol Library', exact: true }).click();
+        await sheetPalette.waitFor({ state: 'hidden', timeout: 3000 });
 
         // Return to Model Space cleanly
         await page.click('[data-testid="space-tab-model"]');
@@ -1849,7 +1870,7 @@ export async function runCadWorkflowsSuite({
         assert(((await getActiveDoc(page)).constraints ?? []).length === 0, 'TRACE mode leaked a base-drawing constraint!');
         await page.keyboard.press('Escape');
 
-        return 'LAYOUT create/rename verified; Paper Space blocked Symbol Library/PLACEBLOCK; TRACE mode blocked FIX constraint with clear alert';
+        return 'LAYOUT create/rename verified; only sheet annotations offered, no automatic placement; TRACE mode blocked FIX constraint with clear alert';
       });
 
       await recordStep('Bidirectional Command-Ribbon Learning Hints', 'CLI <-> Ribbon Learning', 'L3 UX Workflow', async () => {
@@ -2385,7 +2406,7 @@ export async function runCadWorkflowsSuite({
         '<< /Type /OCG /Name (Engrave) >>',
       ]);
 
-      await recordStep('AI Import (Preview UI)', 'Insert -> AI Import -> Layers & Circle', 'AIIMPORT', async () => {
+      await recordStep('Illustrator Import (Preview UI)', 'Insert -> Illustrator Import -> Layers & Circle', 'AIIMPORT', async () => {
         await clickRibbonTab(page, 'Insert');
         const aiBtn = page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="AIIMPORT"]').first();
         assert((await aiBtn.count()) === 1, 'Insert tab missing AIIMPORT button when Preview features are enabled');
@@ -2495,6 +2516,12 @@ export async function runCadWorkflowsSuite({
       recordStep,
       openWorkflowPage: async (opts = {}) =>
         evidence.watch(await openWorkflowPage(browser, srv.baseUrl, opts.viewport, { enablePreview: opts.enablePreview ?? true })),
+      withAcademyPage: ({ viewport, enablePreview }, run) =>
+        withAcademyPage(browser, srv.baseUrl, { viewport, acceptDownloads: true }, async (result) => {
+          if (enablePreview) await ensurePreviewFeaturesEnabled(result.page);
+          await evidence.startTrace(result.context);
+          return run(result);
+        }, evidence.capture),
       ensurePreviewFeaturesEnabled,
       startBlankViaRibbon,
       startSampleViaQuickSetup,
@@ -2509,15 +2536,22 @@ export async function runCadWorkflowsSuite({
     for (const group of groups) {
       await runner.test(`8.G[${group.id}] ${group.title}`, async () => {
         evidence.begin(group.id);
-        let failed = true;
+        const errors = [];
+        let details;
         try {
-          const details = await group.run(groupCtx);
-          failed = false;
-          return details;
-        } finally {
-          const kept = await evidence.end(failed);
-          if (kept) console.log(`    8.G[${group.id}] failure evidence -> ${kept}`);
+          details = await group.run(groupCtx);
+        } catch (error) {
+          errors.push(error);
         }
+        try {
+          const kept = await evidence.end(errors.length > 0);
+          if (kept) console.log(`    8.G[${group.id}] failure evidence -> ${kept}`);
+        } catch (error) {
+          errors.push(error);
+        }
+        if (errors.length === 1) throw errors[0];
+        if (errors.length) throw new AggregateError(errors, errors.map(String).join(' | '), { cause: errors[0] });
+        return details;
       });
     }
   } finally {

@@ -9,6 +9,7 @@ import {
   cloneEntity,
   cloneEntitySetWithRemap,
   findTableName,
+  isoLinkText,
   splitBlockSource,
   wouldCreateBlockCycle,
   type CadDocument,
@@ -160,6 +161,7 @@ function finishBlock(name: string, data: Data, doc: CadDocument): Res {
   const ids = new Set(data.picked as string[]);
   const src = doc.entities.filter((e) => ids.has(e.id));
   if (doc.activeTraceId) return { nextState: null, logs: ['TRACE mode active: exit Trace before creating or redefining blocks (BLOCK).'] };
+  if (src.some(e => e.isoLinkId)) return { nextState: null, logs: [isoLinkText('blockNeedsBreak')] };
   if (wouldCreateBlockCycle(doc.blocks, block, src)) {
     return { nextState: null, logs: [`Invalid input "${block}" for ${name}: the selected objects already use "${block}" (circular block reference).`] };
   }

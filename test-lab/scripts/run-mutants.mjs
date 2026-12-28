@@ -320,7 +320,7 @@ const MUTANT_CHECKS = [
         await submitCli(page, 'CIRCLE');
         await submitCli(page, '10,10');
         await submitCli(page, '10');
-        await tier1StorageChecks.checkLocalStorageAutosaveIntegrity(page, { expectedCircleRadius: 10 });
+        await tier1StorageChecks.checkLocalStorageAutosaveIntegrity(page, { origin: new URL(url).origin, expectedCircleRadius: 10 });
       } finally {
         await page.close();
       }

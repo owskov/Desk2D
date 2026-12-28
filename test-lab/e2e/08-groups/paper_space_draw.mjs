@@ -147,12 +147,16 @@ export default {
       await ctx.recordStep('MTEXT', 'MTEXT, Pick Position on Canvas, click, Place MText', 'The note is on the sheet, 3.5 mm', async () => {
         const before = (await sheet()).objs;
         await submitCli(page, 'MTEXT');
+        const editor = page.locator('.modal-card textarea');
+        assert.equal(await editor.inputValue(), '');
+        await editor.fill('SHEET NOTE');
         await page.getByTestId('mtext-pick-point-btn').click();
         await clickMm(60, 260);
         await page.getByRole('button', { name: /Place MText/ }).click();
         await waitRaf(page);
         const [m] = await newObjects(before);
         assert.equal(m.type, 'mtext');
+        assert.equal(m.text, 'SHEET NOTE');
         assert.equal(m.height, 3.5);
         assert(Math.hypot(m.position.x - 60, m.position.y - 260) < 1.5, `MTEXT must be where clicked (got ${JSON.stringify(m.position)})`);
         return 'MTEXT 3.5 mm at the click';

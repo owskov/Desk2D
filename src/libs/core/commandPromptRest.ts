@@ -6,7 +6,8 @@
 /** English instruction template → catalog key. The English catalog value is the template itself. */
 export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: string]> = [
   // TCOUNT
-  ["prompt.tcount.objectsPickNumbering", "({v0} objects): Pick a numbering below, or type prefix,start,step{o0} (x = left→right, y = top→bottom):"],
+  ["prompt.tcount.objectPickNumbering", "(1 object) · {w0} ({t0}): Pick a numbering below, or type prefix,start,step (optional: digits,suffix,x|y):"],
+  ["prompt.tcount.objectsPickNumbering", "({v0} objects) · {w0} ({t0}): Pick a numbering below, or type prefix,start,step (optional: digits,suffix,x|y):"],
   // STROKEFONT
   ["prompt.strokefont.textFontEditable", "({v0} text): font {t0} · editable copy kept on hidden layer \"STROKEFONT-SOURCE\" — press Enter to convert:"],
   ["prompt.strokefont.textFontNo", "({v0} text): font {t0} · no editable copy — press Enter to convert:"],
@@ -41,6 +42,9 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.xclip.clickBlockXrefImage", "Click the block, Xref or image to clip:"],
   // IMAGECLIP
   ["prompt.imageclip.clickImageXref", "Click the image (or Xref) to clip:"],
+  // IMAGEATTACH / PDFATTACH on the cursor (billede-placering-01, engine/underlayPlacement.ts)
+  ["prompt.underlay.corner", "Click the corner of \"{t0}\" (OSNAP on), or type x,y · Enter = middle of the view · Esc cancels:"],
+  ["prompt.underlay.width", "Drag or type the width of \"{t0}\" <{v0}> · Enter keeps it · Esc cancels:"],
   // XBIND
   ["prompt.xbind.clickXrefBind", "Click the Xref to bind into this drawing:"],
   // WBLOCK
@@ -76,7 +80,7 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.boltholes.clickEdgeEach", "Click the edge of each hole or drag a box around the holes, then press Enter:"],
   // CUTLIST
   ["prompt.cutlist.noClosedPanels", "No closed panels found — {w0}. Close them with Geometry Doctor? {o0} <{d0}>:"],
-  ["prompt.cutlist.materialThicknessBirch", "{w0}. Material and thickness ({t0}) <{d0}>, e.g. \"Birch {v0}\":"],
+  ["prompt.cutlist.materialThicknessBirch", "{w0}. Material and thickness ({t0}) <{t1}>, e.g. \"Birch {v0}\":"],
   // A box keeps its own thickness and leaves the material open, so the default is a number only (<6>).
   ["prompt.cutlist.thicknessOnlyBirch", "{w0}. Material and thickness ({t0}) <{v1}>, e.g. \"Birch {v0}\":"],
   ["prompt.cutlist.clickWherePlace", "({t0}): Click where to place the table (top-left corner) {o0}:"],
@@ -280,6 +284,8 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.xline.enterAngleDegrees", "Enter angle in degrees:"],
   ["prompt.xline.angleSpecifyThrough", "(Angle={v0}°) Specify through point:"],
   // DONUT
+  ["prompt.donut.specifyInsideDiameter", "Specify inside diameter <{v0}>:"],
+  ["prompt.donut.specifyOutsideDiameter", "Specify outside diameter <{v0}>:"],
   ["prompt.donut.enterInsideDiameter", "Enter inside diameter:"],
   ["prompt.donut.enterOutsideDiameter", "Enter outside diameter (current {v0}):"],
   ["prompt.donut.enterOutsideDiameter2", "Enter outside diameter:"],
@@ -332,7 +338,8 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.isoproject.objectChooseProjection", "({v0} object): Choose projection (Enter = Iso Top):"],
   ["prompt.isoproject.objectsChooseProjection", "({v0} objects): Choose projection (Enter = Iso Top):"],
   // PURE2D
-  ["prompt.pure2d.enforcePureD", "\"Enforce pure {v0}D\" is ON (future SVG imports are flattened). Apply again (Enter) or turn Off:"],
+  ["prompt.pure2d.choose", "Flatten this drawing once (Enter) or also flatten future DXF/DWG imports?"],
+  ["prompt.pure2d.enforcePureD", "\"Enforce pure {v0}D\" is ON (future DXF/DWG imports are flattened). Apply again (Enter) or turn Off:"],
   // ARRAYEDIT
   ["prompt.arrayedit.clickAnyObject", "Click any object of an array made with Array:"],
   // SELECTSIMILAR
@@ -351,10 +358,13 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.calibrate.scaleBy", "Scale {w0} by ×{t0}? {o0}:"],
   // ISOPROJECT
   ["prompt.isoproject.cylinderCylinderRadius", "(Cylinder): Cylinder radius <{v0}>:"],
+  // SIMPLIFYCURVES (simplify-tolerance-01)
+  ["prompt.simplifycurves.pointsWithin", "{v0} → {v1} points within {t0} {t1}. Type another tolerance, or press Enter to apply:"],
+  ["prompt.simplifycurves.nothingWithin", "Nothing to remove within {t0} {t1}. Type a larger tolerance, or press Enter to finish:"],
   // NCOPY
   ["prompt.ncopy.clickObjectsInside", "Click objects inside {t0} ({v0} chosen), Enter when done:"],
   // ISOPROJECT
-  ["prompt.isoproject.clickWherePlace", "({w0}): Click where to place the projection (Enter = beside the original):"],
+  ["prompt.isoproject.clickWherePlace", "({w0}): Click to place the projection or press Esc to cancel:"],
   // MVIEW
   ["prompt.mview.placedClickFirst", "({w0}, {v0} placed): Click the first corner, or type a scale (50 = 1:50, 5:1 enlarges):"],
   ["prompt.mview.placedClickOpposite", "({w0}, {v0} placed): Click the opposite corner (Esc to finish):"],
@@ -369,6 +379,8 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.wireconnect.noNewAutomatic", "No new automatic connection found. Click a pin on a selected symbol · Enter/Esc = done:"],
   ["prompt.wireconnect.clickFirstPin3", "Click the FIRST pin, or Enter = closest pins ({t0}:{t1} → {t2}:{t3}) · Esc = cancel:"],
   ["prompt.wireconnect.fromClickSecond", "(from {t0}:{t1}): Click the SECOND pin · Enter/Esc = stop (this wire is not drawn):"],
+  // AUTOWIRENUM
+  ["prompt.autowirenum.ownNumbersKept", "Wire numbers you set yourself: {v0} (kept). Enter = renumber the others ({v1}), or choose {o0}:"],
   // WIREREPORT
   ["prompt.wirereport.clickWhereWire", "Click where the wire list table goes (its top-left corner) · Esc = cancel:"],
   // REGION
@@ -595,4 +607,8 @@ export const PROMPT_WORDS: ReadonlyArray<readonly [key: string, template: string
   ["prompt.word.flipGrip", "flip grip"],
   ["prompt.word.rotateGrip", "rotate grip"],
   ["prompt.word.visibilityGrip", "visibility grip"],
+  // TCOUNT placement modes
+  ["prompt.word.tcountBefore", "Before"],
+  ["prompt.word.tcountAfter", "After"],
+  ["prompt.word.tcountReplace", "Replace"],
 ];

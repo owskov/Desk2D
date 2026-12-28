@@ -64,7 +64,7 @@ export default {
         await warning().waitFor({ state: 'visible', timeout: 3000 });
         assert(await download.isDisabled(), 'Changing paper must discard earlier crop consent');
         await page.getByTestId('plot-fit-scale').click();
-        assert.equal(await scaleBox().inputValue(), '2', 'Smaller scale did not set 1:2');
+        assert.equal(await scaleBox().inputValue(), '1:2', 'Smaller scale did not set 1:2');
         assert.equal(await warning().count(), 0, 'Warning still shown at 1:2');
         // A tall part on a landscape sheet: the fix turns the sheet.
         await scaleBox().fill('1:1');
@@ -90,6 +90,9 @@ export default {
         await banner.waitFor({ state: 'visible', timeout: 4000 });
         assert.match(await banner.innerText(), /From the PDF dialog: Zero-length objects \(1\)/, 'The check does not say which item it was opened for');
         assert.match(await page.getByTestId('preflight-zeroLength').getAttribute('class'), /is-focused/, 'The item is not highlighted');
+        const list = page.locator('.preflight-list');
+        assert.equal(await list.locator('li:first-child').getAttribute('data-testid'), 'preflight-zeroLength');
+        assert(await list.evaluate((el) => el.scrollHeight <= el.clientHeight + 1), 'Only the dock should scroll');
         await page.getByTestId('preflight-back-to-plot').click();
         await waitRaf(page);
         await scaleBox().waitFor({ state: 'visible', timeout: 4000 });

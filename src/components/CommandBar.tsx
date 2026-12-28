@@ -80,7 +80,8 @@ interface CommandBarProps {
   commaMode?: TypedCommaMode | null;
   hatchRepair?: { label: string; onClick: () => void };
   onOptionClick: (keyword: string) => void;
-  onCancel: () => void;
+  onEscape: () => void;
+  onCancelCommand: () => void;
 }
 
 interface HistoryProps {
@@ -199,6 +200,9 @@ class HistoryPane extends React.PureComponent<HistoryProps, {}, ReadingPosition>
 
 /** True when the items of a flex row no longer share one line. */
 function rowWraps(row: HTMLElement): boolean {
+  // Two lines fit beside F2. Give the prompt more room before it needs a third.
+  const prompt = row.querySelector<HTMLElement>('.cli-prompt');
+  if (prompt && prompt.offsetHeight > 2 * parseFloat(getComputedStyle(prompt).lineHeight) + 1) return true;
   const boxes = Array.from(row.children, (child) => child.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 2);
   if (boxes.length < 2) return false;
   const firstBottom = Math.min(...boxes.map((r) => r.bottom));
@@ -230,7 +234,8 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   commaMode = null,
   hatchRepair,
   onOptionClick,
-  onCancel,
+  onEscape,
+  onCancelCommand,
 }) => {
   const { tr, localeRev } = useUiI18n();
   const logs = useMemo(() => uiLang === 'en' ? rawLogs : rawLogs.map(line => commandHistoryLine(line, uiLang)), [rawLogs, uiLang, localeRev]);
@@ -532,7 +537,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       e.preventDefault();
       e.stopPropagation();
       clearText();
-      onCancel();
+      onEscape();
       return;
     }
     // ROOMTAG click prompt: a typed room name may hold spaces; an empty Space still finishes like Enter.
@@ -540,7 +545,10 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       isCommandTextStep(activeCommand ?? null, text) || (activeCommand?.name === 'ROOMTAG' && text.trim().length > 0);
     // Keep a space typed right after a comma ("100, 50" or "95,5, 52,25") inside the input instead of splitting on
     // Space and submitting a dangling trailing comma ("95,5," -> komma-forvalg-tal-01).
-    if (e.key === ' ' && activeCommand && lengthSpace(text, units) && isLengthSpaceStep(activeCommand)) return;
+    // A plain number or coordinate commits immediately. A foot mark or a
+    // relative distance can still be followed by the fractional part.
+    if (e.key === ' ' && activeCommand && (/['′]/.test(text) || /^\s*@[^,;]+$/.test(text)) &&
+        lengthSpace(text, units) && isLengthSpaceStep(activeCommand)) return;
     const afterTrailingComma = Boolean(activeCommand) && /,\s*$/.test(text);
     if (e.key === 'Enter' || (e.key === ' ' && !isLispExpr && !isTextStep && !afterTrailingComma)) {
       if (e.key === ' ' && (isTextStep || afterTrailingComma)) return;
@@ -739,7 +747,14 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       </div>
 
       {/* Prompt + Clickable Option Chips + Input */}
-      <div ref={inputRowRef} className={`cli-input-row${activeCommand ? ' cli-input-row-active' : ''}${activeCommand?.name === 'PLACEBLOCK' ? ' cli-place-block' : ''}${activeCommand?.name === 'VPLAYER' || activeCommand?.name === 'MVIEW' ? ' cli-sheet-command' : ''}${activeCommand?.name === 'MEASUREGEOM' ? ' cli-measure-geom' : ''}`}>
+      <div ref={inputRowRef} className={`cli-input-row${activeCommand ? ' cli-input-row-active' : ''}${activeCommand?.name === 'PLACEBLOCK' ? ' cli-place-block' : ''}${activeCommand?.name === 'VPLAYER' || activeCommand?.name === 'MVIEW' || activeCommand?.name === 'TCOUNT' ? ' cli-sheet-command' : ''}${activeCommand?.name === 'MEASUREGEOM' ? ' cli-measure-geom' : ''}`}>
+        {/* The FILLET prompt can sit directly over the next edge. Keep its close target off the drawing. */}
+        {activeCommand?.name === 'FILLET' && (
+          <button type="button" className="cmd-cancel-x" aria-label={tr("Cancel")} title={tr("Cancel")}
+            onClick={onCancelCommand}>
+            ✕
+          </button>
+        )}
         <span id="cli-prompt" className="cli-prompt" data-testid="cli-prompt">
           {promptText}
         </span>
@@ -768,7 +783,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
                 className={[
                   'cli-opt-chip',
                   circleDiameter ? 'cli-opt-diameter' : '',
-                  activeCommand.name === 'MVIEW' && opt.keyword === 'ARRANGE' ? 'cli-opt-start-group' : '',
+                  (activeCommand.name === 'MVIEW' && opt.keyword === 'ARRANGE') || (activeCommand.name === 'TCOUNT' && opt.keyword === ',1,1') ? 'cli-opt-start-group' : '',
                   activeCommand.name === 'VPLAYER' && opt.keyword.includes(',') ? 'cli-opt-layer' : '',
                   activeCommand.name === 'MEASUREGEOM' && opt.keyword === 'Q' ? 'cli-opt-quick' : '',
                 ].filter(Boolean).join(' ')}

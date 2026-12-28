@@ -1,8 +1,9 @@
 import { referencedDimStyle } from './dimensionStyleRef';
 import { add, dist, dot, EPS, midpoint, scale, sub } from '@geom/index';
 import type { Point2D } from '@geom/index';
-import { computeDimensionGeometry, getEntityGrips, makeBaseProps, newLinearDimensionAxis, resolveDimStyle } from './entityOps';
-import { createDefaultTextStyles } from './types';
+import { spaceEntities } from './spaceEntities';
+import { computeDimensionGeometry, resolveDimStyle, getEntityGrips, makeBaseProps, newLinearDimensionAxis } from './entityOps';
+import { createDefaultTextStyles, defaultTextHeightForUnits } from './types';
 import type { CadDocument, CadEntity, DimensionEntity, DimStyle, GdtSymbol, TextStyle, ToleranceEntity } from './types';
 import { overridesForDimStyle } from './dimensionUnits';
 import { COMMAND_CATALOG } from './commands';
@@ -350,6 +351,89 @@ export function buildEditedDimStyle(
   return next;
 }
 
+export function selectedDimStyle(doc: CadDocument, ids: ReadonlySet<string>): DimStyle {
+  if (!ids.size) return doc.dimStyle;
+  let selected: DimStyle | undefined;
+  for (const e of spaceEntities(doc)) {
+    if (e.type !== 'dimension' || !ids.has(e.id)) continue;
+    const style = (e.styleName && findDimStyleByName(doc, e.styleName)) || doc.dimStyle;
+    if (selected && selected !== style) return doc.dimStyle;
+    selected = style;
+  }
+  return selected ?? doc.dimStyle;
+}
+
+export function hasMeasuredValue(dim: DimensionEntity): boolean {
+  return (!dim.textOverride?.trim() || dim.textOverride.includes('<>')) &&
+    ((dim.dimType !== 'angular' && dim.dimType !== 'arcLength') || !!dim.p3);
+}
+
+export type DimToleranceField = 'toleranceMode' | 'toleranceUpper' | 'toleranceLower' | 'tolerancePrecision' | 'dimPost';
+
+export function dimSuffix(style: DimStyle): string {
+  const post = style.dimPost;
+  if (post === undefined) return style.unitSuffix ?? '';
+  return post.slice(post.includes('<>') ? post.indexOf('<>') + 2 : 0).trimStart();
+}
+
+/** Properties uses signed deviations. DIMTM stores the amount subtracted from the measurement.
+ * Undefined removes just this override. A symmetrical amount is a single field backed by both bounds. */
+export function editDimTolerance<K extends DimToleranceField>(
+  dim: DimensionEntity, doc: CadDocument, key: K, value: DimStyle[K] | undefined,
+): DimensionEntity {
+  if (!hasMeasuredValue(dim)) return dim;
+  const style = resolveDimStyle(dim, doc);
+  const own = { ...dim.styleOverrides };
+  // DIMADEC governs both the angle and its deviations. Leave any imported DIMTDEC intact.
+  if (key === 'tolerancePrecision' && dim.dimType === 'angular') {
+    if (value === undefined) {
+      if (own.angularPrecision === undefined) return dim;
+      delete own.angularPrecision;
+    } else {
+      if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 8 || value === own.angularPrecision) return dim;
+      own.angularPrecision = value;
+    }
+  } else if (value === undefined) {
+    if (own[key] === undefined) return dim;
+    delete own[key];
+    if (key === 'toleranceUpper' && style.toleranceMode === 'symmetrical') delete own.toleranceLower;
+  } else if (key === 'dimPost') {
+    const suffix = String(value).trim();
+    if (suffix === dimSuffix(style) || suffix.includes('<>')) return dim;
+    const post = style.dimPost ?? '';
+    const prefix = post.includes('<>') ? post.slice(0, post.indexOf('<>')) : '';
+    own.dimPost = prefix + '<>' + (suffix ? ' ' + suffix : '');
+  } else if (key === 'toleranceMode') {
+    if (value === (style.toleranceMode ?? 'none')) return dim;
+    own.toleranceMode = value as DimStyle['toleranceMode'];
+    if (value === 'symmetrical') {
+      own.toleranceUpper = Math.abs(style.toleranceUpper ?? 0.05);
+      own.toleranceLower ??= style.toleranceLower ?? 0;
+    } else if (value !== 'none') {
+      if (style.toleranceUpper === undefined) own.toleranceUpper = 0.05;
+      if (style.toleranceLower === undefined) own.toleranceLower = 0;
+    }
+  } else {
+    if (typeof value !== 'number' || !Number.isFinite(value)) return dim;
+    if (key === 'tolerancePrecision') {
+      if (!Number.isInteger(value) || value < 0 || value > 8) return dim;
+      own.tolerancePrecision = value;
+    } else if (style.toleranceMode === 'symmetrical') {
+      own.toleranceUpper = Math.abs(value);
+      if (own.toleranceMode !== 'symmetrical') own.toleranceLower = own.toleranceUpper;
+    } else if (key === 'toleranceLower') {
+      own.toleranceLower = -value || 0;
+    } else {
+      own.toleranceUpper = value;
+    }
+    if (own[key] === style[key]) return dim;
+  }
+  const next = { ...dim };
+  if (Object.keys(own).length) next.styleOverrides = own;
+  else delete next.styleOverrides;
+  return next;
+}
+
 /**
  * Update or clear a single numeric override (`textHeight` or `precision`) on a dimension from the Properties panel.
  * Setting the value back to the dimension's base style value removes the per-dimension override so it inherits again.
@@ -507,8 +591,15 @@ export function upsertDimStyle(doc: CadDocument, style: DimStyle, setCurrent = f
     } : {}),
     dimStyles: styles,
     dimStyle: nextCurrent ? saved : doc.dimStyle,
-    ...(syncAnnoScale ? { settings: { ...doc.settings, annotativeScale: nextScale } } : {}),
+    ...(syncAnnoScale ? { settings: { ...scaledTextSettings(doc, nextScale), annotativeScale: nextScale } } : {}),
   };
+}
+
+/** Always derive the next suggestion from the unit baseline, never from a previous suggestion. */
+export function scaledTextSettings(doc: CadDocument, factor: number) {
+  const textHeight = Number((defaultTextHeightForUnits(doc.settings.units) * factor).toPrecision(12));
+  return textHeight > 0 && Number.isFinite(textHeight) && textHeight !== doc.settings.textHeight
+    ? { ...doc.settings, textHeight } : doc.settings;
 }
 
 /** A new current style applies to new dimensions. Keep legacy dimensions on their previous style. */
@@ -593,15 +684,9 @@ export function applyAnnotationScale(doc: CadDocument, nextScale: number): CadDo
     Number.isFinite(rawTextH) && rawTextH > 0 && prevScale > 0 && Math.abs(nextScale - prevScale) > 1e-9
       ? Math.max(1e-6, Math.min(1e9, Number((rawTextH * (nextScale / prevScale)).toPrecision(6))))
       : rawTextH;
-  const withSettings: CadDocument = {
-    ...doc,
-    settings: {
-      ...doc.settings,
-      annotativeScale: nextScale,
-      textHeight: nextTextHeight,
-    },
-  };
-  return upsertDimStyle(withSettings, { ...withSettings.dimStyle, scale: nextScale }, true);
+  // CANNOSCALE preserves the template's paper height, including nonstandard defaults.
+  const scaled = upsertDimStyle(doc, { ...doc.dimStyle, scale: nextScale }, true);
+  return { ...scaled, settings: { ...scaled.settings, annotativeScale: nextScale, textHeight: nextTextHeight } };
 }
 
 export function getAnnotativeScaleFactor(doc: CadDocument, entity: CadEntity): number {

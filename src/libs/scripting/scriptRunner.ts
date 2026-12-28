@@ -1,3 +1,4 @@
+import { markTrimmedUndoStack, undoStepsToKeep } from '@core/undoBudget';
 import {
   CadDocument,
   COMMAND_CATALOG,
@@ -549,7 +550,6 @@ function* runCadScriptSteps(
       cand.dimStyle === doc.dimStyle &&
       cand.currentLayer === doc.currentLayer);
 
-  const SCRIPT_MAX_UNDO_HISTORY = 80;
   const SCRIPT_MAX_OPEN_GROUP_HISTORY = 10000;
 
   const shiftAndPruneIndices = (arr: number[], droppedFromFront: number, maxLen: number) => {
@@ -593,10 +593,12 @@ function* runCadScriptSteps(
       }
       return;
     }
-    const maxLen = undoControl === 'ONE' ? 1 : SCRIPT_MAX_UNDO_HISTORY;
+    // The same memory-based limit as the app's own Undo (at least 80 steps), so a script never cuts it shorter.
+    const maxLen = undoControl === 'ONE' ? 1 : undoStepsToKeep(undoStack);
     if (undoStack.length > maxLen) {
       const dropped = undoStack.length - maxLen;
       undoStack.splice(0, dropped);
+      if (undoControl !== 'ONE') markTrimmedUndoStack(undoStack);
       shiftAndPruneIndices(undoGroupStarts, dropped, undoStack.length);
       shiftAndPruneIndices(undoMarks, dropped, undoStack.length);
     }
@@ -641,9 +643,8 @@ function* runCadScriptSteps(
     stack.pop();
     if (dir === 'undo') {
       redoStack.push(currentDoc);
-      if (redoStack.length > SCRIPT_MAX_UNDO_HISTORY) {
-        redoStack.splice(0, redoStack.length - SCRIPT_MAX_UNDO_HISTORY);
-      }
+      const keepRedo = undoStepsToKeep(redoStack);
+      if (redoStack.length > keepRedo) redoStack.splice(0, redoStack.length - keepRedo);
       shiftAndPruneIndices(undoGroupStarts, 0, undoStack.length);
       shiftAndPruneIndices(undoMarks, 0, undoStack.length);
     } else {

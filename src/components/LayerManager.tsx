@@ -6,14 +6,18 @@ import {
   CadDocument,
   Layer,
   LinetypeName,
-  STANDARD_LINEWEIGHTS,
+  lineweightChoices,
   findTableName,
+  sameTableName,
   isValidTableName,
   xrefLayerGroups,
   type XrefLayerPatch,
 } from '@core/index';
 import { XrefLayerGroups } from './XrefLayerGroups';
+import { CadIcon } from './CadIcons';
 import { useUiI18n } from './UiLanguageContext';
+import { linetypeOptionText, OWN_LINETYPE_VALUE } from './LinetypePicker';
+import { linetypeOwnName } from '@core/linetypeChoice';
 import { trFmt } from '@core/i18n';
 import { filterByLayerName } from '@core/layerFilter';
 import { dockCloseTitle } from './dockCloseTitle';
@@ -71,6 +75,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
   const [marked, setMarked] = useState<string | null>(null);
   const panelRef = useRef<HTMLElement>(null);
   const layerStates = doc.layerStates ?? [];
+  const current = doc.layers.find((layer) => sameTableName(layer.name, doc.currentLayer));
   const [lsName, setLsName] = useState(`State_${layerStates.length + 1}`);
   const [localStatesOpen, setLocalStatesOpen] = useState(false);
   const statesOpen = onToggleLayerStates ? layerStatesExpanded : localStatesOpen;
@@ -150,6 +155,15 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
         </div>
       </div>
 
+      {current && (!current.visible || current.frozen) && (
+        <div className="layer-hidden-notice" role="status">
+          <span>{tr('New objects on this hidden layer will not be visible.')}</span>
+          <button type="button" className="mini-btn" data-testid="show-current-layer"
+            onClick={() => onUpdateLayer(current.name, { visible: true, frozen: false })}>
+            {tr('Show layer')}
+          </button>
+        </div>
+      )}
       <div className="dock-body">
         <div className="layer-current-line">
           {tr("Current layer")}: <strong data-testid="layer-current-name">{doc.currentLayer}</strong>
@@ -266,7 +280,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
         )}
         <div className="layer-list">
           {filterByLayerName(doc.layers, layerFilter, (layer) => layer.name).map((layer) => {
-            const isCurrent = doc.currentLayer === layer.name;
+            const isCurrent = current === layer;
             const count = countByLayer.get(layer.name.toLowerCase()) ?? 0;
             return (
               <div key={layer.name} data-layer-name={layer.name}
@@ -305,6 +319,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                     <button
                       type="button"
                       className={`ltog ${layer.visible ? 'on' : 'off'}`}
+                      aria-pressed={!layer.visible}
                       onClick={() => onUpdateLayer(layer.name, { visible: !layer.visible })}
                       title={layer.visible ? tr('Hide Layer (On)') : tr('Show Layer (Off)')}
                     >
@@ -323,10 +338,11 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                       type="button"
                       className={`ltog ${layer.locked ? 'locked' : ''}`}
                       aria-pressed={layer.locked}
+                      aria-label={layer.locked ? tr('Unlock Layer') : tr('Lock Layer')}
                       onClick={() => onUpdateLayer(layer.name, { locked: !layer.locked })}
                       title={layer.locked ? tr('Unlock Layer') : tr('Lock Layer')}
                     >
-                      {layer.locked ? '🔒' : '🔓'}
+                      <CadIcon name={layer.locked ? 'LAYLCK' : 'LAYULK'} size={14} />
                     </button>
                     <button
                       type="button"
@@ -350,23 +366,32 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                 </div>
 
                 <div className="layer-card-meta">
-                  <select
-                    value={layer.linetype}
-                    onChange={(e) =>
-                      onUpdateLayer(layer.name, { linetype: e.target.value as Exclude<LinetypeName, 'BYLAYER'> })
-                    }
-                    title={tr("Layer Linetype")}
-                  >
-                    {ALL_LINETYPES.map((lt) => (
-                      <option key={lt} value={lt}>{lt}</option>
-                    ))}
-                  </select>
+                  {(() => {
+                    // Translated names with the code; a file's own name (FENCELINE1) shows as it is (stregtype-indgang-01 d).
+                    const own = linetypeOwnName(layer.linetype, layer.linetypeName, doc.settings);
+                    return (
+                      <select
+                        value={own ? OWN_LINETYPE_VALUE + own : layer.linetype}
+                        onChange={(e) => {
+                          if (e.target.value.startsWith(OWN_LINETYPE_VALUE)) return;
+                          onUpdateLayer(layer.name, { linetype: e.target.value as Exclude<LinetypeName, 'BYLAYER'>, linetypeName: undefined });
+                        }}
+                        title={tr("Layer Linetype")}
+                        data-testid="layer-linetype-select"
+                      >
+                        {own && <option value={OWN_LINETYPE_VALUE + own}>{own}</option>}
+                        {ALL_LINETYPES.map((lt) => (
+                          <option key={lt} value={lt}>{linetypeOptionText(tr, lt)}</option>
+                        ))}
+                      </select>
+                    );
+                  })()}
                   <select
                     value={layer.lineweight}
-                    onChange={(e) => onUpdateLayer(layer.name, { lineweight: parseFloat(e.target.value) })}
+                    onChange={(e) => onUpdateLayer(layer.name, { lineweight: parseFloat(e.target.value), lineweightDefault: undefined })}
                     title={tr("Layer Lineweight")}
                   >
-                    {STANDARD_LINEWEIGHTS.map((w) => (
+                    {lineweightChoices(layer.lineweight).map((w) => (
                       <option key={w} value={w}>{w.toFixed(2)} mm</option>
                     ))}
                   </select>

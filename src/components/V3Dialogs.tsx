@@ -23,6 +23,7 @@ import {
   bindXrefGroup,
   xbindViewportConflictLines,
   buildEditedDimStyle,
+  selectedDimStyle,
   buildEditedTextStyle,
   findDimStyleByName,
   BlockDefinition,
@@ -242,16 +243,17 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
   const [tsItalic, setTsItalic] = useState(false);
 
   // DimStyle creator / editor state
-  const [dsBase, setDsBase] = useState<DimStyle>(doc.dimStyle);
-  const [dsName, setDsName] = useState(doc.dimStyle.name || 'CustomDim');
-  const [dsTextH, setDsTextH] = useState(doc.dimStyle.textHeight);
-  const [dsArrow, setDsArrow] = useState(doc.dimStyle.arrowSize);
-  const [dsPrec, setDsPrec] = useState(doc.dimStyle.precision);
-  const [dsTick, setDsTick] = useState<DimStyle['tickStyle']>(doc.dimStyle.tickStyle);
-  const [dsTolMode, setDsTolMode] = useState<NonNullable<DimStyle['toleranceMode']>>(doc.dimStyle.toleranceMode ?? 'none');
-  const [dsTolUp, setDsTolUp] = useState(doc.dimStyle.toleranceUpper ?? 0.05);
-  const [dsTolLo, setDsTolLo] = useState(doc.dimStyle.toleranceLower ?? 0.05);
-  const [dsAlt, setDsAlt] = useState(!!doc.dimStyle.altUnits);
+  const [initialStyle] = useState(() => selectedDimStyle(doc, selectedIds));
+  const [dsBase, setDsBase] = usePanelState<DimStyle>(initialStyle);
+  const [dsName, setDsName] = usePanelState(initialStyle.name || 'CustomDim');
+  const [dsTextH, setDsTextH] = usePanelState(initialStyle.textHeight);
+  const [dsArrow, setDsArrow] = usePanelState(initialStyle.arrowSize);
+  const [dsPrec, setDsPrec] = usePanelState(initialStyle.precision);
+  const [dsTick, setDsTick] = usePanelState<DimStyle['tickStyle']>(initialStyle.tickStyle);
+  const [dsTolMode, setDsTolMode] = usePanelState<NonNullable<DimStyle['toleranceMode']>>(initialStyle.toleranceMode ?? 'none');
+  const [dsTolUp, setDsTolUp] = usePanelState(initialStyle.toleranceUpper ?? 0.05);
+  const [dsTolLo, setDsTolLo] = usePanelState(initialStyle.toleranceLower ?? 0.05);
+  const [dsAlt, setDsAlt] = usePanelState(!!initialStyle.altUnits);
 
   const loadTextStyleIntoForm = (ts: TextStyle) => {
     setTsBase(ts);
@@ -294,6 +296,23 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
   const ctbTable = doc.ctbTable ?? [];
   const stbTable = doc.stbTable ?? [];
   const isStbMode = doc.plotStyleMode === 'stb';
+
+  const saveDimStyle = (activate: boolean) => {
+    const dsDraft = {
+      textHeight: dsTextH,
+      arrowSize: dsArrow,
+      precision: dsPrec,
+      tickStyle: dsTick,
+      toleranceMode: dsTolMode,
+      toleranceUpper: dsTolUp,
+      toleranceLower: dsTolLo,
+      altUnits: dsAlt,
+    };
+    const nextStyle = buildEditedDimStyle(doc, dsBase, dsName, dsDraft);
+    loadDimStyleIntoForm(nextStyle);
+    onCommitDoc((d) => activate ? setCurrentDimStyle(d, nextStyle) : upsertDimStyle(d, nextStyle), true);
+    if (activate) onLog([historyLine('DIMSTYLE: Saved & activated "{style}".', { style: nextStyle.name })]);
+  };
 
   return (
     <>
@@ -480,26 +499,10 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
               <input type="checkbox" checked={dsAlt} onChange={(e) => setDsAlt(e.target.checked)} />
               {__tr("Show Alternate Units [in]")}
             </label>
-            <button
-              type="button"
-              className="btn-primary span-2"
-              onClick={() => {
-                const dsDraft = {
-                  textHeight: dsTextH,
-                  arrowSize: dsArrow,
-                  precision: dsPrec,
-                  tickStyle: dsTick,
-                  toleranceMode: dsTolMode,
-                  toleranceUpper: dsTolUp,
-                  toleranceLower: dsTolLo,
-                  altUnits: dsAlt,
-                };
-                const nextStyle = buildEditedDimStyle(doc, dsBase, dsName, dsDraft);
-                loadDimStyleIntoForm(nextStyle);
-                onCommitDoc((d) => setCurrentDimStyle(d, buildEditedDimStyle(d, dsBase, dsName, dsDraft)), true);
-                onLog([historyLine('DIMSTYLE: Saved & activated "{style}".', { style: nextStyle.name })]);
-              }}
-            >
+            <button type="button" className="mini-btn span-2" data-testid="dimstyle-save-only" onClick={() => saveDimStyle(false)}>
+              {__tr("Save without activating")}
+            </button>
+            <button type="button" className="btn-primary span-2" onClick={() => saveDimStyle(true)}>
               {__tr("Save & Set Current DimStyle")}
             </button>
             <div className="span-2">
@@ -934,7 +937,7 @@ const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog,
                           onStartCommandState(createClipPickState());
                         } else {
                           onSelectIds(new Set([xr.id]));
-                          onStartCommandState(createClipState('XCLIP', xr.id));
+                          onStartCommandState(createClipState('XCLIP', xr.id, xr));
                         }
                         onClose();
                       }}
@@ -1306,6 +1309,7 @@ const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
 
 const AttributesModal: React.FC<V3DialogsProps> = (props) => (
   <AttributesPanel
+    activeBeditBlock={props.activeBeditBlock}
     doc={props.doc}
     selectedIds={props.selectedIds}
     initialTab={props.initialTab}

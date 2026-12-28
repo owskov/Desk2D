@@ -26,10 +26,12 @@ import {
   sanitizeDrawingBaseName,
   SaveAsFormat,
   supportsSaveToDirectoryPicker,
+  type SvgFileOptions,
 } from '@export/index';
 import { useUiI18n } from './UiLanguageContext';
 import { trFmt } from '@core/i18n';
 import { PdfExportButton } from './PdfExportButton';
+import { SvgPurposeChoice, useRememberedSvgChoice, type SvgTextCount } from './SvgPurposeChoice';
 import type { BatchSource } from './batchSelection';
 
 export interface FileTabSummary {
@@ -47,6 +49,8 @@ export interface FileMenuActions {
   onNewBlank: () => void;
   onNewFromTemplate?: (id: DrawingTemplateId) => void;
   onOpenTemplateFile?: () => void;
+  /** The template the start-drawing choice opens; marked in the templates list. */
+  startTemplateId?: DrawingTemplateId | null;
   onOpenFiles: () => void;
   onRestoreAutosave?: () => void;
   onDrawingVersions?: () => void;
@@ -93,6 +97,103 @@ export interface FileMenuDropdownProps extends FileMenuActions {
   closableSavedTabCount: number;
 }
 
+/* ---------- KEYBOARD IN MENUS ---------- */
+
+// A menu opened with the keyboard (Enter or Space on its button) moves focus to its first item; one opened with the
+// mouse leaves focus where it is. The last input kind decides, so no caller has to pass it along.
+let lastInputWasKeyboard = false;
+if (typeof window !== 'undefined') {
+  window.addEventListener('keydown', () => { lastInputWasKeyboard = true; }, true);
+  window.addEventListener('pointerdown', () => { lastInputWasKeyboard = false; }, true);
+}
+
+/** The enabled items of exactly this menu level (not those of a submenu rendered inside it). */
+function levelItems(menu: HTMLElement | null): HTMLElement[] {
+  if (!menu) return [];
+  return Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"]')).filter(
+    (el) => !(el as HTMLButtonElement).disabled && el.closest('[role="menu"]') === menu,
+  );
+}
+
+function focusItem(el: HTMLElement | undefined) {
+  el?.focus({ preventScroll: false });
+}
+
+/** Arrow keys, Home and End move between the items of `menu`. Returns true when the key was used. */
+function moveInMenu(menu: HTMLElement | null, key: string): boolean {
+  const items = levelItems(menu);
+  if (!items.length) return false;
+  const at = items.indexOf(document.activeElement as HTMLElement);
+  if (key === 'ArrowDown') focusItem(items[at < 0 ? 0 : (at + 1) % items.length]);
+  else if (key === 'ArrowUp') focusItem(items[at < 0 ? items.length - 1 : (at - 1 + items.length) % items.length]);
+  else if (key === 'Home') focusItem(items[0]);
+  else if (key === 'End') focusItem(items[items.length - 1]);
+  else return false;
+  return true;
+}
+
+/* ---------- TEMPLATE LIST (SHARED BY + ▾ AND FILE → NEW FROM TEMPLATE) ---------- */
+
+interface TemplateMenuEntriesProps {
+  /** data-testid prefix of each item: `${testIdPrefix}-${template id}` and `${testIdPrefix}-open-file`. */
+  testIdPrefix: string;
+  /** The template the start-drawing choice opens; marked the same way in every template menu. */
+  startTemplateId?: DrawingTemplateId | null;
+  onSelect: (id: DrawingTemplateId) => void;
+  onOpenTemplateFile?: () => void;
+  /** The user's own recent templates (My templates), shown in both menus alike. */
+  myTemplates?: React.ReactNode;
+}
+
+/**
+ * The one list of templates. + ▾ next to the tabs and File → New from Template both render it, so they show the
+ * same names, descriptions, order and mark.
+ */
+const TemplateMenuEntries: React.FC<TemplateMenuEntriesProps> = ({ testIdPrefix, startTemplateId, onSelect, onOpenTemplateFile, myTemplates }) => {
+  const { tr } = useUiI18n();
+  const item = (tpl: (typeof BLANK_DRAWING_TEMPLATES)[number]) => {
+    const isStart = tpl.id === startTemplateId;
+    return (
+      <button
+        key={tpl.id}
+        type="button"
+        role="menuitem"
+        className={`template-menu-item${isStart ? ' is-start' : ''}`}
+        data-testid={`${testIdPrefix}-${tpl.id}`}
+        onClick={() => onSelect(tpl.id)}
+      >
+        <span className="file-menu-item-label">
+          {tr(tpl.label)}
+          {isStart && (
+            <span className="template-menu-item-mark" data-testid="template-start-mark">
+              {' '}✓ {tr('At startup')}
+            </span>
+          )}
+        </span>
+        <span className="template-menu-item-desc">{tr(tpl.description)}</span>
+      </button>
+    );
+  };
+  return (
+    <>
+      <div className="file-menu-section-label">{tr("Blank Templates")}</div>
+      {BLANK_DRAWING_TEMPLATES.map(item)}
+      <div className="ctx-sep" />
+      <div className="file-menu-section-label">{tr("Sample Drawings")}</div>
+      {SAMPLE_DRAWING_TEMPLATES.map(item)}
+      {myTemplates}
+      {onOpenTemplateFile && (
+        <>
+          <div className="ctx-sep" />
+          <button type="button" role="menuitem" data-testid={`${testIdPrefix}-open-file`} onClick={onOpenTemplateFile}>
+            <span className="file-menu-item-label">{tr("Open Template File (.dwt / .f2dt)…")}</span>
+          </button>
+        </>
+      )}
+    </>
+  );
+};
+
 function clampMenuPos(
   rect: DOMRect | null,
   menuWidth: number,
@@ -125,7 +226,12 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
 }) => {
   const { tr } = useUiI18n();
   const menuRef = useRef<HTMLDivElement>(null);
+  const flyoutRef = useRef<HTMLDivElement>(null);
+  const templatesBtnRef = useRef<HTMLButtonElement>(null);
   const [templatesOpen, setTemplatesOpen] = useState(defaultTemplatesOpen);
+  const [flyoutPos, setFlyoutPos] = useState<{ top: number; left: number; maxHeight: number } | null>(null);
+  /** Focus the flyout's first item once it is shown (opened with the keyboard). */
+  const focusFlyoutRef = useRef(false);
   const da = uiLang === 'da';
   const canPickFolder = useMemo(() => supportsSaveToDirectoryPicker(), []);
 
@@ -133,22 +239,92 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
     if (!open) setTemplatesOpen(defaultTemplatesOpen);
   }, [open, defaultTemplatesOpen]);
 
+  // Opened with the keyboard: start on the first item, like any menu.
+  useEffect(() => {
+    if (open && lastInputWasKeyboard) focusItem(levelItems(menuRef.current)[0]);
+  }, [open]);
+
+  // The templates open as a flyout beside the File menu, so the menu itself never grows and every item of both
+  // stays on screen (1366×768 in all 13 languages). Placed beside the button, moved up or to the left to fit.
+  useIsomorphicLayoutEffect(() => {
+    if (!open || !templatesOpen) {
+      setFlyoutPos(null);
+      return;
+    }
+    const btn = templatesBtnRef.current?.getBoundingClientRect();
+    const menu = menuRef.current?.getBoundingClientRect();
+    const fly = flyoutRef.current;
+    if (!btn || !menu || !fly) return;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const width = fly.offsetWidth || 316;
+    const maxHeight = Math.max(160, vh - 16);
+    const height = Math.min(fly.scrollHeight, maxHeight);
+    let left = menu.right - 2;
+    if (left + width > vw - 8) left = Math.max(8, menu.left - width + 2);
+    const top = Math.max(8, Math.min(btn.top - 6, vh - 8 - height));
+    setFlyoutPos((prev) =>
+      prev && prev.top === top && prev.left === left && prev.maxHeight === maxHeight ? prev : { top, left, maxHeight },
+    );
+  });
+
+  useEffect(() => {
+    if (!flyoutPos || !focusFlyoutRef.current) return;
+    focusFlyoutRef.current = false;
+    focusItem(levelItems(flyoutRef.current)[0]);
+  }, [flyoutPos]);
+
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
-      if (menuRef.current?.contains(target)) return;
+      if (menuRef.current?.contains(target) || flyoutRef.current?.contains(target)) return;
       if (target?.closest('[data-testid="ribbon-file-menu"]')) return;
       onClose();
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      const inFlyout = Boolean(flyoutRef.current?.contains(document.activeElement));
+      const used = (fn: () => void) => {
         e.preventDefault();
         e.stopPropagation();
-        onClose();
+        fn();
+      };
+      if (e.key === 'Escape') {
+        if (inFlyout) {
+          used(() => {
+            setTemplatesOpen(false);
+            templatesBtnRef.current?.focus();
+          });
+          return;
+        }
+        const wasInMenu = Boolean(menuRef.current?.contains(document.activeElement));
+        used(onClose);
+        if (wasInMenu) document.querySelector<HTMLElement>('[data-testid="ribbon-file-menu"]')?.focus();
+        return;
       }
       // F1 opens Help on top: close the menu so it does not cover Help (the key still reaches Help).
-      if (e.key === 'F1') onClose();
+      if (e.key === 'F1') {
+        onClose();
+        return;
+      }
+      if (inFlyout && e.key === 'ArrowLeft') {
+        used(() => {
+          setTemplatesOpen(false);
+          templatesBtnRef.current?.focus();
+        });
+        return;
+      }
+      if (!inFlyout && e.key === 'ArrowRight' && document.activeElement === templatesBtnRef.current) {
+        used(() => {
+          focusFlyoutRef.current = true;
+          if (templatesOpen) focusItem(levelItems(flyoutRef.current)[0]);
+          else setTemplatesOpen(true);
+        });
+        return;
+      }
+      if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
+        used(() => moveInMenu(inFlyout ? flyoutRef.current : menuRef.current, e.key));
+      }
     };
     const onResize = () => onClose();
     window.addEventListener('mousedown', onPointerDown, true);
@@ -159,7 +335,7 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('resize', onResize);
     };
-  }, [open, onClose]);
+  }, [open, onClose, templatesOpen]);
 
   if (!open) return null;
 
@@ -172,7 +348,15 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
   const saveAllBadge =
     dirtyTabCount > 0 ? `${dirtyTabCount}* / ${tabCount}` : `${tabCount}`;
 
+  // Hovering another item of the File menu closes the templates flyout, like any menu.
+  const closeFlyoutOnHover = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!templatesOpen) return;
+    const item = (e.target as HTMLElement).closest('[role="menuitem"]');
+    if (item && item !== templatesBtnRef.current && item.closest('[role="menu"]') === menuRef.current) setTemplatesOpen(false);
+  };
+
   return (
+    <>
     <div
       ref={menuRef}
       className="cad-file-menu"
@@ -180,6 +364,7 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
       role="menu"
       aria-label={tr("File Actions")}
       style={{ top: pos.top, left: pos.left }}
+      onMouseOver={closeFlyoutOnHover}
     >
       <div className="file-menu-section-label">{tr("New & Open")}</div>
       <button type="button" role="menuitem" data-testid="file-menu-new" data-help-cmd="NEW" onClick={run(actions.onNewBlank)}>
@@ -187,62 +372,26 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
         <span className="file-menu-shortcut">Ctrl+N</span>
       </button>
       {actions.onNewFromTemplate && (
-        <>
-          <button
-            type="button"
-            role="menuitem"
-            data-testid="file-menu-new-from-template"
-            aria-expanded={templatesOpen}
-            onClick={() => setTemplatesOpen((prev) => !prev)}
-          >
-            <span className="file-menu-item-label">{tr("New from Template")}</span>
-            <span className="file-menu-shortcut" aria-hidden="true">{templatesOpen ? '▾' : '▸'}</span>
-          </button>
-          {templatesOpen && (
-            <div className="file-menu-submenu" data-testid="file-menu-templates-list" role="group" aria-label={tr("New from Template")}>
-              <div className="file-menu-section-label">{tr("Blank Templates")}</div>
-              {BLANK_DRAWING_TEMPLATES.map((tpl) => (
-                <button
-                  key={tpl.id}
-                  type="button"
-                  role="menuitem"
-                  className="template-menu-item"
-                  data-testid={`file-menu-template-${tpl.id}`}
-                  onClick={run(() => actions.onNewFromTemplate?.(tpl.id))}
-                >
-                  <span className="file-menu-item-label">{tr(tpl.label)}</span>
-                  <span className="template-menu-item-desc">{tr(tpl.description)}</span>
-                </button>
-              ))}
-              <div className="file-menu-section-label">{tr("Sample Drawings")}</div>
-              {SAMPLE_DRAWING_TEMPLATES.map((tpl) => (
-                <button
-                  key={tpl.id}
-                  type="button"
-                  role="menuitem"
-                  className="template-menu-item"
-                  data-testid={`file-menu-template-${tpl.id}`}
-                  onClick={run(() => actions.onNewFromTemplate?.(tpl.id))}
-                >
-                  <span className="file-menu-item-label">{tr(tpl.label)}</span>
-                  <span className="template-menu-item-desc">{tr(tpl.description)}</span>
-                </button>
-              ))}
-              {actions.renderMyTemplates?.(onClose)}
-              {actions.onOpenTemplateFile && (
-                <button
-                  type="button"
-                  role="menuitem"
-                  data-testid="file-menu-template-open-file"
-                  className="file-menu-submenu-action"
-                  onClick={run(actions.onOpenTemplateFile)}
-                >
-                  <span className="file-menu-item-label">{tr("Open Template File (.dwt / .f2dt)…")}</span>
-                </button>
-              )}
-            </div>
-          )}
-        </>
+        <button
+          ref={templatesBtnRef}
+          type="button"
+          role="menuitem"
+          data-testid="file-menu-new-from-template"
+          className={templatesOpen ? 'is-open' : undefined}
+          aria-haspopup="menu"
+          aria-expanded={templatesOpen}
+          onMouseEnter={() => setTemplatesOpen(true)}
+          onClick={() => {
+            if (lastInputWasKeyboard) {
+              if (templatesOpen) focusItem(levelItems(flyoutRef.current)[0]);
+              else focusFlyoutRef.current = true;
+            }
+            setTemplatesOpen(true);
+          }}
+        >
+          <span className="file-menu-item-label">{tr("New from Template")}</span>
+          <span className="file-menu-shortcut" aria-hidden="true">▸</span>
+        </button>
       )}
       <button type="button" role="menuitem" data-testid="file-menu-open" data-help-cmd="OPEN" onClick={run(actions.onOpenFiles)}>
         <span className="file-menu-item-label">{tr("Open Files… (Multi-select)")}</span>
@@ -399,6 +548,30 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
         <span className="file-menu-shortcut">{da ? 'LUK ALLE' : 'CLOSEALL'}</span>
       </button>
     </div>
+    {actions.onNewFromTemplate && templatesOpen && (
+      <div
+        ref={flyoutRef}
+        className="cad-file-menu cad-template-menu file-menu-flyout"
+        data-testid="file-menu-templates-list"
+        role="menu"
+        aria-label={tr("New from Template")}
+        style={flyoutPos
+          ? { top: flyoutPos.top, left: flyoutPos.left, maxHeight: flyoutPos.maxHeight }
+          : { top: 0, left: 0, visibility: 'hidden' }}
+      >
+        <TemplateMenuEntries
+          testIdPrefix="file-menu-template"
+          startTemplateId={actions.startTemplateId}
+          onSelect={(id) => {
+            onClose();
+            actions.onNewFromTemplate?.(id);
+          }}
+          onOpenTemplateFile={actions.onOpenTemplateFile ? run(actions.onOpenTemplateFile) : undefined}
+          myTemplates={actions.renderMyTemplates?.(onClose)}
+        />
+      </div>
+    )}
+    </>
   );
 };
 
@@ -412,6 +585,10 @@ export interface NewTemplateMenuProps {
   onClose: () => void;
   onSelectTemplate: (id: DrawingTemplateId) => void;
   onOpenTemplateFile: () => void;
+  /** The template the start-drawing choice opens; marked like in File → New from Template. */
+  startTemplateId?: DrawingTemplateId | null;
+  /** My templates, the same list File → New from Template shows. */
+  renderMyTemplates?: (close: () => void) => React.ReactNode;
 }
 
 export const NewTemplateMenu: React.FC<NewTemplateMenuProps> = ({
@@ -421,9 +598,22 @@ export const NewTemplateMenu: React.FC<NewTemplateMenuProps> = ({
   onClose,
   onSelectTemplate,
   onOpenTemplateFile,
+  startTemplateId,
+  renderMyTemplates,
 }) => {
   const { tr } = useUiI18n();
   const menuRef = useRef<HTMLDivElement>(null);
+  /** The menu's measured height, once shown. */
+  const [shift, setShift] = useState<number | null>(null);
+
+  useIsomorphicLayoutEffect(() => {
+    const h = open ? menuRef.current?.offsetHeight ?? null : null;
+    setShift((prev) => (prev === h ? prev : h));
+  });
+
+  useEffect(() => {
+    if (open && lastInputWasKeyboard) focusItem(levelItems(menuRef.current)[0]);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -437,9 +627,17 @@ export const NewTemplateMenu: React.FC<NewTemplateMenuProps> = ({
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
+        const wasInMenu = Boolean(menuRef.current?.contains(document.activeElement));
         onClose();
+        if (wasInMenu) document.querySelector<HTMLElement>('[data-testid="tabs-new-template-menu"]')?.focus();
+        return;
       }
       if (e.key === 'F1') onClose();
+      if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
+        e.preventDefault();
+        e.stopPropagation();
+        moveInMenu(menuRef.current, e.key);
+      }
     };
     const onResize = () => onClose();
     window.addEventListener('mousedown', onPointerDown, true);
@@ -468,6 +666,8 @@ export const NewTemplateMenu: React.FC<NewTemplateMenuProps> = ({
     onClose();
     fn();
   };
+  // Measured: a taller list (longer words in some languages) moves up so its last item stays on screen.
+  const top = shift !== null ? Math.max(8, Math.min(pos.top, vh - 8 - shift)) : pos.top;
 
   return (
     <div
@@ -476,46 +676,15 @@ export const NewTemplateMenu: React.FC<NewTemplateMenuProps> = ({
       data-testid="new-template-menu"
       role="menu"
       aria-label={tr("New from Template")}
-      style={{ top: pos.top, left: pos.left, width: menuWidth }}
+      style={{ top, left: pos.left, width: menuWidth, maxHeight: vh - 16 }}
     >
-      <div className="file-menu-section-label">{tr("Blank Templates")}</div>
-      {BLANK_DRAWING_TEMPLATES.map((tpl) => (
-        <button
-          key={tpl.id}
-          type="button"
-          role="menuitem"
-          className="template-menu-item"
-          data-testid={`new-template-${tpl.id}`}
-          onClick={run(() => onSelectTemplate(tpl.id))}
-        >
-          <span className="file-menu-item-label">{tr(tpl.label)}</span>
-          <span className="template-menu-item-desc">{tr(tpl.description)}</span>
-        </button>
-      ))}
-      <div className="ctx-sep" />
-      <div className="file-menu-section-label">{tr("Sample Drawings")}</div>
-      {SAMPLE_DRAWING_TEMPLATES.map((tpl) => (
-        <button
-          key={tpl.id}
-          type="button"
-          role="menuitem"
-          className="template-menu-item"
-          data-testid={`new-template-${tpl.id}`}
-          onClick={run(() => onSelectTemplate(tpl.id))}
-        >
-          <span className="file-menu-item-label">{tr(tpl.label)}</span>
-          <span className="template-menu-item-desc">{tr(tpl.description)}</span>
-        </button>
-      ))}
-      <div className="ctx-sep" />
-      <button
-        type="button"
-        role="menuitem"
-        data-testid="new-template-open-file"
-        onClick={run(onOpenTemplateFile)}
-      >
-        <span className="file-menu-item-label">{tr("Open Template File (.dwt / .f2dt)…")}</span>
-      </button>
+      <TemplateMenuEntries
+        testIdPrefix="new-template"
+        startTemplateId={startTemplateId}
+        onSelect={(id) => run(() => onSelectTemplate(id))()}
+        onOpenTemplateFile={run(onOpenTemplateFile)}
+        myTemplates={renderMyTemplates?.(onClose)}
+      />
     </div>
   );
 };
@@ -712,7 +881,9 @@ export interface SaveAsDialogProps {
   /** A save is being written: the Save button is disabled until it finishes. */
   busy?: boolean;
   onClose: () => void;
-  onConfirm: (baseName: string, format: SaveAsFormat, renameActiveTab: boolean, copy2018?: boolean) => void;
+  /** Counts the text in the drawing, named under SVG for a cutter or plotter (svg-folie-uden-ark-01). */
+  svgText?: () => SvgTextCount;
+  onConfirm: (baseName: string, format: SaveAsFormat, renameActiveTab: boolean, copy2018?: boolean, svg?: SvgFileOptions) => void;
 }
 
 const SAVE_AS_FORMAT_OPTIONS: ReadonlyArray<{
@@ -775,17 +946,21 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
   uiLang = 'en',
   error = null,
   busy = false,
+  svgText,
   onClose,
   onConfirm,
 }) => {
   const { tr } = useUiI18n();
   const da = uiLang === 'da';
+  const [svgChoice, setSvgChoice] = useRememberedSvgChoice(open);
   const [name, setName] = useState(() => sanitizeDrawingBaseName(initialName, 'Drawing1'));
   const [format, setFormat] = useState<SaveAsFormat>(initialFormat);
   const [r2018, setR2018] = useState(false);
   const [renameTab, setRenameTab] = useState(true);
   const [syncedOpenKey, setSyncedOpenKey] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  // Counted only once SVG is chosen: it runs Text to Lines over every text object.
+  const svgCount = useMemo(() => (open && format === 'svg' && svgText ? svgText() : { lines: 0, kept: 0 }), [open, format, svgText]);
 
   // Sync fields before paint and focus/select synchronously on open (never via a delayed timer that
   // can fire mid-typing and overwrite the user's filename or steal focus back from format buttons).
@@ -817,7 +992,8 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (busy) return;
-    onConfirm(sanitizeDrawingBaseName(name, 'Drawing1'), format, isNativeEditable && renameTab && !copy2018 && !arrayCopy, copy2018);
+    onConfirm(sanitizeDrawingBaseName(name, 'Drawing1'), format, isNativeEditable && renameTab && !copy2018 && !arrayCopy, copy2018,
+      format === 'svg' ? svgChoice : undefined);
   };
 
   return (
@@ -880,6 +1056,16 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
               ))}
             </div>
 
+            {format === 'svg' && (
+              <SvgPurposeChoice
+                purpose={svgChoice.purpose}
+                textToLines={svgChoice.textToLines}
+                text={svgCount}
+                uiLang={uiLang}
+                onPurpose={(purpose) => setSvgChoice({ purpose })}
+                onTextToLines={(textToLines) => setSvgChoice({ textToLines })}
+              />
+            )}
             {offer2018 && (
               <label className="check-row" style={{ marginTop: 10 }}>
                 <input type="checkbox" checked={r2018} disabled={busy} onChange={e => setR2018(e.target.checked)} />

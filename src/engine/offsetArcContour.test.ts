@@ -9,7 +9,7 @@ import {
   type CircleEntity,
   type PolylineEntity,
 } from '@core/index';
-import { commandHistoryLine } from '@core/commandDisplay';
+import { commandChoiceLabel, commandHistoryLine } from '@core/commandDisplay';
 import {
   bulgeToArc,
   closestPointOnArc,
@@ -172,6 +172,39 @@ describe('OFFSET, SYMOFFSET & CAM/KERFCOMP on arc contours between straight segm
       }
       // Must NOT warn about omitted side when both sides succeeded
       expect(run.logs.some((l) => /no room/i.test(l))).toBe(false);
+    }
+  });
+
+  it.each([6, 7])('warns about the split inward side of a notched strip at %i mm', async (distance) => {
+    const doc = createBlankDocument('notch', 'mm');
+    doc.entities.push(mkPoly(doc, 'strip', [
+      { x: 0, y: 0 }, { x: 120, y: 0 }, { x: 120, y: 16 },
+      { x: 65, y: 16, bulge: -1 }, { x: 55, y: 16 }, { x: 0, y: 16 },
+    ]));
+    const start = startCommand('SYMOFFSET', doc, new Set()).nextState!;
+    const ready = handleCommandInput(start, String(distance), doc, null, 2).nextState!;
+    const pick = handleCommandPoint(ready, { x: 20, y: 0 }, doc, 2);
+    expect(pick.docPatch!(doc).entities).toHaveLength(4);
+    expect(pick.pushUndo).toBe(true);
+    expect(pick.outcome).toMatchObject({ tone: 'warn', summary: pick.logs!.at(-1) });
+    expect(pick.outcome!.summary).toMatch(/inward.*split.*2/i);
+    for (const lang of SUPPORTED_APP_LANGUAGES) {
+      await loadAppLanguage(lang);
+      const text = commandHistoryLine(pick.outcome!.summary, lang);
+      if (lang !== 'en') expect(text).not.toContain('split into');
+      expect(text).toContain(String(distance));
+      expect(text).toContain('2');
+    }
+  });
+
+  it('localizes all three end styles without changing their keywords', async () => {
+    const { options } = startCommand('SYMOFFSET', createBlankDocument(), new Set()).nextState!;
+    expect(options.map(o => o.keyword)).toEqual(['LINE', 'ARC', 'NONE']);
+    for (const lang of SUPPORTED_APP_LANGUAGES) {
+      await loadAppLanguage(lang);
+      const labels = options.map(o => commandChoiceLabel(o, 'SYMOFFSET', lang));
+      expect(new Set(labels).size).toBe(3);
+      if (lang !== 'en') for (const opt of options) expect(labels, lang).not.toContain(opt.label);
     }
   });
 

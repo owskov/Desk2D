@@ -1,4 +1,4 @@
-import { historyCount, historyJoin, historyLine, historyPart, type HistoryValue } from './historyMessage';
+import { historyCount, historyJoin, historyLine, historyPart, historyWordText, type HistoryText, type HistoryValue } from './historyMessage';
 import { hasGroupReadLoss, type GroupReadLoss } from './drawingGroups';
 import type { NamedTableKind, TableNameCaseChange } from './tableNames';
 import type { BlockClipReadNote } from './blockClip';
@@ -34,6 +34,11 @@ export interface OpenReplacements {
   names?: TableNameCaseChange[];
   /** blok-beskaering-01: block clips that are kept but not shown as the file has them, or could not be read. */
   blockClips?: BlockClipReadNote;
+  /**
+   * linjetyper-bevares-01: linetypes with text or shapes the drawing keeps as the file wrote them (a DXF save writes
+   * them back), but draws without the text or shapes, as the file spelled them.
+   */
+  drawnPlain?: string[];
 }
 
 export const emptyOpenReplacements = (): OpenReplacements => ({ linetypes: {}, hatchPatterns: {}, solidFills: {}, meshes: 0 });
@@ -66,7 +71,7 @@ export function noteSolidFill(r: OpenReplacements | undefined, type: string): vo
 export function hasOpenReplacements(r: OpenReplacements | undefined | null): r is OpenReplacements {
   return !!r && (r.meshes > 0 || Object.keys(r.linetypes).length > 0 || Object.keys(r.hatchPatterns).length > 0
     || Object.keys(r.solidFills).length > 0 || hasGroupReadLoss(r.groups) || (r.xrefs?.length ?? 0) > 0
-    || (r.names?.length ?? 0) > 0);
+    || (r.names?.length ?? 0) > 0 || (r.drawnPlain?.length ?? 0) > 0);
 }
 
 /** At most this many source names per target; the rest is "+N more" (never "+1 more": one more name is as short). */
@@ -177,23 +182,56 @@ function replacementParts(r: OpenReplacements): HistoryValue[] {
   return parts;
 }
 
+/** The sentence about kept linetypes with text or shapes, or null when there are none. With `file` it names the file. */
+function drawnPlainSentence(r: OpenReplacements, file?: string): HistoryText | null {
+  const list = r.drawnPlain ?? [];
+  if (!list.length) return null;
+  const vars = { names: names(list), ...(file !== undefined ? { file } : {}) };
+  return file !== undefined
+    ? historyCount(list.length,
+      'Linetype {names} in "{file}" is shown without its text or shapes; saved as DXF it stays as in the file.',
+      'Linetypes {names} in "{file}" are shown without their text or shapes; saved as DXF they stay as in the file.', vars)
+    : historyCount(list.length,
+      'Linetype {names} is shown without its text or shapes; saved as DXF it stays as in the file.',
+      'Linetypes {names} are shown without their text or shapes; saved as DXF they stay as in the file.', vars);
+}
+
 /**
  * The one history line about what reading `file` replaced, or null when nothing was replaced. English text; the
- * history shows it in the UI language.
+ * history shows it in the UI language. It names only what a save still writes replaced; a linetype the drawing keeps
+ * but shows without its text or shapes gets its own sentence (linjetyper-bevares-01).
  */
 export function openReplacementsLine(file: string, r: OpenReplacements | undefined | null): string | null {
   if (!hasOpenReplacements(r)) return null;
-  return historyLine('Replaced when reading "{file}": {list}. Save writes them this way.', { file, list: historyJoin(replacementParts(r), '; ') });
+  const parts = replacementParts(r);
+  if (!parts.length) return historyWordText(drawnPlainSentence(r, file)!);
+  const plain = drawnPlainSentence(r);
+  const list = historyJoin(parts, '; ');
+  return plain
+    ? historyLine('Replaced when reading "{file}": {list}. Save writes them this way. {plain}', { file, list, plain })
+    : historyLine('Replaced when reading "{file}": {list}. Save writes them this way.', { file, list });
 }
 
 /** The same for pasted DXF text, which has no file name: pasted objects are saved this way too. */
 export function pastedReplacementsLine(r: OpenReplacements | undefined | null): string | null {
   if (!hasOpenReplacements(r)) return null;
-  return historyLine('Replaced when reading: {list}. Save writes them this way.', { list: historyJoin(replacementParts(r), '; ') });
+  const parts = replacementParts(r);
+  const plain = drawnPlainSentence(r);
+  if (!parts.length) return historyWordText(plain!);
+  const list = historyJoin(parts, '; ');
+  return plain
+    ? historyLine('Replaced when reading: {list}. Save writes them this way. {plain}', { list, plain })
+    : historyLine('Replaced when reading: {list}. Save writes them this way.', { list });
 }
 
 /** The same, as a warning on a row of a batch studio (the row already names the file). */
 export function openReplacementsWarning(r: OpenReplacements | undefined | null): string | null {
   if (!hasOpenReplacements(r)) return null;
-  return historyLine('Replaced when reading: {list}', { list: historyJoin(replacementParts(r), '; ') });
+  const parts = replacementParts(r);
+  const plain = drawnPlainSentence(r);
+  if (!parts.length) return historyWordText(plain!);
+  const list = historyJoin(parts, '; ');
+  return plain
+    ? historyLine('Replaced when reading: {list}. {plain}', { list, plain })
+    : historyLine('Replaced when reading: {list}', { list });
 }

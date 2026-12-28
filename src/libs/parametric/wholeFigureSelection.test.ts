@@ -147,6 +147,21 @@ describe('Vertical / Horizontal distance with a whole figure selected (K1)', () 
     expect(c.entityIds).toEqual(['l']);
   });
 
+  it.each([
+    ['DCHORIZ', { x: 30, y: 100 }, [4, 5]],
+    ['DCVERT', { x: 60, y: 70 }, [3, 4]],
+  ] as const)('%s takes the clicked short side of an L even after whole-figure selection', (cmd, at, indices) => {
+    for (const selected of [[], ['p']]) {
+      const doc = lShape();
+      const picked = run(doc, cmd, selected, [at]);
+      expect(picked.state?.numbers).toEqual([60]);
+      const applied = run(doc, cmd, selected, [at], '');
+      expect(applied.undoSteps).toBe(1);
+      expect(applied.doc.constraints).toContainEqual(expect.objectContaining({ pointIndices: indices, targetValue: 60 }));
+      expect(corners(applied.doc, 'p')).toEqual(corners(doc, 'p'));
+    }
+  });
+
   it('an L-shape: the left edge spans the full height, so Vertical distance binds it', () => {
     const r = run(lShape(), 'DCVERT', ['p'], [], '120');
     expect(r.prompts[0]).toMatch(/<100\.00>/);

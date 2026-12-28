@@ -609,7 +609,7 @@ export function nurbsClosestParam(nurbs: NurbsData, table: NurbsArcTable, pt: Po
     };
     let fc = dist2(c);
     let fd = dist2(d);
-    for (let iter = 0; iter < 40; iter++) {
+    for (let iter = 0; iter < 60; iter++) {
       if (b - a <= 1e-13 * Math.max(1, spObj.u1 - spObj.u0)) break;
       if (fc < fd) {
         b = d;
@@ -625,7 +625,9 @@ export function nurbsClosestParam(nurbs: NurbsData, table: NurbsArcTable, pt: Po
         fd = dist2(d);
       }
     }
-    bestU = 0.5 * (a + b);
+    // A one-sided search must not move an exact endpoint into the curve.
+    const refined = 0.5 * (a + b);
+    if (dist2(refined) < bestD2) bestU = refined;
   }
 
   const finalPt = evalNurbsPointAndDeriv(nurbs, bestU, bestSpan).point;
@@ -1297,7 +1299,7 @@ export function extractSplineByArcRanges(
   sp: SplineGeomInput,
   ranges: ReadonlyArray<[number, number]>,
 ): SplineGeomResult | null {
-  const validRanges = ranges.filter(([lo, hi]) => hi - lo > 1e-5);
+  const validRanges = ranges.filter(([lo, hi]) => hi - lo > 1e-6);
   if (validRanges.length === 0) return null;
 
   const wrapsSeam = sp.closed && validRanges.length === 2;

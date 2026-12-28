@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseDxf } from '../dxf/parser';
 import { writeDxf } from '../dxf/writer';
+import { deserializeProject, serializeProject } from './projectIO';
 import type { CadDocument, CadEntity } from '@core/types';
 import {
   detectDrawingScale,
@@ -9,7 +10,7 @@ import {
   inspectPdfForImport,
   PDF_IMPORT_ALL_PAGES_LIMIT,
 } from './pdfImporter';
-import { buildPdf, detailPageContent, planPageContent, planTwoPagesPdf } from '../../test-support/planPdf';
+import { buildPdf, detailPageContent, MM_TO_PT, planPageContent, planTwoPagesPdf } from '../../test-support/planPdf';
 
 // pdf-import-side-01: a plan drawn at 1:50 comes in at its real size when the user picks the page and the scale.
 // Facit: the synthetic two-page A3 plan in test-support/planPdf.ts. Page 1 holds a 9000 mm wall drawn as 180 mm on
@@ -48,6 +49,72 @@ describe('inspectPdfForImport', () => {
 });
 
 describe('detectPdfPageScale', () => {
+  const scalePage = (label: string, width: number, height: number) => ({
+    width: width * MM_TO_PT, height: height * MM_TO_PT,
+    content: '0 0 m ' + 40 * MM_TO_PT + ' 0 l S\nBT /F1 12 Tf 40 60 Td (' + label + ') Tj ET',
+  });
+
+  it.each(['100% PRINT SIZE', '100 %', '125%', '200.5 %', '75%'])(
+    'keeps a 40 mm line at 2000 mm through F2D and DXF when 1:50 is followed by %s',
+    async (printSize) => {
+      const pdf = buildPdf([scalePage('SCALE 1:50 ' + printSize, 420, 297)]);
+      const guess = await detectPdfPageScale(pdf, 1);
+      expect(guess).toMatchObject({ status: 'found', suggestion: 50, found: [50] });
+      const { doc } = await importPdfToCadDocument(pdf, 'line.pdf', { scaleFactor: guess.suggestion });
+      expect(longest(deserializeProject(serializeProject(doc)))).toBeCloseTo(2000, 3);
+      expect(longest(parseDxf(writeDxf(doc)))).toBeCloseTo(2000, 3);
+    },
+  );
+
+  it.each([
+    ['SCALE 1:2 500', 100000], ['SCALE 1:2,500', 100000], ['SCALE 1:2.500', 100000],
+    ['SCALE 1:2 500 100%', 100000], ['SCALE 1:2,500 125 %', 100000],
+    ['SCALE 1:100 @ A1 / 1:200 100% @ A3', 8000],
+    ['SCALE 1:100 @ A1 / 1:200 @ A3', 8000], ['1:50 (A1) / 1:100 (A3)', 4000],
+    ['SCALE 1:100 A1 / 1:200 A3', 8000], ['SCALE 1:40   FALL 1:50', 1600],
+    ['SCALE 1:100 @ A1 / 1:200 @ A3   FALL 1:50', 8000],
+  ] as const)('preserves the length of a 40 mm A3 line through DXF for %s', async (label, length) => {
+    const pdf = buildPdf([scalePage(label, 420, 297)]);
+    const guess = await detectPdfPageScale(pdf, 1);
+    expect(guess).toMatchObject({ status: 'found', suggestion: length / 40, found: [length / 40] });
+    const { doc } = await importPdfToCadDocument(pdf, 'line.pdf', { scaleFactor: guess.suggestion });
+    expect(longest(parseDxf(writeDxf(doc)))).toBeCloseTo(length, 3);
+  });
+
+  it('resolves each sheet before checking whether all pages share a scale', async () => {
+    const label = 'SCALE 1:100 @ A1 / 1:200 @ A3';
+    const pdf = buildPdf([scalePage(label, 594, 841), scalePage(label, 297, 420)]);
+    expect(await detectPdfPageScale(pdf, 1)).toMatchObject({ status: 'found', suggestion: 100 });
+    expect(await detectPdfPageScale(pdf, 2)).toMatchObject({ status: 'found', suggestion: 200 });
+    expect(await detectPdfPageScale(pdf, [1, 2])).toMatchObject({ status: 'several', suggestion: 1, found: [100, 200] });
+  });
+
+  it.each([
+    ['A0', 841, 1189], ['A1', 594, 841], ['A2', 420, 594], ['A3', 297, 420], ['A4', 210, 297],
+    ['Letter', 215.9, 279.4], ['Legal', 215.9, 355.6], ['Tabloid', 279.4, 431.8],
+    ['Arch A', 228.6, 304.8], ['Arch B', 304.8, 457.2], ['Arch C', 457.2, 609.6],
+    ['Arch D', 609.6, 914.4], ['Arch E', 914.4, 1219.2],
+  ] as const)('recognises rounded %s paper dimensions in either orientation', async (paper, w, h) => {
+    const page = scalePage('1:50 @ ' + (paper === 'A3' ? 'A4' : 'A3') + ' / 1:100 @ ' + paper, w + 0.6, h - 0.6);
+    const pdf = buildPdf([page, { ...page, rotate: 90 }]);
+    expect(await detectPdfPageScale(pdf, [1, 2])).toMatchObject({ status: 'found', suggestion: 100, found: [100] });
+  });
+
+  it.each([
+    'SCALE 1:100 @ A1 / 1:200 @ A2', 'SCALE 1:100 @ A3 / 1:200 @ A3',
+    'SCALE 1:100 @ A3 / 1:200', 'SCALE 1:100 / 1:200', '1:100 (A1) / 1:200 (A2)',
+    'SCALE 1:100 @ A5 / 1:200 @ A6', 'SCALE 1:100   1:200',
+    'SCALE 1:100 100% / 1:200 100 %',
+  ])('requires a choice on A3 for %s', async (label) => {
+    const pdf = buildPdf([scalePage(label, 297, 420)]);
+    expect(await detectPdfPageScale(pdf, 1)).toMatchObject({ status: 'several', suggestion: 1, found: [100, 200] });
+  });
+
+  it.each(['SCALE 1:100 @ A1', '1:100 @ A3'])('requires confirmation on A3 for %s', async (label) => {
+    const pdf = buildPdf([scalePage(label, 297, 420)]);
+    expect(await detectPdfPageScale(pdf, 1)).toMatchObject({ status: 'uncertain', suggestion: 1, found: [100] });
+  });
+
   it('finds 1:50 in the title block of page 1 and nothing on page 2', async () => {
     const pdf = planTwoPagesPdf();
     expect(await detectPdfPageScale(pdf, 1)).toMatchObject({ status: 'found', suggestion: 50, found: [50] });
@@ -56,6 +123,21 @@ describe('detectPdfPageScale', () => {
 });
 
 describe('detectDrawingScale', () => {
+  it.each(['\u00a0100\u00a0%', '\u202f150\u202f%', '\u2009125,5 %', '   110 %', '\t100%'])(
+    'separates the print percentage %j from the scale denominator',
+    (suffix) => {
+      expect(detectDrawingScale(['SCALE 1:50' + suffix])).toEqual({ status: 'found', suggestion: 50, found: [50] });
+    },
+  );
+
+  it.each([
+    ['2 500', 2500], ['2\u00a0500', 2500], ['2\u202f500', 2500], ['2,500', 2500], ['2.500', 2500],
+    ['10 000', 10000], ['1.000', 1000], ['25 000', 25000], ['1,000,000', 1000000],
+    ['2.5', 2.5], ['2,5', 2.5], ['2.55', 2.55], ['2.5001', 2.5001], ['2500', 2500],
+  ] as const)('distinguishes grouping from decimals in 1:%s', (value, n) => {
+    expect(detectDrawingScale(['SCALE 1:' + value])).toEqual({ status: 'found', suggestion: n, found: [n] });
+  });
+
   it.each([
     [['SCALE 1:50'], 50],
     [['SCALE', '1:50'], 50],

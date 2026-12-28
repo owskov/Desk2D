@@ -23,7 +23,8 @@ export interface ParsedAsciiPoint {
 }
 
 export interface AsciiPointsParseOptions {
-  delimiter?: 'auto' | ',' | ';' | '\t' | 'whitespace';
+  /** 'auto', 'whitespace' or one character such as ',', ';', '\t', '|' or '/'. */
+  delimiter?: 'auto' | ',' | ';' | '\t' | '|' | 'whitespace' | (string & {});
   format?: AsciiPointFormat;
   /** Multiply parsed X/Y coordinates by this scale factor (default 1). */
   scale?: number;
@@ -56,7 +57,7 @@ function parseNum(raw: string | undefined): number | null {
   return Number.isFinite(v) ? v : null;
 }
 
-function countUnquotedDelimiter(line: string, delim: ',' | ';' | '\t'): number {
+function countUnquotedDelimiter(line: string, delim: string): number {
   let count = 0;
   let inQuotes = false;
   for (let i = 0; i < line.length; i++) {
@@ -89,13 +90,18 @@ function looksLikeWhitespaceDecimalComma(sample: string[]): boolean {
   return sawSpaceDecComma;
 }
 
-function detectDelimiter(sampleLines: string[]): ',' | ';' | '\t' | 'whitespace' {
+/** A typed delimiter must not be part of a number or a quote (billede-placering-01). */
+export function isUsableAsciiDelimiter(d: string): boolean {
+  return d === 'whitespace' || (d.length === 1 && !/[0-9.+\-eE"'\r\n]/.test(d));
+}
+
+function detectDelimiter(sampleLines: string[]): string {
   const sample = sampleLines.slice(0, 12);
-  const candidates: Array<',' | ';' | '\t'> = ['\t', ';', ','];
-  let bestDelim: ',' | ';' | '\t' | null = null;
+  const candidates = ['\t', ';', '|', ','];
+  let bestDelim: string | null = null;
   let bestScore = -1;
   const skipCommaForWsDecimal =
-    !sample.some((l) => /[;\t]/.test(l)) && looksLikeWhitespaceDecimalComma(sample);
+    !sample.some((l) => /[;\t|]/.test(l)) && looksLikeWhitespaceDecimalComma(sample);
 
   for (const delim of candidates) {
     if (delim === ',' && skipCommaForWsDecimal) continue;
@@ -106,7 +112,7 @@ function detectDelimiter(sampleLines: string[]): ',' | ';' | '\t' | 'whitespace'
     const consistentRows = counts.filter((c) => c === modeCount).length;
     // Penalize comma if tokens look like European decimals separated by semicolons/tabs
     const decCommaPenalty =
-      delim === ',' && sample.some((l) => /[;\t]/.test(l) && /\d,\d/.test(l)) ? 0.1 : 1;
+      delim === ',' && sample.some((l) => /[;\t|]/.test(l) && /\d,\d/.test(l)) ? 0.1 : 1;
     const score = (consistentRows * 10 + counts.reduce((a, b) => a + b, 0)) * decCommaPenalty;
     if (score > bestScore) {
       bestScore = score;
@@ -116,7 +122,7 @@ function detectDelimiter(sampleLines: string[]): ',' | ';' | '\t' | 'whitespace'
   return bestDelim ?? 'whitespace';
 }
 
-function splitRow(line: string, delim: ',' | ';' | '\t' | 'whitespace'): string[] {
+function splitRow(line: string, delim: string): string[] {
   if (delim === 'whitespace') {
     return line.trim().split(/\s+/).filter(Boolean);
   }
@@ -191,7 +197,11 @@ export function parseAsciiPoints(
   }
 
   const rawLines = rawLineEntries.map((e) => e.raw);
-  const delim = options.delimiter && options.delimiter !== 'auto' ? options.delimiter : detectDelimiter(rawLines);
+  const chosen = options.delimiter && options.delimiter !== 'auto' ? options.delimiter : null;
+  if (chosen && !isUsableAsciiDelimiter(chosen)) {
+    warnings.push(`"${chosen}" cannot be used as a delimiter because it is part of a number; the delimiter was found automatically.`);
+  }
+  const delim = chosen && isUsableAsciiDelimiter(chosen) ? chosen : detectDelimiter(rawLines);
   const allowDecComma = delim !== ',';
   const scale = options.scale && Number.isFinite(options.scale) && options.scale > 0 ? options.scale : 1;
 

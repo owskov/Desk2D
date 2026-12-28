@@ -1,4 +1,6 @@
+import { compass } from './siteSymbols';
 import { weldBlock } from './tradeSymbols';
+import { isSurfaceFinish, surfaceScale } from './surfaceFinish';
 import { DEG2RAD, Point2D, polarPoint } from '@geom/index';
 import {
   BlockDefinition,
@@ -12,7 +14,7 @@ import { METRIC_FASTENER_TABLE } from './isoFasteners';
 
 export interface SymbolLibraryItem {
   id: string;
-  category: 'Architectural' | 'Mechanical' | 'Electrical' | 'Annotation';
+  category: 'Site' | 'Architectural' | 'Mechanical' | 'Electrical' | 'Annotation';
   name: string;
   description: string;
   block: BlockDefinition;
@@ -480,45 +482,7 @@ const sofa3Seat: SymbolLibraryItem = {
   },
 };
 
-const northArrow: SymbolLibraryItem = {
-  id: 'NORTH-ARROW',
-  category: 'Architectural',
-  name: 'Compass North Arrow',
-  description: 'Architectural plan North arrow compass rose with cardinal ticks and N label.',
-  block: {
-    name: 'NORTH-ARROW',
-    basePoint: { x: 0, y: 0 },
-    description: 'Plan North arrow symbol',
-    entities: [
-      { ...symBase('NORTH-ARROW', 1), type: 'circle', center: { x: 0, y: 0 }, radius: 15 },
-      { ...symBase('NORTH-ARROW', 2), type: 'line', p1: { x: -18, y: 0 }, p2: { x: 18, y: 0 } },
-      { ...symBase('NORTH-ARROW', 3), type: 'line', p1: { x: 0, y: -18 }, p2: { x: 0, y: 24 } },
-      // Compass pointer chevron
-      {
-        ...symBase('NORTH-ARROW', 4),
-        type: 'polyline',
-        vertices: [
-          { x: 0, y: 24 },
-          { x: -6, y: -8 },
-          { x: 0, y: -3 },
-          { x: 6, y: -8 },
-        ],
-        closed: true,
-      },
-      // North indicator text
-      {
-        ...symBase('NORTH-ARROW', 5),
-        type: 'text',
-        position: { x: 0, y: 27 },
-        text: 'N',
-        height: 7,
-        rotation: 0,
-        align: 'center',
-        bold: true,
-      },
-    ],
-  },
-};
+const northArrow: SymbolLibraryItem = { ...compass, category: 'Site' };
 
 // ============================================================================
 // MECHANICAL SYMBOLS (3 active + legacy ISO fastener fallbacks)
@@ -655,41 +619,35 @@ const ballBearing: SymbolLibraryItem = {
   },
 };
 
-const surfaceFinish: SymbolLibraryItem = {
-  id: 'SURFACE-FINISH',
-  category: 'Mechanical',
-  name: 'ISO Surface Finish Symbol',
-  description: 'ISO 1302 machined surface roughness symbol (60-degree check mark with shelf).',
-  block: {
-    name: 'SURFACE-FINISH',
-    basePoint: { x: 0, y: 0 },
-    description: 'ISO 1302 surface texture symbol',
-    entities: [
-      // Closed 60-degree material-removal triangle
-      {
-        ...symBase('SURFACE-FINISH', 1),
-        type: 'polyline',
-        vertices: [
-          { x: 0, y: 0 },
-          { x: -5, y: 8.6603 },
-          { x: 5, y: 8.6603 },
-        ],
-        closed: true,
-      },
-      // Extended right leg & specification shelf
-      {
-        ...symBase('SURFACE-FINISH', 2),
-        type: 'polyline',
-        vertices: [
-          { x: 5, y: 8.6603 },
-          { x: 10, y: 17.3205 },
-          { x: 24, y: 17.3205 },
-        ],
-        closed: false,
-      },
-    ],
-  },
-};
+function surfaceFinish(variant: 'any' | 'remove' | 'keep'): SymbolLibraryItem {
+  const id = 'SURFACE-FINISH' + (variant === 'remove' ? '' : '-' + variant.toUpperCase());
+  const name = variant === 'any' ? 'Surface finish · Any process'
+    : variant === 'remove' ? 'Surface finish · Remove material' : 'Surface finish · No removal';
+  const h = 2.5;
+  const half = Math.sqrt(3) * h;
+  const entities: CadEntity[] = [{
+    ...symBase(id, 1),
+    type: 'polyline',
+    vertices: [{ x: -half, y: 3 * h }, { x: 0, y: 0 }, { x: 2 * half, y: 6 * h }, { x: 10 * h, y: 6 * h }],
+    closed: false,
+  }];
+  if (variant === 'remove') {
+    entities.push({ ...symBase(id, 2), type: 'line', p1: { x: -half, y: 3 * h }, p2: { x: half, y: 3 * h } });
+  } else if (variant === 'keep') {
+    // At 60 degrees a circle centred two radii from the tip touches both legs.
+    entities.push({ ...symBase(id, 2), type: 'circle', center: { x: 0, y: 2 * h }, radius: h });
+  }
+  return {
+    id, name, category: 'Mechanical', description: name,
+    block: {
+      name: id, basePoint: { x: 0, y: 0 }, description: name, entities,
+      attDefs: [
+        { tag: 'ROUGHNESS', prompt: 'Ra / Rz / N', defaultValue: '', position: { x: 4 * h, y: 4.5 * h }, height: h },
+        { tag: 'PROCESS', prompt: 'Process (optional)', defaultValue: '', position: { x: 4 * h, y: 6.5 * h }, height: h },
+      ],
+    },
+  };
+}
 
 const weldFillet: SymbolLibraryItem = {
   id: 'WELD-FILLET',
@@ -987,7 +945,9 @@ export const STANDARD_SYMBOL_LIBRARY: SymbolLibraryItem[] = [
   northArrow,
   // Mechanical (3 — ISO M3–M24 fasteners & gears are served parametrically via STDPART)
   ballBearing,
-  surfaceFinish,
+  surfaceFinish('any'),
+  surfaceFinish('remove'),
+  surfaceFinish('keep'),
   weldFillet,
   // Electrical (4)
   outletDuplex,
@@ -1008,7 +968,7 @@ export function insertLibrarySymbol(
   doc: CadDocument,
   symbolId: string,
   position: Point2D,
-  scale = 1,
+  scale: number | undefined = undefined,
   rotationRad = 0,
 ): { doc: CadDocument; insertId: string } | null {
   const upper = symbolId.trim().toUpperCase();
@@ -1028,12 +988,17 @@ export function insertLibrarySymbol(
     );
   if (!item) return null;
 
-  const blockName = item.block.name;
+  scale ??= surfaceScale(item.block, doc.dimStyle) ?? 1;
+  let blockName = item.block.name;
+  if (isSurfaceFinish(item.block)) {
+    let n = 2;
+    while (doc.blocks[blockName] && !isSurfaceFinish(doc.blocks[blockName])) blockName = item.block.name + '_' + n++;
+  }
   const nextBlocks = doc.blocks[blockName]
     ? doc.blocks
     : {
         ...doc.blocks,
-        [blockName]: JSON.parse(JSON.stringify(item.block)) as BlockDefinition,
+        [blockName]: { ...structuredClone(item.block), name: blockName },
       };
 
   const attributes = attributeDefaultValues(item.block.attDefs);

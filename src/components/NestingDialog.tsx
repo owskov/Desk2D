@@ -1,5 +1,8 @@
+import { isoCutNotice } from '@core/isoLinkText';
 import { useStudioWindow } from './StudioWindow';
+import { withoutSurfaceMarks } from '@core/cutAnnotations';
 import { usePanelState } from './panelUndo';
+import { useFillPrompt } from './FillChoice';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { NumberInput } from './NumberInput';
 import { ContextFeedbackButton } from './ContextFeedback';
@@ -195,6 +198,7 @@ interface NestDialogDraft {
   nonPartChoice?: Record<string, NestSuspectState>;
   /** Cut or mark, per layer whose role the name does not tell; how marking text goes into the files. */
   layerChoices?: Record<string, NestLayerChoice>;
+  packKerfFor?: string;
   markTextAs?: 'text' | 'strokes';
   /** Remembered multi-material mode and remnant material choice across canvas round-trips. */
   materialMode?: 'separate' | 'combined' | null;
@@ -458,6 +462,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
 }) => {
   const { tr: __tr, trFmt: __trFmt, lang } = useUiI18n();
   // Read once: the Studio starts from it, and the user changes the values from there
+  const { askFill, fillDialog } = useFillPrompt(true);
   const routerStartRef = useRef(routerStart);
   const again: NestAgainRequest | null =
     routerStartRef.current && 'run' in routerStartRef.current ? (routerStartRef.current as NestAgainRequest) : null;
@@ -600,6 +605,10 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     },
     [doc.id],
   );
+  // A decision to include old paths must not carry over to another set of drawings.
+  const kerfSources = JSON.stringify([includeBaseDoc ? doc.id : null, ...externalSources.map(s => s.sourceId)]);
+  const [packKerfFor, setPackKerfFor] = usePanelState(restored?.packKerfFor ?? recalled?.packKerfFor ?? '');
+  const legacyKerf: NonNullable<NestOptions['legacyKerf']> = packKerfFor === kerfSources ? 'pack' : 'omit';
   const [markTextAs, setMarkTextAs] = usePanelState<'text' | 'strokes'>(restored?.markTextAs ?? recalled?.markTextAs ?? 'text');
   // Multi-material choice (nesting-materialer-01): asked once per drawing; defaults safely to separate sheets so materials never mix unasked.
   const [materialModeChoice, setMaterialModeChoice] = useState<'separate' | 'combined' | null>(
@@ -637,6 +646,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       chainTolerance: bridgeTol ?? undefined,
       resolveBlocks,
       excludeNonCuttingLayers: excludeNonCutting,
+      legacyKerf,
       layerChoices,
       undecidedLayers: 'mark' as const,
     };
@@ -668,8 +678,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         }
       }
     }
+    comp.legacyKerfCount += source?.selectedKerfCount ?? 0;
     return { composite: comp, suspects: found, skippedHoles: source?.skippedHoles, addedHoles };
-  }, [doc, selectedPartIds, remnantEntityIds, effectiveScope, includeBaseDoc, externalSources, groupHoles, autoChain, bridgeTol, resolveBlocks, excludeNonCutting, suspectState, layerChoices]);
+  }, [doc, selectedPartIds, remnantEntityIds, effectiveScope, includeBaseDoc, externalSources, groupHoles, autoChain, bridgeTol, resolveBlocks, excludeNonCutting, suspectState, legacyKerf, layerChoices]);
   // Parts of an open tab that an earlier nesting already laid out (a sheet file, or a nested sheet saved without its
   // tags) start unticked, so they are not cut twice (nesting-pladerest K2).
   const earlierNestByPart = useMemo(() => earlierNestParts(composite.parts, externalSources), [composite.parts, externalSources]);
@@ -1115,6 +1126,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       includeFramesInDxf,
       includeLabelsInDxf,
       markTextAs,
+      packKerfFor,
       ...(materialModeChoice ? { materialMode: materialModeChoice } : {}),
       partStates,
       partOrderKeys,
@@ -1142,6 +1154,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     includeFramesInDxf,
     includeLabelsInDxf,
     markTextAs,
+    packKerfFor,
     materialModeChoice,
     drawingParts,
     partQty,
@@ -1170,9 +1183,6 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     }
     if (!force && externalSourcesRef.current.length > 0 && !confirmCloseRef.current) {
       setConfirmClosePending(true);
-      setStatusMsg(
-        `You have ${externalSourcesRef.current.length} added file(s). Click "Discard & Close" or press Esc again to close.`,
-      );
       return;
     }
     onCloseRef.current();
@@ -1257,9 +1267,6 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         // 4. Confirm close when external files are loaded (second Esc closes immediately!)
         if (externalSourcesRef.current.length > 0 && !confirmCloseRef.current) {
           setConfirmClosePending(true);
-          setStatusMsg(
-            `You have ${externalSourcesRef.current.length} added file(s). Press Esc again or click "Discard & Close" to exit.`,
-          );
           return;
         }
 
@@ -1332,7 +1339,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       try {
         for (let i = 0; i < files.length; i++) {
           const file = files[i];
-          const res = await parseExternalCadFileForNesting(file, doc.settings.units, { lang });
+          const res = await parseExternalCadFileForNesting(file, doc.settings.units, { lang, askFill });
           if (!mountedRef.current) return;
           setImportProgress({ done: i + 1, total: files.length });
 
@@ -1651,6 +1658,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       resolveBlocks,
       excludeNonCuttingLayers: excludeNonCutting,
       outputLayer: useDedicatedLayer ? 'NESTED' : undefined,
+      legacyKerf,
       layerChoices,
       undecidedLayers: 'mark',
       markTextAs,
@@ -1686,6 +1694,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       bridgeTol ?? '-',
       resolveBlocks,
       excludeNonCutting,
+      legacyKerf,
       Object.entries(layerChoices).sort().map(([k, v]) => `${k}=${v}`).join(','),
       markTextAs,
       placementMode,
@@ -1709,6 +1718,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     effectiveMaterialMode,
     hasMultipleMaterials,
     isPartOn,
+    legacyKerf,
     layerChoices,
     markTextAs,
     materialDetection.groups,
@@ -2803,7 +2813,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         ext: 'dxf',
       });
       const name = builtItems.length > 1 ? allocateUniqueNestFileName(rawName, zipEntryUsed) : rawName;
-      return { name, data: writeDxf(built.exportDoc) };
+      return { name, data: writeDxf(withoutSurfaceMarks(built.exportDoc)) };
     });
 
     let fileName: string;
@@ -3094,6 +3104,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       includeLabelsInDxf,
       bridgeTol,
       nonPartChoice,
+      packKerfFor,
       layerChoices,
       markTextAs,
       materialMode: materialModeChoice,
@@ -3207,6 +3218,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       onDragLeave={handleModalDragLeave}
       onDrop={handleModalDrop}
     >
+      {fillDialog}
       <div
         ref={cardRef}
         className={`modal-card nest-studio-modal ${isDragOver ? 'drag-over' : ''}`}
@@ -3324,6 +3336,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
           </div>
         </div>
 
+        {((includeBaseDoc && doc.isoLinks?.length) || externalSources.some(s => s.doc.isoLinks?.length)) ?
+          <div role="status" className="file-action-notice warning">{isoCutNotice(lang)}</div> : null}
         {/* Inline session-discard guard (never silently throws away 10+ imported files on accidental Esc/click) */}
         {confirmClosePending && (
           <div className="nest-confirm-close-bar" data-testid="nest-confirm-close-bar" role="alert">
@@ -3853,6 +3867,29 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 </div>
               );
             })()}
+            {composite.legacyKerfCount > 0 && (
+              <div className="nest-material-banner pending" data-testid="nest-legacy-kerf" role="group" aria-labelledby="nest-legacy-kerf-label">
+                <span className="nest-material-banner-text" id="nest-legacy-kerf-label">
+                  {__trFmt('Possible toolpaths from an older file on CAM_KERF: {count}. Including them can duplicate parts.',
+                    { count: composite.legacyKerfCount }, 'nestLayers')}
+                </span>
+                <span className="nest-material-banner-actions">
+                  {(['omit', 'pack'] as const).map(choice => (
+                    <button
+                      key={choice}
+                      type="button"
+                      className={`mini-btn${legacyKerf === choice ? ' accent' : ''}`}
+                      aria-pressed={legacyKerf === choice}
+                      data-testid={`nest-legacy-${choice}`}
+                      onClick={() => setPackKerfFor(choice === 'pack' ? kerfSources : '')}
+                    >
+                      {legacyKerf === choice && '✓ '}
+                      {choice === 'omit' ? __tr('Leave them out', 'nestLayers') : __tr('Nest them as parts', 'nestLayers')}
+                    </button>
+                  ))}
+                </span>
+              </div>
+            )}
             {(addedHoles > 0 || skippedHoles) && (
               <div className="nest-parts-changed-banner" data-testid="nest-selection-info" role="status">
                 <span>
@@ -5507,7 +5544,10 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         {/* Footer Action Bar */}
         <div className="modal-footer nest-studio-footer">
           <div className="nest-status-text" data-testid="nest-status" role="status" aria-live="polite">
-            {statusMsg || (composite.parts.length > 0 && totalRequestedCopies > 0 && !previewResult && previewInvalidReason === null ? __tr('Preparing sheet preview…') : __tr('Ready.', 'nest'))}
+            {confirmClosePending && externalSources.length > 0
+              ? __trFmt('Added files: {count}. Press Esc again or choose “{action}” to close.',
+                { count: externalSources.length, action: __tr("Discard &amp; Close") }, 'nestLayers')
+              : statusMsg || (composite.parts.length > 0 && totalRequestedCopies > 0 && !previewResult && previewInvalidReason === null ? __tr('Preparing sheet preview…') : __tr('Ready.', 'nest'))}
           </div>
           <div className="nest-footer-actions">
             {priorNests && priorNests.ask.length > 0 && (

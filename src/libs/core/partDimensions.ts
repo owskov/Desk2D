@@ -47,6 +47,8 @@ export interface AutoDimensionOptions {
 export interface AutoDimensionResult {
   partialSelection?: boolean;
   canReselect?: boolean;
+  /** Separate closed profiles cannot share a single dimension layout. */
+  multipleParts?: boolean;
   /** True when the user passed a selection containing no measurable geometry while the drawing has measurable parts. */
   noMeasurableSelection?: boolean;
   /** True when running on the whole drawing (no selection) encountered extra/inner/open contours or loose details. */
@@ -76,7 +78,7 @@ export interface AutoDimensionResult {
   warnings: string[];
 }
 
-const GEOMETRY_TYPES = new Set<string>(['line', 'polyline', 'rect', 'circle', 'arc', 'ellipse', 'spline', 'insert']);
+const GEOMETRY_TYPES = new Set<string>(['line', 'polyline', 'rect', 'circle', 'arc', 'ellipse', 'spline', 'region', 'insert']);
 const MAX_CHAIN_POSITIONS = 14;
 const NICE_TEXT_HEIGHTS = [0.005, 0.007, 0.01, 0.014, 0.018, 0.025, 0.035, 0.05, 0.07, 0.1, 0.14, 0.18, 0.25, 0.35,
   0.5, 0.7, 1, 1.4, 1.8, 2.5, 3.5, 5, 7, 10, 14, 20, 28, 35, 50, 70, 100, 140, 200, 280, 350, 500];
@@ -261,7 +263,9 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
     }
   }
   // Measure only physical geometry, never text or dimensions carried by a block.
-  const geometry = smart ? recogniseRoundFeatures(doc, expanded, 1e-8) : expanded;
+  const geometry = smart || expanded.some((e) => e.type === 'region' || e.type === 'polyline')
+    ? recogniseRoundFeatures(doc, expanded, 1e-8)
+    : expanded;
   let bbox: BBox | null = null;
   let profile: BBox | undefined;
   for (const e of smart ? geometry : selected) {
@@ -354,6 +358,9 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
   let ambiguousWholeDrawing = false;
   if (smart && profile && (circles.length || options.overall !== false || options.holePositions !== false)) {
     const shape = inspectProfile(doc, geometry, bbox, tol, circles, !!circularBlank);
+    if (shape.multipleParts) {
+      return { ...empty('Select the part outline and its holes.', true), multipleParts: true };
+    }
     if (shape.disconnected) return empty('Separate outlines or gaps. Select one part or extend the edges to meet at the corners.', true);
     if (shape.unverified) return empty('Cannot verify holes. Pick a closed outline and its holes only. For gaps, extend the edges or close the polyline.', true);
     if (shape.outside) return empty('A circle crosses the outline or lies outside the material. Select the part and its holes without frames or extra geometry.', true);
@@ -613,6 +620,17 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
   const omitted = alreadySelected ? nearby.filter(e => !alreadySelected(e)) : nearby;
   const partial = omitted.length > 0;
   const addedHoleCounts = options.interactive ? new Map<number,number>() : undefined;
+  const directCircles = new Set(
+    entities.filter((e) => e.type === 'circle').map((e) => e.id),
+  );
+  const directEntityIds = new Set(entities.map((e) => e.id));
+  const holePartIds = !partial
+    ? circularBlank && directCircles.has(circularBlank.id)
+      ? [circularBlank.id]
+      : selected
+          .filter((e) => e.type !== 'circle' && e.type !== 'insert' && directEntityIds.has(e.id))
+          .map((e) => e.id)
+    : [];
   if (options.holes !== false && circles.length > 0) {
     const ordered: Circle[][] = [];
     for (const c of [...circles].sort((a,b) => a.radius - b.radius)) {
@@ -705,12 +723,25 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
       for (let tries = 0; tries < 8 && collides(boxAt(reach)); tries++) reach += textHeight * 3;
       placed.push(boxAt(reach));
       const before = created.length;
+      const trackDirect = group.every((h) => directCircles.has(h.id));
       push({
         type: 'dimension',
         dimType: 'diameter',
         p1: { ...anchor.center },
         p2: { x: anchor.center.x + anchor.radius * diag, y: anchor.center.y + anchor.radius * diag },
         textPos: { x: anchor.center.x + reach * diag, y: anchor.center.y + reach * diag },
+        ...(directCircles.has(anchor.id)
+          ? {
+              assocRef1: { entityId: anchor.id, pointRole: 'center' as const },
+              assocRef2: { entityId: anchor.id, pointRole: 'rim' as const, angle: Math.PI / 4 },
+            }
+          : {}),
+        ...(trackDirect
+          ? {
+              holeCountRefs: group.map((h) => h.id),
+              ...(holePartIds.length > 0 ? { holePartIds } : {}),
+            }
+          : {}),
         ...(group.length > 1 ? { textOverride: `${group.length}x <>` } : {}),
       });
       if (created.length > before && addedHoleCounts) {

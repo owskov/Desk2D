@@ -326,8 +326,8 @@ async function runWorkflow(ctx, page) {
     return 'Align Leaders -> pick 2 -> Done -> click line (5 clicks); both landings at the clicked x';
   });
 
-  // 8. TCOUNT verb-first: pick two texts, Done, numbering chip.
-  await recordStep('TCOUNT', 'Ribbon Annotate -> Number Items (0 selected)', 'Verb-first + chip', async () => {
+  // 8. TCOUNT verb-first: pick two texts, Done, Before default keeps names, Replace overwrites, no doubling.
+  await recordStep('TCOUNT', 'Ribbon Annotate -> Number Items (0 selected)', 'Verb-first + placement chips', async () => {
     await annotate();
     const a = textByValue(doc0, 'A');
     const b = textByValue(doc0, 'B');
@@ -337,11 +337,29 @@ async function runWorkflow(ctx, page) {
     await clickWorld(-22, 104);
     await clickChip(page, /^Done$/i);
     await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.step === 0, null, { timeout: 4000 });
+    const promptBefore = await page.locator('[data-testid="cli-prompt"]').innerText();
+    assert(promptBefore.includes('"A" → "1 A"'), `TCOUNT prompt missing live preview: ${promptBefore}`);
+    assert(await page.locator('.cli-opt-chip', { hasText: /^Before$/ }).getAttribute('aria-pressed') === 'true', 'TCOUNT should default to Before for named texts');
     await clickChip(page, /^D-01, D-02/);
     await waitForNoCommand(page);
-    const [ta, tb] = [await byId(a.id), await byId(b.id)];
-    assert(ta.text === 'D-01' && tb.text === 'D-02', `TCOUNT numbering wrong: ${ta.text}, ${tb.text}`);
-    return 'Number Items -> pick 2 texts -> Done -> "D-01, D-02" (5 clicks)';
+    let [ta, tb] = [await byId(a.id), await byId(b.id)];
+    assert(ta.text === 'D-01 A' && tb.text === 'D-02 B', `TCOUNT Before numbering wrong: ${ta.text}, ${tb.text}`);
+    // Re-running the same numbering (noun-first, keeping selection) must not double the prefix, and Replace overwrites cleanly.
+    await submitCli(page, 'TCOUNT');
+    await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.step === 0, null, { timeout: 4000 });
+    await clickChip(page, /^D-01, D-02/);
+    await waitForNoCommand(page);
+    [ta, tb] = [await byId(a.id), await byId(b.id)];
+    assert(ta.text === 'D-01 A' && tb.text === 'D-02 B', `TCOUNT re-run doubled prefix: ${ta.text}, ${tb.text}`);
+    // Verify Replace mode too.
+    await submitCli(page, 'TCOUNT');
+    await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.step === 0, null, { timeout: 4000 });
+    await clickChip(page, /^Replace$/);
+    await clickChip(page, /^D-01, D-02/);
+    await waitForNoCommand(page);
+    [ta, tb] = [await byId(a.id), await byId(b.id)];
+    assert(ta.text === 'D-01' && tb.text === 'D-02', `TCOUNT Replace numbering wrong: ${ta.text}, ${tb.text}`);
+    return 'Number Items -> pick 2 texts -> Before keeps names ("D-01 A"), re-run does not double, Replace overwrites ("D-01")';
   });
 
   // 9. STROKEFONT verb-first: pick text, font, Convert -> strokes + hidden editable copy.
@@ -1171,6 +1189,7 @@ async function runWorkflow(ctx, page) {
       const gapSample = breakHalfGap * 0.5;
       const beforeVertexGap = await scenePixel(25 - gapSample, -10);
       const beforeExtensionGap = await scenePixel(10, -5 - gapSample);
+      const beforeExtensionLine = await scenePixel(10, -5 - breakHalfGap * 1.6);
       await clickRibbonTool(page, /^Dim Break$/i);
       await clickChip(page, /^Automatic/);
       await waitForNoCommand(page);
@@ -1183,7 +1202,9 @@ async function runWorkflow(ctx, page) {
       assert(internalBreaks.length === 4, 'Internal primitive boundaries produced duplicate automatic gaps');
       const afterVertexGap = await scenePixel(25 - gapSample, -10);
       const afterExtensionGap = await scenePixel(10, -5 - gapSample);
+      const afterExtensionLine = await scenePixel(10, -5 - breakHalfGap * 1.6);
       await screenshot('Automatic-internal-and-extension-crossings');
+      assert(beforeExtensionLine.slice(0, 3).every((c, i) => Math.abs(c - afterExtensionLine[i]) < 10), 'Break removed the extension line beyond the gap');
       assert(beforeVertexGap.slice(0, 3).some((c, i) => Math.abs(c - afterVertexGap[i]) > 25), 'Polyline vertex gap is not visible');
       assert(beforeExtensionGap.slice(0, 3).some((c, i) => Math.abs(c - afterExtensionGap[i]) > 25), `Automatic extension-line gap is not visible: ${beforeExtensionGap} -> ${afterExtensionGap}`);
       await page.keyboard.press('Control+Z');

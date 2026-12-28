@@ -1,4 +1,6 @@
+import { isoCutNotice } from '@core/isoLinkText';
 import { PreviewControls, useStudioWindow } from './StudioWindow';
+import { withoutSurfaceMarks } from '@core/cutAnnotations';
 import { usePanelState } from './panelUndo';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { isBBoxValid, Point2D, pt } from '@geom/index';
@@ -1409,7 +1411,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
           exportEnts.push(ch.entity);
         } else {
           const e = localById.get(id);
-          if (e) exportEnts.push(e);
+          if (e && !e.isoLinkId) exportEnts.push(e);
         }
       }
       // Only the cut paths: no paper-space layouts (title blocks, viewports) in a laser / plasma file
@@ -1420,7 +1422,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
         activeSpace: 'model',
       };
       const data = kind === 'dxf'
-        ? writeDxf(cutDoc)
+        ? writeDxf(withoutSurfaceMarks(cutDoc))
         // curves within 0.002 mm (the SVG exporter alone flattens big arcs by more than a laser kerf)
         : exportDocumentToSvg({ ...cutDoc, entities: densifyCurvesForCutFile(local, cutDoc.entities) }, { theme: 'light', background: false, minCoordinateDecimals: 8, constructionLines: false });
       let ext: ReturnType<typeof cutExtent> = null;
@@ -1629,6 +1631,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
         </div>
 
         <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          {doc.isoLinks?.length ? <div role="status" className="file-action-notice warning">{isoCutNotice(uiLang)}</div> : null}
           <div
             data-testid="cam-scope-status"
             role="status"

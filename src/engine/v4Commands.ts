@@ -13,7 +13,6 @@ import {
   formatGapDistance,
   formatGapNumber,
   editLiveWorksheetCell,
-  enforcePure2DDocument,
   equalizeSlotEntities,
   explodeStrokeTextToPolylines,
   FILLETRAD_STALE_MEMORY_MSG,
@@ -42,6 +41,8 @@ import {
   stretchEntityMulti,
   switchDocumentUnits,
   hasManualDimensionText,
+  trackUnlinkedDimensionsInPatch,
+  type TcountPlacementMode,
   updateAssociativeArray,
   updateSmartFilletRadius,
 } from '@core/index';
@@ -57,7 +58,7 @@ import { calibrateEntitiesBy2Points, simplifyImportedMicroSegments } from '@expo
 import {
   nestParts2D,
 } from '@cam/index';
-import { handleWorksheetPoint, startDimAutoSpace, startStrokeFont, startTcount, startWorksheet } from './annotateDataFlows';
+import { buildTcountOptionsState, handleWorksheetPoint, startDimAutoSpace, startStrokeFont, startTcount, startWorksheet } from './annotateDataFlows';
 import { startSmartDim } from './smartDim';
 import {
   autoNumberWireNets,
@@ -173,17 +174,6 @@ export function tryStartV4Command(
           points: [],
           entityIds: slotIds,
         },
-      };
-    }
-
-    // --- FR-005: Enforce Pure 2D ---
-    case 'PURE2D': {
-      const preview = enforcePure2DDocument(doc);
-      return {
-        nextState: null,
-        docPatch: (d) => enforcePure2DDocument(d).doc,
-        pushUndo: preview.zValuesFound > 0,
-        logs: [preview.report],
       };
     }
 
@@ -627,16 +617,16 @@ export function tryStartV4Command(
         logs: [
           selectedIds.size > 0
             ? historyLineCount(selectedIds.size,
-              'AILASER: Preparing 1 selected object in Illustrator → Laser Studio — review before/after, then Apply or Save.',
-              'AILASER: Preparing {count} selected objects in Illustrator → Laser Studio — review before/after, then Apply or Save.')
-            : 'AILASER: Opened Illustrator → Laser Studio — drop .ai/.svg/.pdf files or review the current drawing, then Apply or Save.',
+              'AILASER: Preparing 1 selected object in Laser Studio — review before/after, then Apply or Save.',
+              'AILASER: Preparing {count} selected objects in Laser Studio — review before/after, then Apply or Save.')
+            : 'AILASER: Opened Laser Studio — drop .dxf/.ai/.svg/.pdf files or review the current drawing, then Apply or Save.',
         ],
       };
     case 'LASERHEAL':
       return {
         nextState: null,
         openDialog: 'aiToLaser',
-        logs: ['LASERHEAL: Opened Illustrator → Laser Studio with the Laser-Heal action plan — review the plan, then Apply plan to drawing.'],
+        logs: ['LASERHEAL: Opened Laser Studio with the Laser-Heal action plan — review the plan, then Apply plan to drawing.'],
       };
     case 'SAVEGIT':
       return { nextState: null, exportAction: 'saveCanonicalGit', logs: ['SAVEGIT: Saving deterministic Git-friendly canonical .f2d file...'] };
@@ -677,6 +667,8 @@ export function tryStartV4Command(
       return { nextState: null, openDialog: 'nesting', logs: ['NEST: Opened 2D True-Shape Nesting Studio.'] };
     case 'NESTREMNANT':
       return startNestRemnant(doc, selectedIds);
+    case 'UNFOLD':
+      return { nextState: null, openDialog: 'unfold' };
     case 'FINGERBOX':
       return {
         nextState: null,
@@ -723,6 +715,7 @@ export function tryStartV4Command(
               historyCount(n('openEnds'), '1 loose line end', '{count} loose line ends'),
               historyCount(n('doublePaths'), '1 double path', '{count} double paths'),
               historyCount(n('dimOverlap'), '1 overlapping dimension text', '{count} overlapping dimension texts'),
+              ...(n('unlinkedDims') > 0 ? [historyCount(n('unlinkedDims'), '1 dimension left behind', '{count} dimensions left behind')] : []),
               historyCount(n('stackedBlocks'), '1 stacked block copy', '{count} stacked block copies'),
               historyCount(n('hidden'), '1 hidden or non-printing object', '{count} hidden or non-printing objects'),
             ]),
@@ -766,12 +759,14 @@ export function tryHandleV4CommandPoint(
         return { nextState: state, logs: ['SYMOFFSET: Source shape crosses itself — offset skipped.'] };
       }
       if (res.status === 'no-room') {
-        return { nextState: state, logs: ['SYMOFFSET: No room left on either side at this distance.'] };
+        const summary = 'SYMOFFSET: No room left on either side at this distance.';
+        return { nextState: state, logs: [summary], outcome: { cmd: 'SYMOFFSET', summary, tone: 'warn' } };
       }
       const created = res.entities;
       if (created.length === 0) return { nextState: state, logs: ['SYMOFFSET: Selected object cannot be symmetrically offset.'] };
+      let warning: string | undefined;
       if (res.status === 'partial') {
-        const partialLog =
+        warning =
           res.omittedSide === 'inward'
             ? historyLineCount(
                 created.length,
@@ -785,19 +780,21 @@ export function tryHandleV4CommandPoint(
                 'SYMOFFSET: Created {count} objects on one side at {distance} — the other side has no room at this distance.',
                 { distance: distVal },
               );
-        return {
-          nextState: { ...state, prompt: symOffsetPrompt(distVal, state.mode, true) },
-          docPatch: (d) => ({ ...d, entities: [...d.entities, ...created] }),
-          pushUndo: true,
-          logs: [partialLog],
-          outcome: { cmd: 'SYMOFFSET', summary: partialLog, tone: 'warn' as const },
-        };
+      } else if (res.split) {
+        const values = { count: res.split.parts, distance: distVal };
+        switch (res.split.side) {
+          case 'inward': warning = historyLine('SYMOFFSET: The inward offset split into {count} parts at {distance}.', values); break;
+          case 'outward': warning = historyLine('SYMOFFSET: The outward offset split into {count} parts at {distance}.', values); break;
+          case 'one': warning = historyLine('SYMOFFSET: One side split into {count} parts at {distance}.', values); break;
+          case 'both': warning = historyLine('SYMOFFSET: Both sides split at {distance} ({count} parts in total).', values); break;
+        }
       }
       return {
         nextState: { ...state, prompt: symOffsetPrompt(distVal, state.mode, true) },
         docPatch: (d) => ({ ...d, entities: [...d.entities, ...created] }),
         pushUndo: true,
-        logs: [historyLineCount(created.length,
+        ...(warning ? { outcome: { cmd: 'SYMOFFSET', summary: warning, tone: 'warn' as const } } : {}),
+        logs: [warning ?? historyLineCount(created.length,
           'SYMOFFSET: Created 1 object at ±{distance}. Click another line, or press Enter / Esc to finish.',
           'SYMOFFSET: Created {count} objects at ±{distance}. Click another line, or press Enter / Esc to finish.', { distance: distVal })],
       };
@@ -971,7 +968,7 @@ export function tryHandleV4CommandPoint(
       const check = multiWindowStretch(doc, windows, delta);
       return {
         nextState: null,
-        docPatch: check.stretchedCount > 0 ? (d) => multiWindowStretch(d, windows, delta).doc : undefined,
+        docPatch: check.stretchedCount > 0 ? (d) => trackUnlinkedDimensionsInPatch(d, multiWindowStretch(d, windows, delta).doc, 'STRETCH') : undefined,
         pushUndo: check.stretchedCount > 0,
         selection: doc.settings.persistentSelection ? new Set(affectedIds) : new Set(),
         logs: [historyLineCount(check.stretchedCount, 'MSTRETCH: Stretched 1 object across {windows}.', 'MSTRETCH: Stretched {count} objects across {windows}.', {
@@ -1218,7 +1215,21 @@ export function tryHandleV4CommandInput(
     }
 
     case 'TCOUNT': {
-      const parts = rawInput.trim().split(',');
+      const ids = state.entityIds ?? [];
+      const trimmedInput = rawInput.trim();
+      const upperInput = trimmedInput.toUpperCase();
+      if (!trimmedInput.includes(',')) {
+        if (upperInput === 'BEFORE' || upperInput === 'PREFIX') {
+          return { nextState: buildTcountOptionsState(doc, ids, 'prefix'), expectText: true };
+        }
+        if (upperInput === 'AFTER' || upperInput === 'SUFFIX') {
+          return { nextState: buildTcountOptionsState(doc, ids, 'suffix'), expectText: true };
+        }
+        if (upperInput === 'REPLACE' || upperInput === 'OVERWRITE') {
+          return { nextState: buildTcountOptionsState(doc, ids, 'overwrite'), expectText: true };
+        }
+      }
+      const parts = trimmedInput.split(',');
       const prefix = parts[0] ?? '';
       const start = parts[1] !== undefined && parts[1] !== '' ? Number(parts[1]) : 1;
       const step = parts[2] !== undefined && parts[2] !== '' ? Number(parts[2]) : 1;
@@ -1226,7 +1237,14 @@ export function tryHandleV4CommandInput(
       const suffix = parts[4] ?? '';
       const rawOrder = (parts[5] ?? 'x').trim().toLowerCase();
       const order = rawOrder === 'y' || rawOrder === 'select' ? rawOrder : 'x';
-      const ids = state.entityIds ?? [];
+      const rawMode = (parts[6] ?? '').trim().toLowerCase();
+      const mode: TcountPlacementMode =
+        rawMode === 'prefix' || rawMode === 'before' ? 'prefix'
+        : rawMode === 'suffix' || rawMode === 'after' ? 'suffix'
+        : rawMode === 'overwrite' || rawMode === 'replace' ? 'overwrite'
+        : state.mode === 'prefix' || state.mode === 'suffix' || state.mode === 'overwrite' ? state.mode
+        : 'overwrite';
+      const resolveField = (expr: string, d: CadDocument, ent: CadEntity) => evaluateFieldText(expr, d, ent, { space: 'model' });
       const opts = {
         prefix,
         suffix,
@@ -1234,15 +1252,65 @@ export function tryHandleV4CommandInput(
         step: Number.isFinite(step) ? step : 1,
         padZeros: Number.isFinite(padZeros) ? padZeros : 0,
         order: order as 'x' | 'y' | 'select',
+        mode,
+        resolveField,
       };
       const check = autoNumberEntities(doc, ids, opts);
+      const labelsText = `${check.labels.slice(0, 6).join(', ')}${check.labels.length > 6 ? '...' : ''}`;
+      let logLine: string;
+      if (check.numberedCount === 0) {
+        if (check.skippedLockedCount > 0 && check.skippedNoAttrCount === 0) {
+          logLine = historyLineCount(
+            check.skippedLockedCount,
+            'TCOUNT: Skipped 1 object on a locked layer — nothing numbered.',
+            'TCOUNT: Skipped {count} objects on locked layers — nothing numbered.',
+          );
+        } else if (check.skippedNoAttrCount > 0 && check.skippedLockedCount === 0) {
+          logLine = historyLineCount(
+            check.skippedNoAttrCount,
+            'TCOUNT: The selected block has no visible attribute to number — nothing changed.',
+            'TCOUNT: None of the {count} selected blocks have a visible attribute to number — nothing changed.',
+          );
+        } else if (check.skippedLockedCount > 0 && check.skippedNoAttrCount > 0) {
+          logLine = historyLine(
+            'TCOUNT: Nothing to number ({locked} on locked layers, {noAttr} without a visible attribute).',
+            { locked: check.skippedLockedCount, noAttr: check.skippedNoAttrCount },
+          );
+        } else {
+          logLine = historyLineCount(0, 'TCOUNT: Numbered 1 object: {labels}', 'TCOUNT: Numbered {count} objects: {labels}', { labels: '' });
+        }
+      } else if (check.flattenedFieldCount > 0 || check.skippedLockedCount > 0 || check.skippedNoAttrCount > 0) {
+        const notes = [
+          ...(check.flattenedFieldCount > 0
+            ? [historyCount(check.flattenedFieldCount, '1 field converted to plain text', '{count} fields converted to plain text')]
+            : []),
+          ...(check.skippedLockedCount > 0
+            ? [historyCount(check.skippedLockedCount, 'skipped 1 on a locked layer', 'skipped {count} on locked layers')]
+            : []),
+          ...(check.skippedNoAttrCount > 0
+            ? [historyCount(check.skippedNoAttrCount, 'skipped 1 block without a visible attribute', 'skipped {count} blocks without a visible attribute')]
+            : []),
+        ];
+        const note = historyJoin(notes);
+        logLine = historyLineCount(
+          check.numberedCount,
+          'TCOUNT: Numbered 1 object: {labels} ({note})',
+          'TCOUNT: Numbered {count} objects: {labels} ({note})',
+          { labels: labelsText, note },
+        );
+      } else {
+        logLine = historyLineCount(
+          check.numberedCount,
+          'TCOUNT: Numbered 1 object: {labels}',
+          'TCOUNT: Numbered {count} objects: {labels}',
+          { labels: labelsText },
+        );
+      }
       return {
         nextState: null,
         docPatch: check.numberedCount > 0 ? (d) => autoNumberEntities(d, ids, opts).doc : undefined,
         pushUndo: check.numberedCount > 0,
-        logs: [historyLineCount(check.numberedCount, 'TCOUNT: Numbered 1 object: {labels}', 'TCOUNT: Numbered {count} objects: {labels}', {
-          labels: `${check.labels.slice(0, 6).join(', ')}${check.labels.length > 6 ? '...' : ''}`,
-        })],
+        logs: [logLine],
       };
     }
 
@@ -1460,7 +1528,7 @@ export function tryComputeV4Preview(
       for (const e of doc.entities) {
         if (ids && !ids.has(e.id)) continue;
         if (isEntityVisible(e, doc) && !isEntityLocked(e, doc)) {
-          const st = stretchEntityMulti(e, windows, delta);
+          const st = stretchEntityMulti(e, windows, delta, doc);
           if (st !== e) entities.push(st);
         }
       }

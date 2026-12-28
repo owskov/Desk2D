@@ -548,6 +548,8 @@ describe('Command Engine — Interactive AutoCAD Workflows', () => {
     dSt = handleCommandPoint(dSt, { x: 0, y: 0 }, doc, 5).nextState!;
     const dDone = handleCommandPoint(dSt, { x: 30, y: 40 }, doc, 5);
     expect(dDone.logs?.[0]).toContain('50.00');
+    expect(dDone.outcome).toMatchObject({ cmd: 'DIST', summary: dDone.logs![0], persistent: true });
+    expect(dDone.docPatch).toBeUndefined();
   });
 
   it('executes MOVE, MIRROR, and DIMLINEAR accurately', () => {

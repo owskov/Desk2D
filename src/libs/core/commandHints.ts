@@ -99,6 +99,7 @@ const COMMAND_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   GCODEOUT: 'GCodeOut',
   ENGRAVETEXT: 'EngraveText',
   LASERCLEAN: 'LaserClean',
+  UNFOLD: 'Unfold',
   FINGERBOX: 'FingerBox',
   GEOMDOCTOR: 'GeomDoctor',
   DOGBONE: 'DogBone',
@@ -151,6 +152,7 @@ const COMMAND_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   SUPERHATCH: 'SuperHatch',
   NCOPY: 'NCopy',
   ISOPROJECT: 'IsoProject',
+  ISOLINK: 'IsoLink',
   SPLINECV: 'SplineCV',
   ELLIPSEARC: 'EllipseArc',
   BREAKATPOINT: 'BreakAtPoint',
@@ -260,6 +262,9 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   MLINE: [{ location: 'home' }],
   BOUNDARY: [{ location: 'home' }, { location: 'insert' }],
   WIPEOUT: [{ location: 'home' }],
+  DONUT: [{ location: 'home' }],
+  XLINE: [{ location: 'home' }],
+  RAY: [{ location: 'home' }],
 
   // Home — Modify
   MOVE: [{ location: 'home' }],
@@ -268,6 +273,7 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   ROTATE: [{ location: 'home' }],
   MIRROR: [{ location: 'home' }],
   SCALE: [{ location: 'home' }],
+  BREAK: [{ location: 'home' }],
   ALIGN: [{ location: 'home' }],
   DIVIDE: [{ location: 'home' }],
   TRIM: [{ location: 'home' }],
@@ -288,12 +294,14 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   DIMLINEAR: [{ location: 'home' }, { location: 'annotate' }],
   SMARTDIM: [{ location: 'annotate' }],
   LEADER: [{ location: 'home' }, { location: 'annotate' }],
+  REVCLOUD: [{ location: 'annotate' }],
   TABLE: [
     { location: 'home', feature: 'advanced_annotate_gdt' },
     { location: 'annotate', feature: 'advanced_annotate_gdt' },
   ],
   FIND: [{ location: 'home' }, { location: 'annotate' }],
   LAYER: [{ location: 'home' }, { location: 'view' }],
+  LINETYPE: [{ location: 'home' }],
   BLOCK: [{ location: 'home' }, { location: 'insert' }],
   INSERT: [{ location: 'home' }, { location: 'insert' }],
   RENAME: [{ location: 'insert' }],
@@ -305,6 +313,8 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   QSELECT: [{ location: 'home' }],
 
   // Insert
+  SCALEBAR: [{ location: 'insert', feature: 'symbol_library' }],
+  NORTHARROW: [{ location: 'insert', feature: 'symbol_library' }],
   TOOLPALETTES: [{ location: 'insert', feature: 'symbol_library' }, { location: 'home', feature: 'symbol_library' }],
   BEDIT: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
   ATTDEF: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
@@ -320,7 +330,6 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   SUBTRACT: [{ location: 'insert', feature: 'regions_boolean_curves' }],
   INTERSECT: [{ location: 'insert', feature: 'regions_boolean_curves' }],
   SUPERHATCH: [{ location: 'insert', feature: 'regions_boolean_curves' }],
-  REVCLOUD: [{ location: 'insert' }],
   HATCHLEAKS: [{ location: 'insert' }],
   XREF: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
   XATTACH: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
@@ -332,16 +341,13 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   PDFCLIP: [{ location: 'insert' }],
   SVGIMPORT: [{ location: 'insert' }],
   AIIMPORT: [{ location: 'insert' }],
-  AILASER: [{ location: 'tools' }],
+  AILASER: [{ location: 'tools' }, { location: 'output' }],
   LASERHEAL: [{ location: 'output', feature: 'laser_heal' }],
   IMAGECLIP: [{ location: 'insert' }],
   IMAGETRACE: [{ location: 'insert' }],
   IMPORTPOINTS: [{ location: 'insert' }],
   STDPART: [{ location: 'insert' }],
   GEAR: [{ location: 'insert' }],
-  XLINE: [{ location: 'insert' }],
-  RAY: [{ location: 'insert' }],
-  DONUT: [{ location: 'insert' }],
 
   // Annotate
   // Home › Floor Plan (with Wall = MLINE and Door / Window = TOOLPALETTES on Doors & Windows)
@@ -481,6 +487,7 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   FLATTEN: [{ location: 'poweredit', feature: 'power_edit_tools' }],
   NCOPY: [{ location: 'poweredit', feature: 'power_edit_tools' }],
   ISOPROJECT: [{ location: 'poweredit', feature: 'power_edit_tools' }],
+  ISOLINK: [{ location: 'poweredit', feature: 'linked_iso_views' }],
   ALIASEDIT: [{ location: 'tools', feature: 'automation_scripting' }],
 
   // Output
@@ -504,6 +511,7 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   GCODEOUT: [{ location: 'output', feature: 'cam_nesting' }],
   ENGRAVETEXT: [{ location: 'output', feature: 'dxf_engrave_filename' }],
   LASERCLEAN: [{ location: 'output', feature: 'dxf_laser_cleanup' }],
+  UNFOLD: [{ location: 'output', feature: 'sheet_unfold' }],
   FINGERBOX: [{ location: 'output', feature: 'laser_box_maker' }],
   GEOMDOCTOR: [{ location: 'output', feature: 'cam_nesting' }],
   DOGBONE: [{ location: 'output', feature: 'cam_nesting' }],

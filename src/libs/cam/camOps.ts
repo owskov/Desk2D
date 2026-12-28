@@ -46,7 +46,7 @@ import {
   resolveInsertEntities,
   sampleSplineEntity,
   translateEntity,
-  isRevisionCloudLayer,
+  isDrawingNoteLayer,
 } from '@core/index';
 import { isEngraveLayerName, isMarkLayerName } from '../laser/layerRoles';
 import { nestSheetKey, nestSheetNumbers } from './nestSheetCut';
@@ -212,7 +212,9 @@ export function camClosedRing(ent: CadEntity, doc: CadDocument): Point2D[] | nul
 export function densifyCurvesForCutFile(doc: CadDocument, entities: readonly CadEntity[]): CadEntity[] {
   // Allow for rounding when the cut file serializes the vertices.
   const tol = camChordTol(doc) * 0.99;
-  return entities.map((e): CadEntity => {
+  // Some curves become new polylines without their source metadata.
+  const paths = doc.isoLinks?.length ? entities.filter(e => !e.isoLinkId) : entities;
+  return paths.map((e): CadEntity => {
     const asPoly = (pts: Point2D[], closed: boolean): CadEntity =>
       ({ ...makeBaseProps(doc), id: e.id, layer: e.layer, color: e.color, type: 'polyline', closed, vertices: pts.map((p) => ({ x: p.x, y: p.y })) }) as CadEntity;
     if (e.type === 'polyline' && e.vertices.some((v) => Math.abs(v.bulge ?? 0) > 1e-9)) {
@@ -553,7 +555,7 @@ export function isNestStock(doc: CadDocument, ent: CadEntity): boolean {
  */
 export function isCamPartCandidate(doc: CadDocument, ent: CadEntity, allowMarking = false): boolean {
   const layer = ent.layer.toUpperCase();
-  if (isKerfToolpath(ent) || CAM_NON_PART_LAYER_RE.test(layer)) return false;
+  if (ent.isoLinkId || isKerfToolpath(ent) || CAM_NON_PART_LAYER_RE.test(layer)) return false;
   // Keep the reserved layer out of raw CAM jobs, but honour a real contour packed on its original layer.
   if (layer === CAM_KERF_LAYER && ent.nestCopy?.role !== 'part') return false;
   // The original remnant's boundary is stock while the drawing holds the nest.
@@ -2354,7 +2356,7 @@ export function analyzeNestCandidates(
   const unsupportedIds: string[] = [];
   let skippedLockedOrHidden = 0;
   for (const e of doc.entities) {
-    if (!idSet.has(e.id)) continue;
+    if (e.isoLinkId || !idSet.has(e.id)) continue;
     if (e.layer.toUpperCase() === 'DEFPOINTS') continue;
     if (excludeNested && ((e.type === 'polyline' && e.nestedOutput) || e.nestCopy)) continue;
     if (!isEntityVisible(e, doc) || isEntityLocked(e, doc)) {
@@ -3572,13 +3574,13 @@ export function exportDocumentToGcode(
   };
 
   for (const e of doc.entities) {
-    if (idSet && !idSet.has(e.id)) continue;
+    if (e.isoLinkId || (idSet && !idSet.has(e.id))) continue;
     if (!isEntityVisible(e, doc)) continue;
     if (!options.includeNonPrintableLayers && noPrintLayers.has(e.layer.toUpperCase())) continue;
     if (!allowMarking && isCamMarkingEntity(e)) continue;
     if (isNestStock(doc, e)) continue;
-    // Saved revision clouds are never cut (sammenlign-panel-01).
-    if (isRevisionCloudLayer(e.layer)) continue;
+    // Drawing notes are never cut, even on explicitly selected layers.
+    if (isDrawingNoteLayer(e.layer)) continue;
 
     // A closed contour enclosed by an unclosed / branched / duplicate contour must never be cut as an outer profile
     if (analysis.blockedContourIds.has(e.id) && options.depthById?.get(e.id) === undefined) {

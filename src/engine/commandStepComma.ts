@@ -109,7 +109,9 @@ export function commandStepCommaRole(state: ActiveCommandState | null | undefine
       return mode === 'D1' || mode === 'D2' ? 'number-only' : 'point';
 
     case 'SCALE':
-      return step === 1 ? 'number-or-point' : 'point';
+      if (step !== 1) return 'point';
+      if (mode === 'REF_NEW_FIRST' || mode === 'REF_NEW_SECOND') return 'point';
+      return 'number-or-point';
 
     case 'HATCH':
       // -HATCH P <pattern>: the scale and the angle take a number; a point goes on to the internal point (script-svar-01).
@@ -148,6 +150,9 @@ export function commandStepCommaRole(state: ActiveCommandState | null | undefine
       if (step === 2 || step === 3) return 'number-or-point';
       return step === 0 && mode === 'H' ? 'number-only' : 'point';
 
+    case 'MTEXT':
+      return 'point';
+
     case 'ARCTEXT':
       return step === 1 ? 'number-only' : 'point';
 
@@ -179,6 +184,12 @@ export function commandStepCommaRole(state: ActiveCommandState | null | undefine
 
     case 'PLACEBLOCK':
       return mode === 'ROTATE_INPUT' || mode === 'SCALE_INPUT' ? 'number-only' : 'point';
+
+    // billede-placering-01: the corner is a point, then a width or the far corner (underlayPlacement.ts).
+    case 'IMAGEATTACH':
+    case 'PDFATTACH':
+      if (mode === 'ROTATE_INPUT' || mode === 'SCALE_INPUT') return 'number-only';
+      return step === 1 ? 'number-or-point' : 'point';
 
     case 'XATTACH':
       return mode === 'SCALE_INPUT' || mode === 'ROT_INPUT' ? 'number-only' : 'point';
@@ -219,6 +230,9 @@ export function commandStepCommaRole(state: ActiveCommandState | null | undefine
       return 'number-only';
 
     case 'FINDBLOCKS':
+      return mode === 'TOL' ? 'number-only' : 'point';
+
+    case 'SIMPLIFYCURVES':
       return mode === 'TOL' ? 'number-only' : 'point';
 
     case 'CANNOSCALE':

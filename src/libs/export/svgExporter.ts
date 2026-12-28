@@ -1,3 +1,6 @@
+import { withoutIsoIllustrations } from '@core/cutGeometry';
+import { mmPerUnit } from '@core/v4SymbolLibrary';
+import { svgSplinePath } from './svgSpline';
 import { paperBlockChild, forPaper, hasPaperHeight, viewTransform } from '@core/paperHeight';
 import { activePaperLayout, paperSpaceView } from '@core/paperSpaceView';
 import { fitPlotViewport, paperDrawingArea, paperSheetSizeMm } from '@core/paperSheet';
@@ -54,6 +57,7 @@ import {
   isAdaptiveColor7,
   isEntityVisible,
   toGrayscaleHex,
+  joggedDimensionSegments,
   layoutToleranceCell,
   parseRichMText,
   parseToleranceCellTokens,
@@ -80,17 +84,16 @@ import {
   getPdfUnderlayWorldEntities,
   resolveEntityLinetype,
   resolveEntityLineweight,
-  sampleSplineEntity,
   tableCellInset,
   transformEntityByMatrix,
   wrapDimLabel,
   ARC_LENGTH_SYMBOL,
   ARC_SYMBOL_ADVANCE_EM,
-  ARC_SYMBOL_CURVE_EM,
+  ARC_SYMBOL_ARC_EM,
   ARC_SYMBOL_STROKE_EM,
   splitArcSymbolRuns,
   leaderTextPlacement,
-  isRevisionCloudLayer,
+  isDrawingNoteLayer,
 } from '@core/index';
 import {
   ARIAL_CAP_EM,
@@ -136,6 +139,13 @@ export interface SvgExportOptions {
    * dashed: a cutter would cut the dashes as dashes. Only bend, score and engrave layers keep their pattern.
    */
   cutFile?: boolean;
+  /** Vinyl cutters follow even the dashes on marking layers. Nest exports keep their marking patterns. */
+  solidMarks?: boolean;
+  /**
+   * A margin around the drawing (default true: 5 % of the larger side). False for a file for a cutter or plotter: the
+   * frame is the drawing's own extent, so width, height and viewBox give its true size.
+   */
+  margin?: boolean;
 }
 
 const SAFE_SVG_COLOR_RE =
@@ -210,7 +220,9 @@ type RenderOptions = Required<Pick<SvgExportOptions, 'theme' | 'monochrome' | 'p
   plot?: SheetPlotColorContext;
   underlays?: boolean;
   cutFile?: boolean;
+  solidMarks?: boolean;
   autoFrame?: BBox;
+  hasSpline?: boolean;
   /** Height of the exported frame (drawing units): the window that relative point sizes refer to. */
   frameHeight?: number;
   /** XLINE / RAY waiting for the final frame (text can still widen it): drawn in place of their marker. */
@@ -296,13 +308,17 @@ function svgTextWithArcSymbol(
     ({ run, advance: (run.kind === 'arcSymbol' ? ARC_SYMBOL_ADVANCE_EM : helveticaAdvanceEm(run.text)) * em }));
   const total = runs.reduce((sum, r) => sum + r.advance, 0);
   let cursor = x - (align === 'center' ? total / 2 : align === 'right' ? total : 0);
-  const { start, control, end } = ARC_SYMBOL_CURVE_EM;
+  const { cx, cy, radius } = ARC_SYMBOL_ARC_EM;
   const parts: string[] = [];
   for (const { run, advance } of runs) {
     if (run.kind === 'text') {
       parts.push(`<text x="${fmt(cursor)}" y="${fmt(ySvg)}" fill="${color}" ${fontAttrs} font-size="${fmt(em)}">${escXml(run.text)}</text>`);
     } else {
-      const d = `M ${fmt(cursor + start.x * em)} ${fmt(ySvg - start.y * em)} Q ${fmt(cursor + control.x * em)} ${fmt(ySvg - control.y * em)} ${fmt(cursor + end.x * em)} ${fmt(ySvg - end.y * em)}`;
+      const r = radius * em;
+      const x0 = cursor + (cx - radius) * em;
+      const x1 = cursor + (cx + radius) * em;
+      const yBase = ySvg - cy * em;
+      const d = `M ${fmt(x0)} ${fmt(yBase)} A ${fmt(r)} ${fmt(r)} 0 0 1 ${fmt(x1)} ${fmt(yBase)}`;
       parts.push(`<path d="${d}" stroke="${color}" stroke-width="${fmt(ARC_SYMBOL_STROKE_EM * em)}" fill="none" stroke-linecap="round" data-glyph="arc-length"/>`);
     }
     cursor += advance;
@@ -373,7 +389,7 @@ function renderEntitySvg(
   const lw = Math.max(0.15, secStyle?.lineweight ?? resolveEntityLineweight(entity, doc)) * strokeScale;
   // linjetype-skala-03: a DXF/DWG drawing's own pattern for the linetype (file name through ByLayer).
   // A cutting file draws every cut solid (laser-keep-felt-01); a bend or engrave layer may stay dashed.
-  const dashes = opts.cutFile && !isMarkLayerName(entity.layer) ? [] : entityLinetypeDashes(entity, doc, lt);
+  const dashes = opts.cutFile && (opts.solidMarks || !isMarkLayerName(entity.layer)) ? [] : entityLinetypeDashes(entity, doc, lt);
   // linjetype-skala-02: the pattern in drawing units, the same length as on screen.
   const dashUnit = dashes.length > 0 ? linetypeUnitLength(doc, MODEL_LINETYPE_SPACE) * entityLinetypeFactor(entity, doc.settings) : 0;
   const dashAttr =
@@ -502,12 +518,8 @@ function renderEntitySvg(
     }
 
     case 'spline': {
-      const pts = sampleSplineEntity(entity, 14);
-      if (pts.length < 2) break;
-      const d =
-        `M ${fmt(pts[0].x)} ${Y(pts[0].y)} ` +
-        pts.slice(1).map((p) => `L ${fmt(p.x)} ${Y(p.y)}`).join(' ') +
-        (entity.closed ? ' Z' : '');
+      opts.hasSpline = true;
+      const d = svgSplinePath(entity, mmPerUnit(doc.settings.units), n => fmt(n, Math.max(9, activeMinDecimals)), opts.autoFrame);
       out.push(`<path d="${d}" ${entity.closed ? closedStrokeAttrs : strokeAttrs}/>`);
       break;
     }
@@ -763,8 +775,9 @@ function renderEntitySvg(
           parts.push(`<line x1="${fmt(start.x)}" y1="${Y(start.y)}" x2="${fmt(end.x)}" y2="${Y(end.y)}" ${strokeAttrs}/>`);
         }
       } else if (g.jogPath && g.jogPath.length >= 2) {
-        const d = `M ${fmt(g.jogPath[0].x)} ${Y(g.jogPath[0].y)} ` + g.jogPath.slice(1).map((p) => `L ${fmt(p.x)} ${Y(p.y)}`).join(' ');
-        parts.push(`<path d="${d}" ${strokeAttrs}/>`);
+        for (const [a, b] of joggedDimensionSegments(entity, g, doc)) {
+          parts.push(`<path d="M ${fmt(a.x)} ${Y(a.y)} L ${fmt(b.x)} ${Y(b.y)}" ${strokeAttrs}/>`);
+        }
       } else if (g.arc) {
         const pts = sampleArc(g.arc, undefined, 24);
         const commands: string[] = [];
@@ -807,6 +820,16 @@ function renderEntitySvg(
       }
       if (!hasBreaks && g.ext2Start && g.ext2End) {
         parts.push(`<line x1="${fmt(g.ext2Start.x)}" y1="${Y(g.ext2Start.y)}" x2="${fmt(g.ext2End.x)}" y2="${Y(g.ext2End.y)}" ${strokeAttrs}/>`);
+      }
+      // The extension arc of a radius or diameter beyond its arc (maal-hjaelpebue-01).
+      // One true SVG arc each (CCW in the drawing = sweep flag 0 with Y inverted).
+      if (!hasBreaks) {
+        for (const arc of g.arcExtensions ?? []) {
+          const a = polarPoint(arc.center, arc.radius, arc.startAngle);
+          const z = polarPoint(arc.center, arc.radius, arc.endAngle);
+          const large = arcSweepCCW(arc.startAngle, arc.endAngle) > Math.PI ? 1 : 0;
+          parts.push(`<path d="M ${fmt(a.x)} ${Y(a.y)} A ${fmt(arc.radius)} ${fmt(arc.radius)} 0 ${large} 0 ${fmt(z.x)} ${Y(z.y)}" ${strokeAttrs}/>`);
+        }
       }
       const rotDeg = -(g.textAngle * RAD2DEG);
       if (wrappedLines.some(ln => ln.includes(ARC_LENGTH_SYMBOL))) {
@@ -866,10 +889,11 @@ function renderEntitySvg(
         const rs = resolveLeaderTextStyle(doc, entity);
         const effH = effectiveLeaderTextHeight(doc, entity);
         const lText = evaluateFieldText(entity.text, doc, entity, { space: 'model' });
-        const { position: at, rotation: rot } = leaderTextPlacement(entity, effH)!;
+        const { position: at, rotation: rot, align } = leaderTextPlacement(entity, effH)!;
+        const anchorAttr = align === 'right' ? ' text-anchor="end"' : '';
         const turn = rot === 0 ? '' : ` transform="rotate(${fmt(-rot * (180 / Math.PI))} ${fmt(at.x)} ${Y(at.y)})"`;
         if (rs.strokeFont) {
-          const strokes = layoutStrokeTextSegments(lText, at, effH, rot, rs.strokeFont, rs.widthFactor, 'left');
+          const strokes = layoutStrokeTextSegments(lText, at, effH, rot, rs.strokeFont, rs.widthFactor, align);
           if (strokes.length > 0) {
             const d = strokes
               .filter((s) => s.length >= 2)
@@ -891,11 +915,11 @@ function renderEntitySvg(
           if (hasObl) tfParts.push(`skewX(${fmt(-rs.obliqueDeg)})`);
           if (hasWf) tfParts.push(`scale(${fmt(rs.widthFactor)} 1)`);
           out.push(
-            `<text x="0" y="0" fill="${color}" font-family="${svgFont}"${weightAttr}${italicAttr} font-size="${fmt(fontSize)}" transform="${tfParts.join(' ')}">${svgTextBody(lText, effH)}</text>`,
+            `<text x="0" y="0" fill="${color}" font-family="${svgFont}"${weightAttr}${italicAttr}${anchorAttr} font-size="${fmt(fontSize)}" transform="${tfParts.join(' ')}">${svgTextBody(lText, effH)}</text>`,
           );
         } else {
           out.push(
-            `<text x="${fmt(at.x)}" y="${Y(at.y)}"${turn} fill="${color}" font-family="${svgFont}"${weightAttr}${italicAttr} font-size="${fmt(fontSize)}">${svgTextBody(lText, effH)}</text>`,
+            `<text x="${fmt(at.x)}" y="${Y(at.y)}"${turn} fill="${color}" font-family="${svgFont}"${weightAttr}${italicAttr}${anchorAttr} font-size="${fmt(fontSize)}">${svgTextBody(lText, effH)}</text>`,
           );
         }
       }
@@ -1258,11 +1282,11 @@ export function exportDocumentToSvg(doc: CadDocument, options: SvgExportOptions 
   if (layout && !options.cutFile && options.constructionLines !== false && !options.viewportBBox &&
       !options.underlays && hasPaperHeight(doc)) return paperSvg(doc, layout, options);
   // A cutting file never holds the revision clouds saved from DWG Compare (sammenlign-panel-01).
-  if ((options.cutFile ?? options.constructionLines === false) && doc.entities.some((e) => isRevisionCloudLayer(e.layer))) {
+  if ((options.cutFile ?? options.constructionLines === false) && doc.entities.some((e) => isDrawingNoteLayer(e.layer))) {
     return exportDocumentToSvg({
       ...doc,
-      entities: doc.entities.filter((e) => !isRevisionCloudLayer(e.layer)),
-      layers: doc.layers.filter((l) => !isRevisionCloudLayer(l.name)),
+      entities: doc.entities.filter((e) => !isDrawingNoteLayer(e.layer)),
+      layers: doc.layers.filter((l) => !isDrawingNoteLayer(l.name)),
     }, options);
   }
   const opts: RenderOptions = {
@@ -1272,7 +1296,9 @@ export function exportDocumentToSvg(doc: CadDocument, options: SvgExportOptions 
     background: options.background ?? true,
     underlays: options.underlays ?? false,
     cutFile: options.cutFile ?? options.constructionLines === false,
+    solidMarks: options.solidMarks,
   };
+  if (opts.cutFile) doc = withoutIsoIllustrations(doc);
   const usePhysicalUnits = options.physicalUnits ?? true;
   if (!opts.cutFile && !opts.underlays) opts.plot = buildSheetPlotColorContext(doc, { monochrome: opts.monochrome });
 
@@ -1293,7 +1319,7 @@ export function exportDocumentToSvg(doc: CadDocument, options: SvgExportOptions 
   }
   const sz = bboxSize(bb);
   const span = Math.max(sz.width, sz.height);
-  const pad = options.viewportBBox
+  const pad = options.viewportBBox || options.margin === false
     ? 0
     : options.padding !== undefined
       ? Math.max(options.padding, span * 0.05)
@@ -1335,6 +1361,8 @@ export function exportDocumentToSvg(doc: CadDocument, options: SvgExportOptions 
     }
 
     // Map CAD drawing units to standard SVG physical length units (1:1 true scale for Inkscape/LightBurn/Illustrator)
+    // Keep the frame as precise as the curve. Rounding meters to four places can rescale the entire file.
+    if (opts.hasSpline) activeMinDecimals = Math.max(9, activeMinDecimals);
     const padded = opts.autoFrame ?? initial;
     const construction = opts.construction ?? [];
     const drawConstruction = (group: string) =>
