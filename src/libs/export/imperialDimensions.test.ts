@@ -629,3 +629,55 @@ it('selects tolerance decimals separately from fractional precision for automati
     expect.soft(chooseLinearFormat(changed, 'ft', 2).tolerancePrecision).toBe(7);
   }
 });
+
+it.each([['mm', 0.127], ['cm', 0.0127], ['m', 0.000127]] as const)(
+  'preserves a named foot dimension and its own factor through %s and back', async (unit, tolerance) => {
+    const ft = apply(sample(), 'UNITSWITCH', 'ft');
+    dim(ft).styleName = 'mech-tol';
+    dim(ft).styleOverrides = { linearFactor: 2 };
+    expect(label(ft)).toBe('32.0000 ±0.0004167');
+    const metric = apply(ft, 'UNITSWITCH', unit);
+    for (const copy of [metric, ...await reopen(metric)]) {
+      const style = resolveDimStyle(dim(copy), copy);
+      expect.soft(style.name).toBe('MECH-TOL');
+      expect.soft(style.toleranceUpper).toBeCloseTo(tolerance, 9);
+      expect.soft(style.linearFactor).toBe(2);
+      const back = apply(copy, 'UNITSWITCH', 'ft');
+      expect.soft(dim(back).p2.x).toBeCloseTo(16, 9);
+      expect.soft(dim(back).styleOverrides?.linearFactor).toBe(2);
+      expect.soft(label(back)).toBe(label(ft));
+    }
+    expect(dim(ft).styleName).toBe('mech-tol');
+  });
+
+it('keeps the identified style when relabelling or matching sizes without a local override', () => {
+  const d = sample();
+  dim(d).styleName = 'mech-tol';
+  for (const options of [{}, { adaptSizes: true }, { convertDrawing: true }]) {
+    const metric = applyUnitChange(d, { units: 'mm' }, options).doc;
+    expect.soft(resolveDimStyle(dim(metric), metric).name).toBe('MECH-TOL');
+    expect.soft(dim(metric).styleOverrides).toBeUndefined();
+  }
+  dim(d).styleName = 'Unlisted';
+  expect(dim(apply(d, 'UNITSWITCH', 'mm')).styleName).toBe('Unlisted');
+  delete dim(d).styleName;
+  expect(dim(apply(d, 'UNITSWITCH', 'mm')).styleName).toBeUndefined();
+});
+
+it('preserves style links in paper space, unscaled blocks and embedded references without mutating the source', () => {
+  const d = sample();
+  const child = (id: string) => ({ ...dim(d), id, styleName: 'Mech-Tol' });
+  d.layouts[0].paperEntities = [child('sheet')];
+  d.blocks.Part = { name: 'Part', units: 'in', basePoint: { x: 0, y: 0 }, entities: [child('part')] };
+  d.entities.push({
+    ...makeBaseProps(d), type: 'xref', name: 'Ref', fileName: 'Ref.dxf', position: { x: 0, y: 0 },
+    scaleX: 1, scaleY: 1, rotation: 0, opacity: 1, loaded: true, entities: [child('ref')],
+  });
+  for (const doc of [apply(d, 'UNITSWITCH', 'mm'), applyUnitChange(d, { units: 'mm' }, {}).doc, d]) {
+    const ref = doc.entities.find(e => e.type === 'xref')!;
+    const items = [doc.layouts[0].paperEntities![0], doc.blocks.Part.entities[0], ref.entities[0]];
+    for (const entity of items) {
+      expect(entity.type === 'dimension' && entity.styleName).toBe(doc === d ? 'Mech-Tol' : 'MECH-TOL');
+    }
+  }
+});

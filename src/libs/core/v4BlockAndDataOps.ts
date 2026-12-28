@@ -19,6 +19,7 @@ import {
 import { tableNameKey } from './tableNames';
 import { scaleBaseUnitMeta, scaleEntityForUnits } from './pasteUnits';
 import { switchDimensionOverrides, switchDimStyle } from './dimensionUnits';
+import { preserveMetricStyleReferences } from './dimensionStyleRef';
 import { estimateTextWidth, leaderTextOrigin, TEXT_ASCENT, TEXT_DESCENT } from './textMetrics';
 import { computeTableLayout } from './tableLayout';
 import { applyLayerSymbologyOverride } from './xrefLayers';
@@ -638,6 +639,7 @@ export function switchDocumentUnits(
 ): { doc: CadDocument; scaleFactor: number } {
   const fromUnit = doc.settings.units;
   if (fromUnit === targetUnit) return { doc, scaleFactor: 1 };
+  doc = preserveMetricStyleReferences(doc, targetUnit);
   // Use an exact 12:1 ratio for feet and inches, including in dimension expressions.
   // Dividing the two millimetre equivalents would turn 16 feet into 192.00000000000003 inches.
   const imperialPair = (fromUnit === 'ft' || fromUnit === 'in') && (targetUnit === 'ft' || targetUnit === 'in');

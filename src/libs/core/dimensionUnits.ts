@@ -1,4 +1,4 @@
-import { referencedDimStyle, mergeDimStyle } from './dimensionStyleRef';
+import { referencedDimStyle, mergeDimStyle, preserveMetricStyleReferences } from './dimensionStyleRef';
 import type { CadDocument, CadEntity, CadUnit, DimStyle, DimStyleOverrides, DimensionEntity } from './types';
 import { docUnitToMm } from './paperSheet';
 
@@ -178,7 +178,7 @@ function inchDisplayFactor(s: Partial<DimStyle>, to: CadUnit): number {
  * This is only for a user switching between inches and feet, never an import. */
 export function relabelInchDimensions(doc: CadDocument, to: CadUnit): CadDocument {
   const from = doc.settings.units;
-  if (!((from === 'in' && to === 'ft') || (from === 'ft' && to === 'in'))) return doc;
+  if (!((from === 'in' && to === 'ft') || (from === 'ft' && to === 'in'))) return preserveMetricStyleReferences(doc, to);
   const style = (s: DimStyle) => {
     const linearFactor = inchDisplayFactor(s, to);
     return linearFactor === (s.linearFactor ?? 1) ? s : { ...s, linearFactor };
