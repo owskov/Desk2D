@@ -232,6 +232,9 @@ export default {
         const chooser = page.waitForEvent('filechooser', { timeout: 8000 });
         await clickRibbonTool(page, /^Image$/);
         await (await chooser).setFiles(png);
+        await page.waitForFunction((cmd) => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === cmd, 'IMAGEATTACH', { timeout: 15000 });
+        await submitCli(page, '');
+        await submitCli(page, '');
         await page.waitForFunction(() => (window.__DESK2D_TEST__.getStateSummary().entityCountsByType.image ?? 0) === 1, null, { timeout: 10000 });
         await page.keyboard.press('Escape');
         await zoomExtents();

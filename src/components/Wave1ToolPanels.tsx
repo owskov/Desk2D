@@ -18,6 +18,7 @@ import {
   applySpellWordReplacement,
   applyTextStyleToDoc,
   buildEditedDimStyle,
+  selectedDimStyle,
   buildEditedTextStyle,
   createPathArray,
   createPolarArray,
@@ -1550,20 +1551,21 @@ const StylesPanel: React.FC<{
   };
 
   // Dim Style state
-  const [dsBase, setDsBase, followDsBase] = usePanelState<DimStyle>(doc.dimStyle);
-  const [dsName, setDsName] = usePanelState(doc.dimStyle.name || 'CustomDim');
-  const [dsTextH, setDsTextH, followDsTextH] = usePanelState(doc.dimStyle.textHeight);
-  const [dsArrow, setDsArrow, followDsArrow] = usePanelState(doc.dimStyle.arrowSize);
-  const [dsPrec, setDsPrec, followDsPrec] = usePanelState(doc.dimStyle.precision);
-  const [dsSep, setDsSep, followDsSep] = usePanelState<DimDecimalSeparator>(doc.dimStyle.decimalSeparator ?? '.');
-  const [dsTick, setDsTick, followDsTick] = usePanelState<DimStyle['tickStyle']>(doc.dimStyle.tickStyle);
-  const [dsSuffix, setDsSuffix, followDsSuffix] = usePanelState(doc.dimStyle.unitSuffix ?? '');
-  const [dsScale, setDsScale, followDsScale] = usePanelState(doc.dimStyle.scale ?? 1);
-  const [dsTolMode, setDsTolMode, followDsTolMode] = usePanelState<NonNullable<DimStyle['toleranceMode']>>(doc.dimStyle.toleranceMode ?? 'none');
-  const [dsTolUp, setDsTolUp, followDsTolUp] = usePanelState(doc.dimStyle.toleranceUpper ?? 0.05);
-  const [dsTolLo, setDsTolLo, followDsTolLo] = usePanelState(doc.dimStyle.toleranceLower ?? 0.05);
-  const [dsAlt, setDsAlt, followDsAlt] = usePanelState(Boolean(doc.dimStyle.altUnits));
-  const [dsTextMove, setDsTextMove, followDsTextMove] = usePanelState<0 | 1 | 2>(doc.dimStyle.textMove ?? 0);
+  const [initialStyle] = useState(() => selectedDimStyle(doc, selectedIds));
+  const [dsBase, setDsBase, followDsBase] = usePanelState<DimStyle>(initialStyle);
+  const [dsName, setDsName] = usePanelState(initialStyle.name || 'CustomDim');
+  const [dsTextH, setDsTextH, followDsTextH] = usePanelState(initialStyle.textHeight);
+  const [dsArrow, setDsArrow, followDsArrow] = usePanelState(initialStyle.arrowSize);
+  const [dsPrec, setDsPrec, followDsPrec] = usePanelState(initialStyle.precision);
+  const [dsSep, setDsSep, followDsSep] = usePanelState<DimDecimalSeparator>(initialStyle.decimalSeparator ?? '.');
+  const [dsTick, setDsTick, followDsTick] = usePanelState<DimStyle['tickStyle']>(initialStyle.tickStyle);
+  const [dsSuffix, setDsSuffix, followDsSuffix] = usePanelState(initialStyle.unitSuffix ?? '');
+  const [dsScale, setDsScale, followDsScale] = usePanelState(initialStyle.scale ?? 1);
+  const [dsTolMode, setDsTolMode, followDsTolMode] = usePanelState<NonNullable<DimStyle['toleranceMode']>>(initialStyle.toleranceMode ?? 'none');
+  const [dsTolUp, setDsTolUp, followDsTolUp] = usePanelState(initialStyle.toleranceUpper ?? 0.05);
+  const [dsTolLo, setDsTolLo, followDsTolLo] = usePanelState(initialStyle.toleranceLower ?? 0.05);
+  const [dsAlt, setDsAlt, followDsAlt] = usePanelState(Boolean(initialStyle.altUnits));
+  const [dsTextMove, setDsTextMove, followDsTextMove] = usePanelState<0 | 1 | 2>(initialStyle.textMove ?? 0);
 
   const loadDimStyleIntoForm = (ds: DimStyle) => {
     setDsBase(ds);
@@ -1640,17 +1642,39 @@ const StylesPanel: React.FC<{
   };
   const bodyRef = useRef<HTMLDivElement>(null);
 
+  const saveDimStyle = (activate: boolean) => {
+    if (focusInvalidInput(bodyRef.current)) return;
+    const dsDraft = {
+      textHeight: dsTextH,
+      arrowSize: dsArrow,
+      precision: dsPrec,
+      tickStyle: dsTick,
+      unitSuffix: dsSuffix,
+      scale: dsScale,
+      toleranceMode: dsTolMode,
+      toleranceUpper: dsTolUp,
+      toleranceLower: dsTolLo,
+      altUnits: dsAlt,
+      textMove: dsTextMove,
+      decimalSeparator: dsSep,
+    };
+    const nextStyle = buildEditedDimStyle(doc, dsBase, dsName, dsDraft);
+    loadDimStyleIntoForm(nextStyle);
+    onCommitDoc((d) => activate ? setCurrentDimStyle(d, nextStyle) : upsertDimStyle(d, nextStyle), true, { undoLabel: `Dim Style: ${nextStyle.name}` });
+    if (activate) onLog([`DIMSTYLE: Saved & activated "${nextStyle.name}".`]);
+    setApplyMsg(activate ? trFmt("Saved & activated \"{v0}\".", { v0: nextStyle.name }, uiLang) : __tr("Style saved"));
+  };
+
   return (
     <ToolDock
       id="styles"
       focusSeq={`${focusSeq ?? 0}:${tab}`}
       title={tr('Text & Dim Styles', 'Tekst- & målstile')}
       commandBadge={tab === 'dim' ? 'DIMSTYLE' : tab === 'section' ? 'SECTIONSTYLE' : 'STYLE'}
-      subtitle={tr('Live changes update directly on the drawing', 'Ændringer vises direkte på tegningen')}
       uiLang={uiLang}
       onClose={onClose}
     >
-      <div ref={bodyRef} className="tool-dock-inner">
+      <div ref={bodyRef} className="tool-dock-inner" data-style-tab={tab}>
         <div className="mini-row" role="tablist" aria-label={tr('Style sections', 'Stilsektioner')} style={{ marginBottom: 8 }}>
           <button type="button" role="tab" aria-selected={tab === 'text'} data-testid="styles-tab-text" className={`mini-btn ${tab === 'text' ? 'accent' : ''}`} onClick={() => setTab('text')}>
             {tr('Text Styles', 'Tekststile')}
@@ -1819,9 +1843,6 @@ const StylesPanel: React.FC<{
 
         {tab === 'dim' && (
           <div className="tool-dock-form grid-2">
-            <p className="prop-hint span-2" style={{ margin: 0 }}>
-              {__tr("Set the current style for new dimensions. Select dimensions on canvas to restyle them live.")}
-            </p>
             <button
               type="button"
               className="btn-secondary span-2"
@@ -1920,32 +1941,10 @@ const StylesPanel: React.FC<{
               <input type="checkbox" checked={dsAlt} onChange={(e) => setDsAlt(e.target.checked)} />
               {__tr("Show Alternate Units [in]")}
             </label>
-            <button
-              type="button"
-              className="btn-primary span-2"
-              onClick={() => {
-                if (focusInvalidInput(bodyRef.current)) return;
-                const dsDraft = {
-                  textHeight: dsTextH,
-                  arrowSize: dsArrow,
-                  precision: dsPrec,
-                  tickStyle: dsTick,
-                  unitSuffix: dsSuffix,
-                  scale: dsScale,
-                  toleranceMode: dsTolMode,
-                  toleranceUpper: dsTolUp,
-                  toleranceLower: dsTolLo,
-                  altUnits: dsAlt,
-                  textMove: dsTextMove,
-                  decimalSeparator: dsSep,
-                };
-                const nextStyle = buildEditedDimStyle(doc, dsBase, dsName, dsDraft);
-                loadDimStyleIntoForm(nextStyle);
-                onCommitDoc((d) => setCurrentDimStyle(d, buildEditedDimStyle(d, dsBase, dsName, dsDraft)), true, { undoLabel: `Dim Style: ${nextStyle.name}` });
-                onLog([`DIMSTYLE: Saved & activated "${nextStyle.name}".`]);
-                setApplyMsg(trFmt("Saved & activated \"{v0}\".", { v0: nextStyle.name }, uiLang));
-              }}
-            >
+            <button type="button" className="mini-btn span-2" data-testid="dimstyle-save-only" onClick={() => saveDimStyle(false)}>
+              {__tr("Save without activating")}
+            </button>
+            <button type="button" className="btn-primary span-2" onClick={() => saveDimStyle(true)}>
               {__tr("Save & Set Current DimStyle")}
             </button>
             <p className="span-2" data-testid="dimstyle-save-apply-hint" style={{ fontSize: 11.5, opacity: 0.8, margin: '2px 0 4px' }}>

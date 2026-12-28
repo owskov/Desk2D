@@ -113,7 +113,7 @@ import {
   ARC_LENGTH_SYMBOL,
   ARC_SYMBOL_ADVANCE_EM,
   ARC_SYMBOL_ASCENT_EM,
-  ARC_SYMBOL_CURVE_EM,
+  ARC_SYMBOL_ARC_EM,
   ARC_SYMBOL_STROKE_EM,
   splitArcSymbolRuns,
   mtextLinePitch,
@@ -129,6 +129,7 @@ import {
   tableCellInset,
   tableTextBaseline,
   leaderTextPlacement,
+  underlayVisibleOutline,
 } from '@core/index';
 import { CAD_MONO, CAD_SANS, CAD_SERIF, cadFontMetrics, cadFontPx, fillCadText, hasCjk, measureCadText, setCadFont } from './cadText';
 /** Desk2D's title block is printed in Helvetica; on screen the same metrics family. */
@@ -2804,13 +2805,13 @@ function fillTextWithArcSymbol(
     ({ run, advance: run.kind === 'arcSymbol' ? ARC_SYMBOL_ADVANCE_EM * fontSize : ctx.measureText(run.text).width }));
   const total = runs.reduce((sum, r) => sum + r.advance, 0);
   let x = x0 - (align === 'center' ? total / 2 : align === 'right' ? total : 0);
-  const { start, control, end } = ARC_SYMBOL_CURVE_EM;
+  const { cx, cy, radius } = ARC_SYMBOL_ARC_EM;
   for (const { run, advance } of runs) {
     if (run.kind === 'text') ctx.fillText(run.text, x, y);
     else {
       ctx.beginPath();
-      ctx.moveTo(x + start.x * fontSize, y - start.y * fontSize);
-      ctx.quadraticCurveTo(x + control.x * fontSize, y - control.y * fontSize, x + end.x * fontSize, y - end.y * fontSize);
+      // Upper semicircle in y-down canvas coordinates: angle PI (left) clockwise through -PI/2 (top) to 0 (right).
+      ctx.arc(x + cx * fontSize, y - cy * fontSize, radius * fontSize, Math.PI, 0, false);
       ctx.strokeStyle = ctx.fillStyle;
       ctx.lineWidth = Math.max(1, ARC_SYMBOL_STROKE_EM * fontSize);
       ctx.lineCap = 'round';
@@ -3502,6 +3503,15 @@ function drawEntity(
         ctx.lineTo(b.x, b.y);
         ctx.stroke();
       }
+      // The extension arc of a radius or diameter beyond its arc, drawn as an extension line (maal-hjaelpebue-01).
+      if (!hasBreaks && g.arcExtensions) {
+        for (const arc of g.arcExtensions) {
+          const c = toScreen(arc.center);
+          ctx.beginPath();
+          ctx.arc(c.x, c.y, arc.radius * zoom, -arc.startAngle, -arc.endAngle, true);
+          ctx.stroke();
+        }
+      }
 
       const drawResolvedTicks = () => {
         for (const tk of computeDimensionTicks(entity, g, doc)) {
@@ -3674,10 +3684,10 @@ function drawEntity(
       if (entity.text && entity.points.length > 0) {
         const rs = resolveLeaderTextStyle(doc, entity);
         const effH = effectiveLeaderTextHeight(doc, entity, dc.paperSpaceEntity);
-        const { position: origin, rotation } = leaderTextPlacement(entity, effH)!;
+        const { position: origin, rotation, align } = leaderTextPlacement(entity, effH)!;
         const textStr = evaluateFieldText(entity.text, doc, entity, { space: dc.fieldSpace ?? 'model' });
         if (rs.strokeFont) {
-          const strokes = layoutStrokeTextSegments(textStr, origin, effH, rotation, rs.strokeFont, rs.widthFactor, 'left');
+          const strokes = layoutStrokeTextSegments(textStr, origin, effH, rotation, rs.strokeFont, rs.widthFactor, align);
           ctx.save();
           ctx.setLineDash([]);
           ctx.beginPath();
@@ -3708,7 +3718,7 @@ function drawEntity(
         if (rotation) ctx.rotate(-rotation);
         if (hasTx) ctx.transform(rs.widthFactor, 0, -Math.tan(obl), 1, 0, 0);
         ctx.textBaseline = 'alphabetic';
-        fillCadText(ctx, textStr, 0, 0, Math.max(minCap, capPx), fam, weight, italic, 'left');
+        fillCadText(ctx, textStr, 0, 0, Math.max(minCap, capPx), fam, weight, italic, align);
         ctx.restore();
       }
       break;
@@ -3988,13 +3998,28 @@ function drawEntity(
         ctx.font = '11px Inter, sans-serif';
         ctx.fillText(entity.name || 'Image', 6, -hPx + 16);
       }
-      if (dc.selected || dc.hovered) {
+      const clippedImage = Boolean(entity.clipPolygon && entity.clipPolygon.length >= 3);
+      if ((dc.selected || dc.hovered) && !clippedImage) {
         ctx.globalAlpha = 1;
         ctx.strokeStyle = '#38bdf8';
         ctx.lineWidth = 1.5;
         ctx.strokeRect(0, -hPx, wPx, hPx);
       }
       ctx.restore();
+      if ((dc.selected || dc.hovered) && clippedImage) {
+        // The frame of a clipped picture is its visible edge, where its grips are (billede-placering-01).
+        const outline = underlayVisibleOutline(entity).map(toScreen);
+        ctx.save();
+        ctx.globalAlpha = 1;
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        outline.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
+        ctx.closePath();
+        ctx.stroke();
+        ctx.restore();
+      }
       break;
     }
 

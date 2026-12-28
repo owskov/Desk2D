@@ -22,6 +22,7 @@ import { trFmt, trUi, type AppLanguage } from './i18n';
 import { fitSheetViewportsToPaper, inspectLayoutViewports } from './viewportSheetCheck';
 import { findLeftBehindDimensions } from './unlinkedDimensionGuard';
 import { findDocumentTableFormulaErrors } from './tableFormulaErrors';
+import { applyHoleCountFixes, findHoleCountMismatches } from './holeCountSync';
 
 /** Excel CSV separator for this computer: ';' where decimals are written with a comma (da, de, nl, fr…). */
 export function localeCsvSeparator(): ',' | ';' {
@@ -210,13 +211,13 @@ export function auditDrawing(doc: CadDocument, lang: AppLanguage = 'en'): AuditR
 // PREEXPORTAUDIT — categorised, locatable and fixable findings
 // ---------------------------------------------------------------------------------------------
 
-export type PreflightCategoryKey = 'database' | 'zeroLength' | 'zDrift' | 'openEnds' | 'doublePaths' | 'dimOverlap' | 'unlinkedDims' | 'hidden' | 'stackedBlocks' | 'sheetViewports' | 'unexportedSketchDims' | 'tableErrors';
+export type PreflightCategoryKey = 'database' | 'zeroLength' | 'zDrift' | 'openEnds' | 'doublePaths' | 'dimOverlap' | 'holeCountMismatch' | 'unlinkedDims' | 'hidden' | 'stackedBlocks' | 'sheetViewports' | 'unexportedSketchDims' | 'tableErrors';
 export type PreflightFix = CorePreflightFix | 'showSketchDims';
 /**
  * The fixes `applyPreflightFix` applies. `showSketchDims` needs the parametric code, which core does not import: the
  * Pre-Export Check runs `convertSketchDimsToDimensions` (libs/parametric/sketchDimExport.ts) for it.
  */
-export type CorePreflightFix = 'audit' | 'deleteZeroLength' | 'flattenZ' | 'spaceDims' | 'deleteStackedCopies' | 'fitSheetViewports';
+export type CorePreflightFix = 'audit' | 'deleteZeroLength' | 'flattenZ' | 'spaceDims' | 'fixHoleCounts' | 'deleteStackedCopies' | 'fitSheetViewports';
 
 export interface PreflightCategory {
   key: PreflightCategoryKey;
@@ -453,6 +454,27 @@ export function runPreExportCheck(doc: CadDocument, lang: AppLanguage = 'en'): P
       points: [],
       ...(dimRes.adjustedCount > 0 ? { fix: 'spaceDims', fixLabel: trUi('Space them out', lang) } as const : {}),
     },
+    (() => {
+      const holeMismatches = findHoleCountMismatches(doc);
+      const holeIds = Array.from(new Set(holeMismatches.flatMap((m) => m.dimensionIds)));
+      const anyFixable = holeMismatches.some((m) => m.fixable);
+      const details = holeMismatches.slice(0, 3).map((m) =>
+        m.declared === 0
+          ? trFmt('Ø{dia}: counted holes are gone', { dia: round2(m.diameter) }, lang)
+          : trFmt('Ø{dia}: says {declared}x, found {actual}', { dia: round2(m.diameter), declared: m.declared, actual: m.actual }, lang),
+      );
+      return {
+        key: 'holeCountMismatch' as const,
+        title: trUi('Hole counts', lang),
+        explanation: holeMismatches.length > 0
+          ? trFmt('{list}. Check or update the dimension text before export — this warning can be skipped.', { list: details.join('; ') }, lang)
+          : trUi('All explicit hole counts match the holes in the drawing.', lang),
+        count: holeMismatches.length,
+        entityIds: holeIds,
+        points: [],
+        ...(anyFixable ? { fix: 'fixHoleCounts' as const, fixLabel: trUi('Update hole counts', lang) } : {}),
+      };
+    })(),
     {
       key: 'unlinkedDims',
       title: trUi('Dimensions left behind', lang),
@@ -605,6 +627,10 @@ export function applyPreflightFix(doc: CadDocument, fix: CorePreflightFix, plan?
       // Dimensions on locked layers stay where they are; only unlocked ones are moved around them.
       const res = resolveDimensionCollisions(doc, undefined, (d) => !isEntityLocked(d, doc));
       return { doc: res.doc, changed: res.adjustedCount, log: `Moved ${res.adjustedCount} overlapping dimension text(s) apart.` };
+    }
+    case 'fixHoleCounts': {
+      const res = applyHoleCountFixes(doc);
+      return { doc: res.doc, changed: res.changed, log: `Updated ${res.changed} hole count callout(s) to match the drawing.` };
     }
     case 'deleteStackedCopies': {
       const extra = new Set(countDrawingObjects(doc).duplicates.flatMap((d) => d.extraIds).filter((id) => { const e = doc.entities.find((x) => x.id === id); return !e || !isEntityLocked(e, doc); }));
