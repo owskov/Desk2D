@@ -1481,12 +1481,13 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             {feat('symbol_library') && (
               <div className="ribbon-group ribbon-rooms" data-testid="ribbon-group-smart-tools">
                 <div className="ribbon-group-body">
-                  {/* wide screens: the three wire tools; narrower than 1400 px: one button with the same tools in a slide-out.
+                  {/* wide screens: the wire tools; narrower than 1400 px: one button with the same tools in a slide-out.
                       Wall Opening and Room Tag live in Home › Floor Plan. */}
                   {!narrowRibbon && (
                     <div className="ribbon-smart-wide">
+                      <ToolBtn cmd="MAKERAIL" large label="Make Rail" title="Name a horizontal or vertical line as an electrical rail" />
                       <div className="ribbon-col">
-                        <ToolBtn cmd="WIRECONNECT" label="Connect Wire" title="Click two pin ends of Electrical symbols to draw a numbered wire" />
+                        <ToolBtn cmd="WIRECONNECT" label="Connect Wire" title="Connect two pins or a rail and a pin" />
                         <ToolBtn cmd="WIREREPORT" label="Wire List" title="Wire list with CSV download — place it as a table on the drawing" />
                         <ToolBtn cmd="AUTOWIRENUM" label="Renumber" title="Renumber the wires in drawing order. Numbers you set yourself are kept unless you choose all." />
                       </div>
@@ -1497,9 +1498,10 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                       title={tr("Wires")}
                       icon="WIRECONNECT"
                       testId="ribbon-rooms-wiring-more"
-                      hint={tr("Wiring: Connect Wire, Wire List, Renumber")}
+                      hint={tr("Wires")}
                     >
-                      <ToolBtn cmd="WIRECONNECT" label="Connect Wire" title="Click two pin ends of Electrical symbols to draw a numbered wire" />
+                      <ToolBtn cmd="MAKERAIL" label="Make Rail" title="Name a horizontal or vertical line as an electrical rail" />
+                      <ToolBtn cmd="WIRECONNECT" label="Connect Wire" title="Connect two pins or a rail and a pin" />
                       <ToolBtn cmd="WIREREPORT" label="Wire List" title="Wire list with CSV download — place it as a table on the drawing" />
                       <ToolBtn cmd="AUTOWIRENUM" label="Renumber" title="Renumber the wires in drawing order. Numbers you set yourself are kept unless you choose all." />
                     </RibbonSlideOut>

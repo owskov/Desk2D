@@ -55,6 +55,15 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
           <line x1="9" y1="12" x2="15" y2="12" stroke={accent} />
         </svg>
       );
+    case 'MAKERAIL':
+      return (
+        <svg {...s}>
+          <path d="M2 6h20" strokeWidth="3" />
+          <path d="M7 6v14m10-14v9" />
+          <circle cx="7" cy="6" r="2.5" fill={accent} />
+          <circle cx="17" cy="6" r="2.5" fill={accent} />
+        </svg>
+      );
     case 'WIRECONNECT':
       return (
         <svg {...s}>
