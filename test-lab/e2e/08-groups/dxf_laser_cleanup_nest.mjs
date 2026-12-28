@@ -71,6 +71,23 @@ function readLaserDxf(text) {
   return { closed: closed.length, sizes, marks: ents.filter((e) => e.type === 'LINE' && e.layer.toUpperCase() !== 'CUT').length, bigFrame };
 }
 
+// The packing translation comes from the source drawing before Laser Clean.
+// The dimensions, holes and engraving offsets come from the fixture, never from the saved file.
+export function nestGeometry(brackets, plates) {
+  const box = (x, y, w, h) => ({
+    type: 'polyline', layer: 'CUT', closed: true,
+    vertices: [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }],
+  });
+  return [
+    ...brackets.flatMap(({ x, y }) => [
+      box(x, y, 100, 60),
+      { type: 'circle', layer: 'CUT', center: { x: x + 30, y: y + 30 }, radius: 10 },
+      { type: 'line', layer: 'GRAVERING', p1: { x: x + 60, y: y + 20 }, p2: { x: x + 90, y: y + 20 } },
+    ]),
+    ...plates.map(({ x, y }) => box(x, y, 50, 40)),
+  ];
+}
+
 export default {
   id: 'dxf_laser_cleanup_nest',
   title: 'Laser Clean after 2D Nesting: Sheets only by default (each part cut once, engraving kept), Whole drawing as a choice, Apply never touches originals, doubles in a selection, Undo and reopened DXF',
@@ -99,8 +116,10 @@ export default {
       if (await confirm.count()) await confirm.first().click().catch(() => {});
       await studio.waitFor({ state: 'detached', timeout: 5000 });
     };
-    const saveFile = async (count, name = 'beslag-nest_laser.dxf') => {
-      const { text } = await saveSingleLaserDxf(ctx, page, name, count);
+    const originalGeometry = nestGeometry([{ x: 0, y: 0 }], [{ x: 200, y: 0 }]);
+    let packedGeometry;
+    const saveFile = async (expected, name = 'beslag-nest_laser.dxf') => {
+      const { text } = await saveSingleLaserDxf(ctx, page, name, expected);
       return readLaserDxf(text);
     };
     let originals = [];
@@ -135,6 +154,15 @@ export default {
         const doc = await getActiveDoc(page);
         const parts = new Set(doc.entities.filter((e) => e.nestCopy?.role === 'part').map((e) => `${e.nestCopy.run}:${e.nestCopy.place}`));
         assert(parts.size === 5, `5 packed parts, got ${parts.size}`);
+        const brackets = [], plates = [];
+        for (const id of parts) {
+          const members = doc.entities.filter((e) => e.nestCopy?.role === 'part' && `${e.nestCopy.run}:${e.nestCopy.place}` === id);
+          const corners = members.flatMap((e) => e.type === 'polyline' ? e.vertices : e.type === 'line' ? [e.p1, e.p2] : []);
+          const origin = { x: Math.min(...corners.map((p) => p.x)), y: Math.min(...corners.map((p) => p.y)) };
+          (members.some((e) => e.type === 'circle') ? brackets : plates).push(origin);
+        }
+        assert(brackets.length === 3 && plates.length === 2, 'expected three brackets and two plates');
+        packedGeometry = nestGeometry(brackets, plates);
         return `${doc.entities.length} objects: 4 originals, 5 packed parts with marking, sheet frame`;
       });
 
@@ -146,7 +174,7 @@ export default {
         assert(await page.getByTestId('laser-nest-sheets').isChecked(), 'Sheets only is chosen when the studio opens');
         const detail = await page.getByTestId('laser-nest-detail').innerText();
         assert(/5 packed parts are cleaned/.test(detail) && /2 original parts/.test(detail) && /the frame and label of 1 sheet/.test(detail), `detail names parts and what is left out: ${detail}`);
-        const file = await saveFile(8 + 3);
+        const file = await saveFile(packedGeometry);
         assert(file.closed === 8 && file.sizes['rect 100x60'] === 3 && file.sizes['circle r10'] === 3 && file.sizes['rect 50x40'] === 2, `8 closed cuts, got ${JSON.stringify(file)}`);
         assert(file.marks === 3, `3 engraved lines off the cut layer, got ${file.marks}`);
         assert(!file.bigFrame, 'no sheet frame in the cutting file');
@@ -158,7 +186,7 @@ export default {
         await waitProcessed();
         const message = await page.getByTestId('laser-nest-choice').innerText();
         assert(/cut every part twice/.test(message), `the choice says what Whole drawing does: ${message}`);
-        const whole = await saveFile(11 + 4);
+        const whole = await saveFile([...packedGeometry, ...originalGeometry]);
         assert(whole.closed === 11 && whole.sizes['rect 100x60'] === 4, `Whole drawing holds the originals too: ${JSON.stringify(whole)}`);
         await page.getByTestId('laser-nest-sheets').check();
         await waitProcessed();
@@ -216,7 +244,7 @@ export default {
         await waitRaf(page);
         await openLaserClean();
         assert(await page.getByTestId('laser-nest-sheets').isChecked(), 'Reopening a tagged nest must default to Sheets only');
-        const cuts = await saveFile(8 + 3, 'beslag-nest-gemt_laser.dxf');
+        const cuts = await saveFile(packedGeometry, 'beslag-nest-gemt_laser.dxf');
         assert(cuts.closed === 8 && cuts.marks === 3 && !cuts.bigFrame, 'Reopened sheet cuts and engraving must be kept once');
         await closeStudio();
 
@@ -240,7 +268,7 @@ export default {
         await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().entityCount === n, originals.length, { timeout: 5000 });
         await openLaserClean();
         assert((await page.getByTestId('laser-nest-choice').count()) === 0, 'no Sheets only choice without a nest');
-        const file = await saveFile(3 + 1);
+        const file = await saveFile(originalGeometry);
         assert(file.closed === 3 && file.marks === 1, `the plain drawing: 3 closed cuts and its engraved line, got ${JSON.stringify(file)}`);
         await closeStudio();
         return `after Undo: ${JSON.stringify(file.sizes)}`;

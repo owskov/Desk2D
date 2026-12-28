@@ -225,6 +225,7 @@ export function checkBatchExport(batch, dir, files) {
     check.equal(row.note, name === noteFile ? noteText : '', `${name}: note`);
     check.equal(row.overrides, name === threadFile ? 'thread=off' : '', `${name}: exception`);
     check.equal(row.reviewed, 'yes', `${name}: review`);
+    check.equal(row.cutObjects, 5 + Number(name === threadFile), `${name}: cut objects`);
     check.equal(row.closedContours, expect.closedContours, name);
     check.equal(row.openContours, expect.openContours + Number(name === threadFile), name);
     check.equal(row.status, row.openContours ? 'warning' : 'ready', name);
@@ -259,6 +260,10 @@ export function readStoredZip(buf) {
   }
   if (eocd < 0) throw new Error('ZIP: no end of central directory');
   const count = buf.readUInt16LE(eocd + 10);
+  check.equal(eocd + 22, buf.length, 'unexpected ZIP trailer');
+  check.equal(buf.readUInt16LE(eocd + 8), count, 'ZIP entry count');
+  check.equal(buf.readUInt32LE(eocd + 12) + buf.readUInt32LE(eocd + 16), eocd, 'ZIP directory bounds');
+  let nextLocal = 0;
   let p = buf.readUInt32LE(eocd + 16);
   for (let n = 0; n < count; n++) {
     if (buf.readUInt32LE(p) !== 0x02014b50) throw new Error('ZIP: bad central header');
@@ -270,18 +275,112 @@ export function readStoredZip(buf) {
     const local = buf.readUInt32LE(p + 42);
     const name = buf.slice(p + 46, p + 46 + nameLen).toString('utf8');
     if (method !== 0) throw new Error(`ZIP: unexpected method ${method} for ${name}`);
+    check.equal(local, nextLocal, 'ZIP local header offset');
+    check.equal(buf.readUInt32LE(local), 0x04034b50, 'ZIP local header');
+    check([0, 0x0800].includes(buf.readUInt16LE(p + 8)), 'stored ZIP without encryption or descriptor');
+    check.equal(buf.readUInt32LE(p + 24), size, 'stored ZIP size');
+    // Version, flags, method, timestamp, CRC, both sizes and name length are repeated locally.
+    check.deepEqual(buf.subarray(local + 4, local + 28), buf.subarray(p + 6, p + 30), `ZIP local metadata: ${name}`);
     const lNameLen = buf.readUInt16LE(local + 26);
     const lExtraLen = buf.readUInt16LE(local + 28);
     const start = local + 30 + lNameLen + lExtraLen;
     check(!files.has(name), `Duplicate ZIP entry: ${name}`);
     check.equal(buf.slice(local + 30, local + 30 + lNameLen).toString('utf8'), name, 'ZIP local filename');
+    nextLocal = start + size;
     const data = buf.subarray(start, start + size);
     check.equal(data.length, size, name);
     check.equal(crc32(data), buf.readUInt32LE(p + 16), `ZIP checksum: ${name}`);
     files.set(name, data);
     p += 46 + nameLen + extraLen + commentLen;
   }
+  check.equal(nextLocal, buf.readUInt32LE(eocd + 16), 'end of stored entries');
+  check.equal(p, eocd, 'end of ZIP directory');
   return files;
+}
+
+// The fixtures use R12. Check both the raw records and the reopened document
+// against the same source geometry. A matching pair of broken files must fail.
+const point = (x, y) => ({ x, y });
+const circle = (x, y, radius) => ({ type: 'circle', layer: 'CUT', center: point(x, y), radius });
+const line = (layer, x, y, x2, y2) => ({ type: 'line', layer, p1: point(x, y), p2: point(x2, y2) });
+const outline = (w, h) => ({
+  type: 'polyline', layer: 'CUT', closed: true,
+  vertices: [point(0, 0), point(w, 0), point(w, h), point(0, h)],
+});
+
+export function bendPartGeometry(notes) {
+  const part = [
+    outline(300, 200), circle(20, 20, 4), circle(280, 20, 4), circle(20, 180, 4), circle(280, 180, 4), circle(150, 100, 15),
+    line('BEND', 0, 50, 300, 50), line('Buk', 0, 150, 300, 150),
+  ];
+  if (notes) part.push(
+    { type: 'text', layer: 'BEND', position: point(10, 55), height: 5, text: 'BEND UP 90 R2' },
+    { type: 'text', layer: 'Buk', position: point(10, 155), height: 5, text: 'Buk 90 grader op' },
+  );
+  return part.map((e) => e.layer === 'CUT' ? e : { ...e, linetype: 'DASHED' });
+}
+
+function bracketGeometry({ outline: { w, h }, circles, slot }) {
+  return [
+    outline(w, h), ...circles.map(({ c, r }) => circle(...c, r)),
+    { type: 'polyline', layer: 'CUT', closed: true, vertices: slot.map(([x, y, bulge]) => ({ x, y, bulge })) },
+  ];
+}
+
+function geometryKey(e) {
+  const xy = (p) => [p.x, p.y];
+  const key = [e.layer, e.type];
+  switch (e.type) {
+    case 'circle': key.push(...xy(e.center), e.radius); break;
+    case 'line': key.push(...[xy(e.p1), xy(e.p2)].sort()); break;
+    case 'text': key.push(...xy(e.position), e.text, e.height, e.rotation ?? 0); break;
+    case 'polyline': {
+      // Ignore the choice of start vertex and traversal direction. A reversed arc changes bulge sign.
+      const edges = [];
+      const v = e.vertices;
+      for (let i = 0; i < v.length - (e.closed ? 0 : 1); i++) {
+        const a = xy(v[i]), b = xy(v[(i + 1) % v.length]), bulge = v[i].bulge ?? 0;
+        edges.push(String(a) < String(b) ? [a, b, bulge] : [b, a, -bulge]);
+      }
+      key.push(e.closed, edges.sort());
+      break;
+    }
+    default: check.fail(`unexpected laser entity ${e.type}`);
+  }
+  return JSON.stringify(key);
+}
+
+function checkGeometryAgainstSource(entities, expected, label) {
+  check.deepEqual(entities.map(geometryKey).sort(), expected.map(geometryKey).sort(), label);
+}
+
+function rawGeometry(records) {
+  const entities = [];
+  let poly;
+  for (const { type, g } of records) {
+    const layer = g[8], p = point(+g[10], +g[20]);
+    if (poly) {
+      check.equal(layer, poly.layer, 'polyline member layer');
+      if (type === 'SEQEND') poly = undefined;
+      else {
+        check.equal(type, 'VERTEX');
+        poly.vertices.push({ ...p, bulge: +(g[42] ?? 0) });
+      }
+      continue;
+    }
+    switch (type) {
+      case 'CIRCLE': entities.push({ layer, type: 'circle', center: p, radius: +g[40] }); break;
+      case 'LINE': entities.push(line(layer, p.x, p.y, +g[11], +g[21])); break;
+      case 'TEXT': entities.push({ layer, type: 'text', position: p, height: +g[40], text: g[1], rotation: +(g[50] ?? 0) * Math.PI / 180 }); break;
+      case 'POLYLINE':
+        poly = { type: 'polyline', layer, vertices: [], closed: Boolean(+g[70] & 1) };
+        entities.push(poly);
+        break;
+      default: check.fail(`unexpected DXF record ${type}`);
+    }
+  }
+  check(!poly, 'missing SEQEND');
+  return entities;
 }
 
 /** A single laser file without reports is the drawing itself, including its suggested name. */
@@ -297,16 +396,28 @@ export function readSingleLaserDxf(bytes, name, expectedName, count) {
     if (lines[i] === '0') records.push({ type: lines[i + 1], g: {} });
     else if (records.length) records[records.length - 1].g[lines[i]] ??= lines[i + 1];
   }
-  const layers = new Map(records.filter((r) => r.type === 'LAYER').map((r) => [r.g['2'], r.g['6']]));
+  check.match(text, /\$ACADVER\r?\n\s*1\r?\nAC1009\r?\n/);
+  check.match(text, /\$INSUNITS\r?\n\s*70\r?\n4\r?\n/);
+  const table = records.findIndex((r) => r.type === 'TABLE' && r.g[2] === 'LAYER');
+  const endTable = records.findIndex((r, i) => i > table && r.type === 'ENDTAB');
+  check(table >= 0 && endTable > table, 'missing layer table');
+  const layerRecords = records.slice(table + 1, endTable);
+  check(layerRecords.every((r) => r.type === 'LAYER'), 'invalid layer table');
+  const layers = new Map(layerRecords.map(({ g }) => [g[2], g[6]]));
+  check.equal(layers.size, layerRecords.length, 'unique layer names');
+  check.equal(layers.size, +records[table].g[70], 'declared layer count');
   const start = records.findIndex((r) => r.type === 'SECTION' && r.g['2'] === 'ENTITIES');
   check(start >= 0, 'missing ENTITIES');
   const ents = records.slice(start + 1).filter((r) => !['VERTEX', 'SEQEND', 'ENDSEC', 'EOF'].includes(r.type))
     .map(({ type, g }) => ({ type, layer: g[8], text: g[1], x: +g[10], y: +g[20], radius: +g[40] }));
   check.equal(ents.length, count, `${name}: raw object count`);
-  return { name, bytes, text, layers, ents };
+  const end = records.findIndex((r, i) => i > start && r.type === 'ENDSEC');
+  check.equal(end, records.length - 2, 'ENTITIES must be the last section');
+  const geometry = rawGeometry(records.slice(start + 1, end));
+  return { name, bytes, text, layers, ents, geometry };
 }
 
-export async function saveSingleLaserDxf(ctx, page, expectedName, count, click = () => page.getByTestId('bfs-save').click()) {
+export async function saveSingleLaserDxf(ctx, page, expectedName, expected, click = () => page.getByTestId('bfs-save').click()) {
   const downloads = [];
   const collect = (download) => downloads.push(download.suggestedFilename());
   page.on('download', collect);
@@ -314,7 +425,11 @@ export async function saveSingleLaserDxf(ctx, page, expectedName, count, click =
     const [download] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), click()]);
     const name = download.suggestedFilename();
     const bytes = fs.readFileSync(await download.path());
-    const file = readSingleLaserDxf(bytes, name, expectedName, count);
+    const file = readSingleLaserDxf(bytes, name, expectedName, expected.length);
+    checkGeometryAgainstSource(file.geometry, expected, `${name}: raw geometry`);
+    const layers = new Map([['0', 'CONTINUOUS'], ['CUT', 'CONTINUOUS']]);
+    for (const e of expected) layers.set(e.layer, e.linetype ?? 'CONTINUOUS');
+    check.deepEqual(file.layers, layers, `${name}: DXF layer definitions`);
     check.equal(await page.getByTestId('bfs-include-report').isChecked(), false);
     // Keep the original studio, selection and undo history intact while testing the actual downloaded bytes.
     const reopened = await ctx.openWorkflowPage();
@@ -325,10 +440,9 @@ export async function saveSingleLaserDxf(ctx, page, expectedName, count, click =
         return activeTabName === name || activeTabName === name.replace(/\.dxf$/, '');
       }, name, { timeout: 15000 });
       await ctx.waitRaf(reopened.page);
-      const { entities } = await ctx.getActiveDoc(reopened.page);
-      const actual = entities.map((e) => [e.layer, e.type, ...(e.type === 'circle' ? [e.center.x, e.center.y, e.radius] : [])]);
-      const expected = file.ents.map((e) => [e.layer, e.type.toLowerCase(), ...(e.type === 'CIRCLE' ? [e.x, e.y, e.radius] : [])]);
-      check.deepEqual(actual.sort(), expected.sort(), `${name}: reopened objects, layers and holes`);
+      const doc = await ctx.getActiveDoc(reopened.page);
+      checkGeometryAgainstSource(doc.entities, expected, `${name}: reopened geometry`);
+      check.deepEqual(new Map(doc.layers.map((l) => [l.name, l.linetype])), layers, `${name}: reopened layer definitions`);
       check.deepEqual(reopened.guards.telemetry.pageErrors, []);
       check.deepEqual(reopened.guards.telemetry.consoleErrors, []);
     } finally {
@@ -341,20 +455,64 @@ export async function saveSingleLaserDxf(ctx, page, expectedName, count, click =
   }
 }
 
-export function checkSingleLaserReport(files, drawing) {
+function checkReportHeader(report, total, warnings, included) {
+  check.equal(report.operation, 'laser-clean');
+  check.equal(report.profile?.id, 'standard');
+  check.deepEqual(report.profile?.output, { format: 'R12', layerName: 'CUT', colorAci: 7 });
+  check.deepEqual(report.summary, {
+    total, ready: total - warnings, warning: warnings, error: 0, pending: 0, included, reviewed: total, saveable: included,
+  });
+  const required = ['file', 'status', 'included', 'reviewed', 'savedAs', 'warnings', 'error', 'note', 'overrides',
+    'cutObjects', 'closedContours', 'openContours', 'bendLinesKept', 'bendNotesKept', 'bendNotesRemoved',
+    'engraveObjectsKept', 'cutLayers', 'removedTotal', 'overlaps'];
+  for (const row of report.items) {
+    for (const key of required) check(Object.hasOwn(row, key), `${row.file}: missing ${key}`);
+    check.equal(row.error, '');
+    for (const key of ['bendLinesKept', 'bendNotesKept', 'bendNotesRemoved', 'engraveObjectsKept', 'overlaps']) {
+      check.equal(row[key], 0, `${row.file}: ${key}`);
+    }
+  }
+}
+
+export function checkSingleLaserReport(files, drawing, source) {
   check.deepEqual(new Set(files.keys()), new Set([drawing.name, 'laser-clean-report.json', 'laser-clean-report.csv']));
   check.deepEqual(files.get(drawing.name), drawing.bytes, 'including reports must not change the DXF');
-  const { items } = JSON.parse(files.get('laser-clean-report.json').toString('utf8'));
-  check.equal(items.length, 1);
-  const [row] = items;
+  const report = JSON.parse(files.get('laser-clean-report.json').toString('utf8'));
+  checkReportHeader(report, 1, 0, 1);
+  check.equal(report.items.length, 1);
+  const [row] = report.items;
+  check.equal(row.file, source);
+  check.equal(row.status, 'ready');
+  check.equal(row.reviewed, 'yes');
   check.equal(row.savedAs, drawing.name);
   check.equal(row.included, 'yes');
   check.equal(row.cutObjects, drawing.ents.length);
-  check.equal(row.closedContours, drawing.ents.length);
+  check.equal(row.closedContours, 1);
+  check.equal(row.openContours, 0);
+  check.equal(row.removedTotal, 0);
   const [header, ...rows] = files.get('laser-clean-report.csv').toString('utf8').trimEnd().split(/\r?\n/);
   const columns = header.split(',');
+  check.equal(new Set(columns).size, columns.length, 'unique CSV fields');
   check.deepEqual(new Set(columns), new Set(Object.keys(row)));
   check.deepEqual(rows, [columns.map((key) => row[key]).join(',')], 'CSV agrees with JSON for the unnamed drawing');
+}
+
+export async function saveLaserZip(page, target, count) {
+  const name = `laser-clean-${count}-${count === 1 ? 'file' : 'files'}.zip`;
+  const downloads = [];
+  const collect = (download) => downloads.push(download.suggestedFilename());
+  page.on('download', collect);
+  try {
+    const [download] = await Promise.all([
+      page.waitForEvent('download', { timeout: 15000 }),
+      page.locator('[data-testid="bfs-save"]').click(),
+    ]);
+    await download.saveAs(target);
+    check.deepEqual(downloads, [name], 'one correctly named ZIP per save');
+    return download;
+  } finally {
+    page.off('download', collect);
+  }
 }
 
 /** Count DXF entities in the ENTITIES section by type (group code 0 values). */
@@ -426,16 +584,8 @@ export default {
       );
     const summary = async () => (await page.locator('[data-testid="bfs-summary"]').textContent()) ?? '';
     const cell = (row, col) => row.locator(`td[data-col="${col}"]`);
-    const saveDxf = (name, count, click) => saveSingleLaserDxf(ctx, page, name, count, click);
-    const clickedDownload = async (target) => {
-      const [download] = await Promise.all([
-        page.waitForEvent('download', { timeout: 15000 }),
-        page.locator('[data-testid="bfs-save"]').click(),
-      ]);
-      await download.saveAs(target);
-      check.match(download.suggestedFilename(), /\.zip$/);
-      return download;
-    };
+    const saveDxf = (name, expected, click) => saveSingleLaserDxf(ctx, page, name, expected, click);
+    const clickedDownload = (target, count) => saveLaserZip(page, target, count);
     const scenePixelsAt = async (x, y) => {
       const at = await ctx.worldToPagePoint(page, x, y);
       return page.locator('[data-testid="cad-scene-canvas"]').evaluate((canvas, { x, y }) => {
@@ -774,7 +924,10 @@ export default {
         await page.waitForFunction(() => document.querySelector('[data-testid="laser-bend-choice-cut"]')?.getAttribute('aria-pressed') === 'true', null, { timeout: 5000 });
         await waitAllProcessed(1);
         assert(await kept() === 4, `the circle is cut by choice: kept ${await kept()}`);
-        const { text } = await saveDxf('synthetic_bends_laser.dxf', 6);
+        const { text } = await saveDxf('synthetic_bends_laser.dxf', [
+          outline(200, 100), circle(30, 50, 5), circle(105, 50, 4), circle(170, 50, 8),
+          line('BEND', 70, 0, 70, 100), line('BEND', 140, 0, 140, 100),
+        ]);
         const ents = text.split(/\r?\nENTITIES\r?\n/)[1].split(/\r?\n\s*0\r?\nENDSEC/)[0];
         const records = [...ents.matchAll(/(?:^|\r?\n)\s*0\r?\n(\w+)\r?\n\s*8\r?\n([^\r\n]+)\r?\n\s*62\r?\n-?\d+\r?\n\s*10\r?\n([^\r\n]+)/g)].map((m) => ({ type: m[1], layer: m[2], x: Number(m[3]) }));
         const bendLines = records.filter((r) => r.layer === 'BEND');
@@ -811,7 +964,7 @@ export default {
         assert((await details()).includes('2 bend notes kept on the bend layer (BEND, Buk) — not cut.'), `details: ${await details()}`);
         assert((await page.locator('[data-testid="laser-bend-count"]').innerText()).includes('2 bend lines'), 'two bend lines kept');
         await capture('bend-notes-kept');
-        const k = await saveDxf('bukkedel_laser.dxf', 10);
+        const k = await saveDxf('bukkedel_laser.dxf', bendPartGeometry(true));
         assert(k.name === 'bukkedel_laser.dxf', `file named after the drawing: ${k.name}`);
         assert(k.layers.get('BEND') === 'DASHED' && k.layers.get('Buk') === 'DASHED' && k.layers.get('CUT') === 'CONTINUOUS', `layer linetypes: ${JSON.stringify([...k.layers])}`);
         const on = (layer, type) => k.ents.filter((e) => e.layer === layer && (!type || e.type === type));
@@ -823,7 +976,7 @@ export default {
         await page.waitForFunction(() => document.querySelector('[data-testid="laser-bend-notes-remove"]')?.getAttribute('aria-pressed') === 'true', null, { timeout: 5000 });
         await waitAllProcessed(1);
         assert((await details()).includes('2 bend notes removed — they are not in the file.'), `details: ${await details()}`);
-        const r = await saveDxf('bukkedel_laser.dxf', 8);
+        const r = await saveDxf('bukkedel_laser.dxf', bendPartGeometry(false));
         assert(!r.ents.some((e) => e.type === 'TEXT') && r.layers.get('BEND') === 'DASHED', `no notes, bend layer still dashed: ${JSON.stringify(r.ents)}`);
         await page.locator('[data-testid="laser-bend-notes-keep"]').click();
         await waitAllProcessed(1);
@@ -869,7 +1022,7 @@ export default {
         // Type », Buk« and click Save at once with the mouse, where the button is now: the click must not be lost.
         const box = await page.locator('[data-testid="bfs-save"]').boundingBox();
         await page.keyboard.type(', Buk', { delay: 20 });
-        const f = await saveDxf('bukkedel_laser.dxf', 10, () => page.mouse.click(box.x + box.width / 2, box.y + box.height / 2));
+        const f = await saveDxf('bukkedel_laser.dxf', bendPartGeometry(true), () => page.mouse.click(box.x + box.width / 2, box.y + box.height / 2));
         assert(f.layers.get('Buk') === 'DASHED' && f.ents.some((e) => e.layer === 'Buk' && e.type === 'LINE'), `the save has the typed »Buk«: ${JSON.stringify([...f.layers])}`);
         await capture('keep-typed-saved');
         await page.keyboard.press('Escape');
@@ -888,14 +1041,14 @@ export default {
         const docName = (await ctx.getActiveDoc(page)).name;
         await openStudioViaRibbon();
         await waitAllProcessed(1);
-        const u = await saveDxf(`${docName}_laser.dxf`, 1);
+        const u = await saveDxf(`${docName}_laser.dxf`, [circle(50, 50, 20)]);
         assert(u.name === `${docName}_laser.dxf` && !/Current drawing|—/.test(u.name), `unnamed drawing file: ${u.name}`);
         check.deepEqual(u.ents.map((e) => [e.layer, e.type, e.x, e.y, e.radius]), [['CUT', 'CIRCLE', 50, 50, 20]]);
         await page.getByTestId('bfs-include-report').check();
         const reportPath = path.join(tmp, 'with-report.zip');
-        const reported = await clickedDownload(reportPath);
+        const reported = await clickedDownload(reportPath, 1);
         check.equal(reported.suggestedFilename(), 'laser-clean-1-file.zip');
-        checkSingleLaserReport(readStoredZip(fs.readFileSync(reportPath)), u);
+        checkSingleLaserReport(readStoredZip(fs.readFileSync(reportPath)), u, `Current drawing — ${docName}`);
         await page.keyboard.press('Escape');
         if (await page.locator('[data-testid="bfs-confirm-close"]').isVisible().catch(() => false)) await page.locator('[data-testid="bfs-confirm-discard"]').click();
         await studio.waitFor({ state: 'detached', timeout: 3000 });
@@ -1089,7 +1242,7 @@ export default {
         assert(downloads === 0 && !fs.existsSync(zipPath), 'nothing was downloaded before Save');
         assert(await page.locator('[data-testid="bfs-save-target"]').count() === 0, 'laser output uses the browser download and cannot write into the source folder');
         assert(await page.locator('[data-testid="bfs-apply-drawing"]').isVisible() && await page.locator('[data-testid="bfs-apply-drawing"]').isEnabled(), 'batch files keep Apply to Drawing enabled (unified with Illustrator -> Laser and Engrave Name)');
-        await clickedDownload(zipPath);
+        await clickedDownload(zipPath, 99);
         assert(downloads === 1, 'one batch ZIP download');
         await page.locator('[data-testid="bfs-banner"]').filter({ hasText: 'Extract to a folder separate from the source files' }).waitFor({ timeout: 5000 });
         await capture('saved');
@@ -1102,6 +1255,7 @@ export default {
         assert(dxfs.length === 99, `99 cleaned DXFs expected, got ${dxfs.length}`);
         assert(dxfs.every((n) => /^plate_\d{3}_[a-z]+_laser\.dxf$/.test(n)), 'names = original + _laser');
         checkBatchExport(batch, batchDir, files);
+        checkReportHeader(JSON.parse(files.get('laser-clean-report.json').toString('utf8')), 100, 7, 99);
         return `99 DXF R12 files on one CUT layer, exact geometry, excluded file absent, CSV/JSON report with note + exception`;
       });
 
@@ -1160,7 +1314,7 @@ export default {
         const correction = page.locator('[data-testid="bfs-override-correct-source-units-mm"]');
         await correction.check();
         await page.locator('[data-testid="bfs-warnings"]').filter({ hasText: 'Unit declaration corrected to millimetres' }).waitFor();
-        const { text: dxf } = await saveDxf('incorrect_units_laser.dxf', 5);
+        const { text: dxf } = await saveDxf('incorrect_units_laser.dxf', bracketGeometry(makeSheetMetalDrawing({ frame: 'none' }).expect));
         assert(/\$INSUNITS\r?\n\s*70\r?\n4\r?\n/.test(dxf) && /\r?\n 40\r?\n3\.4\r?\n/.test(dxf), 'corrected DXF declares mm and retains the original drill size');
         assert(fs.readFileSync(source, 'utf8') === mislabeled, 'source declaration remains as provided');
         await page.keyboard.press('Escape');
@@ -1252,7 +1406,7 @@ export default {
         assert(await cell(blocked, 'kept').innerText() === '' && await cell(blocked, 'removed').innerText() === '' &&
           await cell(blocked, 'thumb').locator('svg').count() === 0, 'unit error does not show cleaned metrics or thumbnail');
         const layerZip = path.join(tmp, 'layers.zip');
-        await clickedDownload(layerZip);
+        await clickedDownload(layerZip, 3);
         const files = readStoredZip(fs.readFileSync(layerZip));
         assert(dxfEntityTypes(files.get('supplier_0_laser.dxf').toString('utf8')).CIRCLE === 1, 'supplier 0 removed the selected layer');
         assert(dxfEntityTypes(files.get('supplier_1_laser.dxf').toString('utf8')).CIRCLE === 2, 'supplier 1 retained its different layer');
@@ -1311,7 +1465,7 @@ export default {
         const again = await askedText();
         assert(/^1 cleaned file is not saved yet\. Close anyway\?/.test(again), `question asks again after re-ticking, got: ${again}`);
         // Save all → every saveable file is saved; leaving a saved file out afterwards changes nothing unsaved.
-        await clickedDownload(path.join(tmp, 'close-warning.zip'));
+        await clickedDownload(path.join(tmp, 'close-warning.zip'), 4);
         assert(await savedMarks.count() === 4, 'four files are marked saved after Save all');
         await rowFor('late_a.dxf').locator('[data-testid="bfs-include"]').uncheck();
         await closeButton.click();
@@ -1322,7 +1476,7 @@ export default {
         await addCleaned(['single.dxf']);
         const single = await askedText();
         assert(/^1 cleaned file is not saved yet\. Close anyway\?/.test(single), `single unsaved file counted, got: ${single}`);
-        const saved = await saveDxf('single_laser.dxf', 1);
+        const saved = await saveDxf('single_laser.dxf', [circle(10, 10, 4)]);
         check.deepEqual(saved.ents.map((e) => [e.layer, e.type, e.x, e.y, e.radius]), [['CUT', 'CIRCLE', 10, 10, 4]]);
         await closeButton.click();
         await studio.waitFor({ state: 'detached', timeout: 3000 });
@@ -1395,7 +1549,7 @@ export default {
 
           // 3. Save multi-file ZIP (R12) and verify all 3 cleaned DXFs inside.
           const zipR12 = path.join(tmp, 'k12-r12.zip');
-          await clickedDownload(zipR12);
+          await clickedDownload(zipR12, 3);
           const filesR12 = readStoredZip(fs.readFileSync(zipR12));
           const engR12Text = filesR12.get('k2_engrave_laser.dxf').toString('utf8');
           const dupR12Text = filesR12.get('k1_neardup_laser.dxf').toString('utf8');
@@ -1418,7 +1572,7 @@ export default {
           assert(/4 engraving objects/i.test(detailsKeep) && /nothing removed/i.test(detailsKeep),
             `Keep layers must keep all 4 engraving objects incl. texts, got: ${detailsKeep}`);
           const zipR2000 = path.join(tmp, 'k12-r2000.zip');
-          await clickedDownload(zipR2000);
+          await clickedDownload(zipR2000, 3);
           const filesR2000 = readStoredZip(fs.readFileSync(zipR2000));
           const engR2000Text = filesR2000.get('k2_engrave_laser.dxf').toString('utf8');
           assert(JSON.stringify(entityLayers(engR2000Text)) === JSON.stringify(['CUT', 'ENGRAVE', 'GRAVERING']),
