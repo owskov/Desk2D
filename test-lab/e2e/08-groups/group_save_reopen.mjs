@@ -8,7 +8,7 @@ import { localTestOrigin } from '../../../website/tools/local-cookie-check.mjs';
 
 // Runs in the fresh workflow page. Only the test holds the controller and directory.
 // Latch violations even when the app catches an exception and carries on.
-async function observeSaves(origin) {
+async function observeSaves({ origin, warning }) {
   let failed = false;
   const check = (ok = true) => {
     if (failed || location.origin !== origin || !ok) {
@@ -64,7 +64,11 @@ async function observeSaves(origin) {
       return handle;
     },
   });
-  // Only a blob created after the actual confirmation can back the Ribbon copy.
+  // Sample in the page itself. The notice can legitimately appear after the
+  // link click but before the runner receives the download event.
+  const copyNoticePresent = () =>
+    (document.querySelector('[data-testid="file-notice"]')?.textContent ?? '').replace(/\s+/g, ' ').includes(warning);
+  // Only a blob URL created after the actual confirmation can back the Ribbon copy.
   const createURL = URL.createObjectURL.bind(URL);
   URL.createObjectURL = (blob) => {
     const url = createURL(blob);
@@ -75,7 +79,7 @@ async function observeSaves(origin) {
     const link = event.target.closest?.('a[download]');
     if (!link) return;
     if (failed || !copy || copy.url || link.download !== 'confirmed-state.dwg' || !copy.blobs.has(link.href)
-        || !link.href.startsWith(`blob:${origin}/`) || location.origin !== origin) {
+        || !link.href.startsWith(`blob:${origin}/`) || location.origin !== origin || copyNoticePresent()) {
       event.preventDefault();
       check(false);
     }
@@ -99,6 +103,7 @@ async function observeSaves(origin) {
         check(armed && event.isTrusted && event.currentTarget === button);
         armed = false;
         if (name === null) {
+          check(!copyNoticePresent());
           copy = { blobs: new Map() };
         } else {
           check(/^(?:grouped-dxf-[12]\.dxf|grouped-dwg-[12]\.dwg|with-state\.(?:dwg|dxf))$/.test(name) && !saved.has(name));
@@ -158,7 +163,8 @@ export default {
         if (links !== 1 || downloads) outOfOrder = true;
         downloads++;
       });
-      const saves = await page.evaluateHandle(observeSaves, origin);
+      const warning = 'The layer state "Plan A" is not kept in the DWG file.';
+      const saves = await page.evaluateHandle(observeSaves, { origin, warning });
       const setup = page.locator('.quick-setup');
       if (await setup.waitFor({ timeout: 4000 }).then(() => true, () => false)) {
         await setup.locator('.btn-secondary').click();
@@ -305,7 +311,6 @@ export default {
           await saves.evaluate((s) => s.unchanged());
           await page.getByTestId('ribbon-dwg').click();
           await question.waitFor({ timeout: 6000 });
-          const warning = 'The layer state "Plan A" is not kept in the DWG file.';
           const asked = (await question.innerText()).replace(/\s+/g, ' ');
           assert(asked.includes(warning), `The DWG button must name the layer state first, got "${asked.slice(0, 300)}"`);
           await page.getByTestId('confirm-dialog-cancel').click();
