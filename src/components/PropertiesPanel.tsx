@@ -25,6 +25,8 @@ import {
   CAD_SWATCH_PALETTE,
   CadDocument,
   CadEntity,
+  clipImageEntity,
+  clipXrefEntity,
   cloneEntity,
   computeDimensionGeometry,
   CUSTOM_PROPERTY_MAX_COUNT,
@@ -32,6 +34,8 @@ import {
   CUSTOM_PROPERTY_MAX_VALUE_LEN,
   downloadBlob,
   editLiveWorksheetCell,
+  entityClipIsOff,
+  entityHasClip,
   followInsertPlacement,
   GDT_SYMBOL_CHAR,
   GdtSymbol,
@@ -47,6 +51,8 @@ import {
   PROPERTIES_TABLE_ROWS,
   resizeTableForTextHeight,
   sanitizeCustomProperties,
+  setImageClipOff,
+  setXrefClipOff,
   lineweightChoices,
   normalizeHyperlinkUrl,
   resolveDimStyle,
@@ -74,12 +80,14 @@ import {
 } from '@scripting/index';
 import { commandOptionLabel } from '@core/commandDisplay';
 import { isCamPartCandidate, isContourInsideAnother } from '@cam/index';
-import { cutListCsvFileName, cutListTableToExcelCsv, excelCsvFormatFor, otherExcelCsvFormat, isOpeningBlockInsert, selectedWireConnection, selectedWireNumbers } from '@niche/index';
+import { cutListCsvFileName, cutListTableToExcelCsv, excelCsvFormatFor, otherExcelCsvFormat, isOpeningBlockInsert, selectedWireConnection, selectedWireNumbers, setInsertFlip } from '@niche/index';
 import { AttributeValuesEditor } from './BlockXrefPanels';
 import { useUiI18n } from './UiLanguageContext';
+import { GroupProperties } from './GroupProperties';
 import { linetypeOptionText, OWN_LINETYPE_VALUE } from './LinetypePicker';
 import { linetypeOwnName } from '@core/linetypeChoice';
 import { dimensionTextMovable } from '@core/entityOps';
+import { withInsertClip, withInsertClipOff } from '@core/blockClip';
 import { trFmt, trUi } from '@core/i18n';
 import { closeFromProperties, planPolylineClose } from './polylineClose';
 import { formatImageLength, imageHeightForWidth, isImageStretched } from '@core/imageSize';
@@ -383,8 +391,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
       return !!t && isIsoLinkMember(t);
     });
   }, [doc, single]);
-  const field = single?.type === 'text' ? blockEditorFields?.get(single.id) : undefined;
-  const hasSelectedField = selected.some((entity) => blockEditorFields?.has(entity.id));
+  const field = blockEditorFields && single?.type === 'text' ? single.attDef ?? blockEditorFields.get(single.id) : undefined;
+  const hasSelectedField = blockEditorFields && selected.some(e => blockEditorFields.has(e.id) || (e.type === 'text' && e.attDef));
   const prec = doc.settings.precision;
   const singleLocked = single ? isEntityLocked(single, doc) : false;
   const [pendingClose, setPendingClose] = useState<CadEntity | null>(null);
@@ -1088,6 +1096,15 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
           <div className="prop-section" data-testid="bedit-field-properties">
             <div className="prop-section-title">{tr("Block Field")}</div>
             <div className="prop-kv"><span>{tr("Field name")}</span><strong>{field.tag}</strong></div>
+            {(['defaultValue', 'prompt'] as const).map(key => (
+              <label key={key} style={{ display: 'grid', gap: 3, marginBottom: 6 }}>
+                {key === 'defaultValue' ? tr("Default value") : tr("Prompt (question shown when filling in)")}
+                <DraftTextField id={`bedit-${key}`} value={field[key]} disabled={singleLocked}
+                  onCommit={value => updateSingle(c => {
+                    if (c.type === 'text') c.attDef = { ...(c.attDef ?? field), [key]: value };
+                  })} />
+              </label>
+            ))}
             {textGeometryFields(single, 0)}
             <p className="prop-hint">
               {tr("Move the field with its canvas grip. Use Edit Values on an inserted block to change its value.")}
@@ -1095,7 +1112,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
           </div>
         ) : hasSelectedField ? (
           <p className="prop-hint">
-            {tr("Select one field to edit its position, height and rotation.")}
+            {tr("Select one field to edit its default value, prompt, position, height and rotation.")}
           </p>
         ) : (
           <>
@@ -1175,6 +1192,17 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                 <span>{wireNumbers.slice(0, 4).join(', ')}{wireNumbers.length > 4 ? '…' : ''}</span>
               </div>
             )}
+            <GroupProperties
+              doc={doc}
+              selected={selected}
+              uiLang={uiLang}
+              disabled={allLocked}
+              onUpdateDoc={onUpdateDoc ? (patch) => onUpdateDoc(patch) : undefined}
+              onSelectIds={onSelectIds}
+              renderNameField={(f) => (
+                <DraftTextField value={f.value} onCommit={f.onCommit} placeholder={f.placeholder} ariaLabel={f.ariaLabel} id="props-group-name" />
+              )}
+            />
             {/* GENERAL PROPERTIES */}
             {anyLocked && (
               <div className="prop-hint" style={{ color: 'var(--amber)', marginBottom: 6 }}>
@@ -1354,16 +1382,12 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                             id={`${checkUid}-2-${param.id}`}
                             type="checkbox"
                             checked={isY ? !!single.dynamicValues?.flipY : !!single.dynamicValues?.flipX}
-                            onChange={(e) =>
+                            onChange={(e) => {
+                              const checked = e.target.checked;
                               updateSingle((c) => {
-                                if (c.type === 'insert') {
-                                  c.dynamicValues = {
-                                    ...(c.dynamicValues ?? {}),
-                                    ...(isY ? { flipY: e.target.checked } : { flipX: e.target.checked }),
-                                  };
-                                }
-                              })
-                            }
+                                if (c.type === 'insert') setInsertFlip(doc, c, param, checked);
+                              });
+                            }}
                           />
                         </div>
                       );
@@ -1855,6 +1879,44 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                 {single.type === 'insert' && (
                   <>
                     <div className="prop-kv"><span>{tr("Block Name")}</span><strong>{siteBlockLabel(single.blockName, tr('Scale bar'))}</strong></div>
+                    <div className="prop-kv" data-testid="prop-clip-status">
+                      <span>{tr("Clipped")}</span>
+                      <strong>
+                        {single.clipPolygon?.length
+                          ? `${tr("Yes")} ✂`
+                          : entityClipIsOff(single)
+                            ? tr("Off")
+                            : tr("No")}
+                      </strong>
+                    </div>
+                    {entityHasClip(single) && (
+                      <div className="prop-row" data-testid="prop-clip-actions">
+                        <label>{tr("Clip Boundary")}</label>
+                        <div style={{ display: 'flex', gap: 4 }}>
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            disabled={singleLocked}
+                            onClick={() => {
+                              const nextOff = Boolean(single.clipPolygon?.length);
+                              onUpdateEntities((e) => (e.id === single.id && e.type === 'insert' ? withInsertClipOff(e, nextOff, doc) ?? e : e));
+                            }}
+                          >
+                            {single.clipPolygon?.length ? tr("Off") : tr("On")}
+                          </button>
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            disabled={singleLocked}
+                            onClick={() => {
+                              onUpdateEntities((e) => (e.id === single.id && e.type === 'insert' ? withInsertClip(e, undefined) : e));
+                            }}
+                          >
+                            {tr("Remove Clip")}
+                          </button>
+                        </div>
+                      </div>
+                    )}
                     {numField('Pos X', single.position.x, (v) => updateInsertPlacement((c) => { c.position.x = v; }))}
                     {numField('Pos Y', single.position.y, (v) => updateInsertPlacement((c) => { c.position.y = v; }))}
                     {insertFields()}
@@ -2345,13 +2407,84 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       <input id={`${checkUid}-10`} type="checkbox" checked={single.loaded} onChange={(e) => updateSingle((c) => { if (c.type === 'xref') c.loaded = e.target.checked; })} />
                     </div>
                     {numField('Opacity', single.opacity ?? 0.5, (v) => updateSingle((c) => { if (c.type === 'xref') c.opacity = Math.max(0.1, Math.min(1, v)); }), 0.1)}
-                    <div className="prop-kv"><span>{tr("Clipped")}</span><strong>{single.clipPolygon?.length ? 'Yes' : 'No'}</strong></div>
+                    <div className="prop-kv" data-testid="prop-clip-status">
+                      <span>{tr("Clipped")}</span>
+                      <strong>
+                        {single.clipPolygon?.length
+                          ? `${tr("Yes")} ✂`
+                          : entityClipIsOff(single)
+                            ? tr("Off")
+                            : tr("No")}
+                      </strong>
+                    </div>
+                    {entityHasClip(single) && (
+                      <div className="prop-row" data-testid="prop-clip-actions">
+                        <label>{tr("Clip Boundary")}</label>
+                        <div style={{ display: 'flex', gap: 4 }}>
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            disabled={singleLocked}
+                            onClick={() => {
+                              const nextOff = Boolean(single.clipPolygon?.length);
+                              onUpdateEntities((e) => (e.id === single.id && e.type === 'xref' ? setXrefClipOff(e, nextOff) ?? e : e));
+                            }}
+                          >
+                            {single.clipPolygon?.length ? tr("Off") : tr("On")}
+                          </button>
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            disabled={singleLocked}
+                            onClick={() => {
+                              onUpdateEntities((e) => (e.id === single.id && e.type === 'xref' ? clipXrefEntity(e, undefined) : e));
+                            }}
+                          >
+                            {tr("Remove Clip")}
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </>
                 )}
 
                 {single.type === 'image' && (
                   <>
                     <div className="prop-kv"><span>{tr("Image")}</span><strong>{single.name}</strong></div>
+                    {entityHasClip(single) && (
+                      <>
+                        <div className="prop-kv" data-testid="prop-clip-status">
+                          <span>{tr("Clipped")}</span>
+                          <strong>{single.clipPolygon?.length ? `${tr("Yes")} ✂` : tr("Off")}</strong>
+                        </div>
+                        <div className="prop-row" data-testid="prop-clip-actions">
+                          <label>{tr("Clip Boundary")}</label>
+                          <div style={{ display: 'flex', gap: 4 }}>
+                            <button
+                              type="button"
+                              className="mini-btn"
+                              disabled={singleLocked}
+                              onClick={() => {
+                                const nextOff = Boolean(single.clipPolygon?.length);
+                                onUpdateEntities((e) => (e.id === single.id && e.type === 'image' ? setImageClipOff(e, nextOff) ?? e : e));
+                              }}
+                            >
+                              {single.clipPolygon?.length ? tr("Off") : tr("On")}
+                            </button>
+                            <button
+                              type="button"
+                              className="mini-btn"
+                              disabled={singleLocked}
+                              onClick={() => {
+                                onUpdateEntities((e) => (e.id === single.id && e.type === 'image' ? clipImageEntity(e, undefined) : e));
+                              }}
+                            >
+                              {tr("Remove Clip")}
+                            </button>
+                          </div>
+                        </div>
+                      </>
+                    )}
                     {/* billede-placering-01 (User Test): the corner the picture was placed at, to check or type; a clip moves with it. */}
                     {numField('Pos X', single.position.x, (v) => updateSingle((c) => { if (c.type === 'image') moveImageCorner(c, v - c.position.x, 0); }))}
                     {numField('Pos Y', single.position.y, (v) => updateSingle((c) => { if (c.type === 'image') moveImageCorner(c, 0, v - c.position.y); }))}
@@ -2495,9 +2628,6 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   </>
                 )}
 
-                {single.groupId && (
-                  <div className="prop-kv"><span>{tr("Group")}</span><strong>{single.groupId}</strong></div>
-                )}
                 </fieldset>
                 {sharedNotice}
               </div>

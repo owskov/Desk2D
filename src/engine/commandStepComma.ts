@@ -29,6 +29,11 @@ const ARRAY_NUMBER_MODES = new Set(['R_ROWS', 'R_COLS', 'R_ROWSP', 'R_COLSP', 'P
 
 const COMMA_LIST_CMDS = new Set(['TCOUNT', 'ARRAYEDIT']);
 
+/** Before the first pick FILLET accepts a radius without the R option. */
+export function acceptsDirectFilletRadius(state: ActiveCommandState): boolean {
+  return state.name === 'FILLET' && state.mode === undefined && state.step === 0 && !state.entityIds?.length;
+}
+
 /**
  * Determine whether `state` expects only one number (`number-only`), a number or a real point (`number-or-point`),
  * or a point/pick/list (`point`).
@@ -55,9 +60,10 @@ export function commandStepCommaRole(state: ActiveCommandState | null | undefine
       return 'point';
 
     case 'OFFSET':
-      // Step 0 (initial distance or picking next object / typing new distance) expects a distance when typed;
-      // mode LAYER expects Source/Current keyword, and step 1 ("Click side to offset") expects a side point.
-      return step === 0 && mode !== 'LAYER' && (!state.entityIds || state.entityIds.length === 0) ? 'number-only' : 'point';
+      // Step 0 (initial distance or picking next object / typing new distance) takes a distance, or a point x,y on the
+      // object to offset, as a click there would (tastatur-valg-01); mode LAYER expects Source/Current keyword, and
+      // step 1 ("Click side to offset") expects a side point.
+      return step === 0 && mode !== 'LAYER' && (!state.entityIds || state.entityIds.length === 0) ? 'number-or-point' : 'point';
 
     case 'CIRCLE':
       if (mode === 'TTR' && step === 2) return 'number-only';
@@ -65,10 +71,12 @@ export function commandStepCommaRole(state: ActiveCommandState | null | undefine
       return 'point';
 
     case 'FILLET':
-      return mode === 'R' ? 'number-only' : 'point';
+      if (mode === 'R') return 'number-only';
+      return acceptsDirectFilletRadius(state) ? 'number-or-point' : 'point';
 
     case 'FILLETRAD':
-      return step === 1 ? 'number-only' : 'point';
+      // Step 0 takes the radius of the next FILLET or a pick; a pick is a click, so a typed 8,5 is a number.
+      return 'number-only';
 
     case 'CHAMFER':
       return mode === 'D1' || mode === 'D2' ? 'number-only' : 'point';
@@ -89,8 +97,17 @@ export function commandStepCommaRole(state: ActiveCommandState | null | undefine
 
     case 'DIMEDIT':
       return step === 1 ? 'number-or-point' : 'point';
+    case 'PLINE': {
+      // Width, Halfwidth, Radius and Angle wait for one number; the Center choice's endpoint takes a point or an angle.
+      const ask = state.plineAsk;
+      if (ask === 'W0' || ask === 'W1' || ask === 'H0' || ask === 'H1' || ask === 'R' || ask === 'AN') return 'number-only';
+      if (ask === 'CE_END') return 'number-or-point';
+      return 'point';
+    }
+
     case 'ELLIPSE':
-      return step === 2 || (step === 1 && mode?.startsWith('ISO')) ? 'number-or-point' : 'point';
+      // Step 2 is the other axis; steps 3 and 4 are the start and end angle of an Arc (tegn-pline-ellipse-01).
+      return step >= 2 || (step === 1 && mode?.startsWith('ISO')) ? 'number-or-point' : 'point';
 
     case 'POLYGON':
       if (step === 0 && mode !== 'EDGE' && mode !== 'CENTER') return 'number-only';

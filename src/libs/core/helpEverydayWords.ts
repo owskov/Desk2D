@@ -133,6 +133,15 @@ const DA: EverydayWordList = [
   ['ordreblad', ['SPLITPARTS']],
   ['flere emner', ['SPLITPARTS']],
   ['emner til filer', ['SPLITPARTS']],
+  // gruppe-navn-01: groups and revision clouds.
+  ['gruppe', ['GROUP', 'UNGROUP']],
+  ['grupper', ['GROUP', 'UNGROUP']],
+  ['gruppér', ['GROUP']],
+  ['gruppenavn', ['GROUP']],
+  ['saml objekter', ['GROUP']],
+  ['sky', ['REVCLOUD']],
+  ['revisionssky', ['REVCLOUD']],
+  ['revision', ['REVCLOUD', 'DWGCOMPARE']],
 ];
 
 const EN: EverydayWordList = [
@@ -243,6 +252,13 @@ const EN: EverydayWordList = [
   ['split into parts', ['SPLITPARTS']],
   ['order sheet', ['SPLITPARTS']],
   ['parts to files', ['SPLITPARTS']],
+  // gruppe-navn-01: groups and revision clouds.
+  ['group', ['GROUP', 'UNGROUP']],
+  ['groups', ['GROUP', 'UNGROUP']],
+  ['group name', ['GROUP']],
+  ['cloud', ['REVCLOUD']],
+  ['revision cloud', ['REVCLOUD']],
+  ['revision', ['REVCLOUD', 'DWGCOMPARE']],
 ];
 
 const DE: EverydayWordList = [
@@ -1013,6 +1029,13 @@ export const HELP_EVERYDAY_WORDS: Readonly<Record<AppLanguage, EverydayWordList>
     ['aufteilen', ['SPLITPARTS']],
     ['einzelteile', ['SPLITPARTS']],
     ['bestellblatt', ['SPLITPARTS']],
+    // gruppe-navn-01: groups and revision clouds.
+    ['gruppe', ['GROUP', 'UNGROUP']],
+    ['gruppen', ['GROUP', 'UNGROUP']],
+    ['gruppieren', ['GROUP']],
+    ['wolke', ['REVCLOUD']],
+    ['revisionswolke', ['REVCLOUD']],
+    ['revision', ['REVCLOUD', 'DWGCOMPARE']],
   ],
   es: [
     ...ES,
@@ -1020,6 +1043,13 @@ export const HELP_EVERYDAY_WORDS: Readonly<Record<AppLanguage, EverydayWordList>
     ['separar piezas', ['SPLITPARTS']],
     ['dividir en piezas', ['SPLITPARTS']],
     ['hoja de pedido', ['SPLITPARTS']],
+    // gruppe-navn-01: groups and revision clouds.
+    ['grupo', ['GROUP', 'UNGROUP']],
+    ['grupos', ['GROUP', 'UNGROUP']],
+    ['agrupar', ['GROUP']],
+    ['nube', ['REVCLOUD']],
+    ['nube de revisión', ['REVCLOUD']],
+    ['revisión', ['REVCLOUD', 'DWGCOMPARE']],
   ],
   fr: [
     ...FR,
@@ -1029,6 +1059,13 @@ export const HELP_EVERYDAY_WORDS: Readonly<Record<AppLanguage, EverydayWordList>
     ['séparer en pièces', ['SPLITPARTS']],
     ['découper en pièces', ['SPLITPARTS']],
     ['feuille de commande', ['SPLITPARTS']],
+    // gruppe-navn-01: groups and revision clouds.
+    ['groupe', ['GROUP', 'UNGROUP']],
+    ['groupes', ['GROUP', 'UNGROUP']],
+    ['grouper', ['GROUP']],
+    ['nuage', ['REVCLOUD']],
+    ['nuage de révision', ['REVCLOUD']],
+    ['révision', ['REVCLOUD', 'DWGCOMPARE']],
   ],
   it: [
     ...IT,
@@ -1038,6 +1075,14 @@ export const HELP_EVERYDAY_WORDS: Readonly<Record<AppLanguage, EverydayWordList>
     ['separa pezzi', ['SPLITPARTS']],
     ['dividi pezzi', ['SPLITPARTS']],
     ['foglio ordine', ['SPLITPARTS']],
+    // gruppe-navn-01: groups and revision clouds.
+    ['gruppo', ['GROUP', 'UNGROUP']],
+    ['gruppi', ['GROUP', 'UNGROUP']],
+    ['raggruppa', ['GROUP']],
+    ['nuvola', ['REVCLOUD']],
+    ['nuvoletta', ['REVCLOUD']],
+    ['nuvola di revisione', ['REVCLOUD']],
+    ['revisione', ['REVCLOUD', 'DWGCOMPARE']],
   ],
   nl: [
     ...NL,
@@ -1046,6 +1091,13 @@ export const HELP_EVERYDAY_WORDS: Readonly<Record<AppLanguage, EverydayWordList>
     ['onderdelen scheiden', ['SPLITPARTS']],
     ['splitsen', ['SPLITPARTS']],
     ['orderblad', ['SPLITPARTS']],
+    // gruppe-navn-01: groups and revision clouds.
+    ['groep', ['GROUP', 'UNGROUP']],
+    ['groepen', ['GROUP', 'UNGROUP']],
+    ['groeperen', ['GROUP']],
+    ['wolk', ['REVCLOUD']],
+    ['revisiewolk', ['REVCLOUD']],
+    ['revisie', ['REVCLOUD', 'DWGCOMPARE']],
   ],
   pl: [
     ...PL,
@@ -1054,6 +1106,13 @@ export const HELP_EVERYDAY_WORDS: Readonly<Record<AppLanguage, EverydayWordList>
     ['rozdziel części', ['SPLITPARTS']],
     ['podziel', ['SPLITPARTS']],
     ['arkusz zlecenia', ['SPLITPARTS']],
+    // gruppe-navn-01: groups and revision clouds.
+    ['grupa', ['GROUP', 'UNGROUP']],
+    ['grupy', ['GROUP', 'UNGROUP']],
+    ['grupuj', ['GROUP']],
+    ['chmurka', ['REVCLOUD']],
+    ['chmurka rewizji', ['REVCLOUD']],
+    ['rewizja', ['REVCLOUD', 'DWGCOMPARE']],
   ],
   pt: [
     ...PT,
@@ -1061,6 +1120,13 @@ export const HELP_EVERYDAY_WORDS: Readonly<Record<AppLanguage, EverydayWordList>
     ['separar peças', ['SPLITPARTS']],
     ['dividir em peças', ['SPLITPARTS']],
     ['folha de pedido', ['SPLITPARTS']],
+    // gruppe-navn-01: groups and revision clouds.
+    ['grupo', ['GROUP', 'UNGROUP']],
+    ['grupos', ['GROUP', 'UNGROUP']],
+    ['agrupar', ['GROUP']],
+    ['nuvem', ['REVCLOUD']],
+    ['nuvem de revisão', ['REVCLOUD']],
+    ['revisão', ['REVCLOUD', 'DWGCOMPARE']],
   ],
   sv: [
     ...SV,
@@ -1070,6 +1136,13 @@ export const HELP_EVERYDAY_WORDS: Readonly<Record<AppLanguage, EverydayWordList>
     ['dela upp', ['SPLITPARTS']],
     ['separera delar', ['SPLITPARTS']],
     ['orderblad', ['SPLITPARTS']],
+    // gruppe-navn-01: groups and revision clouds.
+    ['grupp', ['GROUP', 'UNGROUP']],
+    ['grupper', ['GROUP', 'UNGROUP']],
+    ['gruppera', ['GROUP']],
+    ['moln', ['REVCLOUD']],
+    ['revisionsmoln', ['REVCLOUD']],
+    ['revision', ['REVCLOUD', 'DWGCOMPARE']],
   ],
   no: [
     ...NO,
@@ -1077,6 +1150,12 @@ export const HELP_EVERYDAY_WORDS: Readonly<Record<AppLanguage, EverydayWordList>
     ['del opp i deler', ['SPLITPARTS']],
     ['del opp', ['SPLITPARTS']],
     ['ordreblad', ['SPLITPARTS']],
+    // gruppe-navn-01: groups and revision clouds.
+    ['gruppe', ['GROUP', 'UNGROUP']],
+    ['grupper', ['GROUP', 'UNGROUP']],
+    ['sky', ['REVCLOUD']],
+    ['revisjonssky', ['REVCLOUD']],
+    ['revisjon', ['REVCLOUD', 'DWGCOMPARE']],
   ],
   tr: [
     ...TR,
@@ -1085,6 +1164,13 @@ export const HELP_EVERYDAY_WORDS: Readonly<Record<AppLanguage, EverydayWordList>
     ['parçaları böl', ['SPLITPARTS']],
     ['parça ayır', ['SPLITPARTS']],
     ['sipariş sayfası', ['SPLITPARTS']],
+    // gruppe-navn-01: groups and revision clouds.
+    ['grup', ['GROUP', 'UNGROUP']],
+    ['gruplar', ['GROUP', 'UNGROUP']],
+    ['grupla', ['GROUP']],
+    ['bulut', ['REVCLOUD']],
+    ['revizyon bulutu', ['REVCLOUD']],
+    ['revizyon', ['REVCLOUD', 'DWGCOMPARE']],
   ],
   zh: [
     ...ZH,
@@ -1093,6 +1179,12 @@ export const HELP_EVERYDAY_WORDS: Readonly<Record<AppLanguage, EverydayWordList>
     ['分开零件', ['SPLITPARTS']],
     ['分割零件', ['SPLITPARTS']],
     ['订单图', ['SPLITPARTS']],
+    // gruppe-navn-01: groups and revision clouds.
+    ['组', ['GROUP', 'UNGROUP']],
+    ['编组', ['GROUP', 'UNGROUP']],
+    ['云线', ['REVCLOUD']],
+    ['修订云线', ['REVCLOUD']],
+    ['修订', ['REVCLOUD', 'DWGCOMPARE']],
   ],
 };
 

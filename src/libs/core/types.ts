@@ -392,7 +392,7 @@ export interface DrawingSettings {
   hatchGapTolerance?: number;
   /** Hatch island detection mode (FR-014) */
   hatchIslandMode?: 'normal' | 'outer' | 'ignore';
-  /** Rhino-style persistent selection across chained commands (FR-008) */
+  /** PERSISTSEL: objects stay selected after Move, Scale and similar commands (FR-008) */
   persistentSelection?: boolean;
   /** Granular Undo/Redo: preserve camera, active layer & OSNAP when undoing (FR-012) */
   granularUndo?: boolean;
@@ -873,7 +873,9 @@ export interface DimensionAssocRef {
   /** Fraction along a straight wall extended to the original corner before a relief. */
   wallFraction?: number;
   entityId: string;
-  pointRole: 'p1' | 'p2' | 'center' | 'start' | 'end' | 'vertex' | 'rim' | 'edge';
+  pointRole: 'p1' | 'p2' | 'center' | 'start' | 'end' | 'vertex' | 'rim' | 'edge' | 'jamb';
+  /** Unstretched block coordinates of a jamb corner or its projection onto the wall face. */
+  jambPoint?: Point2D;
   /** Optional loop index for multi-loop entities such as `region` */
   loopIndex?: number;
   vertexIndex?: number;
@@ -1211,6 +1213,8 @@ export interface ImageEntity extends BaseEntity {
   name: string;
   /** Optional world-space clip polygon (IMAGECLIP) */
   clipPolygon?: Point2D[];
+  /** Kept clip boundary when XCLIP/IMAGECLIP is turned Off (so On restores it). */
+  clipOffPolygon?: Point2D[];
   /**
    * billede-i-dxf-01: the picture file a DXF/DWG IMAGE links to, as the file gave it relative to the drawing
    * (`images/scan.png`), or only its name: never a folder on the user's pc. `dataUrl` is empty while it is not found.
@@ -1267,6 +1271,8 @@ export interface XrefEntity extends BaseEntity {
   entities: CadEntity[];
   /** Optional world-space clipping boundary (XCLIP) */
   clipPolygon?: Point2D[];
+  /** Kept clip boundary when XCLIP is turned Off (so On restores it). */
+  clipOffPolygon?: Point2D[];
 }
 
 export interface PdfUnderlayEntity extends BaseEntity {

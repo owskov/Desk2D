@@ -24,7 +24,7 @@ const NOT_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   'file formats and versions': ['DWG', 'DXF', 'F2D', 'PDF', 'SVG', 'PNG', 'CSV', 'JSON', 'XLSX', 'HTML', 'TXT', 'ZIP', 'MSI', 'XMP', 'ICC', 'OCG', 'TOC', 'R12', 'R15', 'R2000', 'NURBS'],
   'paper, standards and units': ['A0', 'A3', 'A4', 'ANSI', 'IEC', 'DK', 'DE', 'EN', 'RPM'],
   'steel section designations': ['HEA', 'HEB', 'IPE', 'UPN', 'SHS', 'RHS', 'CHS'],
-  'object snap modes and options typed at a prompt': ['END', 'MID', 'CEN', 'QUA', 'INT', 'PER', 'TAN', 'EXT', 'INS', 'NOD', 'NEA', 'TTR', 'FIT', 'ARRANGE', 'CCW', 'BOTH', 'AND'],
+  'object snap modes and options typed at a prompt': ['END', 'MID', 'CEN', 'QUA', 'INT', 'PER', 'TAN', 'EXT', 'INS', 'NOD', 'NEA', 'TTR', 'FIT', 'ARRANGE', 'CCW', 'BOTH', 'AND', 'CE', 'AN'],
   'layer, pattern and property names in the drawing': ['BYLAYER', 'CENTER', 'DEFPOINTS', 'CURVES', 'BEND', 'SCORE', 'HOLES', 'OTWORY', 'AGUJEROS', 'TROUS', 'HULLENE', 'DELIKLER', 'NESTED', 'SOLID', 'ANSI31', 'ANSI32', 'ANSI37', 'CROSS', 'BRICK', 'CONC', 'HEX', 'GAS_LINE', 'ZIGZAG', 'GRASS', 'ROOM', 'CUSTOMPROPERTY', 'WCS', 'NOTES', 'NOTITIES', 'NOTIZEN', 'NOTAS', 'NOTE', 'UWAGI', 'ANTECKNINGAR', 'NOTATER', 'NOTLAR', 'ETCH', 'GRAVERING', 'GRAVUR', 'GRABADO', 'GRAVURE', 'INCISIONE', 'GRAWER', 'GRAVURA', 'GRAVYR', 'GRAVÜR'],
   'example values the user types or sees': ['FURNITURE', 'WALLS', 'STOOL', 'UPPERCASE', 'NAME', 'HUL', 'HULLER', 'CIRCEL', 'W001', 'F1', 'S1', 'H1', 'K1', 'A1', 'A2', 'C2', 'C4', 'C5', 'SUM', 'AVERAGE', 'MIN', 'MAX', 'VALUE', 'ERR', 'CIRC', 'DIV', 'M8', 'H7', 'R32', 'R60', 'DN100', 'XY', 'VALVE', 'SENSOR', 'TITLE', 'REMNANT', 'OFFCUT', 'RESTPLADE'],
   'sheet metal bend allowance and deduction': ['BA', 'BD'],
@@ -69,7 +69,7 @@ const STATUS_LABELS: Readonly<Record<string, string>> = {
 const PLACE_KEYS: ReadonlyArray<{ keys: string; source: string; handler: RegExp; where: string }> = [
   { keys: 'Ctrl+Enter', source: scriptConsoleSource, handler: /e\.key === 'Enter' && \(e\.ctrlKey \|\| e\.metaKey\)/, where: 'Scripts & Macros editor' },
   { keys: 'Ctrl+click', source: superHatchSource, handler: /e\.ctrlKey \|\| e\.metaKey \|\| e\.shiftKey/, where: 'SuperHatch item list' },
-  { keys: 'Shift+R', source: appSource, handler: /\(k === 'r' \|\| k === 'f'\)[\s\S]{0,200}e\.shiftKey \? 'R-90' : 'R90'/, where: 'symbol placement (PLACEBLOCK)' },
+  { keys: 'Shift+R', source: appSource, handler: /\(k === 'r' \|\| \(stampingBlock && k === 'f'\)\)[\s\S]{0,200}e\.shiftKey \? 'R-90' : 'R90'/, where: 'symbol placement (PLACEBLOCK)' },
 ];
 
 const LANGS = APP_LANGUAGES.map((l) => l.code);

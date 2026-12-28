@@ -138,16 +138,15 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
   const revealTab = (tab: HTMLElement | null | undefined) => {
     const strip = tabsRef.current;
     const model = strip?.firstElementChild;
-    if (!strip || !tab || strip.scrollWidth <= strip.clientWidth) return;
+    if (!strip || !tab || tab === strip.lastElementChild || strip.scrollWidth <= strip.clientWidth) return;
     if (tab === model) {
       strip.scrollLeft = 0;
       return;
     }
-    // Focus ring: 2 px outline 1 px outside the tab. Model also covers 3 px beside it (styles.css).
-    const ring = 4;
+    // Both controls are sticky. Leave a gap beside each, even at fractional zoom.
     const box = strip.getBoundingClientRect();
-    const left = Math.max(box.left + ring, (model?.getBoundingClientRect().right ?? box.left) + 3 + ring);
-    const right = box.right - ring - (strip.lastElementChild?.getBoundingClientRect().width ?? 0) - 3;
+    const left = (model?.getBoundingClientRect().right ?? box.left) + 3;
+    const right = (strip.lastElementChild?.getBoundingClientRect().left ?? box.right) - 3;
     const r = tab.getBoundingClientRect();
     if (r.left < left) strip.scrollLeft -= left - r.left;
     else if (r.right > right) strip.scrollLeft += r.right - right;
@@ -160,10 +159,24 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
       ? focused
       : strip?.querySelector<HTMLElement>('.space-tab.active'));
   };
-  useEffect(() => {
-    keepTabInView();
-    window.addEventListener('resize', keepTabInView);
-    return () => window.removeEventListener('resize', keepTabInView);
+  useLayoutEffect(() => {
+    const strip = tabsRef.current;
+    const model = strip?.firstElementChild;
+    const add = strip?.lastElementChild;
+    if (!strip || !model || !add) return;
+    // A long name can exceed the entire space between the pinned buttons. Measure their
+    // real widths: translations, zoom and coordinate changes all affect the available room.
+    const fit = () => {
+      const pinned = model.getBoundingClientRect().width + add.getBoundingClientRect().width;
+      strip.style.setProperty('--sheet-pinned-width', Math.ceil(pinned) + 'px');
+      keepTabInView();
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(strip);
+    observer.observe(model);
+    observer.observe(add);
+    return () => observer.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc.activeSpace, doc.layouts, uiLang]);
 
@@ -446,7 +459,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
             data-insert={gap === i ? 'before' : gap === doc.layouts.length && i === gap - 1 ? 'after' : undefined}
             aria-haspopup="menu"
             aria-expanded={menu?.id === l.id}
-            title={tr('Drag to reorder or right-click for sheet options')}
+            title={l.name + '\n' + tr('Drag to reorder or right-click for sheet options')}
             onDragStart={e => {
               dragId.current = l.id;
               e.dataTransfer.effectAllowed = 'move';
@@ -472,7 +485,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
             onClick={() => onSwitchSpace(l.id)}
             onDoubleClick={() => { if (doc.activeSpace === l.id) onRunCommand?.('LAYOUT'); }}
           >
-            {l.name}
+            <span>{l.name}</span>
           </button>
         ))}
         <button type="button" className="space-add" data-testid="sheet-add" onClick={e => {

@@ -498,6 +498,20 @@ kbd {
 .hero-copy__accent { color: var(--nds-accent); }
 .hero-copy__lede { margin-top: var(--nds-space-4); font-size: 1.125rem; line-height: 1.55; color: var(--nds-text-secondary); max-width: 58ch; }
 .hero-copy__actions { display: flex; flex-wrap: wrap; gap: var(--nds-space-3); margin-top: var(--nds-space-6); }
+/* Phone visitors: a way on to the computer (renderPhonePath). Shown only on phone-sized screens. */
+.phone-path { display: none; margin-block: var(--nds-space-5); padding: var(--nds-space-4); border: 1px solid var(--nds-accent-border); border-radius: var(--nds-radius-md); background: var(--nds-accent-subtle); color: var(--nds-text-primary); }
+.phone-path__title { margin: 0; font-size: 1.0625rem; line-height: 1.35; letter-spacing: 0; }
+.phone-path__body { margin: var(--nds-space-2) 0 0; font-size: 0.9375rem; line-height: 1.45; }
+.phone-path__actions { display: flex; flex-wrap: wrap; gap: var(--nds-space-2); margin-top: var(--nds-space-3); }
+.phone-path__actions .btn { flex: 1 1 12rem; min-height: 44px; }
+.phone-path__url { margin: var(--nds-space-3) 0 0; font-size: 0.875rem; overflow-wrap: anywhere; }
+.phone-path__status { margin: var(--nds-space-2) 0 0; font-size: 0.875rem; font-weight: 600; }
+.phone-path__status:empty { margin: 0; }
+.phone-path__links { display: flex; flex-wrap: wrap; gap: 0 var(--nds-space-5); margin: var(--nds-space-1) 0 0; padding: 0; list-style: none; font-size: 0.9375rem; }
+.phone-path__links a { display: inline-flex; align-items: center; min-height: 44px; }
+@media (max-width: 40rem), (hover: none) and (pointer: coarse) and (max-height: 32rem) {
+  .phone-path { display: block; }
+}
 .hero-copy__facts { display: flex; flex-wrap: wrap; gap: var(--nds-space-2) var(--nds-space-5); margin: var(--nds-space-5) 0 0; padding: 0; list-style: none; font-size: 0.75rem; color: var(--nds-text-muted); letter-spacing: 0.02em; }
 .hero-copy__facts li { display: inline-flex; align-items: center; gap: var(--nds-space-2); min-width: 0; overflow-wrap: anywhere; }
 .hero-copy__facts li::before { content: ""; flex: none; width: 5px; height: 5px; border: 1px solid var(--nds-accent); transform: rotate(45deg); }

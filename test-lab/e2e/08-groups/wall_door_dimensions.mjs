@@ -101,6 +101,18 @@ export default {
           await page.keyboard.press('F3');
           await waitRaf(page);
           assert((await getActiveDoc(page)).settings.osnapEnabled === false, 'F3 did not turn OSNAP off');
+          const depth = (await summary()).undoDepth;
+          const original = JSON.stringify(doc.entities);
+          for (const via of ['FROM', 'click']) {
+            if (via === 'FROM') {
+              for (const input of ['FROM', '-75,-75', '@1000,0']) await submitCli(page, input);
+            } else await clickWorld(925, 0);
+            const s = await summary();
+            assert(s.undoDepth === depth && JSON.stringify((await getActiveDoc(page)).entities) === original,
+              via + ' must not leave a loose door or change the wall');
+            assert(s.activeCommand?.name === 'PLACEBLOCK', via + ' ended placement');
+            assert(await page.locator('.command-outcome-summary').filter({ hasText: /overlaps an existing opening/i }).isVisible(), via + ' overlap message missing');
+          }
           await clickWorld(2800, 0);
           await page.keyboard.press('F3');
           await waitRaf(page);
@@ -129,6 +141,34 @@ export default {
             assert(!rot || rot[1] === pr[2], `After ${what} the history says rotated to ${rot?.[1]}° but the door shows ${pr[2]}°`);
             assert(!flip || flip[1] === pr[1], `After ${what} the history says scale ${flip?.[1]} but the door shows ${pr[1]}`);
           };
+          // A deliberate turn before FROM must survive, even when every letter is an instant key candidate.
+          const turns = s => s.lastLogs.filter(l => /^PLACEBLOCK: (Rotated|Flipped)/.test(l));
+          for (const delay of [1000, 0]) {
+            await page.keyboard.press('r');
+            await waitRaf(page);
+            const intended = await summary();
+            assert(/rot 90°/.test(intended.activeCommand?.prompt), 'R must act immediately');
+            await page.waitForTimeout(delay);
+            await page.keyboard.type('frox', { delay });
+            await page.keyboard.press('Backspace');
+            await page.keyboard.press('m');
+            await waitRaf(page);
+            assert(/rot 180°/.test((await summary()).activeCommand?.prompt), 'Do not reinterpret keys before Enter');
+            await page.keyboard.press('Enter');
+            await waitRaf(page);
+            const accepted = await summary();
+            assert(/^FROM /.test(accepted.activeCommand?.prompt), `FROM rejected at ${delay} ms: ${accepted.lastLogs}`);
+            assert(JSON.stringify(turns(accepted)) === JSON.stringify(turns(intended)),
+              `FROM removed an intentional turn or left extra history: ${accepted.lastLogs}`);
+            await page.keyboard.press('Control+z');
+            await waitRaf(page);
+            assert((await summary()).activeCommand?.prompt === intended.activeCommand.prompt, 'Undo FROM must restore the deliberate rotation');
+            await page.getByTestId('cli-input').focus();
+            await page.keyboard.press('Shift+R');
+            await page.keyboard.press('Enter');
+            await waitRaf(page);
+            assert((await summary()).activeCommand?.prompt === flipBefore.prompt, 'Reverse turn must restore placement');
+          }
           const typeFrom = async () => {
             for (const inp of ['FROM', '0,3000', '@1000,0']) {
               await page.keyboard.type(inp, { delay: 60 });
@@ -192,7 +232,112 @@ export default {
             `An undone FROM must leave the door unflipped and unturned: ${doors[3].scaleX} ${(await summary()).activeCommand?.prompt}`);
           await esc();
           await page.getByRole('button', { name: 'Close Symbol Library', exact: true }).click();
+          await esc();
+          for (const input of ['DIMLINEAR', '-75,-75', '1000,-75', '500,-350']) await submitCli(page, input);
+          await esc();
+          const jamb = (await dims()).at(-1);
+          assert(jamb.assocRef2?.entityId === doors[0].id, 'Expected a link to the first jamb');
+          const checkJamb = async (x) => {
+            const drawing = await getActiveDoc(page);
+            const door = drawing.entities.find(e => e.id === doors[0].id);
+            const dimension = drawing.entities.find(e => e.id === jamb.id);
+            assert(near(door.position.x, x) && near(dimension.p2.x, x) && near(dimension.p1.x, -75),
+              'Jamb and door at ' + x + ': ' + JSON.stringify([door.position, dimension.p1, dimension.p2]));
+          };
+          const key = async k => { await page.keyboard.press(k); await waitRaf(page); };
+          await clickWorld(1000 + 900 / Math.sqrt(2), 900 / Math.sqrt(2));
+          for (const input of ['MOVE', '0,0', '500,0']) await submitCli(page, input);
+          await checkJamb(1500);
+          await esc();
+          await key('Control+z');
+          await checkJamb(1000);
+          await key('Control+y');
+          await checkJamb(1500);
+          await key('Control+z');
+          await key('Control+z');
+          assert((await dims()).length === 2, 'Undo must restore the original dimension count');
           return 'Typed, clicked and FROM doors all have their hinge on the point, openings around them';
+        });
+
+      await recordStep('Change hinge side in Properties', 'Pick the swing arc, flip, Undo, Redo, save and reopen F2D',
+        'The hinge goes to the opposite jamb in one step. All four openings stay put.', async () => {
+          await esc();
+          for (const x of [960, 1940]) {
+            for (const input of ['DIMLINEAR', '0,-75', x + ',-75', [x / 2, -x / 2].join(',')]) await submitCli(page, input);
+            await esc();
+          }
+          const jambs = (await dims()).slice(-2);
+          const props = page.locator('[data-side-panel="props"]');
+          if (!await props.isVisible()) await page.keyboard.press('Control+1');
+          await props.waitFor({ state: 'visible', timeout: 5000 });
+          await waitRaf(page);
+          const before = await getActiveDoc(page);
+          const door = before.entities.find(e => e.type === 'insert');
+          const holes = doc => doc.entities.find(e => e.type === 'mline').openings;
+          const original = JSON.stringify(holes(before));
+          assert(holes(before).length === 4, 'Expected one opening per door');
+          const check = async (stage, flipped, shift = 0) => {
+            const doc = await getActiveDoc(page);
+            const d = doc.entities.find(e => e.id === door.id);
+            const expected = holes(before).map(o => o.insertId === door.id ? { ...o, offsetAlong: o.offsetAlong + shift } : o);
+            assert(near(d.position.x, (flipped ? 1900 : 1000) + shift) && near(d.position.y, 0) &&
+              !!d.dynamicValues?.flipX === flipped && JSON.stringify(holes(doc)) === (shift ? JSON.stringify(expected) : original),
+              `${stage}: hinge ${JSON.stringify(d.position)}, opening ${JSON.stringify(holes(doc)?.find(o => o.insertId === d.id))}`);
+            for (const [i, { id }] of jambs.entries()) {
+              const dim = doc.entities.find(e => e.id === id);
+              const ref = dim?.assocRef2;
+              assert(ref?.entityId === door.id && ref.pointRole === 'jamb' &&
+                near(ref.jambPoint.x, jambs[flipped ? 1 - i : i].assocRef2.jambPoint.x) &&
+                near(dim.p1.x, 0) && near(dim.p2.x, [960, 1940][i] + shift),
+                `${stage}: dimension ${id} at ${dim?.p2.x}, reference ${JSON.stringify(ref)}`);
+            }
+          };
+          await check('Before', false);
+          await clickWorld(1000 + 900 / Math.sqrt(2), 900 / Math.sqrt(2));
+          const flip = props.getByLabel('Flip Hinge Side', { exact: true });
+          const depth = (await summary()).undoDepth;
+          await flip.click({ timeout: 5000 });
+          await waitRaf(page);
+          assert((await summary()).undoDepth === depth + 1, 'One hinge edit must add one undo step');
+          await check('Flip', true);
+          await flip.click();
+          await waitRaf(page);
+          await check('Flip back', false);
+          await flip.click();
+          await waitRaf(page);
+          await check('Flip again', true);
+          await esc();
+          await page.keyboard.press('Control+z');
+          await waitRaf(page);
+          await check('Undo', false);
+          await page.keyboard.press('Control+y');
+          await waitRaf(page);
+          await check('Redo', true);
+
+          await page.evaluate(() => {
+            Object.defineProperty(window, 'showSaveFilePicker', {
+              configurable: true,
+              value: async ({ suggestedName }) => (await navigator.storage.getDirectory()).getFileHandle(suggestedName, { create: true }),
+            });
+          });
+          await page.getByTestId('cli-input').press('Control+Shift+s');
+          await page.getByTestId('save-as-filename-input').fill('hinge');
+          await page.getByTestId('save-as-fmt-f2d').click();
+          await page.getByTestId('save-as-confirm-btn').click();
+          await page.locator('.doc-tab.active[title^="hinge.f2d"]:not([title*="*"])').waitFor({ timeout: 10000 });
+          const bytes = await page.evaluate(async () => {
+            const file = await (await navigator.storage.getDirectory()).getFileHandle('hinge.f2d');
+            return Array.from(new Uint8Array(await (await file.getFile()).arrayBuffer()));
+          });
+          const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByTestId('ribbon-open').click()]);
+          await chooser.setFiles([{ name: 'reopened-hinge.f2d', mimeType: 'application/octet-stream', buffer: Buffer.from(bytes) }]);
+          await page.locator('.doc-tab.active[title^="reopened-hinge"]').waitFor({ timeout: 10000 });
+          await check('Reopen', true);
+          await esc();
+          await clickWorld(1900 - 900 / Math.sqrt(2), 900 / Math.sqrt(2));
+          for (const input of ['MOVE', '0,0', '500,0']) await submitCli(page, input);
+          await check('Move after reopen', true, 500);
+          return 'Hinge 1000 → 1900 → 1000 → 1900, jambs 960/1940 through F2D reopen and 1460/2440 after MOVE';
         });
 
       assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length, 'Console/page errors');

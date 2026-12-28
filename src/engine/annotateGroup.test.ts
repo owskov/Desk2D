@@ -175,7 +175,7 @@ describe('advanced_annotate_gdt review fixes', () => {
     st = handleCommandPoint(st, { x: 5, y: 5 }, doc, 1).nextState!;
     const next = handleCommandInput(st, '', doc, null, 1);
     expect(next.nextState?.name).toBe('TCOUNT');
-    expect(next.nextState?.mode).toBeUndefined();
+    expect(next.nextState?.mode).toBe('overwrite');
     expect(next.nextState?.options.map((o) => o.label).join(' ')).toMatch(/top → bottom/);
   });
 
