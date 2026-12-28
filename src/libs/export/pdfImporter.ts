@@ -64,6 +64,8 @@ const TEXT_LAYER = 'PDF_Text';
 export interface PdfImportOptions {
   /** Cutting and underlay consumers need the original vector contours. */
   outlinesOnly?: boolean;
+  /** Editable Illustrator artwork retains hidden layers for later selection. */
+  retainHiddenLayers?: boolean;
   /** Max chordal error in mm when adaptively flattening non-circular curves inside mixed paths (default 0.05 mm). */
   curveToleranceMm?: number;
   /** Detect circular Bezier curves and emit native CAD Circle / Arc / bulged Polyline entities (default true). */
@@ -626,22 +628,29 @@ class PdfFile {
   ocgCatalog(): {
     byDict: Map<PdfDict, DiscoveredLayerInfo>;
     ordered: DiscoveredLayerInfo[];
+    isHidden: (value: PdfValue | undefined) => boolean;
   } {
     const byDict = new Map<PdfDict, DiscoveredLayerInfo>();
     const ordered: DiscoveredLayerInfo[] = [];
     const cat = this.catalog();
     const ocProps = this.dictOf(cat?.get('OCProperties'));
-    if (!ocProps) return { byDict, ordered };
+    if (!ocProps) return { byDict, ordered, isHidden: () => false };
 
-    const offSet = new Set<PdfDict>();
     const defaultCfg = this.dictOf(ocProps.get('D'));
-    const offArr = this.arrayOf(defaultCfg?.get('OFF'));
-    if (offArr) {
-      for (const item of offArr) {
+    const baseOn = this.nameOf(defaultCfg?.get('BaseState')) !== 'OFF';
+    const overrides = new Map<PdfDict, boolean>();
+    for (const key of ['ON', 'OFF']) {
+      for (const item of this.arrayOf(defaultCfg?.get(key)) ?? []) {
         const d = this.dictOf(item);
-        if (d) offSet.add(d);
+        if (d) overrides.set(d, key === 'ON');
       }
     }
+    const visible = (d: PdfDict) => overrides.get(d) ?? baseOn;
+    // Test the group itself, never its sanitized CAD name or the first member of an OCMD.
+    const isHidden = (value: PdfValue | undefined) => {
+      const d = this.dictOf(value);
+      return !!d && (byDict.has(d) || this.nameOf(d.get('Type')) === 'OCG') && !visible(d);
+    };
 
     const ocgs = this.arrayOf(ocProps.get('OCGs'));
     if (ocgs) {
@@ -658,12 +667,12 @@ class PdfFile {
               : '';
         const name = sanitizeCadLayerName(decoded);
         if (!name) continue;
-        const info: DiscoveredLayerInfo = { name, visible: !offSet.has(d) };
+        const info: DiscoveredLayerInfo = { name, visible: visible(d) };
         byDict.set(d, info);
         ordered.push(info);
       }
     }
-    return { byDict, ordered };
+    return { byDict, ordered, isHidden };
   }
 
   /** Resolve a /Properties entry or inline /OC dictionary (OCG or OCMD) to a layer info */
@@ -2659,6 +2668,7 @@ class ContentInterpreter {
   readonly discoveredLayers = new Map<string, DiscoveredLayerInfo>();
   private fonts = new Map<PdfDict, PdfFont>();
   private ocgByDict: Map<PdfDict, DiscoveredLayerInfo>;
+  private readonly hiddenGroup: (value: PdfValue | undefined) => boolean;
   private defaultGeometryLayer: string;
   private defaultTextLayer: string;
   private curveToleranceMm: number;
@@ -2672,8 +2682,9 @@ class ContentInterpreter {
     this.outlinesOnly = options?.outlinesOnly ?? false;
     const cat = file.ocgCatalog();
     this.ocgByDict = cat.byDict;
+    this.hiddenGroup = options?.retainHiddenLayers ? () => false : cat.isHidden;
     for (const info of cat.ordered) {
-      if (!this.discoveredLayers.has(info.name)) {
+      if (!this.discoveredLayers.has(info.name) || info.visible) {
         this.discoveredLayers.set(info.name, { ...info });
       }
     }
@@ -3184,6 +3195,8 @@ class ContentInterpreter {
     let gs: GraphicsState = { ...initial };
     const stack: GraphicsState[] = [];
     const mcStack: Array<string | null> = [];
+    // Depth of the outermost hidden group. Nested visible groups cannot unhide it.
+    let hiddenDepth = 0;
     // Marked content with /ActualText (one entry per BMC/BDC). Desk2D's PDF writes scripts without a PDF font
     // (Cyrillic, Arabic, Hebrew, Indic, Thai) as invisible text in such a span and draws the letters as strokes,
     // and accented Greek as a visible base letter with the accent drawn as a stroke. Only those strokes are letters.
@@ -3268,6 +3281,8 @@ class ContentInterpreter {
       }
     };
     const endPath = (stroke: boolean, fill: boolean, close = false, fillRule: 'nonzero' | 'evenodd' = 'nonzero') => {
+      // Suppress paint only. Graphics-state changes, including clipping, still apply.
+      if (hiddenDepth) stroke = fill = false;
       // Accent strokes Desk2D drew after the ET of a BT with accented letters, each on its own letter: part of the text.
       const overlay = pendingOverlay;
       pendingOverlay = null;
@@ -3384,6 +3399,12 @@ class ContentInterpreter {
         }
       }
 
+      // Hidden text still advances the text matrix, but cannot supply labels or scale hints.
+      if (hiddenDepth) {
+        this.lineTail = null;
+        bt.broken = true;
+        return;
+      }
       for (const piece of splits) this.showPlainText(piece.text, piece.origin, piece.end, gs, activeLayer());
 
       let fromSpan = false;
@@ -3595,6 +3616,7 @@ class ContentInterpreter {
               prop instanceof PdfName
                 ? this.file.dictOf(resources?.get('Properties'))?.get(prop.name)
                 : prop;
+            if (!hiddenDepth && this.hiddenGroup(propVal)) hiddenDepth = mcStack.length + 1;
             const resolved = this.file.resolveOcg(propVal, this.ocgByDict);
             if (resolved) {
               if (!this.discoveredLayers.has(resolved.name)) {
@@ -3610,6 +3632,7 @@ class ContentInterpreter {
           break;
         }
         case 'EMC':
+          if (mcStack.length === hiddenDepth) hiddenDepth = 0;
           if (mcStack.length > 0) mcStack.pop();
           if (spanStack.length > 0) {
             const ended = spanStack.pop();
@@ -3798,9 +3821,10 @@ class ContentInterpreter {
         // External objects & inline images
         case 'Do': {
           const name = operands[0];
-          if (!(name instanceof PdfName) || depth >= MAX_FORM_DEPTH) break;
+          if (hiddenDepth || !(name instanceof PdfName) || depth >= MAX_FORM_DEPTH) break;
           const obj = this.file.object(this.file.dictOf(resources?.get('XObject'))?.get(name.name));
           if (!obj || !(obj.value instanceof Map) || this.file.nameOf(obj.value.get('Subtype')) !== 'Form') break;
+          if (this.hiddenGroup(obj.value.get('OC'))) break;
           const data = await this.file.streamData(obj);
           if (!data) break;
           const m = this.file.arrayOf(obj.value.get('Matrix'))?.map((x) => this.file.numberOf(x) ?? 0);

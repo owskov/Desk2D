@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { parseDxf, writeDxf } from '@dxf/index';
+import { deserializeProject, serializeProject } from './projectIO';
 import {
   cubicPoint,
   DEFAULT_CURVE_TOLERANCE_MM,
@@ -30,6 +32,75 @@ function buildPdf(bodies: Array<string | { dict: string; stream: Uint8Array }>):
   }
   return out;
 }
+
+describe('PDF default layer visibility', () => {
+  const content = '/OC /A BDC 72 36 m 216 36 l S EMC /OC /B BDC 36 90 m 324 90 l S EMC';
+  async function drawing(config: string, page = content, second = 'Detail') {
+    return importPdfToCadDocument(buildPdf([
+      `<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [5 0 R 6 0 R] /D << ${config} >> >> >>`,
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 360 216] >>',
+      '<< /Type /Page /Parent 2 0 R /Resources << /Properties << /A 5 0 R /B 6 0 R >> /XObject << /F 7 0 R /G 8 0 R >> >> /Contents 4 0 R >>',
+      { dict: '', stream: ascii(page) },
+      '<< /Type /OCG /Name (Cut) >>',
+      `<< /Type /OCG /Name (${second}) >>`,
+      { dict: '/Subtype /Form /OC 5 0 R /BBox [0 0 72 72]', stream: ascii('-10 18 m 100 18 l S') },
+      { dict: '/Subtype /Form /OC 6 0 R /BBox [0 0 72 72]', stream: ascii('0 27 m 72 27 l S') },
+    ]));
+  }
+
+  const cut = ['Cut', 25.4, 12.7, 76.2, 12.7];
+  const detail = ['Detail', 12.7, 31.75, 114.3, 31.75];
+  it.each([
+    ['/BaseState /OFF /ON [5 0 R]', [cut]],
+    ['/BaseState /OFF /ON [6 0 R]', [detail]],
+    ['/BaseState /OFF /ON [6 0 R 5 0 R]', [cut, detail]],
+    ['/BaseState /OFF', []],
+    ['/BaseState /ON /OFF [5 0 R]', [detail]],
+    ['/OFF [6 0 R]', [cut]],
+    ['', [cut, detail]],
+  ] as const)('imports only painted lines for %s', async (config, expected) => {
+    const { doc } = await drawing(config);
+    expect(doc.entities.map(e => e.type === 'line'
+      ? [e.layer, ...[e.p1.x, e.p1.y, e.p2.x, e.p2.y].map(n => +n.toFixed(6))]
+      : e.type)).toEqual(expected);
+    for (const layer of ['Cut', 'Detail']) {
+      expect(doc.layers.find(l => l.name === layer)?.visible).toBe(expected.some(line => line[0] === layer));
+    }
+  });
+
+  it('does not save a hidden line in either F2D or DXF', async () => {
+    const { doc } = await drawing('/BaseState /OFF /ON [5 0 R]');
+    const f2d = serializeProject(doc);
+    const dxf = writeDxf(doc);
+    expect(dxf.match(/^LINE\r?$/gm)).toHaveLength(1);
+    for (const saved of [JSON.parse(f2d).document, deserializeProject(f2d), parseDxf(dxf)]) {
+      expect(saved.entities).toMatchObject([{
+        type: 'line', layer: 'Cut',
+        p1: { x: expect.closeTo(25.4, 6), y: expect.closeTo(12.7, 6) },
+        p2: { x: expect.closeTo(76.2, 6), y: expect.closeTo(12.7, 6) },
+      }]);
+    }
+  });
+
+  it('uses group identity even when a hidden group has the same name as a visible one', async () => {
+    const { doc } = await drawing('/BaseState /OFF /ON [6 0 R]', content, 'Cut');
+    expect(doc.entities).toMatchObject([{ layer: 'Cut', p1: { y: expect.closeTo(31.75) } }]);
+    expect(doc.layers.find(l => l.name === 'Cut')?.visible).toBe(true);
+  });
+
+  it('honors hidden parents, direct Form groups, text and scope boundaries', async () => {
+    const result = await drawing('/BaseState /OFF /ON [5 0 R]', [
+      '/OC /B BDC /Artifact BMC /OC /A BDC /F Do 0 1 m 72 1 l S EMC EMC',
+      '0 2 m 72 2 l S BT (Hidden) Tj ET EMC',
+      '/F Do /G Do 0 9 m 72 9 l S',
+    ].join(' '));
+    expect(result.rawTexts).toEqual([]);
+    expect(result.doc.entities).toMatchObject([
+      { type: 'line', layer: 'Cut', p1: { x: expect.closeTo(0, 9) }, p2: { x: expect.closeTo(25.4, 9) } },
+      { type: 'line', layer: 'PDF_Geometry', p1: { y: expect.closeTo(3.175) } },
+    ]);
+  });
+});
 
 describe('PDF Form XObject bounds', () => {
   const across = '-36 36 m 108 36 l S';
