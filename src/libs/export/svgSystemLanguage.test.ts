@@ -12,6 +12,25 @@ const read = (content: string, languageMatches: Map<string, boolean>) => importS
 );
 
 describe('SVG systemLanguage outside switch', () => {
+  it('lets a child override inherited visibility but never a rejected language or display:none', () => {
+    const show = 'visibility="visible"';
+    const content = `<g visibility="hidden" systemLanguage="en">
+      <g>${line(10, 30, show)}${line(45, 10)}</g>
+      <g systemLanguage="fi">${line(50, 40, show)}</g>
+      <switch>
+        <g systemLanguage="en" style="display:none">${line(60, 40, show)}</g>
+        ${line(100, 40, show)}
+      </switch>
+      <switch><g systemLanguage="en">${line(110, 30, show)}</g>${line(50, 40, show)}</switch>
+    </g>`;
+    const { doc, warnings } = read(content, new Map([['en', true], ['fi', false]]));
+    const expected = [segment(10, 40), segment(110, 140)];
+    expect(warnings).toEqual([]);
+    expect(doc.entities).toMatchObject(expected);
+    expect(deserializeProject(serializeProject(doc)).entities).toMatchObject(expected);
+    expect(parseDxf(writeDxf(doc)).entities).toMatchObject(expected);
+  });
+
   it('filters individual elements and whole groups without suppressing matching siblings', () => {
     const { doc, warnings } = read(
       line(10, 50, 'systemLanguage="fi"') +
