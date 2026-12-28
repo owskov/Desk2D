@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { importSvgToCadDocument } from './svgImporter';
 import { cutOutlines } from './cutOutlines';
+import { parseOpacity, unresolvedOpacity } from './svgOpacity';
 
 const pair = (x: number) => `<rect x="${x}" y="26" width="19" height="6" fill="#000000"/>
   <line x1="${x}" x2="${x + 30}" y1="38" y2="38" stroke="black"/>`;
@@ -12,6 +13,34 @@ function read(attrs: string, root = '', outlinesOnly = false) {
 }
 
 describe('SVG opacity calculations before generating outlines', () => {
+  it.each([
+    '0.1 + 0.2 - 0.3', '1e-1 + .2 - .3', '0.1% + 0.2% - 0.3%',
+    '.1 * 3 - .3', '1 / 3 + 2 / 3 - 1', 'max(.3, .1 + .2) - .3',
+  ])('omits exactly cancelled opacity %s, including its outlines', expression => {
+    const value = 'calc(' + expression + ')';
+    expect(parseOpacity(value)).toBe(0);
+    const doc = cutOutlines(read('style="opacity:' + value + '"'), 'outlines');
+    expect(doc.entities).toMatchObject([
+      { type: 'line', p1: { x: 90 } }, { type: 'polyline', vertices: expect.arrayContaining([expect.objectContaining({ x: 90 })]) },
+    ]);
+  });
+
+  it.each(['1e-18', '1 + 1e-18 - 1', '.1 + .2 - .3 + 1e-18', '1e-16%', '1 / 3 * 3e-18',
+    'min(1 + 1e-18, 1 + 2e-18) - 1', 'clamp(0, .1 + .2 - .3 + 1e-18, 1)'])(
+    'retains a deliberately positive opacity from %s', expression => {
+      const value = 'calc(' + expression + ')';
+      expect(parseOpacity(value)).toBe(1e-18);
+      const doc = read('opacity="' + value + '"');
+      expect(doc.entities[0]).toMatchObject({ type: 'hatch', solidOpacity: 1e-18 });
+      expect(cutOutlines(doc, 'outlines').entities).toHaveLength(4);
+    });
+
+  it('bounds exponent work and never silently underflows positive opacity', () => {
+    expect(parseOpacity('calc(1e-1000000000)')).toBe(unresolvedOpacity);
+    expect(parseOpacity('calc(1e-400)')).toBe(unresolvedOpacity);
+    expect(parseOpacity('calc(1e-400 / 1e-400)')).toBe(1);
+  });
+
   it.each([
     ['opacity:calc(0%)', false],
     ['opacity:0; opacity:calc(100%)', true],
