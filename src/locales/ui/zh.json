@@ -154,6 +154,7 @@
   "Texts as single-line text (font not kept): {count}.": "作为单行文字导入的文字（不保留字体）：{count}。",
   "The file has no physical size. 96 dpi is the standard; choose another dpi or type the height you want.": "文件没有物理尺寸。标准为 96 dpi；请选择其他 dpi，或输入所需高度。",
   "The file has no physical size. 96 dpi is the standard; choose another dpi or type the width you want.": "文件没有物理尺寸。标准为 96 dpi；请选择其他 dpi，或输入所需宽度。",
+  "Desk2D cannot tell which shapes the CSS shows. Save a copy with only the visible shapes and import it again.": "Desk2D 无法确定 CSS 显示了哪些图形。请保存一份只含可见图形的副本，然后重新导入。",
   "The file has nothing Desk2D can import: no lines, curves, shapes or text.": "文件中没有 Desk2D 可以导入的内容：没有直线、曲线、形状或文字。",
   "The file states its own size, so it comes in at that size.": "文件自带物理尺寸，将按该尺寸导入。",
   "The objects have no size to scale (only points or text), so they come in as they are.": "这些对象没有可缩放的尺寸（只有点或文字），因此按原样导入。",

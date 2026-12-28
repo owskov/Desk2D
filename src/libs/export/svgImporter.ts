@@ -1,3 +1,4 @@
+import { cssStatements, DisplayRules, DISPLAY_WARNING, UNRESOLVED_DISPLAY } from './svgDisplay';
 import { clipOpenPolylineToLoops, paintedLoops } from './pdfImporter';
 import { solid } from './solidImport';
 import {
@@ -357,6 +358,8 @@ function sanitizeColor(raw: string | undefined): string | null {
 // ---------------------------------------------------------------- element tree
 
 interface SvgNode {
+  parent?: SvgNode;
+  selectorTag?: string;
   tag: string;
   attrs: Record<string, string>;
   children: SvgNode[];
@@ -445,6 +448,7 @@ function parseSvgTree(text: string, skipped: SvgSkippedCounts, warnings: string[
     }
     const node: SvgNode = { tag, attrs: parseAttrs(spaceIdx < 0 ? '' : body.slice(spaceIdx + 1)), children: [] };
     if (unitless && (LENGTH_WITH_UNIT.test(body) || STYLE_LENGTH_WITH_UNIT.test(node.attrs.style ?? ''))) unitless = false;
+    if (stack.length > 1) node.parent = stack[stack.length - 1];
     stack[stack.length - 1].children.push(node);
     const id = node.attrs.id;
     if (id && !ids.has(id)) ids.set(id, node);
@@ -454,10 +458,10 @@ function parseSvgTree(text: string, skipped: SvgSkippedCounts, warnings: string[
       const re = new RegExp(`</(?:svg:)?${tag}\\s*>`, 'gi');
       re.lastIndex = cursor;
       const m = re.exec(text);
-      if (tag === 'style' && m && !inertDepth && (!node.attrs.type || /^text\/css$/i.test(node.attrs.type.trim())) &&
-          (!node.attrs.media || /^(all|screen)$/i.test(node.attrs.media.trim()))) {
+      if (tag === 'style' && m && !inertDepth && (!node.attrs.type || /^text\/css$/i.test(node.attrs.type.trim()))) {
         const raw = text.slice(cursor, m.index).trim();
-        displayRules.add(raw.startsWith('<![CDATA[') && raw.endsWith(']]>') ? raw.slice(9, -3) : decodeXmlEntities(raw));
+        const css = raw.startsWith('<![CDATA[') && raw.endsWith(']]>') ? raw.slice(9, -3) : decodeXmlEntities(raw);
+        displayRules.add(css, node.attrs.media?.trim());
       }
       cursor = m ? m.index + m[0].length : n;
     } else if (tag === 'text') {
@@ -1194,7 +1198,6 @@ function unionClipRegions(regions: Point2D[][][]): Point2D[][] | null {
   return [];
 }
 
-
 function visibilityHidden(value: string | undefined, inherited: boolean): boolean {
   switch (value?.trim().toLowerCase()) {
     case 'visible':
@@ -1289,120 +1292,6 @@ function cssGroupMatrix(value: string, ctx: WalkCtx, dpi: number): Matrix2D | un
     if (!Object.values(matrix).every(Number.isFinite)) return;
   }
   return matrix;
-}
-
-// Split declarations at top-level semicolons and sheets also at rule ends. Keep strings intact
-// and separate tokens across comments so "trans/**/form" cannot become a key.
-function* cssStatements(style: string, stylesheet = false): Generator<string> {
-  const closers: string[] = [];
-  let quote = '', prefix = '', start = 0;
-  for (let i = 0; i < style.length; i++) {
-    const c = style[i];
-    if (c === '\\') { i++; continue; }
-    if (quote) {
-      if (c === quote || c === '\n' || c === '\r' || c === '\f') quote = '';
-      continue;
-    }
-    if (c === '"' || c === "'") { quote = c; continue; }
-    if (c === '/' && style[i + 1] === '*') {
-      prefix += style.slice(start, i) + ' ';
-      const end = style.indexOf('*/', i + 2);
-      start = end < 0 ? style.length : end + 2;
-      i = start - 1;
-      continue;
-    }
-    if (c === '(' || c === '[' || c === '{') {
-      closers.push(c === '(' ? ')' : c === '[' ? ']' : '}');
-    } else if (c === closers[closers.length - 1]) {
-      closers.pop();
-      if (stylesheet && c === '}' && !closers.length) {
-        yield prefix + style.slice(start, i + 1);
-        prefix = '';
-        start = i + 1;
-      }
-    } else if (c === ';' && !closers.length) {
-      yield prefix + style.slice(start, i);
-      prefix = '';
-      start = i + 1;
-    }
-  }
-  yield prefix + style.slice(start);
-}
-
-// Support simple selectors in embedded sheets, without a DOM, fetching
-// imports or running scripts. Index the winning display per selector so
-// large drawings never scan the whole stylesheet for each element.
-interface DisplayRule {
-  hidden: boolean;
-  priority: number;
-  order: number;
-}
-
-// Importance outranks inline style, ID, class and type, in that order.
-const IMPORTANT = 16, INLINE = 8, ID = 4, CLASS = 2, TYPE = 1;
-const DISPLAY_VALUE = /^(none|inline|block|inline-block|list-item|contents|flex|inline-flex|grid|inline-grid|table|inline-table|flow-root|inherit|initial|unset|revert)(\s*!\s*important)?$/i;
-
-function displayDeclaration(style: string): DisplayRule | undefined {
-  let rule: DisplayRule | undefined;
-  for (const decl of cssStatements(style)) {
-    const colon = decl.indexOf(':');
-    if (colon < 0 || decl.slice(0, colon).trim().toLowerCase() !== 'display') continue;
-    const value = DISPLAY_VALUE.exec(decl.slice(colon + 1).trim());
-    if (!value || (rule?.priority && !value[2])) continue;
-    rule = { hidden: value[1].toLowerCase() === 'none', priority: value[2] ? IMPORTANT : 0, order: 0 };
-  }
-  return rule;
-}
-
-class DisplayRules {
-  private rules = new Map<string, DisplayRule>();
-  private order = 0;
-
-  add(css: string) {
-    for (const block of cssStatements(css, true)) {
-      const brace = block.indexOf('{');
-      if (brace < 0 || !block.endsWith('}')) continue;
-      const selectors = block.slice(0, brace).split(',').map(s => s.trim());
-      // Never use just the tail of a complex selector or descend into @-rules.
-      if (!selectors.every(s => s && /^(?:\*|[a-zA-Z_][\w-]*)?(?:[.#]-?[a-zA-Z_][\w-]*)?$/.test(s))) continue;
-      const display = displayDeclaration(block.slice(brace + 1, -1));
-      if (!display) continue;
-      for (const selector of selectors) {
-        const key = selector.replace(/^\*(?=[.#])/, '');
-        const previous = this.rules.get(key);
-        const priority = display.priority + (key.includes('#') ? ID : key.includes('.') ? CLASS : 0)
-          + (/^[a-zA-Z_]/.test(key) ? TYPE : 0);
-        if (!previous || priority >= previous.priority) {
-          this.rules.set(key, { hidden: display.hidden, priority, order: ++this.order });
-        }
-      }
-    }
-  }
-
-  hidden({ tag, attrs }: SvgNode): boolean {
-    let best: DisplayRule | undefined;
-    if (this.rules.size) {
-      const match = (key: string) => {
-        const rule = this.rules.get(key);
-        if (rule && (!best || rule.priority > best.priority ||
-            (rule.priority === best.priority && rule.order > best.order))) best = rule;
-      };
-      match('*');
-      match(tag);
-      if (attrs.id) { match('#' + attrs.id); match(tag + '#' + attrs.id); }
-      if (attrs.class) {
-        for (const name of attrs.class.split(/\s+/)) {
-          match('.' + name);
-          match(tag + '.' + name);
-        }
-      }
-    }
-    if (attrs.style && /display/i.test(attrs.style)) {
-      const inline = displayDeclaration(attrs.style);
-      if (inline && (!best || inline.priority + INLINE > best.priority)) return inline.hidden;
-    }
-    return best?.hidden ?? attrs.display?.trim().toLowerCase() === 'none';
-  }
 }
 
 // SVG groups use the current viewport as their default transform reference box.
@@ -1506,6 +1395,18 @@ export function importSvgToCadDocument(
 }
 
 function importSvgCore(svgText: string, name: string, options: SvgImportOptions): SvgImportResult {
+  try {
+    return readSvg(svgText, name, options);
+  } catch (error) {
+    if (error !== UNRESOLVED_DISPLAY) throw error;
+    return {
+      doc: createBlankDocument(name, options.targetUnits ?? 'mm'), entityCount: 0, layersCreated: [], warnings: [DISPLAY_WARNING],
+      sizeMm: { width: 0, height: 0 }, physical: false, dpi: options.dpi ?? 96, skipped: emptySkipped(), fillCount: 0, textCount: 0,
+    };
+  }
+}
+
+function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgImportResult {
   const warnings: string[] = [];
   const skipped = emptySkipped();
   const dpi = options.dpi && options.dpi > 0 ? options.dpi : 96;
@@ -2096,7 +1997,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
               ...paints(inner, target.attrs, targetStyle),
             });
           } else {
-            visitNode({ ...target, tag: 'svg' }, inner, { w: overrideW, h: overrideH });
+            visitNode({ ...target, tag: 'svg', selectorTag: target.tag }, inner, { w: overrideW, h: overrideH });
           }
         } else {
           visitNode(target, inner);

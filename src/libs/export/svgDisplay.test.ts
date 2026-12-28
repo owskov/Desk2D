@@ -75,4 +75,63 @@ describe('embedded SVG display rules', () => {
     const { doc } = importSvgToCadDocument(svg, 'cut', { targetUnits: 'mm', outlinesOnly: true, widthMm: 100 });
     expect(doc.entities).toMatchObject([{ type: 'line', p1: { x: 30, y: 40 }, p2: { x: 130, y: 40 } }]);
   });
+
+  it.each([
+    ['.guide{display:none}.guide.keep{display:inline}', 2],
+    ['.guide{display:none}.guide/**/.keep{display:inline}', 2],
+    ['.guide{display:none}@media screen {svg .guide{display:inline}}', 2],
+    ['.guide.keep{display:inline}.guide{display:none}', 2],
+    ['.guide{display:none}svg .guide{display:inline}', 2],
+    ['svg .guide{display:inline}.guide{display:none}', 2],
+    ['svg .guide{display:none}.guide{display:inline}', 1],
+    ['.guide{display:none}.guide.keeper{display:inline}', 1],
+    ['.guide{display:none}.other .guide{display:inline}', 1],
+    ['.guide{display:none}g > .guide{display:inline}', 2],
+    ['.guide{display:none}svg > .guide{display:inline}', 1],
+    ['.guide{display:none}svg > g > path.guide.keep{display:inline}', 2],
+    ['.guide{display:none}g.guide.keep{display:inline}', 1],
+    ['.guide{display:none}path.keep.guide, .other{display:inline}', 2],
+    ['.guide.keep{display:none}.keep.guide{display:inline}', 2],
+    ['.keep.guide{display:inline}.guide.keep{display:none}', 1],
+    ['.guide{display:none!important}.guide.keep{display:inline}', 1],
+    ['.guide{display:none!important}.guide.keep{display:inline!important}', 2],
+    ['#edge{display:inline}.guide.keep.guide.keep.guide.keep{display:none}', 2],
+    ['#edge{display:inline}.guide.keep{display:none!important}', 1],
+  ])('resolves %s against the actual SVG ancestors', (css, count) => {
+    const { doc, warnings } = drawing(`<style>${css}</style>`, '', `<g>${stroke} class="keep guide" id="edge"/></g>`);
+    expect(warnings).toEqual([]);
+    expect(doc.entities).toMatchObject([
+      { type: 'line', p1: { x: 15, y: 20 }, p2: { x: 65, y: 20 } },
+      { type: 'line', p1: { x: 5, y: 35 }, p2: { x: 25, y: 35 } },
+    ].slice(0, count));
+  });
+
+  it('tries another ancestor when the nearest one fails a child combinator', () => {
+    const css = '<style>.guide{display:none}svg > g .guide{display:inline}</style>';
+    expect(drawing(css, '', `<g><g>${stroke} class="guide"/></g></g>`).entityCount).toBe(2);
+  });
+
+  it('matches a referenced path at its definition, not at the use site', () => {
+    const css = '<style>.guide{display:none}defs .guide{display:inline}g .guide{display:none}</style>';
+    const body = `<defs>${stroke} id="edge" class="guide"/></defs><g><use href="#edge"/></g>`;
+    expect(drawing(css, '', body).entityCount).toBe(2);
+  });
+
+  it('matches the original symbol tag even when expanded as a viewport', () => {
+    const body = `<defs><symbol id="edge" class="guide">${stroke}/></symbol></defs><use href="#edge"/>`;
+    const css = '<style>.guide{display:none} symbol.guide{display:inline}</style>';
+    expect(drawing(css, '', body).entityCount).toBe(2);
+  });
+
+  it.each([
+    '.guide{display:none}.guide:is(.keep){display:inline}',
+    '.guide{display:none}[class~="keep"]{display:inline}',
+    '.guide{display:none} @supports (display:grid){.guide.keep{display:inline}}',
+    '.guide{display:var(--mode)}',
+    '.guide{display:none; &.keep {display:inline}}',
+  ])('does not return a partial drawing for unresolved display in %s', css => {
+    const result = drawing(`<style>${css}</style>`, 'class="guide keep"');
+    expect(result.doc.entities).toEqual([]);
+    expect(result.warnings.join(' ')).toMatch(/CSS/);
+  });
 });
