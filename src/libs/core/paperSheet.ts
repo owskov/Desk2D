@@ -479,6 +479,12 @@ export function sheetHasOwnTitleArea(doc: CadDocument, layout: LayoutConfig): bo
 }
 const ownTitleAreaCache = new WeakMap<readonly unknown[], { blocks: unknown; layers: unknown; key: string; value: boolean }>();
 
+// The frame is ink only. It never changes the margin, printable area or scale.
+export function sheetPrintsBorder(doc: CadDocument, layout: LayoutConfig): boolean {
+  return layout.pageMargin !== 'full' &&
+    (layout.showSheetBorder ?? (layout.showTitleBlock || !sheetHasOwnTitleArea(doc, layout)));
+}
+
 /**
  * Imported sheets that carry their own content in the title strip start without Desk2D's title
  * block, so it is never printed on top of the customer's. Empty sheets keep the default.
@@ -922,12 +928,17 @@ export function paperLayoutsForPublishing(doc: CadDocument): LayoutConfig[] {
   return doc.layouts.length > 0 ? doc.layouts : [createDefaultLayouts(doc.settings.units)[0]];
 }
 
+// A border choice selects the sheet for publishing without changing automatic paper, scale or title suggestions.
+export function isUntouchedPublishSheet(layout: LayoutConfig): boolean {
+  return layout.showSheetBorder === undefined && isPristineDefaultLayout(layout);
+}
+
 /**
  * Layouts that should be published by default: every sheet the user created or edited. When ALL
  * sheets are untouched auto-sheets, only the first is kept (one page showing the model).
  */
 export function defaultPublishLayouts(layouts: readonly LayoutConfig[]): LayoutConfig[] {
-  const edited = layouts.filter((l) => !isPristineDefaultLayout(l));
+  const edited = layouts.filter((l) => !isUntouchedPublishSheet(l));
   if (edited.length > 0) return edited;
   return layouts.length > 0 ? [layouts[0]] : [];
 }

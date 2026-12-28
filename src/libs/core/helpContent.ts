@@ -16,6 +16,7 @@ import {
 } from './featureRegistry';
 import { SCRIPTING_HELP_ARTICLES } from './helpScripting';
 import { HELP_COMMAND_VIDEO_SPECS, HELP_TASK_VIDEO_SPECS, HELP_WORKFLOW_VIDEO_SPECS } from './helpVideoCatalog';
+import { foldSearchText, foldSearchVariants } from './helpButtons';
 import { type AppLanguage, getLoadedHelpLocale, trFmt, trUi } from './i18n';
 
 export type HelpArticleCategory =
@@ -152,7 +153,8 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Toggle drafting aids (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) and switch between Model Space and Paper Space layouts along the bottom Status Bar.',
     ],
     tips: [
-      'Ctrl+1 shows or hides Properties; your panel layout (side, pinned or auto-hide) is remembered on this computer.',
+      'Ctrl+1 shows or hides Properties and moves keyboard focus into the panel when opening; your panel layout (side, pinned or auto-hide) is remembered on this computer.',
+      'Use Arrow keys, Home, and End to move between Ribbon tabs, open Drawing Tabs, and open File or Status Bar menus; press Esc to close a menu and return focus to its button.',
       'Press Enter or Spacebar when idle to repeat your last CAD command.',
       'Press Up on the Command Line to go back through your earlier commands one at a time (inside a command it goes through your earlier answers, such as points). Down goes forward again and brings back what you were typing.',
       'Press Esc at any time to cancel the active command or clear the current selection.',
@@ -253,7 +255,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Absolute coordinates: type X,Y (for example 100,50) to place a point relative to the origin (0,0).',
       'Relative coordinates: prefix with @ (for example @50,25) to measure from the previous point.',
       'Polar coordinates: type @distance<angle in degrees CCW (for example @120<45).',
-      'Direct Distance Entry: point the cursor along an Ortho or Polar guide and type a single number (for example 250) then press Enter.',
+      'Direct Distance Entry: point the cursor along an Ortho, Polar, or OTrack alignment guide and type a single number (for example 60 or 250), then press Enter — including for the center of CIRCLE and the first point of draw commands.',
       'Comma on the command line: by default a comma separates x and y, so 12,5 is the point x=12, y=5 (type 12.5 for a number). In Settings you can choose Decimal mark (12,5) instead: then 12,5 is a number and a point is typed 10,5;20. The first time you type 12,5 where one number is expected, Desk2D asks with Decimal mark pre-selected (Enter uses 12.5; Esc keeps the text). When Separates x and y is chosen, a comma-pair is refused with a hint on steps that only accept one number. @ and < work with both choices; scripts, LISP and AI commands always read a comma as x,y.',
       'Fractions in inch and foot drawings: 6-3/4 and 6 3/4 are 6.75 and 3/4 is 0.75, also in 14-1/2,-1, @6-3/4<0, @1-1/2,2-1/4 and in the number fields of Properties and dialogs. On the command line Space ends a whole number such as 14 like Enter in every unit, so type fractions with a hyphen such as 6-3/4 or 14-1/2,-1 (a space also works in the field at the cursor and when pasting). If you accidentally press Space between a whole number and a fraction in inches or feet, Desk2D stops the fraction, keeps your text on the line and shows how to undo and write it with a hyphen (press Enter again to use the fraction as typed). In inch and foot drawings, use 16", 1\', 1\'4". In millimetre drawings 100-3/4 is 100 minus 3/4 (type 100+3/4 for 100.75). The command history says which number was used.',
       'Angles are degrees and read the same way in every drawing unit: 45-1/2 is 45 minus 1/2 = 44.5 (type 45+1/2 for 45.5) on the command line, at the cursor, in @10<45-1/2 and in scripts, and the command history says so. The angle fields of Properties and dialogs do not take 45-1/2; type 44.5. There is no angle lock with <45: type the length and the angle together (@10<45).',
@@ -274,8 +276,8 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['osnap', 'snap', 'endpoint', 'midpoint', 'center', 'quadrant', 'intersection', 'perpendicular', 'tangent', 'nearest', 'insertion', 'extension', 'parallel', 'ortho', 'polar', 'otrack', 'grid', 'isometric', 'isoplane', 'isocircle', 'isodraft', 'f3', 'f7', 'f8', 'f9', 'f10', 'f11'],
     steps: [
       'Press F3 (or click OSNAP in the Status Bar) to toggle 2D Object Snaps. Click the caret (▾) beside OSNAP to enable or disable individual snap modes (END, MID, CEN, QUA, INT, PER, TAN, EXT, PAR, INS, NOD, NEA).',
-      'Press F8 for ORTHO (locks movement to 0°/90°/180°/270°) or F10 for POLAR tracking at configurable increments (15°, 30°, 45°, 90°).',
-      'Press F11 for OTRACK to hover over existing snap points and acquire temporary alignment projection lines.',
+      'Press F8 for ORTHO (locks movement to 0°/90°/180°/270°) or F10 for POLAR tracking at configurable increments (15°, 30°, 45°, 90°). Active status bar toggles are highlighted with a solid fill, each switch logs one short line (including when ORTHO turns off POLAR or vice versa), and status bar menus close on Esc, clicking outside, or starting a command.',
+      'Press F11 for OTRACK to hover over existing snap points and acquire temporary alignment guides — move along a guide, type a distance and press Enter to place a point (such as a CIRCLE center or LINE start) at that exact offset.',
       'Press F7 to toggle the visual grid and F9 for Grid Snap.',
       'Press F5 (or Ctrl+E / ISOPLANE) to toggle Isometric Snap and cycle between Top, Right, and Left isoplanes.',
       'Turn on ISODRAFT, then choose Isocircle (I) in ELLIPSE. Pick the center, then enter a radius or choose diameter (D). F5 changes the plane before placement.',
@@ -447,6 +449,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Home -> Floor Plan -> Room Area Tag (ROOMTAG): type a room name and click inside the room, or select a closed room outline first and type its name. Narrow door openings up to 1200 mm (converted to the drawing unit) are closed in the area calculation without adding lines, so neighboring rooms are not included silently; the answer names the opening width and offers one click (Include next room) to measure across it. Wide or ambiguous openings (such as an open-plan kitchen-living passage or multiple openings to the same room) measure the whole area and note the opening; use Opening width (W) to adjust the limit. The name and area use the same readable paper height across all rooms at the drawing’s scale (wrapping or moving outside with a leader when a room is narrow, instead of shrinking) and are placed on layer A-ROOM. Keep clicking to tag more rooms. With automatic detection, visible boundary geometry such as a drawn column can reduce the measured area. Hide furniture and floor-pattern layers to exclude their geometry from detection. To measure the full area enclosed by a closed outline, select it and choose Use outline area before typing the name.',
       'Annotate -> Connect Wire (WIRECONNECT): pin ends light up under the cursor; click the first pin, then the second. A dashed preview shows the route. A pin can connect to several different pins. If the two pins already share a wire, the tool shows its number and lets you pick a different second pin. Wires get unique numbers (W001 …) shown on the drawing. They go on the current layer when you have made a layer of your own current, for example Wires; otherwise on layer E-WIRE, and the history says which. Electrical symbols are designated automatically (F1, S1, H1 …); a contact placed after a relay coil gets the coil\'s designation (K1). Terminal numbers (A1-A2, 13-14) are shown at the pins and turn and mirror with the symbol; change a contact\'s terminals in Properties › Block Attributes, for example to 23-24. New wire numbers are as tall as the symbols\' designations and sit clear of symbols and other numbers; numbers already on a drawing stay as they are.',
       'Annotate -> Wire List (WIREREPORT) shows every wire in a table with designations, lets you download a CSV, or places the list as a table on the drawing (click where it goes). Click ✎ next to a number (or double-click the number) to type the number the electrician wires by; the drawing shows it at once, and the same number on two wires gives a warning, not a refusal. Renumber (AUTOWIRENUM) numbers the wires in drawing order and keeps the numbers you set yourself; it says how many are kept, and Renumber all wires numbers every wire again. One Ctrl+Z undoes it.',
+      'Annotate → Wires → Make Rail (MAKERAIL) · Connect Wire (WIRECONNECT). Name a line or draw a rail with two clicks. Run MAKERAIL again to rename it. Click a rail and a pin in either order. A filled dot marks a connection. A crossing alone does not connect. The wire list shows the rail first.',
     ],
     tips: [
       'Typing another command while Wall Opening or Connect Wire waits simply finishes the tool and starts the new command. In Room Tag, typed text is the room name: press Enter or Esc first.',
@@ -455,7 +458,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Right after Create Block, the bar under the command line offers Save to My Blocks. One click saves the new block there, with no dialog. Desk2D only asks when My Blocks already has a different block with the same name.',
       'To use a block from another drawing, open Insert Block and choose Fetch blocks from a file…. Pick a DWG, DXF or .f2d file, tick the blocks you want and fetch them. The blocks inside them, their fields and layers come along, at the right size for this drawing\'s unit. Your drawing stays open, nothing is placed yet, and one Undo removes the fetched blocks. Then choose Place on Canvas →.',
     ],
-    relatedCommands: ['TOOLPALETTES', 'SCALEBAR', 'NORTHARROW', 'WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'WIREREPORT', 'AUTOWIRENUM', 'MLINE'],
+    relatedCommands: ['TOOLPALETTES', 'SCALEBAR', 'NORTHARROW', 'WALLOPENING', 'ROOMTAG', 'MAKERAIL', 'WIRECONNECT', 'WIREREPORT', 'AUTOWIRENUM', 'MLINE'],
   },
   {
     id: 'dimensions-annotation',
@@ -594,6 +597,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Every export shows what it wrote (files, sizes, DWG version) — nothing downloads silently.',
       'Open a .dwt or .f2dt with Open to start a new drawing from the template.',
       'Print border next to each viewport in Sheets decides whether the frame around the view is in the PDF and the print. New viewports start with it off. Sheets saved earlier and received DXF or DWG files keep their frame, unless it is on a layer that does not print, such as DEFPOINTS. What the viewport shows always prints, and on screen the frame stays visible so you can still pick it.',
+      'In Page Setup or Plot, clear Print sheet border to omit the outer frame without changing the title block, margins or scale.',
     ],
     relatedCommands: ['LAYOUT', 'MVIEW', 'VPLAYER', 'PAGESETUP', 'PLOTSTYLE', 'PUBLISH', 'SHEETSET', 'ETRANSMIT', 'TEMPLATE', 'SAVEGIT', 'DWGOUTMODERN', 'LAYERSTATE'],
   },
@@ -1779,7 +1783,8 @@ export const HELP_SHORTCUTS: readonly HelpShortcut[] = [
   { keys: 'Delete', action: 'Erase Selected Entities', context: 'Edit', keywords: ['delete', 'erase', 'remove'] },
   { keys: 'Esc', action: 'Cancel Active Command / Clear Selection', context: 'Global', keywords: ['cancel', 'escape', 'stop', 'clear'] },
   { keys: 'Esc (in a side panel)', action: 'Close That Panel (QuickCalc, Layers, Properties); a Running Command Keeps Going', context: 'Panels', keywords: ['close', 'panel', 'escape', 'quickcalc', 'layers', 'properties'] },
-  { keys: 'Ctrl+1', action: 'Show / Hide Properties', context: 'Panels', keywords: ['properties', 'panel', 'inspector'] },
+  { keys: 'Ctrl+1', action: 'Show / Hide Properties (focuses Properties when opening)', context: 'Panels', keywords: ['properties', 'panel', 'inspector'] },
+  { keys: 'Arrow Keys / Home / End', action: 'Navigate Ribbon tabs, Drawing tabs, and open menus', context: 'Navigation', keywords: ['keyboard', 'tabs', 'menu', 'arrow', 'accessibility'] },
   { keys: 'Enter / Space', action: 'Confirm Input or Repeat Last Command', context: 'Command Line', keywords: ['confirm', 'repeat', 'enter', 'space'] },
   { keys: 'Scroll Wheel', action: 'Zoom In / Out Around Cursor', context: 'Mouse', keywords: ['zoom', 'wheel', 'mouse'] },
   { keys: 'Middle Mouse Drag', action: 'Pan Viewport Smoothly', context: 'Mouse', keywords: ['pan', 'move', 'middle', 'mouse'] },
@@ -2039,30 +2044,31 @@ export function getVideosForHelpArticle(
   return getVisibleHelpVideos(showPreviewFeatures, lang).filter((v) => v.articleIds.includes(articleId));
 }
 
-// Turkish dotted and dotless i fold together after lowercasing, so ızgara, Izgara and İzometrik find their entries.
-const foldTurkish = (text: string): string => text.replace(/\u0307/g, '').replace(/ı/g, 'i');
-
 function scoreTokens(
   tokens: string[],
   weightedFields: Array<{ text: string; weight: number }>,
-  fold?: (text: string) => string,
+  fold: (text: string) => string = foldSearchText,
 ): number {
   if (tokens.length === 0) return 1;
-  if (fold) {
-    tokens = tokens.map(fold);
-    weightedFields = weightedFields.map((field) => ({ ...field, text: fold(field.text) }));
-  }
+  tokens = tokens.map(fold).filter(Boolean);
+  if (tokens.length === 0) return 1;
+  const expanded = weightedFields.map((field) => ({
+    variants: fold === foldSearchText ? foldSearchVariants(field.text) : [fold(field.text)],
+    weight: field.weight,
+  }));
   let total = 0;
   for (const tok of tokens) {
     let bestForToken = 0;
-    for (const field of weightedFields) {
-      if (!field.text) continue;
-      if (field.text === tok) {
-        bestForToken = Math.max(bestForToken, field.weight * 3);
-      } else if (field.text.startsWith(tok)) {
-        bestForToken = Math.max(bestForToken, field.weight * 2);
-      } else if (field.text.includes(tok)) {
-        bestForToken = Math.max(bestForToken, field.weight);
+    for (const field of expanded) {
+      for (const text of field.variants) {
+        if (!text) continue;
+        if (text === tok) {
+          bestForToken = Math.max(bestForToken, field.weight * 3);
+        } else if (text.startsWith(tok)) {
+          bestForToken = Math.max(bestForToken, field.weight * 2);
+        } else if (text.includes(tok)) {
+          bestForToken = Math.max(bestForToken, field.weight);
+        }
       }
     }
     if (bestForToken === 0) return 0; // All search words must match (AND search)
@@ -2109,7 +2115,7 @@ export function searchHelpContent(
     };
   }
 
-  const fold = lang === 'tr' ? foldTurkish : undefined;
+  const fold = foldSearchText;
   const scoredArticles: Array<{ item: HelpArticle; score: number }> = [];
   for (const art of helpArticles) {
     const score = scoreTokens(tokens, [

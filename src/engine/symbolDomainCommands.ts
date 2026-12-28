@@ -7,9 +7,14 @@
  * give a live preview where it helps (pin highlight + rubber band for WIRECONNECT).
  */
 import { dist, Point2D, pt } from '@geom/index';
+import { isRail, projectRail, railAxis, validRailName, type Rail } from '@core/wireRails';
 import { isPdfClipInput } from '@core/pdfClipText';
 import {
   CadDocument,
+  createId,
+  LineEntity,
+  WirePinRef,
+  WireRailRef,
   CadEntity,
   entityBBox,
   entityDistanceToPoint,
@@ -53,12 +58,13 @@ import {
   resolveBlockPinWorldPosition,
   resolveComponentDesignators,
   resolvePinOnInsert,
+  wireRoute,
   wireReportToTableEntity,
 } from '@niche/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
 import { historyCount, historyJoin, historyLine, historyLineCount, historyPart, type HistoryText } from '@core/historyMessage';
 
-export const SYMBOL_DOMAIN_COMMANDS = new Set(['WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'AUTOWIRENUM', 'WIREREPORT']);
+export const SYMBOL_DOMAIN_COMMANDS = new Set(['WALLOPENING', 'ROOMTAG', 'MAKERAIL', 'WIRECONNECT', 'AUTOWIRENUM', 'WIREREPORT']);
 
 const DONE_CHIP = { label: 'Done (Enter)', labelDa: 'Afslut (Enter)', keyword: 'DONE' };
 
@@ -581,11 +587,58 @@ export function roomTagStateAfterIncludeNeighbor(
 // WIRECONNECT
 // ---------------------------------------------------------------------------------------------
 
+const railText = (message: string) => trUi(message, readAppLanguage());
+const railError = () => railText('Select one unlocked horizontal or vertical line in model space.');
+const railOptions = ['L', 'N', 'PE', 'L1', 'L2', 'L3', '+24V', '0V'].map(keyword => ({ label: keyword, keyword }));
+function railName(line: LineEntity, drawn = false): ActiveCommandState {
+  return {
+    name: 'MAKERAIL', mode: 'NAME', step: 2, options: railOptions,
+    prompt: railText('Choose a rail name or type a unique name and press Enter.') + (line.rail ? ' (' + line.rail.name + ')' : ''),
+    entityIds: drawn ? [] : [line.id], points: [line.p1, line.p2],
+  };
+}
+
+function canName(doc: CadDocument, line?: CadEntity): line is LineEntity {
+  return doc.activeSpace === 'model' && line?.type === 'line' && !!railAxis(line)
+    && isEntityVisible(line, doc) && !isEntityLocked(line, doc);
+}
+
+function railEnd(a: Point2D, b: Point2D) {
+  return Math.abs(a.x - b.x) >= Math.abs(a.y - b.y) ? pt(b.x, a.y) : pt(a.x, b.y);
+}
+
+function drawRailState(p?: Point2D): ActiveCommandState {
+  return {
+    name: 'MAKERAIL', mode: 'DRAW', step: p ? 1 : 0, points: p ? [p] : [], basePoint: p, options: [],
+    prompt: railText(p ? 'Click the other end of the rail.' : 'Click the start of the rail.'),
+  };
+}
+
+function railInput(state: ActiveCommandState, doc: CadDocument, raw: string): CommandActionResult {
+  const name = raw.trim();
+  if (state.mode === 'PICK' && name === 'DRAW') return { nextState: drawRailState() };
+  if (state.mode !== 'NAME') return { nextState: state, logs: [state.prompt] };
+  const id = state.entityIds?.[0];
+  const line = id ? doc.entities.find(e => e.id === id) :
+    { ...makeBaseProps(doc), type: 'line' as const, p1: state.points[0], p2: state.points[1] };
+  if (!canName(doc, line)) return { nextState: state, logs: [railError()] };
+  if (!validRailName(name) || doc.entities.some(e => isRail(e) && e.id !== id && e.rail.name.toUpperCase() === name.toUpperCase())) {
+    const prompt = railText('Use a unique rail name of 1–80 characters.');
+    return { nextState: { ...state, prompt }, logs: [prompt] };
+  }
+  const named = { ...line, rail: { key: line.rail?.key ?? createId(), name } };
+  return {
+    nextState: null, pushUndo: true, selection: new Set(),
+    docPatch: d => ({ ...d, entities: id ? d.entities.map(e => e.id === id ? named : e) : [...d.entities, named] }),
+    logs: [historyLine('Rail {name}', { name })],
+  };
+}
+
 function wireState(count: number, extra?: Partial<ActiveCommandState>): ActiveCommandState {
   return {
     name: 'WIRECONNECT',
     step: 0,
-    prompt: `WIRECONNECT${count > 0 ? ` (${plural(count, 'wire', 'wires')})` : ''}: Click the FIRST pin (pin ends light up) · Enter/Esc = done:`,
+    prompt: railText('Click a pin or a rail. Enter or Esc finishes.') + (count ? ' (' + count + ')' : ''),
     options: [DONE_CHIP],
     points: [],
     entityIds: [],
@@ -598,14 +651,38 @@ function wireState(count: number, extra?: Partial<ActiveCommandState>): ActiveCo
 const PIN_PICK_FACTOR = 1.6;
 
 /** Pin under the cursor: a click near a pin end wins, else the nearest pin of the symbol clicked. */
+type WireHit = { id: string; point: Point2D } & (
+  | { ref: WirePinRef; rail?: undefined }
+  | { ref: WireRailRef; rail: Rail }
+);
+
 function pickPin(
   doc: CadDocument,
   worldPt: Point2D,
   pickTol: number,
   only?: readonly string[] | null,
-): { insertId: string; pinId: string; point: Point2D } | { error: string } | null {
+): WireHit | { error: string } | null {
   const near = findPinNearPoint(doc, worldPt, pickTol * PIN_PICK_FACTOR, only);
-  if (near) return near;
+  if (near?.tied && !only && doc.entities.some(isRail)) {
+    return { error: railText('Two pins are equally close. Click the pin you want.') };
+  }
+  if (near) return { ref: { insertId: near.insertId, pinId: near.pinId }, id: near.insertId, point: near.point };
+  let best: WireHit | undefined;
+  let distance = pickTol, tied = false;
+  if (!only && doc.activeSpace === 'model') {
+    for (const e of doc.entities) {
+      if (!isRail(e) || !isEntityVisible(e, doc) || isEntityLocked(e, doc)) continue;
+      const tap = projectRail(e, worldPt);
+      if (!tap) continue;
+      const d = dist(tap.point, worldPt);
+      if (d > distance + 1e-9) continue;
+      tied = !!best && Math.abs(distance - d) <= 1e-9;
+      best = { ...tap, id: e.id, rail: e };
+      distance = d;
+    }
+  }
+  if (tied) return { error: railText('Two rails are equally close. Click farther from the crossing.') };
+  if (best) return best;
   const ins = pickBestEntity(doc, worldPt, pickTol, (e) => e.type === 'insert' && (!only || only.includes(e.id))) as InsertEntity | null;
   if (!ins) return null;
   const blk = doc.blocks[ins.blockName];
@@ -615,7 +692,7 @@ function pickPin(
   const pinId = findNearestBlockPin(doc, ins.id, worldPt);
   if (!pinId) return null;
   const r = resolvePinOnInsert(doc, ins, pinId, true);
-  return r ? { insertId: ins.id, pinId, point: r.point } : null;
+  return r ? { ref: { insertId: ins.id, pinId }, id: ins.id, point: r.point } : null;
 }
 
 /** Noun-first pair: until its first wire is drawn, only pins of the two selected symbols can be picked. */
@@ -701,7 +778,21 @@ export function startSymbolDomainCommand(
       }
       return { nextState: roomTagState(defaultRoomName(), 0, 'PICK', doc.settings.units) };
     }
+    case 'MAKERAIL': {
+      if (doc.activeSpace !== 'model') return { nextState: null, logs: [railError()] };
+      const line = selectedIds.size === 1 ? doc.entities.find(e => selectedIds.has(e.id)) : undefined;
+      if (canName(doc, line)) return { nextState: railName(line) };
+      return {
+        nextState: {
+          name, mode: 'PICK', step: 0, points: [],
+          prompt: railText('Pick a line or choose Draw Rail to snap two points.'),
+          options: [{ label: railText('Draw Rail'), keyword: 'DRAW' }],
+        },
+        logs: selectedIds.size ? [railError()] : [], selection: new Set(),
+      };
+    }
     case 'WIRECONNECT': {
+      if (doc.entities.some(e => isRail(e) && selectedIds.has(e.id))) return { nextState: wireState(0) };
       // only visible symbols with connection pins take part (a selected door or note is ignored)
       const selInserts = doc.entities.filter(
         (e): e is InsertEntity =>
@@ -774,7 +865,7 @@ export function startSymbolDomainCommand(
             ? ['WIREREPORT: No wires yet. Place Electrical symbols (Symbol Library) and connect them with WIRECONNECT.']
             : [
                 historyLineCount(rep.wires.length, 'WIREREPORT: 1 wire — opened the wire list (table + CSV).', 'WIREREPORT: {count} wires — opened the wire list (table + CSV).'),
-                ...rep.wires.map((w) => `  ${w.wireNumber}: ${w.fromComponent}:${w.fromPin} → ${w.toComponent}:${w.toPin}${w.signal ? ` (${w.signal})` : ''}`),
+                ...rep.wires.map((w) => `  ${w.wireNumber}: ${w.fromComponent}${w.fromPin ? ':' + w.fromPin : ''} → ${w.toComponent}:${w.toPin}${w.signal ? ` (${w.signal})` : ''}`),
               ],
       };
     }
@@ -912,6 +1003,18 @@ export function handleSymbolDomainPoint(
       };
     }
 
+    case 'MAKERAIL': {
+      if (state.mode === 'NAME') return { nextState: state, logs: [state.prompt] };
+      if (state.mode === 'PICK') {
+        const line = pickBestEntity(doc, worldPt, pickTol, () => true);
+        if (line) return canName(doc, line) ? { nextState: railName(line), selection: new Set([line.id]) }
+          : { nextState: state, logs: [railError()] };
+      }
+      if (!state.points.length) return { nextState: drawRailState(worldPt) };
+      const p1 = state.points[0], p2 = railEnd(p1, worldPt);
+      const line: LineEntity = { ...makeBaseProps(doc), type: 'line', p1, p2 };
+      return canName(doc, line) ? { nextState: railName(line, true) } : { nextState: state, logs: [railError()] };
+    }
     case 'WIRECONNECT': {
       const count = state.numbers?.[0] ?? 0;
       const only = pairOnly(state);
@@ -919,44 +1022,52 @@ export function handleSymbolDomainPoint(
       if (!hit) {
         return {
           nextState: state,
-          logs: [only ? 'WIRECONNECT: Click a pin on the selected symbol' + (only.length > 1 ? 's' : '') + (state.step === 0 && state.pendingText ? ' (Enter = closest pins).' : ' (Esc = cancel).') : 'WIRECONNECT: Click near a pin end of an Electrical symbol.'],
+          logs: [only ? 'WIRECONNECT: Click a pin on the selected symbol' + (only.length > 1 ? 's' : '') + (state.step === 0 && state.pendingText ? ' (Enter = closest pins).' : ' (Esc = cancel).') : doc.entities.some(isRail) ? 'Click a pin or a rail. Enter or Esc finishes.' : 'WIRECONNECT: Click near a pin end of an Electrical symbol.'],
         };
       }
       if ('error' in hit) return { nextState: state, logs: [hit.error] };
       const designators = resolveComponentDesignators(doc);
-      const label = `${componentLabel(doc, hit.insertId, designators)}:${terminalOf(doc, hit.insertId, hit.pinId)}`;
+      const label = hit.rail ? hit.rail.rail.name : pinLabel(doc, hit.id, hit.ref.pinId, designators);
       if (state.step === 0) {
         return {
           nextState: wireState(count, {
-            step: 1,
-            // a noun-first pair: the second pin is on the other selected symbol
-            entityIds: only && only.length >= 2 ? [hit.insertId, ...only.filter((id) => id !== hit.insertId)] : [hit.insertId],
-            mode: hit.pinId,
+            step: 1, wireStart: hit.ref,
+            entityIds: only && only.length >= 2 ? [hit.id, ...only.filter(id => id !== hit.id)] : [hit.id],
+            mode: hit.ref.pinId,
             points: [hit.point],
             basePoint: hit.point,
-            prompt: `WIRECONNECT (from ${label}): Click the SECOND pin · Enter/Esc = stop (this wire is not drawn):`,
+            prompt: label + ' → ' + railText(hit.rail ? 'Click a symbol pin. Esc cancels.' : 'Click another pin or a rail. Esc cancels.'),
           }),
         };
       }
-      const idA = state.entityIds?.[0];
-      const pinA = state.mode;
-      if (!idA || !pinA || (idA === hit.insertId && pinA === hit.pinId)) {
+      const fromRef = state.wireStart;
+      const toRef = hit.ref;
+      if (!fromRef || (fromRef.kind === 'rail' && hit.rail)) {
+        return { nextState: state, logs: ['Click a symbol pin. Esc cancels.'] };
+      }
+      if (fromRef.insertId === toRef.insertId && fromRef.pinId === toRef.pinId) {
         return { nextState: state, logs: ['WIRECONNECT: Pick a different pin for the other end.'] };
       }
-      const fromRef = { insertId: idA, pinId: pinA };
-      const toRef = { insertId: hit.insertId, pinId: hit.pinId };
       const check = connectBlockPinsWithWire(doc, fromRef, toRef);
       if (check.existingWire) {
         return { nextState: state, logs: [historyLine('WIRECONNECT: These pins are already connected by {wire}. Pick a different second pin, or press Enter/Esc to finish.', { wire: check.existingWire.wireNumber })] };
       }
-      if (!check.wireNet) return { nextState: wireState(count), logs: ['WIRECONNECT: Connection failed.'] };
+      if (!check.wireNet) return { nextState: state, logs: ['No clear route. Pick another point on the rail or press Esc.'] };
+      const source = doc.entities.find(e => e.id === state.entityIds?.[0]);
+      const firstLabel = fromRef.kind === 'rail'
+        ? source && isRail(source) ? source.rail.name : ''
+        : pinLabel(doc, fromRef.insertId, fromRef.pinId, designators);
       return {
         nextState: wireState(count + 1),
         docPatch: (d) => connectBlockPinsWithWire(d, fromRef, toRef).doc,
         pushUndo: true,
-        logs: [historyLine('WIRECONNECT: {wire} {from} → {to}.{hidden} Click the next first pin, or Enter/Esc when done.', {
-          wire: check.wireNet.wireNumber, from: pinLabel(doc, idA, pinA, designators), to: label, hidden: hiddenLayerNote(doc, wireLayerFor(doc).layer),
-        })],
+        logs: [check.wireNet.from.kind === 'rail'
+          ? historyLine('WIRECONNECT: {wire} {from} → {to}.{hidden} Click a pin or a rail. Enter or Esc finishes.', {
+              wire: check.wireNet.wireNumber, from: hit.rail ? label : firstLabel, to: hit.rail ? firstLabel : label, hidden: hiddenLayerNote(doc, wireLayerFor(doc).layer),
+            })
+          : historyLine('WIRECONNECT: {wire} {from} → {to}.{hidden} Click the next first pin, or Enter/Esc when done.', {
+              wire: check.wireNet.wireNumber, from: firstLabel, to: label, hidden: hiddenLayerNote(doc, wireLayerFor(doc).layer),
+            })],
       };
     }
     default:
@@ -969,6 +1080,7 @@ export function handleSymbolDomainInput(
   rawInput: string,
   doc?: CadDocument,
 ): CommandActionResult | null {
+  if (state.name === 'MAKERAIL' && doc) return railInput(state, doc, rawInput);
   if (state.name === 'WIREREPORT' && state.mode === 'TABLE') {
     if (!rawInput.trim() || /^(DONE|D)$/i.test(rawInput.trim())) return { nextState: null, logs: ['WIREREPORT: Table not placed.'] };
     if (doc && /[,<]/.test(rawInput)) {
@@ -1115,6 +1227,10 @@ export function createWireTablePlacementState(): ActiveCommandState {
 
 /** Live feedback: WIRECONNECT pin highlight + the real wire route; WIREREPORT table ghost. */
 export function computeSymbolDomainPreview(state: ActiveCommandState, cursor: Point2D, doc: CadDocument, viewZoom?: number): CommandPreview | null {
+  if (state.name === 'MAKERAIL' && state.points.length) {
+    const p1 = state.points[0], p2 = state.points[1] ?? railEnd(p1, cursor);
+    return { entities: [], rubberBands: [{ p1, p2, color: PIN_HILITE, dashed: false }] };
+  }
   if (state.name === 'WIREREPORT' && state.mode === 'TABLE') {
     let ghost = wireTableGhostCache.get(doc);
     if (ghost === undefined) {
@@ -1153,14 +1269,12 @@ export function computeSymbolDomainPreview(state: ActiveCommandState, cursor: Po
   if (state.step === 1 && state.points[0]) {
     const start = state.points[0];
     entities.push(pinMarker(doc, start, r));
-    const onOtherPin = hover && !(hover.insertId === state.entityIds?.[0] && hover.pinId === state.mode) ? hover : null;
-    const end = onOtherPin ? onOtherPin.point : cursor;
+    const end = hover?.point ?? cursor;
     if (dist(start, end) > 1e-9) {
-      // Same route as the committed wire (pin stubs + dog-leg) once the second pin is under the cursor
-      const fromId = state.entityIds?.[0];
-      const rA = fromId && state.mode ? resolveBlockPinWorldPosition(doc, { insertId: fromId, pinId: state.mode }, true) : null;
-      const rB = onOtherPin ? resolveBlockPinWorldPosition(doc, { insertId: onOtherPin.insertId, pinId: onOtherPin.pinId }, true) : null;
-      const route = buildOrthogonalRoute(start, end, rA?.direction, rB?.direction, doc.settings.units);
+      const first = state.wireStart;
+      const rA = first && resolveBlockPinWorldPosition(doc, first);
+      const route = hover && first ? wireRoute(doc, first, hover.ref)
+        : buildOrthogonalRoute(start, end, rA?.direction, undefined, doc.settings.units);
       for (let i = 0; i + 1 < route.length; i++) rubberBands.push({ p1: route[i], p2: route[i + 1], color: PIN_HILITE, dashed: true });
     }
   }

@@ -49,7 +49,8 @@
         "Schakel tekenhulpmiddelen (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) in of uit en wissel tussen Modelruimte en Papierruimte-lay-outs op de Statusbalk onderaan."
       ],
       "tips": [
-        "Met Ctrl+1 toon of verberg je Eigenschappen; je paneelindeling (zijde, vastgezet of automatisch verbergen) wordt op deze computer onthouden.",
+        "Ctrl+1 toont of verbergt Eigenschappen en verplaatst de toetsenbordfocus naar het paneel bij het openen; je paneelindeling (zijde, vastgezet of automatisch verbergen) wordt op deze computer onthouden.",
+        "Gebruik de pijltjestoetsen, Home en End om tussen linttabbladen, geopende tekeningtabbladen en geopende Bestand- of statusbalkmenu’s te navigeren; druk op Esc om een menu te sluiten en de focus terug te zetten op de knop.",
         "Druk op Enter of de spatiebalk wanneer er geen opdracht actief is om je laatste CAD-opdracht te herhalen.",
         "Druk op Pijl omhoog in de opdrachtregel om één voor één terug te gaan door uw eerdere opdrachten (binnen een opdracht door uw eerdere antwoorden, zoals punten). Pijl omlaag gaat weer vooruit en zet terug wat u aan het typen was.",
         "Druk op elk moment op Esc om de actieve opdracht te annuleren of de huidige selectie te wissen.",
@@ -210,7 +211,7 @@
         "Absolute coördinaten: typ X,Y (bijvoorbeeld 100,50) om een punt ten opzichte van de oorsprong (0,0) te plaatsen.",
         "Relatieve coördinaten: zet @ voor de waarden (bijvoorbeeld @50,25) om vanaf het vorige punt te meten.",
         "Polaire coördinaten: typ @afstand<hoek in graden tegen de klok in (bijvoorbeeld @120<45).",
-        "Directe afstandsinvoer: wijs met de cursor langs een Ortho- of Polaire hulplijn, typ één getal (bijvoorbeeld 250) en druk op Enter.",
+        "Directe afstandsinvoer: richt de cursor langs een Ortho-, Polair- of OTrack-hulplijn, typ één getal (bijvoorbeeld 60 of 250) en druk op Enter — ook voor het middelpunt van CIRCLE en het eerste punt van tekenopdrachten.",
         "Komma op de opdrachtregel: standaard scheidt een komma x en y, zodat 12,5 het punt x=12, y=5 is (typ 12.5 voor een getal). In Instellingen kun je Decimaalteken (12,5) kiezen: dan is 12,5 een getal en typ je een punt als 10,5;20. De eerste keer dat je 12,5 typt waar één getal wordt verwacht, vraagt Desk2D het na met Decimaalteken voorgeselecteerd (Enter gebruikt 12,5; Esc bewaart de tekst). Wanneer Scheidt x en y is gekozen, wordt een komma-paar met een tip geweigerd bij stappen die maar één getal aannemen. @ en < werken met beide keuzes; scripts, LISP en AI-opdrachten lezen een komma altijd als x,y.",
         "Breuken in tekeningen in inches en voet: 6-3/4 en 6 3/4 zijn 6,75 en 3/4 is 0,75, ook in 14-1/2,-1, @6-3/4<0, @1-1/2,2-1/4 en in de getalvelden van Eigenschappen en dialoogvensters. Op de opdrachtregel beëindigt Spatie een geheel getal zoals 14 in elke eenheid zoals Enter; typ breuken daarom met een koppelteken zoals 6-3/4 of 14-1/2,-1 (een spatie werkt ook in het veld bij de cursor en bij plakken). Als je in inches of voet per ongeluk op Spatie drukt tussen een geheel getal en een breuk, stopt Desk2D de breuk, laat de tekst op de regel staan en laat zien hoe je ongedaan maakt en met koppelteken typt (druk nogmaals op Enter om de breuk zo te gebruiken). In tekeningen in inches en voet kunt u dit invoeren: 16\", 1', 1'4\". In tekeningen in millimeters is 100-3/4 gelijk aan 100 min 3/4 (typ 100+3/4 voor 100,75). De opdrachtgeschiedenis laat zien welk getal is gebruikt.",
         "Hoeken zijn graden en worden in elke tekeningeenheid hetzelfde gelezen: 45-1/2 is 45 min 1/2 = 44,5 (typ 45+1/2 voor 45,5) op de opdrachtregel, bij de cursor, in @10<45-1/2 en in scripts, en de opdrachtgeschiedenis laat dat zien. De hoekvelden van Eigenschappen en dialoogvensters nemen 45-1/2 niet aan; typ 44,5. Er is geen hoekvergrendeling met <45: typ de lengte en de hoek samen (@10<45).",
@@ -254,8 +255,8 @@
       ],
       "steps": [
         "Druk op F3 (of klik op OSNAP op de Statusbalk) om 2D Objectsnaps aan of uit te zetten. Klik op het pijltje (▾) naast OSNAP om afzonderlijke snapmodi te kiezen (END Eindpunt, MID Midden, CEN Middelpunt, QUA Kwadrant, INT Snijpunt, PER Loodrecht, TAN Raaklijn, EXT Verlenging, PAR Evenwijdig, INS Invoegpunt, NOD Knooppunt, NEA Dichtstbij).",
-        "Druk op F8 voor ORTHO (vergrendelt beweging op 0°/90°/180°/270°) of F10 voor POLAR-tracking op instelbare hoekstappen (15°, 30°, 45°, 90°).",
-        "Druk op F11 voor OTRACK om over bestaande snappunten te zweven en tijdelijke uitlijnprojecties op te pikken.",
+        "Druk op F8 voor ORTHO (vergrendelt op 0°/90°/180°/270°) of F10 voor POLAR-volgen in instelbare stappen (15°, 30°, 45°, 90°). Ingeschakelde statusbalkknoppen hebben een volle vulling, elke schakeling zet één korte regel in de geschiedenis (ook wanneer ORTHO POLAR uitschakelt of andersom) en menu’s sluiten met Esc, een klik erbuiten of bij het starten van een opdracht.",
+        "Druk op F11 voor OTRACK om over snappunten te bewegen en tijdelijke uitlijningslijnen te tonen; beweeg langs de lijn, typ een afstand en druk op Enter om het punt exact te plaatsen (zoals een CIRCLE-middelpunt of LINE-beginpunt).",
         "Druk op F7 om het zichtbare raster te schakelen en F9 voor Rastersnap.",
         "Druk op F5 (of Ctrl+E / ISOPLANE) om Isometrische snap in te schakelen en te wisselen tussen Boven-, Rechts- en Links-isoplane.",
         "Schakel ISODRAFT in en kies Isocirkel (I) in ELLIPSE. Kies het middelpunt en geef de straal op of kies diameter (D). Met F5 wissel je tijdens het tekenen van vlak."
@@ -590,7 +591,8 @@
         "DXF- en DWG-exports behouden MLINE-openingen als vaste wandgeometrie. Bewaar een Desk2D .f2d-project om de koppeling tussen de wand en de deur of het raam te behouden.",
         "Start → Plattegrond → Oppervlakte en naam (ROOMTAG): typ een ruimtenaam en klik binnen de ruimte, of selecteer eerst een gesloten ruimtecontour en typ de naam. De naam en oppervlakte gebruiken in alle ruimtes dezelfde leesbare papierhoogte op basis van de tekenschaal (en worden afgebroken of met een aanhaallijn buiten de ruimte geplaatst als die smal is, in plaats van onleesbaar te worden) en staan op laag A-ROOM. Blijf klikken om meer ruimtes te labelen. Bij automatische detectie kan zichtbare begrenzingsgeometrie zoals een getekende kolom de gemeten oppervlakte verkleinen. Verberg meubel- en vloerpatroonlagen om die geometrie uit te sluiten. Om de volledige oppervlakte binnen een gesloten contour te meten, selecteer je deze en kies je Contouroppervlakte gebruiken voordat je de naam typt. Smalle deuropeningen tot 1200 mm (omgerekend naar de tekeningeenheid) worden in de berekening gesloten zonder lijnen toe te voegen, zodat aangrenzende ruimtes niet stilzwijgend worden meegenomen; het bericht noemt de breedte en biedt één klik (Aangrenzende ruimte meenemen) om erdoorheen te meten. Brede of onduidelijke openingen (zoals een open keuken of meerdere openingen naar dezelfde ruimte) meten de hele oppervlakte en vermelden de opening; gebruik Openingsbreedte (W) om de grens aan te passen.",
         "Annoteren → Draad verbinden (WIRECONNECT): aansluitpinnen lichten op onder de cursor; klik op de eerste pin en daarna op de tweede. Een stippellijn toont de route vooraf. Eén pin kan met meerdere andere pinnen worden verbonden. Hebben twee pinnen al een draad, dan toont het gereedschap het draadnummer en kun je een andere tweede pin kiezen. Draden krijgen unieke nummers (W001 …) op de tekening. Ze komen op de huidige laag als je een eigen laag huidig hebt gemaakt, bijvoorbeeld Draden; anders op laag E-WIRE, en de geschiedenis meldt welke. Elektrosymbolen krijgen automatisch componentcodes (F1, S1, H1 …); een contact dat na een relaisspoel wordt geplaatst, krijgt de code van de spoel (K1). Klemnummers (A1-A2, 13-14) staan bij de pinnen en draaien en spiegelen mee met het symbool; wijzig de klemmen van een contact onder Eigenschappen › Blokattributen, bijvoorbeeld in 23-24. Nieuwe draadnummers zijn even hoog als de componentcodes van de symbolen en staan vrij van symbolen en andere nummers; nummers die al op een tekening staan, blijven zoals ze zijn.",
-        "Annoteren → Draadlijst (WIREREPORT) toont elke draad met coderingen in een tabel, laat je een CSV downloaden of plaatst de lijst als tabel op de tekening (klik waar deze moet komen). Klik op ✎ naast een nummer (of dubbelklik op het nummer) om het nummer te typen waarop de monteur bedraadt; de tekening toont het meteen, en hetzelfde nummer op twee draden geeft een waarschuwing, geen verbod. Hernummeren (AUTOWIRENUM) nummert de draden in tekenvolgorde en behoudt de nummers die je zelf hebt ingesteld; het meldt hoeveel er blijven, en Alle draden hernummeren nummert elke draad opnieuw. Eén Ctrl+Z maakt het ongedaan."
+        "Annoteren → Draadlijst (WIREREPORT) toont elke draad met coderingen in een tabel, laat je een CSV downloaden of plaatst de lijst als tabel op de tekening (klik waar deze moet komen). Klik op ✎ naast een nummer (of dubbelklik op het nummer) om het nummer te typen waarop de monteur bedraadt; de tekening toont het meteen, en hetzelfde nummer op twee draden geeft een waarschuwing, geen verbod. Hernummeren (AUTOWIRENUM) nummert de draden in tekenvolgorde en behoudt de nummers die je zelf hebt ingesteld; het meldt hoeveel er blijven, en Alle draden hernummeren nummert elke draad opnieuw. Eén Ctrl+Z maakt het ongedaan.",
+        "Annoteren → Draden → Maak rail (MAKERAIL) · Draad verbinden (WIRECONNECT). Geef een lijn een naam of teken een rail met twee klikken. Gebruik MAKERAIL om de naam te wijzigen. Klik in willekeurige volgorde op de rail en de aansluiting. Een gevulde stip geeft contact aan. Een kruising alleen maakt geen verbinding. De rail staat vooraan in de draadlijst."
       ],
       "tips": [
         "Typ je een andere opdracht terwijl Wandopening of Draad verbinden wacht, dan wordt het gereedschap automatisch afgesloten en start de nieuwe opdracht. Bij Ruimtelabel is getypte tekst de ruimtenaam: druk eerst op Enter of Esc.",
@@ -858,7 +860,8 @@
       "tips": [
         "Elke export toont exact wat er is weggeschreven (bestanden, groottes, DWG-versie) — niets wordt stilzwijgend gedownload.",
         "Open een .dwt of .f2dt via Openen om een nieuwe tekening vanaf dat sjabloon te starten.",
-        "Kader afdrukken naast elke viewport in Bladen bepaalt of het kader om de weergave in de PDF en de afdruk staat. Nieuwe viewports beginnen zonder kader. Eerder opgeslagen bladen en ontvangen DXF- of DWG-bestanden houden hun kader, tenzij het op een laag ligt die niet wordt afgedrukt, zoals DEFPOINTS. Wat de viewport toont, wordt altijd afgedrukt, en op het scherm blijft het kader zichtbaar zodat u het nog kunt kiezen."
+        "Kader afdrukken naast elke viewport in Bladen bepaalt of het kader om de weergave in de PDF en de afdruk staat. Nieuwe viewports beginnen zonder kader. Eerder opgeslagen bladen en ontvangen DXF- of DWG-bestanden houden hun kader, tenzij het op een laag ligt die niet wordt afgedrukt, zoals DEFPOINTS. Wat de viewport toont, wordt altijd afgedrukt, en op het scherm blijft het kader zichtbaar zodat u het nog kunt kiezen.",
+        "Schakel Bladrand afdrukken uit bij de pagina-instelling of bij het plotten. Het buitenkader verdwijnt en het titelblok, de marges en de schaal blijven gelijk."
       ]
     },
     "scripting-automation": {
@@ -1961,7 +1964,7 @@
       ]
     },
     "Ctrl+1": {
-      "action": "Eigenschappen tonen / verbergen",
+      "action": "Eigenschappen tonen / verbergen (zet focus in Eigenschappen bij openen)",
       "context": "Panelen",
       "keywords": [
         "eigenschappen",
@@ -2026,6 +2029,17 @@
         "kruisend",
         "selecteren",
         "kader"
+      ]
+    },
+    "Arrow Keys / Home / End": {
+      "action": "Navigeer tussen linttabbladen, tekeningtabbladen en geopende menu’s",
+      "context": "Navigatie",
+      "keywords": [
+        "toetsenbord",
+        "tabbladen",
+        "menu",
+        "pijltjes",
+        "toegankelijkheid"
       ]
     }
   },

@@ -44,7 +44,8 @@
         "Activez ou désactivez les aides au dessin (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) et basculez entre l'Espace objet et les présentations de l'Espace papier depuis la Barre d'état en bas."
       ],
       "tips": [
-        "Ctrl+1 affiche ou masque le panneau Propriétés ; la disposition de vos panneaux (côté, épinglé ou masquage automatique) est mémorisée sur cet ordinateur.",
+        "Ctrl+1 affiche ou masque Propriétés et déplace le focus clavier dans le panneau à l’ouverture ; votre disposition de panneaux (côté, épinglé ou masquage automatique) est mémorisée sur cet ordinateur.",
+        "Utilisez les touches fléchées, Début et Fin pour naviguer entre les onglets du ruban, les onglets de dessin ouverts et les menus Fichier ou de la barre d’état ; appuyez sur Esc pour fermer un menu et ramener le focus sur son bouton.",
         "Appuyez sur Enter ou sur la barre d'espace lorsqu'aucune commande n'est active pour répéter la dernière commande CAO.",
         "Appuyez sur Flèche haut dans la ligne de commande pour revenir une à une sur vos commandes précédentes (dans une commande, sur vos réponses précédentes, comme des points). Flèche bas revient en avant et rétablit ce que vous étiez en train de taper.",
         "Appuyez sur Esc à tout moment pour annuler la commande active ou effacer la sélection en cours.",
@@ -207,7 +208,7 @@
         "Coordonnées absolues : saisissez X,Y (par exemple 100,50) pour placer un point par rapport à l'origine (0,0).",
         "Coordonnées relatives : préfixez avec @ (par exemple @50,25) pour mesurer depuis le point précédent.",
         "Coordonnées polaires : saisissez @distance<angle en degrés dans le sens antihoraire (par exemple @120<45).",
-        "Saisie directe de distance : orientez le curseur le long d'un guide Ortho ou Polaire, saisissez une valeur unique (par exemple 250), puis appuyez sur Enter.",
+        "Saisie directe de distance : placez le curseur le long d’un guide Ortho, Polaire ou OTrack, saisissez un nombre (par exemple 60 ou 250) puis appuyez sur Entrée — y compris pour le centre de CIRCLE et le premier point des commandes de dessin.",
         "Virgule dans la ligne de commande : par défaut une virgule sépare x et y, donc 12,5 est le point x=12, y=5 (saisissez 12.5 pour un nombre). Dans les Paramètres, vous pouvez choisir Séparateur décimal (12,5) : 12,5 devient un nombre et un point se saisit 10,5;20. La première fois que vous saisissez 12,5 lorsqu'un nombre est attendu, Desk2D pose la question avec Séparateur décimal présélectionné (Entrée utilise 12,5 ; Échap conserve le texte). Lorsque Sépare x et y est choisi, une paire avec virgule est refusée avec une indication sur les étapes n'acceptant qu'un seul nombre. @ et < fonctionnent avec les deux choix ; les scripts, LISP et commandes IA lisent toujours la virgule comme x,y.",
         "Fractions dans les dessins en pouces et en pieds : 6-3/4 et 6 3/4 valent 6,75 et 3/4 vaut 0,75, y compris dans 14-1/2,-1, @6-3/4<0, @1-1/2,2-1/4 et dans les champs numériques de Propriétés et des boîtes de dialogue. Dans la ligne de commande, Espace termine un nombre entier comme 14 comme Enter dans toutes les unités ; saisissez donc les fractions avec un tiret, par exemple 6-3/4 ou 14-1/2,-1 (une espace fonctionne aussi dans le champ près du curseur et lors d'un collage). Si vous appuyez par erreur sur Espace entre un entier et une fraction en pouces ou en pieds, Desk2D retient la fraction, laisse le texte dans la ligne et indique comment annuler et saisir avec un tiret (appuyez de nouveau sur Enter pour utiliser la fraction telle quelle). Dans les dessins en pouces et en pieds, saisissez 16\", 1', 1'4\". Dans les dessins en millimètres, 100-3/4 vaut 100 moins 3/4 (saisissez 100+3/4 pour 100,75). L'historique des commandes indique quel nombre a été utilisé.",
         "Les angles sont en degrés et se lisent de la même façon dans toutes les unités de dessin : 45-1/2 vaut 45 moins 1/2 = 44,5 (saisissez 45+1/2 pour 45,5) sur la ligne de commande, au curseur, dans @10<45-1/2 et dans les scripts, et l’historique des commandes l’indique. Les champs d’angle des Propriétés et des boîtes de dialogue n’acceptent pas 45-1/2 ; saisissez 44,5. Il n’existe pas de verrouillage d’angle avec <45 : saisissez la longueur et l’angle ensemble (@10<45).",
@@ -254,8 +255,8 @@
       ],
       "steps": [
         "Appuyez sur F3 (ou cliquez sur OSNAP dans la Barre d'état) pour activer ou désactiver l'accrochage aux objets 2D. Cliquez sur la flèche (▾) à côté d'OSNAP pour activer ou désactiver chaque mode d'accrochage (END, MID, CEN, QUA, INT, PER, TAN, EXT, PAR, INS, NOD, NEA).",
-        "Appuyez sur F8 pour ORTHO (verrouille le déplacement sur 0°/90°/180°/270°) ou sur F10 pour le repérage POLAR selon des incréments configurables (15°, 30°, 45°, 90°).",
-        "Appuyez sur F11 pour OTRACK afin de survoler des points d'accrochage existants et d'acquérir des lignes de projection d'alignement temporaires.",
+        "Appuyez sur F8 pour ORTHO (verrouille le déplacement à 0°/90°/180°/270°) ou F10 pour le repérage POLAR par pas configurables (15°, 30°, 45°, 90°). Les boutons actifs de la barre d’état ont un remplissage plein, chaque bascule écrit une courte ligne dans l’historique (y compris quand ORTHO désactive POLAR ou inversement) et les menus se ferment avec Échap, un clic extérieur ou le lancement d’une commande.",
+        "Appuyez sur F11 pour OTRACK afin de survoler des points d’accrochage et afficher des guides d’alignement ; déplacez le curseur le long du guide, saisissez une distance et appuyez sur Entrée pour placer le point exact (par exemple le centre de CIRCLE ou le départ de LINE).",
         "Appuyez sur F7 pour afficher ou masquer la grille visuelle et sur F9 pour l'accrochage à la grille.",
         "Appuyez sur F5 (ou Ctrl+E / ISOPLANE) pour activer le mode Isométrique et alterner entre les plans isométriques Dessus, Droite et Gauche.",
         "Activez ISODRAFT puis choisissez Isocercle (I) dans ELLIPSE. Choisissez le centre puis indiquez le rayon ou choisissez le diamètre (D). F5 change le plan en cours de tracé."
@@ -595,7 +596,8 @@
         "Les exports DXF et DWG conservent les ouvertures MLINE sous forme de géométrie de mur fixe. Conservez un projet Desk2D .f2d pour préserver le lien associatif entre le mur et sa porte ou fenêtre.",
         "Début → Plan d'étage → Surface et nom (ROOMTAG) : saisissez un nom de pièce et cliquez à l'intérieur de la pièce, ou sélectionnez d'abord un contour de pièce fermé puis saisissez son nom. Le nom et l'aire utilisent la même hauteur lisible sur papier dans toutes les pièces selon l'échelle du dessin (avec retour à la ligne ou déplacement à l'extérieur avec ligne de repère si la pièce est étroite, au lieu d'être réduits) et sont placés sur le calque A-ROOM. Continuez de cliquer pour étiqueter d'autres pièces. Avec la détection automatique, une géométrie de contour visible telle qu'un poteau dessiné peut réduire l'aire mesurée. Masquez les calques de mobilier et de motif de sol pour exclure leur géométrie de la détection. Pour mesurer l'aire totale délimitée par un contour fermé, sélectionnez-le et choisissez Utiliser l'aire du contour avant de saisir le nom. Les ouvertures de porte étroites jusqu’à 1200 mm (converties dans l’unité du dessin) sont fermées dans le calcul sans ajouter de lignes, afin de ne pas inclure la pièce voisine sans prévenir ; la réponse indique la largeur et propose un clic (Inclure la pièce voisine) pour mesurer au-delà. Les ouvertures larges ou ambiguës (cuisine ouverte ou plusieurs ouvertures vers la même pièce) mesurent toute la surface et signalent l’ouverture ; utilisez Largeur d’ouverture (W) pour ajuster la limite.",
         "Annoter → Connecter un fil (WIRECONNECT) : les extrémités de broches s'illuminent sous le curseur ; cliquez sur la première broche, puis sur la seconde. Un aperçu en pointillés montre le tracé. Une broche peut se connecter à plusieurs broches différentes. Si les deux broches partagent déjà un fil, l'outil affiche son numéro et vous permet de choisir une autre seconde broche. Les fils reçoivent des numéros uniques (W001 …) affichés sur le dessin. Ils vont sur le calque courant quand vous avez rendu courant un calque à vous, par exemple Fils ; sinon sur le calque E-WIRE, et l’historique indique lequel. Les symboles électriques sont repérés automatiquement (F1, S1, H1 …) ; un contact placé après une bobine de relais reçoit le repère de la bobine (K1). Les numéros de borne (A1-A2, 13-14) sont affichés aux broches et tournent et se reflètent avec le symbole ; modifiez les bornes d’un contact dans Propriétés › Attributs de bloc, par exemple en 23-24. Les nouveaux numéros de fil ont la hauteur des repères des symboles et se placent à l’écart des symboles et des autres numéros ; les numéros déjà présents sur un dessin restent tels quels.",
-        "Annoter → Liste des fils (WIREREPORT) affiche chaque fil dans un tableau avec les repères, permet de télécharger un CSV ou de placer la liste en tableau sur le dessin (cliquez son emplacement). Cliquez sur ✎ à côté d’un numéro (ou double-cliquez sur le numéro) pour saisir le numéro selon lequel l’électricien câble ; le dessin l’affiche aussitôt, et le même numéro sur deux fils donne un avertissement, pas un refus. Renuméroter (AUTOWIRENUM) numérote les fils dans l’ordre du dessin et garde les numéros que vous avez définis vous-même ; il indique combien sont conservés, et Renuméroter tous les fils renumérote chaque fil. Un Ctrl+Z l’annule."
+        "Annoter → Liste des fils (WIREREPORT) affiche chaque fil dans un tableau avec les repères, permet de télécharger un CSV ou de placer la liste en tableau sur le dessin (cliquez son emplacement). Cliquez sur ✎ à côté d’un numéro (ou double-cliquez sur le numéro) pour saisir le numéro selon lequel l’électricien câble ; le dessin l’affiche aussitôt, et le même numéro sur deux fils donne un avertissement, pas un refus. Renuméroter (AUTOWIRENUM) numérote les fils dans l’ordre du dessin et garde les numéros que vous avez définis vous-même ; il indique combien sont conservés, et Renuméroter tous les fils renumérote chaque fil. Un Ctrl+Z l’annule.",
+        "Annoter → Fils → Créer une barre (MAKERAIL) · Connecter un fil (WIRECONNECT). Nommez une ligne ou tracez une barre en deux clics. MAKERAIL permet aussi de la renommer. Cliquez sur la barre et la borne dans l’ordre voulu. Un point plein indique une connexion. Un simple croisement ne crée aucun contact. La barre figure en premier dans la liste."
       ],
       "tips": [
         "Saisir une autre commande pendant qu'Ouverture de mur ou Connecter un fil attend termine simplement l'outil et lance la nouvelle commande. Dans Étiquette de pièce, le texte saisi correspond au nom de la pièce : appuyez d'abord sur Enter ou Esc.",
@@ -868,7 +870,8 @@
       "tips": [
         "Chaque export affiche ce qu'il a généré (fichiers, tailles, version DWG) — rien n'est téléchargé silencieusement.",
         "Ouvrez un fichier .dwt ou .f2dt avec Ouvrir pour démarrer un nouveau dessin à partir du gabarit.",
-        "Imprimer le cadre, à côté de chaque fenêtre de présentation dans Feuilles, décide si le cadre de la vue figure dans le PDF et à l'impression. Les nouvelles fenêtres de présentation démarrent sans cadre. Les feuilles enregistrées avant et les fichiers DXF ou DWG reçus gardent leur cadre, sauf s'il est sur un calque qui ne s'imprime pas, comme DEFPOINTS. Le contenu de la fenêtre s'imprime toujours, et à l'écran le cadre reste visible pour que vous puissiez encore le sélectionner."
+        "Imprimer le cadre, à côté de chaque fenêtre de présentation dans Feuilles, décide si le cadre de la vue figure dans le PDF et à l'impression. Les nouvelles fenêtres de présentation démarrent sans cadre. Les feuilles enregistrées avant et les fichiers DXF ou DWG reçus gardent leur cadre, sauf s'il est sur un calque qui ne s'imprime pas, comme DEFPOINTS. Le contenu de la fenêtre s'imprime toujours, et à l'écran le cadre reste visible pour que vous puissiez encore le sélectionner.",
+        "Décochez Imprimer le cadre de la feuille dans la mise en page ou le tracé pour retirer le cadre extérieur sans modifier le cartouche, les marges ni l’échelle."
       ]
     },
     "scripting-automation": {
@@ -2005,7 +2008,7 @@
       ]
     },
     "Ctrl+1": {
-      "action": "Afficher / masquer Propriétés",
+      "action": "Afficher / masquer Propriétés (place le focus dans Propriétés à l’ouverture)",
       "context": "Panneaux",
       "keywords": [
         "propriétés",
@@ -2070,6 +2073,17 @@
         "capture",
         "sélection",
         "zone"
+      ]
+    },
+    "Arrow Keys / Home / End": {
+      "action": "Naviguer entre les onglets du ruban, les onglets de dessin et les menus ouverts",
+      "context": "Navigation",
+      "keywords": [
+        "clavier",
+        "onglets",
+        "menu",
+        "flèches",
+        "accessibilité"
       ]
     }
   },

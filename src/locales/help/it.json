@@ -44,7 +44,8 @@
         "Attiva o disattiva gli aiuti al disegno (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) e passa tra Spazio modello e i layout di Spazio carta nella Barra di stato in basso."
       ],
       "tips": [
-        "Ctrl+1 mostra o nasconde Proprietà; la disposizione dei pannelli (lato, fissato o nascondi automaticamente) viene memorizzata su questo computer.",
+        "Ctrl+1 mostra o nasconde Proprietà e sposta il focus della tastiera nel pannello all’apertura; il layout dei pannelli (lato, fissato o nascondi automaticamente) viene ricordato su questo computer.",
+        "Usa i tasti freccia, Home e Fine per spostarti tra le schede della barra multifunzione, le schede di disegno aperte e i menu File o della barra di stato; premi Esc per chiudere un menu e riportare il focus sul pulsante.",
         "Premi Invio o la barra spaziatrice a comando inattivo per ripetere l'ultimo comando CAD.",
         "Premi Freccia su nella riga di comando per tornare uno alla volta ai comandi precedenti (dentro un comando alle risposte precedenti, come i punti). Freccia giù torna avanti e riporta ciò che stavi scrivendo.",
         "Premi Esc in qualsiasi momento per annullare il comando attivo o deselezionare gli oggetti.",
@@ -200,7 +201,7 @@
         "Coordinate assolute: digita X,Y (ad esempio 100,50) per posizionare un punto rispetto all'origine (0,0).",
         "Coordinate relative: anteponi @ (ad esempio @50,25) per misurare dal punto precedente.",
         "Coordinate polari: digita @distanza<angolo in gradi in senso antiorario (ad esempio @120<45).",
-        "Immissione diretta della distanza: orienta il cursore lungo una guida Orto o Polare, digita un singolo valore (ad esempio 250) e premi Invio.",
+        "Inserimento diretto della distanza: posiziona il cursore lungo una guida Orto, Polare o OTrack, digita un numero (per esempio 60 o 250) e premi Invio — anche per il centro di CIRCLE e il primo punto dei comandi di disegno.",
         "Virgola nella riga di comando: per impostazione predefinita una virgola separa x e y, quindi 12,5 è il punto x=12, y=5 (digita 12.5 per un numero). Nelle Impostazioni puoi scegliere Separatore decimale (12,5): 12,5 è un numero e un punto si scrive 10,5;20. La prima volta che digiti 12,5 dove è atteso un numero, Desk2D chiede conferma con Separatore decimale preselezionato (Invio usa 12,5; Esc mantiene il testo). Quando è scelto Separa x e y, una coppia con virgola viene rifiutata con un suggerimento nei passaggi che accettano solo un numero. @ e < funzionano con entrambe le scelte; script, LISP e comandi IA leggono sempre la virgola come x,y.",
         "Frazioni nei disegni in pollici e piedi: 6-3/4 e 6 3/4 valgono 6,75 e 3/4 vale 0,75, anche in 14-1/2,-1, @6-3/4<0, @1-1/2,2-1/4 e nei campi numerici di Proprietà e delle finestre di dialogo. Nella riga di comando Spazio termina un numero intero come 14 come Enter in tutte le unità, quindi inserisci le frazioni con un trattino come 6-3/4 o 14-1/2,-1 (uno spazio funziona anche nel campo vicino al cursore e quando incolli). Se premi per errore Spazio tra un intero e una frazione in pollici o piedi, Desk2D ferma la frazione, lascia il testo nella riga e mostra come annullare e scriverla con un trattino (premi di nuovo Enter per usare la frazione così com'è). Nei disegni in pollici e piedi, digita 16\", 1', 1'4\". Nei disegni in millimetri 100-3/4 è 100 meno 3/4 (inserisci 100+3/4 per 100,75). La cronologia dei comandi indica quale numero è stato usato.",
         "Gli angoli sono in gradi e si leggono allo stesso modo in tutte le unità di disegno: 45-1/2 vale 45 meno 1/2 = 44,5 (scrivi 45+1/2 per 45,5) nella riga di comando, accanto al cursore, in @10<45-1/2 e negli script, e la cronologia dei comandi lo indica. I campi angolo di Proprietà e delle finestre di dialogo non accettano 45-1/2; scrivi 44,5. Non esiste un blocco dell’angolo con <45: scrivi la lunghezza e l’angolo insieme (@10<45).",
@@ -243,8 +244,8 @@
       ],
       "steps": [
         "Premi F3 (o fai clic su OSNAP nella Barra di stato) per attivare/disattivare gli snap ad oggetto 2D. Fai clic sulla freccia (▾) accanto a OSNAP per attivare o disattivare i singoli modi snap (END, MID, CEN, QUA, INT, PER, TAN, EXT, PAR, INS, NOD, NEA).",
-        "Premi F8 per ORTHO (vincola il movimento a 0°/90°/180°/270°) o F10 per il puntamento POLAR con incrementi configurabili (15°, 30°, 45°, 90°).",
-        "Premi F11 per OTRACK per soffermarti sui punti di snap esistenti e acquisire linee di proiezione di allineamento temporanee.",
+        "Premi F8 per ORTHO (blocca il movimento a 0°/90°/180°/270°) o F10 per il puntamento POLAR con incrementi configurabili (15°, 30°, 45°, 90°). I pulsanti attivi nella barra di stato hanno un riempimento pieno, ogni attivazione registra una breve riga nella cronologia (anche quando ORTHO disattiva POLAR o viceversa) e i menu si chiudono con Esc, clic esterno o avvio di un comando.",
+        "Premi F11 per OTRACK, passa sui punti di snap per ottenere guide di allineamento temporanee, muovi il cursore lungo la guida, digita una distanza e premi Invio per posizionare il punto esatto (come il centro di CIRCLE o l’inizio di LINE).",
         "Premi F7 per attivare/disattivare la griglia visiva e F9 per lo snap alla griglia.",
         "Premi F5 (oppure Ctrl+E / ISOPLANE) per attivare lo snap isometrico e passare tra i piani isometrici Alto, Destra e Sinistra.",
         "Attiva ISODRAFT e scegli Isocerchio (I) in ELLIPSE. Scegli il centro e inserisci il raggio o scegli il diametro (D). F5 cambia il piano durante il disegno."
@@ -543,7 +544,8 @@
         "Le esportazioni DXF e DWG salvano le aperture MLINE come geometria muraria fissa. Conserva un progetto Desk2D .f2d per mantenere il collegamento tra il muro e la relativa porta o finestra.",
         "Inizio -> Pianta -> Area e nome (ROOMTAG): digita il nome del vano e fai clic all'interno della stanza, oppure seleziona prima un contorno chiuso del vano e digita il nome. Nome e area utilizzano la stessa altezza leggibile su carta in tutti i vani in base alla scala del disegno (andando a capo o spostandosi all'esterno con una direttrice nei vani stretti, anziché ridursi) e vengono posizionati sul layer A-ROOM. Continua a fare clic per etichettare altri vani. Con il rilevamento automatico, eventuali geometrie di contorno visibili come un pilastro disegnato possono ridurre l'area misurata. Nascondi i layer di arredi e pavimentazioni per escluderli dal rilevamento. Per misurare l'intera area racchiusa da un contorno chiuso, selezionalo e scegli Usa area contorno prima di digitare il nome. Le aperture porta strette fino a 1200 mm (convertite nell’unità del disegno) vengono chiuse nel calcolo senza aggiungere linee, evitando di includere la stanza adiacente senza avviso; il messaggio indica la larghezza e offre un clic (Includi stanza adiacente) per misurare attraverso l’apertura. Le aperture larghe o ambigue (come un open space o più aperture verso la stessa stanza) misurano l’intera area e segnalano l’apertura; usa Larghezza apertura (W) per regolare il limite.",
         "Annota -> Collega filo (WIRECONNECT): le estremità dei pin si illuminano sotto il cursore; fai clic sul primo pin, poi sul secondo. Un'anteprima tratteggiata mostra il percorso. Un pin può collegarsi a più pin diversi. Se i due pin condividono già un filo, lo strumento mostra il numero e permette di scegliere un altro secondo pin. I fili ricevono numeri univoci (W001 …) mostrati nel disegno. Vanno sul layer corrente quando hai reso corrente un tuo layer, per esempio Fili; altrimenti sul layer E-WIRE, e la cronologia dice quale. I simboli elettrici vengono siglati automaticamente (F1, S1, H1 …); un contatto posizionato dopo una bobina di relè riceve la sigla della bobina (K1). I numeri dei morsetti (A1-A2, 13-14) sono mostrati ai pin e ruotano e si specchiano con il simbolo; cambia i morsetti di un contatto in Proprietà › Attributi blocco, per esempio in 23-24. I nuovi numeri di filo sono alti quanto le sigle dei simboli e stanno lontano da simboli e altri numeri; i numeri già presenti in un disegno restano come sono.",
-        "Annota -> Elenco fili (WIREREPORT) mostra tutti i fili in una tabella con le sigle, consente di scaricare un CSV oppure inserisce l'elenco come tabella nel disegno (fai clic dove posizionarla). Fai clic su ✎ accanto a un numero (o doppio clic sul numero) per scrivere il numero con cui l’elettricista cabla; il disegno lo mostra subito, e lo stesso numero su due fili dà un avviso, non un divieto. Rinumera (AUTOWIRENUM) numera i fili nell’ordine del disegno e mantiene i numeri impostati da te; indica quanti ne restano, e Rinumera tutti i fili numera di nuovo ogni filo. Un Ctrl+Z annulla."
+        "Annota -> Elenco fili (WIREREPORT) mostra tutti i fili in una tabella con le sigle, consente di scaricare un CSV oppure inserisce l'elenco come tabella nel disegno (fai clic dove posizionarla). Fai clic su ✎ accanto a un numero (o doppio clic sul numero) per scrivere il numero con cui l’elettricista cabla; il disegno lo mostra subito, e lo stesso numero su due fili dà un avviso, non un divieto. Rinumera (AUTOWIRENUM) numera i fili nell’ordine del disegno e mantiene i numeri impostati da te; indica quanti ne restano, e Rinumera tutti i fili numera di nuovo ogni filo. Un Ctrl+Z annulla.",
+        "Annota → Fili → Crea barra (MAKERAIL) · Collega filo (WIRECONNECT). Assegna un nome a una linea o disegna una barra con due clic. Usa MAKERAIL per rinominarla. Fai clic sulla barra e sul pin in qualsiasi ordine. Un punto pieno indica il collegamento. Un semplice incrocio non crea contatto. La barra compare per prima nell’elenco."
       ],
       "tips": [
         "Digitando un altro comando mentre Apertura muro o Collega filo è in attesa, lo strumento termina automaticamente e avvia il nuovo comando. In Etichetta vano il testo digitato è il nome del vano: premi prima Invio o Esc.",
@@ -798,7 +800,8 @@
       "tips": [
         "Ogni esportazione mostra cosa ha scritto (file, dimensioni, versione DWG): nulla viene scaricato silenziosamente.",
         "Apri un file .dwt o .f2dt con Apri per iniziare un nuovo disegno dal modello.",
-        "Stampa cornice, accanto a ogni finestra di layout in Fogli, decide se la cornice della vista compare nel PDF e in stampa. Le nuove finestre di layout partono senza cornice. I fogli salvati prima e i file DXF o DWG ricevuti mantengono la cornice, a meno che non sia su un layer che non viene stampato, come DEFPOINTS. Il contenuto della finestra viene sempre stampato, e sullo schermo la cornice resta visibile per poterla ancora selezionare."
+        "Stampa cornice, accanto a ogni finestra di layout in Fogli, decide se la cornice della vista compare nel PDF e in stampa. Le nuove finestre di layout partono senza cornice. I fogli salvati prima e i file DXF o DWG ricevuti mantengono la cornice, a meno che non sia su un layer che non viene stampato, come DEFPOINTS. Il contenuto della finestra viene sempre stampato, e sullo schermo la cornice resta visibile per poterla ancora selezionare.",
+        "Deselezionare Stampa bordo del foglio nelle impostazioni di pagina o di stampa per togliere la cornice esterna senza modificare il cartiglio, i margini o la scala."
       ]
     },
     "scripting-automation": {
@@ -1893,7 +1896,7 @@
       ]
     },
     "Ctrl+1": {
-      "action": "Mostra / nascondi Proprietà",
+      "action": "Mostra / nascondi Proprietà (sposta il focus in Proprietà all’apertura)",
       "context": "Pannelli",
       "keywords": [
         "proprietà",
@@ -1958,6 +1961,17 @@
         "intersezione",
         "seleziona",
         "riquadro"
+      ]
+    },
+    "Arrow Keys / Home / End": {
+      "action": "Naviga tra schede della barra multifunzione, schede di disegno e menu aperti",
+      "context": "Navigazione",
+      "keywords": [
+        "tastiera",
+        "schede",
+        "menu",
+        "frecce",
+        "accessibilità"
       ]
     }
   },

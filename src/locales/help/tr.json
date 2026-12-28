@@ -44,7 +44,8 @@
         "Alttaki Durum çubuğunda çizim yardımcılarını (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) açıp kapatın ve Model alanı ile Kâğıt alanı sayfa düzenleri arasında geçiş yapın."
       ],
       "tips": [
-        "Ctrl+1 Özellikler panelini gösterir veya gizler; panel düzeniniz (taraf, sabitlenmiş veya otomatik gizleme) bu bilgisayarda hatırlanır.",
+        "Ctrl+1 Özellikler panelini gösterir veya gizler ve açıldığında klavye odağını panele taşır; panel düzeniniz (taraf, sabitlenmiş veya otomatik gizle) bu bilgisayarda hatırlanır.",
+        "Şerit sekmeleri, açık çizim sekmeleri ve açık Dosya veya durum çubuğu menüleri arasında gezinmek için ok tuşlarını, Home ve End tuşlarını kullanın; bir menüyü kapatıp odağı düğmesine döndürmek için Esc tuşuna basın.",
         "Son CAD komutunuzu yinelemek için boştayken Enter'a veya Ara çubuğuna basın.",
         "Önceki komutlarınızda tek tek geri gitmek için Komut Satırında Yukarı oka basın (bir komutun içindeyken noktalar gibi önceki yanıtlarınızda gezinir). Aşağı ok yeniden ileri gider ve yazmakta olduğunuz metni geri getirir.",
         "Etkin komutu iptal etmek veya geçerli seçimi temizlemek için istediğiniz zaman Esc'ye basın.",
@@ -201,7 +202,7 @@
         "Mutlak koordinatlar: bir noktayı orijine (0,0) göre yerleştirmek için X,Y yazın (örneğin 100,50).",
         "Göreli koordinatlar: önceki noktadan ölçmek için başına @ ekleyin (örneğin @50,25).",
         "Kutupsal koordinatlar: @mesafe<açı yazın; açı, saat yönünün tersine derece cinsindendir (örneğin @120<45).",
-        "Doğrudan mesafe girişi: imleci bir Ortho veya Kutupsal kılavuz boyunca yönlendirin, tek bir sayı yazın (örneğin 250) ve Enter'a basın.",
+        "Doğrudan mesafe girişi: imleci bir Ortho, Polar veya OTrack hizalama kılavuzu boyunca yöneltip tek bir sayı yazın (örneğin 60 veya 250) ve Enter tuşuna basın — CIRCLE merkezi ve çizim komutlarının ilk noktası için de geçerlidir.",
         "Komut satırında virgül: varsayılan olarak virgül x ve y değerlerini ayırır, bu nedenle 12,5 ifadesi x=12, y=5 noktasıdır (sayı için 12.5 yazın). Ayarlar'da bunun yerine Ondalık işareti (12,5) seçeneğini seçebilirsiniz: o zaman 12,5 bir sayı olur ve nokta 10,5;20 şeklinde yazılır. Tek bir sayı beklenen bir adımda ilk kez 12,5 yazdığınızda Desk2D, Ondalık işareti önceden seçili olarak sorar (Enter 12,5 değerini kullanır; Esc metni korur). x ve y'yi ayırır seçiliyken yalnızca tek sayı kabul eden adımlarda virgüllü çift bir ipucuyla reddedilir. @ ve < her iki seçenekte de çalışır; betikler, LISP ve yapay zeka komutları virgülü her zaman x,y olarak okur.",
         "İnç ve fit çizimlerinde kesirler: 6-3/4 ve 6 3/4 değeri 6,75, 3/4 değeri 0,75 olur; bu 14-1/2,-1, @6-3/4<0, @1-1/2,2-1/4 ile Özellikler ve iletişim kutularındaki sayı alanlarında da geçerlidir. Komut satırında Boşluk her birimde 14 gibi bir tam sayının girişini Enter gibi bitirir; bu nedenle kesirleri 6-3/4 veya 14-1/2,-1 gibi tire ile yazın (boşluk imleç yanındaki alanda ve yapıştırırken de çalışır). İnç veya fit çiziminde tam sayı ile kesir arasında yanlışlıkla Boşluk tuşuna basarsanız Desk2D kesri durdurur, metni satırda tutar ve nasıl geri alıp tire ile yazacağınızı gösterir (kesri olduğu gibi kullanmak için tekrar Enter tuşuna basın). İnç ve fit çizimlerinde örnek ölçüler: 16\", 1', 1'4\". Milimetre çizimlerinde 100-3/4 değeri 100 eksi 3/4 olur (100,75 için 100+3/4 yazın). Komut geçmişi hangi sayının kullanıldığını gösterir.",
         "Açılar derecedir ve her çizim biriminde aynı okunur: komut satırında, imleçte, @10<45-1/2 içinde ve betiklerde 45-1/2, 45 eksi 1/2 = 44,5'tir (45,5 için 45+1/2 yazın) ve komut geçmişi bunu gösterir. Özellikler ve iletişim kutularındaki açı alanları 45-1/2 kabul etmez; 44,5 yazın. <45 ile açı kilidi yoktur: uzunluğu ve açıyı birlikte yazın (@10<45).",
@@ -244,8 +245,8 @@
       ],
       "steps": [
         "2B nesne yakalamayı açıp kapatmak için F3'e basın (veya Durum çubuğunda OSNAP'a tıklayın). Tek tek yakalama modlarını (END, MID, CEN, QUA, INT, PER, TAN, EXT, PAR, INS, NOD, NEA) etkinleştirmek veya devre dışı bırakmak için OSNAP'ın yanındaki açılır oka (▾) tıklayın.",
-        "ORTHO için F8'e (hareketi 0°/90°/180°/270° ile sınırlar) veya ayarlanabilir artışlarla (15°, 30°, 45°, 90°) POLAR izleme için F10'a basın.",
-        "OTRACK için F11'e basın; mevcut yakalama noktalarının üzerine gelerek geçici hizalama izdüşüm çizgileri elde edin.",
+        "ORTHO (hareketi 0°/90°/180°/270° ile kilitler) için F8’e veya seçilebilir adımlarla POLAR izleme (15°, 30°, 45°, 90°) için F10’a basın. Durum çubuğundaki açık düğmeler belirgin dolguyla gösterilir, her geçiş geçmişe kısa bir satır yazar (ORTHO’nun POLAR’ı veya tersini kapatması dahil) ve menüler Esc, dışarı tıklama veya komut başlatıldığında kapanır.",
+        "OTRACK için F11’e basın, geçici hizalama kılavuzları almak için yakalama noktalarının üzerine gelin, kılavuz boyunca ilerleyip bir mesafe yazın ve Enter’a basarak noktayı tam mesafeye yerleştirin (ör. CIRCLE merkezi veya LINE başlangıcı).",
         "Görsel ızgarayı açıp kapatmak için F7'ye, Izgara yakalama için F9'a basın.",
         "İzometrik yakalamayı açıp kapatmak ve Üst, Sağ ve Sol izometrik düzlemler arasında geçiş yapmak için F5'e (veya Ctrl+E / ISOPLANE) basın.",
         "ISODRAFT modunu açıp ELLIPSE içinde İzoçember (I) seçin. Merkezi seçip yarıçapı girin veya çapı (D) seçin. F5 çizim sırasında düzlemi değiştirir."
@@ -543,7 +544,8 @@
         "DXF ve DWG dışa aktarımları MLINE açıklıklarını sabit duvar geometrisi olarak tutar. Duvar ile kapısı veya penceresi arasındaki bağlantıyı korumak için bir Desk2D .f2d projesi saklayın.",
         "Ana -> Kat planı -> Alan ve oda adı (ROOMTAG): bir oda adı yazın ve odanın içine tıklayın ya da önce kapalı bir oda dış hattını seçip adını yazın. Ad ve alan, çizimin ölçeğine göre tüm odalarda aynı okunabilir kağıt yüksekliğini kullanır (oda dar olduğunda küçültülmek yerine satır bölünür veya açıklama çizgisiyle dışarı taşınır) ve A-ROOM katmanına yerleştirilir. Daha fazla oda etiketlemek için tıklamaya devam edin. Otomatik algılamada, çizilmiş bir kolon gibi görünür sınır geometrisi ölçülen alanı azaltabilir. Geometrilerini algılamanın dışında tutmak için mobilya ve zemin deseni katmanlarını gizleyin. Kapalı bir dış hattın çevrelediği alanın tamamını ölçmek için, adı yazmadan önce dış hattı seçin ve Dış hat alanını kullan'ı seçin. 1200 mm’ye kadar dar kapı açıklıkları (çizim birimine çevrilir) çizgi eklemeden hesaplamada kapatılır, böylece yan odalar sessizce dahil edilmez; yanıt açıklık genişliğini belirtir ve üzerinden ölçmek için tek tık (Yan odayı dahil et) sunar. Geniş veya belirsiz açıklıklar (açık mutfak veya aynı odaya birden fazla açıklık gibi) tüm alanı ölçer ve açıklığı belirtir; sınırı değiştirmek için Açıklık genişliği (W) seçeneğini kullanın.",
         "Açıklama -> Kablo bağla (WIRECONNECT): imlecin altındaki pim uçları vurgulanır; önce birinci pime, ardından ikinci pime tıklayın. Kesikli bir önizleme güzergâhı gösterir. Bir pim birden çok farklı pime bağlanabilir. İki pim zaten bir kabloyu paylaşıyorsa araç kablonun numarasını gösterir ve farklı bir ikinci pim seçmenize olanak tanır. Kablolara çizimde gösterilen benzersiz numaralar (W001 …) verilir. Kendi oluşturduğunuz bir katmanı geçerli yaptıysanız (örneğin Kablolar) kablolar bu katmana, aksi halde E-WIRE katmanına yerleştirilir; geçmiş hangisi olduğunu söyler. Elektrik sembollerine otomatik olarak tanımlayıcı atanır (F1, S1, H1 …); bir röle bobininden sonra yerleştirilen kontak, bobinin tanımlayıcısını (K1) alır. Klemens numaraları (A1-A2, 13-14) pinlerin yanında gösterilir ve sembolle birlikte döner ve yansır; bir kontağın klemenslerini Özellikler › Blok öznitelikleri altında değiştirin, örneğin 23-24 olarak. Yeni kablo numaraları sembollerin tanımlayıcıları kadar yüksektir ve sembollerden ve diğer numaralardan uzak yerleştirilir; bir çizimde zaten bulunan numaralar olduğu gibi kalır.",
-        "Açıklama -> Kablo listesi (WIREREPORT) her kabloyu tanımlayıcılarıyla birlikte bir tabloda gösterir, CSV indirmenizi sağlar veya listeyi çizime tablo olarak yerleştirir (yerleşeceği yere tıklayın). Elektrikçinin bağlantı yaptığı numarayı yazmak için bir numaranın yanındaki ✎ simgesine tıklayın (veya numaraya çift tıklayın); çizim bunu hemen gösterir, iki kabloda aynı numara bir uyarı verir, yasak değildir. Yeniden numaralandır (AUTOWIRENUM) kabloları çizim sırasına göre numaralandırır ve kendi belirlediğiniz numaraları korur; kaç tanesinin korunduğunu söyler, Tüm kabloları yeniden numaralandır ise her kabloyu yeniden numaralandırır. Tek bir Ctrl+Z bunu geri alır."
+        "Açıklama -> Kablo listesi (WIREREPORT) her kabloyu tanımlayıcılarıyla birlikte bir tabloda gösterir, CSV indirmenizi sağlar veya listeyi çizime tablo olarak yerleştirir (yerleşeceği yere tıklayın). Elektrikçinin bağlantı yaptığı numarayı yazmak için bir numaranın yanındaki ✎ simgesine tıklayın (veya numaraya çift tıklayın); çizim bunu hemen gösterir, iki kabloda aynı numara bir uyarı verir, yasak değildir. Yeniden numaralandır (AUTOWIRENUM) kabloları çizim sırasına göre numaralandırır ve kendi belirlediğiniz numaraları korur; kaç tanesinin korunduğunu söyler, Tüm kabloları yeniden numaralandır ise her kabloyu yeniden numaralandırır. Tek bir Ctrl+Z bunu geri alır.",
+        "Açıklama → Kablolar → Bara yap (MAKERAIL) · Kablo bağla (WIRECONNECT). Bir çizgiye ad verin veya iki tıklamayla bara çizin. Yeniden adlandırmak için MAKERAIL kullanın. Baraya ve pime istediğiniz sırada tıklayın. Dolu nokta bağlantıyı gösterir. Tek başına kesişim bağlantı oluşturmaz. Kablo listesinde önce bara görünür."
       ],
       "tips": [
         "Duvar açıklığı veya Kablo bağla beklerken başka bir komut yazmak aracı sonlandırır ve yeni komutu başlatır. Oda etiketi aracında yazılan metin oda adıdır: önce Enter'a veya Esc'ye basın.",
@@ -797,7 +799,8 @@
       "tips": [
         "Her dışa aktarma neyi yazdığını gösterir (dosyalar, boyutlar, DWG sürümü) — hiçbir şey sessizce indirilmez.",
         "Şablondan yeni bir çizim başlatmak için Aç ile bir .dwt veya .f2dt dosyası açın.",
-        "Paftalar'da her görünüm penceresinin yanındaki Çerçeveyi yazdır, görünümün çerçevesinin PDF'de ve baskıda yer alıp almayacağını belirler. Yeni görünüm pencereleri bu seçenek kapalı başlar. Daha önce kaydedilmiş paftalar ve alınan DXF ya da DWG dosyaları çerçevelerini korur; çerçeve DEFPOINTS gibi yazdırılmayan bir katmandaysa korunmaz. Görünüm penceresinin gösterdiği her zaman yazdırılır ve ekranda çerçeve görünür kalır, böylece onu yine seçebilirsiniz."
+        "Paftalar'da her görünüm penceresinin yanındaki Çerçeveyi yazdır, görünümün çerçevesinin PDF'de ve baskıda yer alıp almayacağını belirler. Yeni görünüm pencereleri bu seçenek kapalı başlar. Daha önce kaydedilmiş paftalar ve alınan DXF ya da DWG dosyaları çerçevelerini korur; çerçeve DEFPOINTS gibi yazdırılmayan bir katmandaysa korunmaz. Görünüm penceresinin gösterdiği her zaman yazdırılır ve ekranda çerçeve görünür kalır, böylece onu yine seçebilirsiniz.",
+        "Dış çerçeveyi kaldırmak için sayfa ayarlarında veya yazdırma sırasında Pafta kenarlığını yazdır seçeneğinin işaretini kaldırın. Antet, kenar boşlukları ve ölçek değişmez."
       ]
     },
     "scripting-automation": {
@@ -1891,7 +1894,7 @@
       ]
     },
     "Ctrl+1": {
-      "action": "Özellikleri göster / gizle",
+      "action": "Özellikleri Göster / Gizle (açıldığında odağı Özelliklere taşır)",
       "context": "Paneller",
       "keywords": [
         "özellikler",
@@ -1956,6 +1959,17 @@
         "kesişen",
         "seçim",
         "kutu"
+      ]
+    },
+    "Arrow Keys / Home / End": {
+      "action": "Şerit sekmeleri, çizim sekmeleri ve açık menüler arasında gezin",
+      "context": "Gezinme",
+      "keywords": [
+        "klavye",
+        "sekmeler",
+        "menü",
+        "ok",
+        "erişilebilirlik"
       ]
     }
   },

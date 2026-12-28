@@ -137,7 +137,7 @@ import {
   resolveModelSelectionArea,
   type PlotSourceId,
 } from '@core/index';
-import { resizedSheetName, clearDemoTitleFields, defaultPublishLayouts, isPristineDefaultLayout, paperLayoutsForPublishing, resolveSheetTitle, typedSheetTitle, viewportScalesSummary } from '@core/paperSheet';
+import { sheetPrintsBorder, resizedSheetName, clearDemoTitleFields, defaultPublishLayouts, isPristineDefaultLayout, paperLayoutsForPublishing, resolveSheetTitle, typedSheetTitle, viewportScalesSummary } from '@core/paperSheet';
 import { isStoredUserSheetTitle } from '@core/titleBlockFile';
 import { drawingScaleOptions, formatDrawingScale } from '@core/drawingScale';
 
@@ -379,6 +379,8 @@ interface DialogsProps {
   usageCounterEnabled?: boolean;
   hasUnsavedWork?: boolean;
   hasActiveBedit?: boolean;
+  hasDrawingVersions?: boolean;
+  hasAutosave?: boolean;
   onUpdateAppUpdateMode?: (mode: AppUpdateMode) => void;
   onUpdateTelemetryConsent?: (enabled: boolean) => void;
   onUpdateUsageCounterEnabled?: (enabled: boolean) => void;
@@ -541,6 +543,22 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
   // Dialogs App.tsx draws itself (studios, Save As, Rename…) mount their own backdrop and card: nothing here for them.
   const isExternalDialog = isAppRenderedDialog(dialog);
   const isOwnedDialog = Boolean(dialog && !isExternalDialog);
+  const [modalTitleId, setModalTitleId] = useState<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (!isOwnedDialog || !cardRef.current) {
+      setModalTitleId(undefined);
+      return;
+    }
+    const heading = cardRef.current.querySelector<HTMLElement>(
+      '.modal-header h1, .modal-header h2, .modal-header h3, h1, h2, h3',
+    );
+    if (!heading) {
+      setModalTitleId(undefined);
+      return;
+    }
+    if (!heading.id) heading.id = 'desk2d-modal-title';
+    setModalTitleId(heading.id);
+  }, [isOwnedDialog, dialog, props.dialogTab]);
   useLayoutEffect(() => {
     if (!isOwnedDialog) {
       const opener = openerRef.current;
@@ -708,7 +726,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         className={`modal-card${dialog === 'help' ? ' modal-help' : ''}${dialog === 'plot' ? ' modal-plot' : ''}${dialog === 'feedback' ? ' modal-feedback' : ''}${dialog === 'palettes' ? ' modal-palettes' : ''}${dialog === 'superhatch' ? ' modal-superhatch' : ''}${dialog === 'update' ? ' modal-update' : ''}${dialog === 'unfold' ? ' modal-unfold' : ''}${dialog === 'fingerBox' ? ' modal-fingerbox' : ''}${docked ? ' modal-docked' : ''}`}
         role="dialog"
         aria-modal={docked ? 'false' : 'true'}
-        aria-labelledby={dialog === 'unfold' ? 'unfold-title' : dialog === 'workingDrawing' ? 'sheet-heading' : dialog === 'update' ? 'desk2d-modal-title' : dialog === 'help' ? 'help-modal-title' : undefined}
+        aria-labelledby={modalTitleId ?? (dialog === 'unfold' ? 'unfold-title' : dialog === 'workingDrawing' ? 'sheet-heading' : dialog === 'update' ? 'desk2d-modal-title' : dialog === 'help' ? 'help-modal-title' : undefined)}
         tabIndex={-1}
         onMouseDown={(e) => e.stopPropagation()}
       >
@@ -961,6 +979,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
           <HelpModal
             showPreviewFeatures={props.showPreviewFeatures}
             hiddenRibbonTabs={props.hiddenRibbonTabs}
+            hasDrawingVersions={props.hasDrawingVersions}
+            hasAutosave={props.hasAutosave}
             onClose={onClose}
             onRunCommand={props.onRunCommand}
             onOpenFeedback={props.onOpenFeedback}
@@ -1174,6 +1194,7 @@ const PlotModal: React.FC<{
         tileScale: base.tileScale ?? 1,
         autoDarkenLightColors: base.autoDarkenLightColors ?? true,
       };
+      if (!doc.layouts.length) c.showSheetBorder = memory?.modelOutput()?.showSheetBorder;
       if (tbDef) {
         const chosen = doc.layouts.length ? undefined : memory?.modelOutput()?.showTitleBlock;
         if (chosen !== undefined) c.showTitleBlock = chosen;
@@ -2426,6 +2447,16 @@ const PlotModal: React.FC<{
               {tr("Include Engineering Title Block")}
             </label>
             <OwnTitleBlockHint finding={ownTitle} on={cfg.showTitleBlock} testId="plot-own-title-block" />
+            <label className="check-inline">
+              <input
+                type="checkbox"
+                data-testid="plot-sheet-border"
+                disabled={cfg.tiledPrint || cfg.pageMargin === 'full'}
+                checked={!cfg.tiledPrint && sheetPrintsBorder(plotDoc, effectiveCfg)}
+                onChange={(e) => setCfg({ ...cfg, showSheetBorder: e.target.checked })}
+              />
+              {tr("Print sheet border")}
+            </label>
             <label className="check-inline">
               <input type="checkbox" checked={Boolean(cfg.includeLayers)} onChange={(e) => updateOutputChoice({ includeLayers: e.target.checked })} />
               {tr("Include Toggleable CAD Layers (PDF OCG)")}
@@ -4555,7 +4586,7 @@ const UnitsModal: React.FC<{
               </div>
             </div>
           )}
-          {__DESK2D_ENABLE_MCP__ && (
+          {(__FREE2DCAD_ENABLE_AI__ || (__DESK2D_ENABLE_MCP__ && Boolean(getTauriInvoke()))) && (
             <p className="prop-hint" data-testid="settings-preview-ai">
               {__tr("AI Chat is experimental. Enable Preview, then choose AI on the top bar. Your chosen AI client may receive messages, images and drawing data.")}
             </p>
@@ -5416,9 +5447,25 @@ function moveHelpRowFocus(from: HTMLElement, key: string): boolean {
   return true;
 }
 
+const COMMAND_CATEGORY_LABELS: Readonly<Record<string, string>> = {
+  annotate: 'Annotate',
+  blocks: 'Blocks',
+  draw: 'Draw',
+  express: 'Express',
+  file: 'File',
+  inquiry: 'Inquiry',
+  layers: 'Layers',
+  modify: 'Modify',
+  parametric: 'Parametric',
+  settings: 'Settings',
+  view: 'View',
+};
+
 const HelpModal: React.FC<{
   showPreviewFeatures: boolean;
   hiddenRibbonTabs?: readonly RibbonTabId[];
+  hasDrawingVersions?: boolean;
+  hasAutosave?: boolean;
   onClose: () => void;
   onRunCommand?: (cmd: string) => void;
   onOpenFeedback?: (mode?: 'bug' | 'feature') => void;
@@ -5428,6 +5475,8 @@ const HelpModal: React.FC<{
 }> = ({
   showPreviewFeatures,
   hiddenRibbonTabs,
+  hasDrawingVersions,
+  hasAutosave,
   onClose,
   onRunCommand,
   onOpenFeedback,
@@ -5472,8 +5521,15 @@ const HelpModal: React.FC<{
   // Functions with their buttons and places, ordered as the Ribbon (see helpButtons.ts).
   const narrow = useNarrowHelpRibbon();
   const placeCtx = useMemo<HelpPlaceContext>(
-    () => ({ lang: helpLang, showPreviewFeatures, hiddenTabs: hiddenRibbonTabs ?? [], narrow }),
-    [helpLang, showPreviewFeatures, hiddenRibbonTabs, narrow],
+    () => ({
+      lang: helpLang,
+      showPreviewFeatures,
+      hiddenTabs: hiddenRibbonTabs ?? [],
+      narrow,
+      hasDrawingVersions,
+      hasAutosave,
+    }),
+    [helpLang, showPreviewFeatures, hiddenRibbonTabs, narrow, hasDrawingVersions, hasAutosave],
   );
   const functions = useMemo(() => getHelpFunctions(placeCtx), [placeCtx, helpLocaleRev]);
   const fnById = useMemo(() => new Map(functions.map((f) => [f.id, f])), [functions]);
@@ -5892,7 +5948,7 @@ const HelpModal: React.FC<{
                     </section>
                   ) : previewHits.length === 0 && results.articles.length === 0 && (
                     <div className="help-empty">
-                      <p>{__tr("No function matched")} <strong>“{q}”</strong>.</p>
+                      <p>{trFmt('No function matched "{q}".', { q }, helpLang)}</p>
                       <p>{__tr("Try another word, e.g. what you want to do: round corners, measure distance, print.")}</p>
                     </div>
                   )}
@@ -6099,7 +6155,7 @@ const HelpModal: React.FC<{
                   className={`help-filter-pill ${cmdCategory === 'all' ? 'active' : ''}`}
                   onClick={() => setCmdCategory('all')}
                 >
-                  {__tr("All (")}{COMMAND_CATALOG.length})
+                  {__tr("All (")}{results.commands.length})
                 </button>
                 {commandCategories.map((cat) => (
                   <button
@@ -6108,7 +6164,7 @@ const HelpModal: React.FC<{
                     className={`help-filter-pill ${cmdCategory === cat ? 'active' : ''}`}
                     onClick={() => setCmdCategory(cat)}
                   >
-                    {cat}
+                    {__tr(COMMAND_CATEGORY_LABELS[cat] ?? cat)}
                   </button>
                 ))}
               </div>
@@ -6309,6 +6365,7 @@ const TableModal: React.FC<{
                     <td key={ci} style={{ padding: 2 }}>
                       <input
                         type="text"
+                        aria-label={trFmt('Row {r}, Column {c}', { r: ri + 1, c: ci + 1 }, uiLang)}
                         style={{ width: '100%', padding: '3px 5px', fontSize: 11 }}
                         value={val}
                         onChange={(e) => {

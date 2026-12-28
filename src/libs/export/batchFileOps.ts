@@ -15,7 +15,7 @@ import { serializeDrawingDwg } from './drawingDwg';
 import { describeBlockMetaDropped, describeLayoutViewportReport } from '@dwg/r2000Writer';
 import type { AppLanguage } from '@core/i18n';
 import { findOwnTitleBlock, titleBlockIsDefault } from '@core/titleBlockDetect';
-import { isPristineDefaultLayout, resolveSheetTitle } from '@core/paperSheet';
+import { isPristineDefaultLayout, isUntouchedPublishSheet, resolveSheetTitle } from '@core/paperSheet';
 import type { PlotChoiceFields } from '@core/plotChoices';
 import { noteFileWrite } from '@core/savedDrawing';
 import { inspectDxfExport, summarizeDxfExportSimplifications, writeDxf, writeDxfBlobAsync } from '@dxf/writer';
@@ -74,6 +74,7 @@ export interface BatchPdfConfig {
   readonly orientation: 'landscape' | 'portrait';
   readonly monochrome: boolean;
   readonly includeTitleBlock: boolean;
+  readonly includeSheetBorder?: boolean;
   readonly includeLayers: boolean;
   readonly pdfA: boolean;
   readonly useDocLayoutSettings: boolean;
@@ -92,6 +93,7 @@ export const BATCH_PDF_DEFAULTS: Omit<BatchPdfConfig, 'archiveBaseName' | 'lang'
   orientation: 'landscape',
   monochrome: false,
   includeTitleBlock: true,
+  includeSheetBorder: true,
   includeLayers: true,
   pdfA: false,
   useDocLayoutSettings: false,
@@ -414,7 +416,7 @@ function batchSheetsOf(doc: CadDocument, includeAllLayouts: boolean): { sheets: 
   if (layouts.length === 0) return { sheets: [createDefaultLayouts(doc.settings.units)[0]], untouchedLeftOut: 0 };
   const active = layouts.find((l) => l.id === doc.activeSpace);
   if (!includeAllLayouts) return { sheets: [active ?? layouts[0]], untouchedLeftOut: 0 };
-  const own = layouts.filter((l) => !isPristineDefaultLayout(l));
+  const own = layouts.filter((l) => !isUntouchedPublishSheet(l));
   const sheets = own.length > 0 ? own : [active ?? layouts[0]];
   return { sheets, untouchedLeftOut: layouts.length - sheets.length };
 }
@@ -468,6 +470,7 @@ function resolveBatchSheet(tab: BatchTabSource, layout: LayoutConfig, config: Ba
     monochrome: config.monochrome,
     // Off for all, or each sheet's own choice (a sheet with its own title block stays without Desk2D's).
     showTitleBlock: config.includeTitleBlock && titleBlock,
+    showSheetBorder: config.includeSheetBorder === false ? false : base.showSheetBorder,
     includeLayers: config.includeLayers,
     pdfA: config.pdfA,
     title,

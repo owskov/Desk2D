@@ -44,7 +44,8 @@
         "Schalten Sie Zeichenhilfen (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) um und wechseln Sie entlang der unteren Statusleiste zwischen Modellbereich und Papierbereich-Layouts."
       ],
       "tips": [
-        "Mit Ctrl+1 blenden Sie „Eigenschaften“ ein oder aus; Ihre Panel-Anordnung (Seite, angeheftet oder automatisch ausblenden) wird auf diesem Computer gespeichert.",
+        "Ctrl+1 blendet Eigenschaften ein oder aus und setzt beim Öffnen den Tastaturfokus in das Feld; Ihr Feldlayout (Seite, angeheftet oder automatisch ausblenden) wird auf diesem Computer gespeichert.",
+        "Verwenden Sie die Pfeiltasten, Pos1 und Ende, um zwischen Menüband-Registern, geöffneten Zeichnungs-Tabs und geöffneten Datei- oder Statusleistenmenüs zu wechseln; drücken Sie Esc, um ein Menü zu schließen und den Fokus zurückzusetzen.",
         "Drücken Sie im Leerlauf Enter oder die Leertaste, um den letzten CAD-Befehl zu wiederholen.",
         "Drücken Sie in der Befehlszeile Pfeil nach oben, um Ihre früheren Befehle nacheinander zurückzuholen (innerhalb eines Befehls Ihre früheren Eingaben, z. B. Punkte). Pfeil nach unten geht wieder vor und holt zurück, was Sie gerade eingegeben hatten.",
         "Drücken Sie jederzeit Esc, um den aktiven Befehl abzubrechen oder die aktuelle Auswahl aufzuheben.",
@@ -203,7 +204,7 @@
         "Absolute Koordinaten: Geben Sie X,Y ein (z. B. 100,50), um einen Punkt bezogen auf den Ursprung (0,0) zu platzieren.",
         "Relative Koordinaten: Stellen Sie @ voran (z. B. @50,25), um vom vorherigen Punkt aus zu messen.",
         "Polarkoordinaten: Geben Sie @Abstand<Winkel in Grad gegen den Uhrzeigersinn ein (z. B. @120<45).",
-        "Direkte Abstandseingabe: Zeigen Sie mit dem Cursor entlang einer Ortho- oder Polar-Hilfslinie, geben Sie eine einzelne Zahl ein (z. B. 250) und drücken Sie Enter.",
+        "Direkte Abstandseingabe: Bewegen Sie den Cursor entlang einer Ortho-, Polar- oder OTrack-Hilfslinie, geben Sie eine einzelne Zahl ein (z. B. 60 oder 250) und drücken Sie Enter — auch für den Mittelpunkt von CIRCLE und den ersten Punkt von Zeichenbefehlen.",
         "Komma in der Befehlszeile: Standardmäßig trennt ein Komma x und y, also ist 12,5 der Punkt x=12, y=5 (geben Sie 12.5 für eine Zahl ein). In den Einstellungen können Sie stattdessen Dezimalzeichen (12,5) wählen: Dann ist 12,5 eine Zahl, und ein Punkt wird als 10,5;20 eingegeben. Wenn Sie zum ersten Mal 12,5 eingeben, wo eine Zahl erwartet wird, fragt Desk2D mit vorausgewähltem Dezimalzeichen nach (Enter übernimmt 12,5; Esc behält den Text). Ist „Trennt x und y“ gewählt, wird ein Komma-Paar bei Schritten, die nur eine Zahl annehmen, mit einem Hinweis abgelehnt. @ und < funktionieren mit beiden; Skripte, LISP und KI-Befehle lesen ein Komma immer als x,y.",
         "Brüche in Zeichnungen in Zoll und Fuß: 6-3/4 und 6 3/4 sind 6,75 und 3/4 ist 0,75, auch in 14-1/2,-1, @6-3/4<0, @1-1/2,2-1/4 und in den Zahlenfeldern der Eigenschaften und Dialoge. In der Befehlszeile beendet die Leertaste eine ganze Zahl wie 14 in jeder Einheit wie Enter; geben Sie Brüche daher mit Bindestrich ein, z. B. 6-3/4 oder 14-1/2,-1 (ein Leerzeichen funktioniert auch im Feld am Cursor und beim Einfügen). Wenn Sie in Zoll oder Fuß versehentlich ein Leerzeichen zwischen ganzer Zahl und Bruch drücken, hält Desk2D den Bruch an, lässt den Text stehen und zeigt, wie Sie rückgängig machen und mit Bindestrich schreiben (drücken Sie erneut Enter, um den Bruch wie eingegeben zu verwenden). In Zeichnungen in Zoll und Fuß verwenden Sie 16\", 1', 1'4\". In Zeichnungen in Millimetern ist 100-3/4 gleich 100 minus 3/4 (geben Sie 100+3/4 für 100,75 ein). Der Befehlsverlauf zeigt, welche Zahl verwendet wurde.",
         "Winkel sind Grad und werden in jeder Zeichnungseinheit gleich gelesen: 45-1/2 ist 45 minus 1/2 = 44,5 (geben Sie 45+1/2 für 45,5 ein) in der Befehlszeile, am Cursor, in @10<45-1/2 und in Skripten, und der Befehlsverlauf zeigt das an. Die Winkelfelder der Eigenschaften und Dialoge nehmen 45-1/2 nicht an; geben Sie 44,5 ein. Mit <45 gibt es keine Winkelsperre: Geben Sie Länge und Winkel zusammen ein (@10<45).",
@@ -247,8 +248,8 @@
       ],
       "steps": [
         "Drücken Sie F3 (oder klicken Sie auf OSNAP in der Statusleiste), um den 2D-Objektfang umzuschalten. Klicken Sie auf den Pfeil (▾) neben OSNAP, um einzelne Fangmodi zu aktivieren oder zu deaktivieren (END, MID, CEN, QUA, INT, PER, TAN, EXT, PAR, INS, NOD, NEA).",
-        "Drücken Sie F8 für ORTHO (sperrt Bewegungen auf 0°/90°/180°/270°) oder F10 für die POLAR-Spurverfolgung mit konfigurierbaren Winkelschritten (15°, 30°, 45°, 90°).",
-        "Drücken Sie F11 für OTRACK, um über vorhandene Fangpunkte zu fahren und temporäre Ausrichtungshilfslinien zu erfassen.",
+        "Drücken Sie F8 für ORTHO (beschränkt Bewegungen auf 0°/90°/180°/270°) oder F10 für die POLAR-Spur mit wählbaren Schritten (15°, 30°, 45°, 90°). Eingeschaltete Statusleisten-Schalter haben eine kräftige Füllung, jedes Umschalten schreibt eine kurze Zeile ins Protokoll (auch wenn ORTHO POLAR ausschaltet oder umgekehrt), und Menüs der Statusleiste schließen bei Esc, Klick außerhalb oder Befehlsstart.",
+        "Drücken Sie F11 für OTRACK, fahren Sie über Fangpunkte für temporäre Ausrichtungslinien, bewegen Sie den Cursor entlang der Linie, geben Sie einen Abstand ein und drücken Sie Enter — auch für einen CIRCLE-Mittelpunkt oder LINE-Startpunkt.",
         "Drücken Sie F7, um das visuelle Raster umzuschalten, und F9 für den Rasterfang.",
         "Drücken Sie F5 (oder Ctrl+E / ISOPLANE), um den isometrischen Fang umzuschalten und zwischen den Iso-Ebenen Oben, Rechts und Links zu wechseln.",
         "ISODRAFT einschalten und in ELLIPSE Isokreis (I) wählen. Mittelpunkt wählen und Radius eingeben oder Durchmesser (D) wählen. F5 wechselt beim Zeichnen die Ebene."
@@ -586,7 +587,8 @@
         "DXF- und DWG-Exporte speichern MLINE-Öffnungen als feste Wandgeometrie. Behalten Sie eine Desk2D-.f2d-Projektdatei, wenn die dynamische Verknüpfung zwischen Wand und Tür bzw. Fenster erhalten bleiben soll.",
         "Start → Grundriss → Raumfläche und Name (ROOMTAG): Geben Sie einen Raumnamen ein und klicken Sie in den Raum, oder wählen Sie zuerst eine geschlossene Raumkontur aus und geben Sie den Namen ein. Name und Fläche verwenden in allen Räumen dieselbe lesbare Papierhöhe gemäß dem Zeichnungsmaßstab (bei schmalen Räumen werden sie umgebrochen oder mit einer Führungslinie nach außen versetzt, statt unleserlich verkleinert zu werden) und werden auf Layer A-ROOM platziert. Klicken Sie weiter, um weitere Räume zu stempeln. Bei automatischer Erkennung kann sichtbare Geometrie wie eine gezeichnete Stütze die gemessene Fläche verringern. Blenden Sie Möbel- und Bodenmuster-Layer aus, um sie von der Erkennung auszuschließen. Um die volle von einer geschlossenen Kontur umschlossene Fläche zu messen, wählen Sie diese aus und aktivieren „Konturfläche verwenden“, bevor Sie den Namen eingeben. Schmale Türöffnungen bis 1200 mm (umgerechnet in die Zeichnungseinheit) werden in der Berechnung ohne neue Linien geschlossen, sodass Nachbarräume nicht still einbezogen werden; die Meldung nennt die Breite und bietet einen Klick (Nachbarraum einbeziehen), um darüber hinweg zu messen. Bei breiten oder unklaren Öffnungen (z. B. offener Wohn-Essbereich oder mehrere Öffnungen zum selben Raum) wird die gesamte Fläche gemessen und die Öffnung genannt; nutzen Sie Öffnungsbreite (W), um die Grenze anzupassen.",
         "Beschriften → Ader verbinden (WIRECONNECT): Anschlusspins leuchten unter dem Cursor auf; klicken Sie den ersten Pin und dann den zweiten an. Eine gestrichelte Vorschau zeigt den Leitungsverlauf. Ein Pin kann mit mehreren anderen Pins verbunden werden. Teilen sich zwei Pins bereits eine Leitung, zeigt das Werkzeug deren Nummer an und lässt Sie einen anderen zweiten Pin wählen. Leitungen erhalten eindeutige Nummern (W001 …) auf der Zeichnung. Sie kommen auf den aktuellen Layer, wenn Sie einen eigenen Layer aktuell gemacht haben, zum Beispiel Leiter; sonst auf Layer E-WIRE, und der Verlauf nennt den Layer. Elektrosymbole erhalten automatisch Kennzeichnungen (F1, S1, H1 …); ein Kontakt, der nach einer Relaisspule platziert wird, erhält die Kennzeichnung der Spule (K1). Klemmennummern (A1-A2, 13-14) stehen an den Pins und drehen und spiegeln sich mit dem Symbol; ändern Sie die Klemmen eines Kontakts unter Eigenschaften › Blockattribute, zum Beispiel auf 23-24. Neue Leiternummern sind so hoch wie die Kennzeichnungen der Symbole und stehen frei von Symbolen und anderen Nummern; Nummern, die schon auf einer Zeichnung stehen, bleiben, wie sie sind.",
-        "Beschriften → Leiterliste (WIREREPORT) zeigt alle Leitungen mit Kennzeichnungen in einer Tabelle, bietet einen CSV-Download oder platziert die Liste als Tabelle auf der Zeichnung (Einfügepunkt anklicken). Klicken Sie auf ✎ neben einer Nummer (oder doppelklicken Sie auf die Nummer), um die Nummer einzugeben, nach der verdrahtet wird; die Zeichnung zeigt sie sofort, und dieselbe Nummer auf zwei Leitern ergibt eine Warnung, kein Verbot. Neu nummerieren (AUTOWIRENUM) nummeriert die Leiter in Zeichnungsreihenfolge und behält die Nummern, die Sie selbst vergeben haben; es meldet, wie viele erhalten bleiben, und Alle Leiter neu nummerieren nummeriert jeden Leiter neu. Ein Ctrl+Z macht es rückgängig."
+        "Beschriften → Leiterliste (WIREREPORT) zeigt alle Leitungen mit Kennzeichnungen in einer Tabelle, bietet einen CSV-Download oder platziert die Liste als Tabelle auf der Zeichnung (Einfügepunkt anklicken). Klicken Sie auf ✎ neben einer Nummer (oder doppelklicken Sie auf die Nummer), um die Nummer einzugeben, nach der verdrahtet wird; die Zeichnung zeigt sie sofort, und dieselbe Nummer auf zwei Leitern ergibt eine Warnung, kein Verbot. Neu nummerieren (AUTOWIRENUM) nummeriert die Leiter in Zeichnungsreihenfolge und behält die Nummern, die Sie selbst vergeben haben; es meldet, wie viele erhalten bleiben, und Alle Leiter neu nummerieren nummeriert jeden Leiter neu. Ein Ctrl+Z macht es rückgängig.",
+        "Beschriften → Leiter → Als Schiene (MAKERAIL) · Ader verbinden (WIRECONNECT). Eine Linie benennen oder mit zwei Klicks eine Schiene zeichnen. MAKERAIL benennt sie auch um. Schiene und Anschluss in beliebiger Reihenfolge anklicken. Ein gefüllter Punkt zeigt eine Verbindung an. Eine Kreuzung allein verbindet nichts. Die Leiterliste nennt die Schiene zuerst."
       ],
       "tips": [
         "Geben Sie einen anderen Befehl ein, während „Wandöffnung“ oder „Leitung verbinden“ aktiv wartet, wird das Werkzeug einfach beendet und der neue Befehl gestartet. Bei „Raumstempel“ ist getippter Text der Raumname: Drücken Sie dort zuerst Enter oder Esc.",
@@ -849,7 +851,8 @@
       "tips": [
         "Jeder Export zeigt genau an, was geschrieben wurde (Dateien, Größen, DWG-Version) — nichts wird stillschweigend heruntergeladen.",
         "Öffnen Sie eine .dwt- oder .f2dt-Datei über „Öffnen“, um eine neue Zeichnung auf Basis dieser Vorlage zu starten.",
-        "Rahmen drucken neben jedem Ansichtsfenster unter Pläne legt fest, ob der Rahmen um die Ansicht im PDF und im Druck erscheint. Neue Ansichtsfenster beginnen ohne Rahmen. Früher gespeicherte Blätter und erhaltene DXF- oder DWG-Dateien behalten ihren Rahmen, außer er liegt auf einem Layer, der nicht gedruckt wird, etwa DEFPOINTS. Der Inhalt des Ansichtsfensters wird immer gedruckt, und am Bildschirm bleibt der Rahmen sichtbar, damit Sie ihn weiter auswählen können."
+        "Rahmen drucken neben jedem Ansichtsfenster unter Pläne legt fest, ob der Rahmen um die Ansicht im PDF und im Druck erscheint. Neue Ansichtsfenster beginnen ohne Rahmen. Früher gespeicherte Blätter und erhaltene DXF- oder DWG-Dateien behalten ihren Rahmen, außer er liegt auf einem Layer, der nicht gedruckt wird, etwa DEFPOINTS. Der Inhalt des Ansichtsfensters wird immer gedruckt, und am Bildschirm bleibt der Rahmen sichtbar, damit Sie ihn weiter auswählen können.",
+        "Deaktivieren Sie Blattrahmen drucken in der Seiteneinrichtung oder im Plotdialog. Schriftfeld, Ränder und Maßstab bleiben unverändert."
       ]
     },
     "scripting-automation": {
@@ -1993,7 +1996,7 @@
       ]
     },
     "Ctrl+1": {
-      "action": "Eigenschaften ein-/ausblenden",
+      "action": "Eigenschaften ein-/ausblenden (setzt Fokus beim Öffnen in Eigenschaften)",
       "context": "Bereiche",
       "keywords": [
         "eigenschaften",
@@ -2061,6 +2064,17 @@
         "kreuzen",
         "auswahl",
         "auswahlrahmen"
+      ]
+    },
+    "Arrow Keys / Home / End": {
+      "action": "Zwischen Menüband-Registern, Zeichnungs-Tabs und offenen Menüs navigieren",
+      "context": "Navigation",
+      "keywords": [
+        "tastatur",
+        "tabs",
+        "menü",
+        "pfeiltasten",
+        "barrierefreiheit"
       ]
     }
   },

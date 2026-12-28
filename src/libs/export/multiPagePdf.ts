@@ -1,3 +1,4 @@
+import { railMarks } from '@core/wireRails';
 import { pdfArcChord, pdfCircleSteps } from './pdfSampling';
 import { paperBlockChild, forPaper } from '@core/paperHeight';
 import {
@@ -142,7 +143,7 @@ import {
   fitPlotViewport,
   normalizeViewportTwistRad,
   resolveSheetTitle,
-  sheetHasOwnTitleArea,
+  sheetPrintsBorder,
   docUnitToMm,
   titleBlockLabels,
   titleBlockTexts,
@@ -2811,6 +2812,8 @@ function renderModelWindow(
   viewTwistAngle = 0,
 ): number {
   let { doc } = ctx;
+  const marks = railMarks(doc);
+  if (marks.length) doc = { ...doc, entities: [...doc.entities, ...marks] };
   const frozen = lowerLayerSet(frozenLayers);
   const twistRad = normalizeViewportTwistRad(viewTwistAngle);
 
@@ -3098,7 +3101,7 @@ function renderLayoutPage(
   }
 
   // Page border & Title Block (a sheet with its own title block or Full page mode keeps no Desk2D outer frame)
-  if (layout.pageMargin !== 'full' && (layout.showTitleBlock || !sheetHasOwnTitleArea(doc, layout))) {
+  if (sheetPrintsBorder(doc, layout)) {
     ops.push(`${colorOps(achromatic ? '#000000' : '#1f242e')} [] 0 d 1 w`);
     ops.push(`${n(MARGIN_PT)} ${n(MARGIN_PT)} ${n(pageW - 2 * MARGIN_PT)} ${n(pageH - 2 * MARGIN_PT)} re S`);
   }
