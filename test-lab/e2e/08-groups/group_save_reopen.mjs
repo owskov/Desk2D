@@ -4,6 +4,103 @@
 // Only the system Save dialog is simulated: it returns a file in this browser context's private storage (OPFS),
 // which the browser writes and reads for real. The drawing is drawn here (synthetic).
 import { waitForPageCondition } from '../../harness/browser.mjs';
+import { localTestOrigin } from '../../../website/tools/local-cookie-check.mjs';
+
+// Runs in the fresh workflow page. Only the test holds the controller and directory.
+// Latch violations even when the app catches an exception and carries on.
+async function observeSaves(origin) {
+  let failed = false;
+  const check = (ok = true) => {
+    if (failed || location.origin !== origin || !ok) {
+      failed = true;
+      throw new Error('Unexpected save activity or test origin');
+    }
+  };
+  check(window === window.top);
+  const root = await navigator.storage.getDirectory();
+  const id = crypto.randomUUID();
+  check();
+  const unused = await root.getDirectoryHandle(id).then(() => false, (err) => err.name === 'NotFoundError');
+  check(unused);
+  const dir = await root.getDirectoryHandle(id, { create: true });
+  check(dir.name === id);
+  const saved = new Map();
+  let expected = null;
+  let pending = null;
+  let download = null;
+  // The app has no reason to open the OPFS root, or write a previously saved handle.
+  Object.defineProperty(StorageManager.prototype, 'getDirectory', { value: async () => check(false) });
+  const create = FileSystemFileHandle.prototype.createWritable;
+  FileSystemFileHandle.prototype.createWritable = async function (...args) {
+    check(pending?.handle === this && !pending.writing);
+    pending.writing = true;
+    return create.apply(this, args);
+  };
+  Object.defineProperty(window, 'showSaveFilePicker', {
+    value: async (options) => {
+      check(expected !== null && options?.suggestedName === expected);
+      const name = expected;
+      expected = null;
+      pending = { name };
+      const handle = await dir.getFileHandle(name, { create: true });
+      check(handle.name === name);
+      const path = await dir.resolve(handle);
+      check(path?.length === 1 && path[0] === name);
+      pending.handle = handle;
+      return handle;
+    },
+  });
+  // The Ribbon exports through a download link, bypassing the picker.
+  document.addEventListener('click', (event) => {
+    const link = event.target.closest?.('a[download]');
+    if (!link) return;
+    if (failed || !download || link.download !== download || !link.href.startsWith(`blob:${origin}/`) || location.origin !== origin) {
+      event.preventDefault();
+      check(false);
+    }
+    download = null;
+  }, true);
+  const ownFile = async (handle) => {
+    check();
+    const file = await handle.getFile();
+    check(file.name === handle.name);
+    return file;
+  };
+  const read = async (handle) => new Uint8Array(await (await ownFile(handle)).arrayBuffer());
+  const idle = () => check(!expected && !pending && !download);
+  return {
+    expectSave(name) {
+      idle();
+      check(/^(?:grouped-dxf-[12]\.dxf|grouped-dwg-[12]\.dwg|with-state\.(?:dwg|dxf))$/.test(name) && !saved.has(name));
+      expected = name;
+    },
+    async ready() {
+      check();
+      return !!pending?.writing && (await ownFile(pending.handle)).size > 0;
+    },
+    async finish(name) {
+      check(pending?.writing === true && pending.name === name);
+      const bytes = await read(pending.handle);
+      check(bytes.length > 0);
+      saved.set(name, { handle: pending.handle, bytes });
+      pending = null;
+      return Array.from(bytes);
+    },
+    async unchanged() {
+      idle();
+      check(saved.size === 6);
+      for (const { handle, bytes } of saved.values()) {
+        const now = await read(handle);
+        check(now.length === bytes.length && now.every((b, i) => b === bytes[i]));
+      }
+      idle();
+    },
+    expectCopy() {
+      idle();
+      download = 'reopened-state.dwg';
+    },
+  };
+}
 
 export default {
   id: 'group_save_reopen',
@@ -11,22 +108,17 @@ export default {
   commands: ['GROUP', 'SAVEAS', 'OPEN', 'LAYER', 'DWGOUT'],
   async run(ctx) {
     const { assert, submitCli, recordStep, waitRaf, clickRibbonTab, clickRibbonTool, worldToPagePoint, getActiveDoc } = ctx;
+    const origin = localTestOrigin(ctx.baseUrl);
     const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 800 }, enablePreview: false });
     try {
+      const saves = await page.evaluateHandle(observeSaves, origin);
+      let downloads = 0;
+      page.on('download', () => { downloads++; });
       const setup = page.locator('.quick-setup');
       if (await setup.waitFor({ timeout: 4000 }).then(() => true, () => false)) {
         await setup.locator('.btn-secondary').click();
         await setup.waitFor({ state: 'detached', timeout: 4000 });
       }
-      await page.evaluate(() => {
-        Object.defineProperty(window, 'showSaveFilePicker', {
-          configurable: true,
-          value: async ({ suggestedName }) => {
-            const root = await navigator.storage.getDirectory();
-            return root.getFileHandle(suggestedName, { create: true });
-          },
-        });
-      });
       const summary = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
       const clickWorld = async (x, y) => {
         const pt = await worldToPagePoint(page, x, y);
@@ -45,10 +137,8 @@ export default {
         await page.getByTestId('save-as-confirm-btn').click();
       };
       const savedTab = (file) => page.locator(`.doc-tab.active[title^="${file}"]:not([title*="*"])`).waitFor({ timeout: 10000 });
-      const storedBytes = (file) => page.evaluate(async (n) => {
-        const root = await navigator.storage.getDirectory();
-        return Array.from(new Uint8Array(await (await (await root.getFileHandle(n)).getFile()).arrayBuffer()));
-      }, file);
+      const expectSave = (file) => saves.evaluate((s, name) => s.expectSave(name), file);
+      const storedBytes = (file) => saves.evaluate((s, name) => s.finish(name), file);
       // Mouse: Quick Access "Open", then the system file picker (Playwright fills it). A new name, so it opens in a new tab.
       const reopen = async (bytes, name) => {
         const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByTestId('ribbon-open').click()]);
@@ -110,6 +200,7 @@ export default {
             // Round 1 saves the drawing, round 2 the drawing reopened from that file.
             for (const round of [1, 2]) {
               const file = `grouped-${fmt}-${round}.${fmt}`;
+              await expectSave(file);
               await saveAs(file.replace(/\.\w+$/, ''), fmt);
               // Nothing is lost for this drawing, so a DWG save asks nothing.
               assert(!(await question.isVisible().catch(() => false)), `Saving the grouped drawing as ${fmt} must not ask anything`);
@@ -143,15 +234,14 @@ export default {
           assert(asked.includes('The layer state "Plan A" is not kept in the DWG file. DXF and .f2d keep it.'),
             `The DWG question must name the layer state, got "${asked.slice(0, 300)}"`);
           assert(!/group/i.test(asked) && !/metadata/i.test(asked), `The DWG question must not mention groups or metadata: "${asked.slice(0, 300)}"`);
+          await expectSave('with-state.dwg');
           await page.getByTestId('confirm-dialog-secondary').click();
           // The DWG lacks the layer state: it is written as a copy and the tab stays marked unsaved.
-          await waitForPageCondition(page, async () => {
-            const root = await navigator.storage.getDirectory();
-            try { return (await (await root.getFileHandle('with-state.dwg')).getFile()).size > 0; } catch { return false; }
-          }, null, { timeout: 10000 });
+          await waitForPageCondition(page, (s) => s.ready(), saves, { timeout: 10000 });
           const titled = await page.locator('.doc-tab.active').getAttribute('title');
           assert(titled.includes('*'), `A DWG copy without the layer state must keep the tab marked unsaved, got "${titled}"`);
           assert((await storedBytes('with-state.dwg')).length > 0, 'Save as DWG must write the DWG file');
+          await expectSave('with-state.dxf');
           await saveAs('with-state', 'dxf');
           await savedTab('with-state.dxf');
           await reopen(await storedBytes('with-state.dxf'), 'reopened-state.dxf');
@@ -164,11 +254,7 @@ export default {
       // User Test r1: the top bar's DWG button wrote the copy first and only then pointed to the command history.
       await recordStep('DWG button names the layer state before writing', 'Top bar > DWG (mouse) > Cancel, then DWG > Save as DWG',
         'Asks first; Cancel writes nothing; the notice after the copy names the state', async () => {
-          const before = await page.evaluate(async () => {
-            const names = [];
-            for await (const [n] of (await navigator.storage.getDirectory()).entries()) names.push(n);
-            return names.sort();
-          });
+          await saves.evaluate((s) => s.unchanged());
           await page.getByTestId('ribbon-dwg').click();
           await question.waitFor({ timeout: 6000 });
           const asked = (await question.innerText()).replace(/\s+/g, ' ');
@@ -176,19 +262,26 @@ export default {
           await page.getByTestId('confirm-dialog-cancel').click();
           await question.waitFor({ state: 'detached', timeout: 4000 });
           await page.waitForTimeout(500);
-          const after = await page.evaluate(async () => {
-            const names = [];
-            for await (const [n] of (await navigator.storage.getDirectory()).entries()) names.push(n);
-            return names.sort();
-          });
-          assert(JSON.stringify(after) === JSON.stringify(before), `Cancel must write nothing (${after.filter((n) => !before.includes(n)).join(', ')})`);
+          await saves.evaluate((s) => s.unchanged());
+          assert(downloads === 0, 'Cancel must not download a file');
           await page.getByTestId('ribbon-dwg').click();
           await question.waitFor({ timeout: 6000 });
-          await page.getByTestId('confirm-dialog-secondary').click();
+          await saves.evaluate((s) => s.expectCopy());
+          const [copy] = await Promise.all([
+            page.waitForEvent('download', { timeout: 10000 }),
+            page.getByTestId('confirm-dialog-secondary').click(),
+          ]);
+          assert(copy.url().startsWith(`blob:${origin}/`) && copy.suggestedFilename() === 'reopened-state.dwg',
+            'Expected the DWG download for the reopened drawing');
+          let size = 0;
+          for await (const chunk of await copy.createReadStream()) size += chunk.length;
+          assert(size > 0 && !(await copy.failure()), 'The DWG download must complete and contain data');
           const notice = page.getByTestId('file-notice');
           await page.waitForFunction(() => /Plan A/.test(document.querySelector('[data-testid="file-notice"]')?.textContent ?? ''), null, { timeout: 10000 });
           const shown = (await notice.innerText()).replace(/\s+/g, ' ');
           assert(shown.includes('The layer state "Plan A" is not kept in the DWG file.'), `The notice after the DWG copy must name the state, got "${shown.slice(0, 300)}"`);
+          await saves.evaluate((s) => s.unchanged());
+          assert(downloads === 1, 'Expected exactly one confirmed DWG download');
           return `Asked, Cancel wrote nothing; after "Save as DWG": "${shown.slice(0, 140)}"`;
         });
 
