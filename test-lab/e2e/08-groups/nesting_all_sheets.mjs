@@ -48,10 +48,16 @@ function readDxf(dxf) {
   const other = {};
   /** The other objects by type and layer: "LINE@BEND". */
   const otherAt = {};
+  const frames = [];
+  const labels = [];
   let cur = null;
   const flush = () => {
     if (!cur) return;
-    if (cur.type === 'LWPOLYLINE' && (cur.flags & 1) && cur.xs.length >= 3) {
+    if (cur.layer === 'NEST_SHEET' && cur.type === 'LWPOLYLINE' && (cur.flags & 1)) {
+      frames.push(cur);
+    } else if (cur.layer === 'NEST_LABELS' && cur.type === 'TEXT') {
+      labels.push(cur.text);
+    } else if (cur.type === 'LWPOLYLINE' && (cur.flags & 1) && cur.xs.length >= 3) {
       contours.push({ kind: 'poly', minX: Math.min(...cur.xs), maxX: Math.max(...cur.xs), minY: Math.min(...cur.ys), maxY: Math.max(...cur.ys) });
     } else if (cur.type === 'CIRCLE' && cur.r !== undefined) {
       const [x] = cur.xs;
@@ -75,9 +81,10 @@ function readDxf(dxf) {
     else if (cur && c === '40' && cur.type === 'CIRCLE') cur.r = Number(v);
     else if (cur && c === '70') cur.flags = Number(v);
     else if (cur && c === '8') cur.layer = v;
+    else if (cur && c === '1') cur.text = v;
   }
   flush();
-  return { contours, other, otherAt };
+  return { contours, other, otherAt, frames, labels };
 }
 
 const inside = (a, b) => a !== b && a.minX >= b.minX - 1e-6 && a.maxX <= b.maxX + 1e-6 && a.minY >= b.minY - 1e-6 && a.maxY <= b.maxY + 1e-6;
@@ -228,7 +235,9 @@ export default {
       });
 
       await recordStep('Export Sheet DXF', 'Nesting Studio › Export Sheet DXF (as it starts)', 'Every sheet in the files; the button says 2 sheets', async () => {
+        await page.locator('#nest-tab-1').click();
         const label = await exportBtn.innerText();
+        assert(/ZIP.*all 2 sheets/i.test(label), `sheet 2 preview still exports the full ZIP: ${label}`);
         const [download] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), exportBtn.click()]);
         const name = download.suggestedFilename();
         const bytes = await bytesOf(download);
@@ -247,7 +256,8 @@ export default {
           assert(new RegExp(`sheet_${i + 1}\\.dxf$`).test(entry), `file ${i + 1} is named after its sheet: ${entry}`);
           expectSheet(facts, FACIT[i], entry);
           expectZeroed(facts, entry);
-          // No text in a cutting file; the bend line travels as marking on its own layer, never on the cutting layer.
+          assert(read.frames.length === 1 && read.labels.length === 1 && read.labels[0] === `Sheet ${i + 1}`, `${entry}: numbered reference frame`);
+          // Apart from the sheet number, no text. The bend line travels as marking on its own layer.
           assert(!read.other.TEXT && Object.keys(read.otherAt).every((k) => k === 'LINE@BEND'), `${entry}: no text, lines only on BEND: ${JSON.stringify(read.otherAt)}`);
           bendLines += read.otherAt['LINE@BEND'] ?? 0;
           seen.push(`${entry}: ${facts.parts} parts, ${facts.contours} contours (${facts.holes} holes), ${boxText(facts.box)}`);
@@ -269,6 +279,7 @@ export default {
         const name = download.suggestedFilename();
         assert(/all_sheets\.dxf$/.test(name), `one DXF of all sheets: ${name}`);
         const read = readDxf((await bytesOf(download)).toString('utf8'));
+        assert(read.frames.length === 2 && read.labels.join(',') === 'Sheet 1,Sheet 2', 'both numbered reference frames');
         const groups = splitSheets(read.contours);
         assert(groups.length === 2, `the 2 sheets lie side by side in the file, got ${groups.length} groups`);
         groups.forEach((g, i) => expectSheet(sheetFacts(g), FACIT[i], `${name} sheet ${i + 1}`));
@@ -284,7 +295,9 @@ export default {
         const [download] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), exportBtn.click()]);
         const name = download.suggestedFilename();
         assert(/sheet_2\.dxf$/.test(name), `sheet 2 only: ${name}`);
-        const facts = sheetFacts(readDxf((await bytesOf(download)).toString('utf8')).contours);
+        const read = readDxf((await bytesOf(download)).toString('utf8'));
+        assert(read.frames.length === 1 && read.labels.join(',') === 'Sheet 2', 'only the sheet 2 reference frame');
+        const facts = sheetFacts(read.contours);
         expectSheet(facts, FACIT[1], name);
         expectZeroed(facts, name);
         const msg = await status();

@@ -1,4 +1,4 @@
-import { ExactLoopArea, HatchPatternName, Point2D, PolylineVertex } from '@geom/index';
+import { ExactLoopArea, HatchPatternName, Point2D, PolylineVertex, type Projection2DMode } from '@geom/index';
 import type { DimDecimalSeparator } from './dimDecimalSeparator';
 
 export type LinetypeName =
@@ -14,6 +14,31 @@ export type LinetypeName =
   | 'DASHDOT'
   | 'BORDER'
   | 'DIVIDE';
+
+/** A DXF group as the file wrote it: code and text value. */
+export type DxfRawPair = [number, string];
+
+/** A text or shape style a complex linetype element points to (DXF group 340), as the file wrote its STYLE record. */
+export interface LinetypeStyleRecord {
+  /** The style name (empty for a shape file, STYLE 70 bit 1). */
+  name: string;
+  /** The record's groups after the name (70, 40, 41, 50, 71, 42, 3, 4 …). */
+  pairs: DxfRawPair[];
+}
+
+/** See `DrawingSettings.linetypeDefinitions`. */
+export interface LinetypeDefinition {
+  /** The name as the file spelled it, when not upper case. */
+  name?: string;
+  /** LTYPE group 3. */
+  description?: string;
+  /**
+   * The linetype has text or shapes (LTYPE group 74 not 0). Desk2D draws its dashes only. `pairs` (72, 73, 40 and
+   * the elements 49/74/75/340/46/50/44/45/9) are the file's definition, written back as they are; a 340 value is
+   * `@n`, the index in `styles`. Without `pairs` the reader could not keep it, and a save writes the built-in.
+   */
+  complex?: { pairs?: DxfRawPair[]; styles?: LinetypeStyleRecord[] };
+}
 
 export type EntityColor = 'BYLAYER' | 'BYBLOCK' | string;
 
@@ -131,6 +156,11 @@ export interface WireNet {
   gauge?: string;
   /** TEXT entity that shows the wire number on the drawing (kept at the wire midpoint on reroute) */
   labelEntityId?: string;
+  /**
+   * True when the user typed the number (wire list or the label on the drawing), false when Desk2D gave it.
+   * Missing in older drawings: then a number other than W001, W002 … counts as the user's own.
+   */
+  numberSetByUser?: boolean;
 }
 
 export interface DimStyle {
@@ -298,6 +328,11 @@ export interface DrawingSettings {
    * file's upper-case name. Objects and layers drawn with a name Desk2D has no built-in for carry it as `linetypeName`.
    */
   linetypePatterns?: Record<string, number[]>;
+  /**
+   * linjetyper-bevares-01: what else a DXF/DWG drawing's LTYPE table says about a linetype, by the same upper-case
+   * name: its spelling and description, and for a linetype with text or shapes its definition as the file wrote it.
+   */
+  linetypeDefinitions?: Record<string, LinetypeDefinition>;
   pdmode: number; // 0=dot, 1=none, 2=plus, 3=X, 4=tick, +32 circle, +64 square (see pointMarker.ts)
   /** > 0: size in drawing units; 0 and < 0: relative, see plotPointMarkSizeMm in pointMarker.ts */
   pdsize: number;
@@ -326,6 +361,11 @@ export interface DrawingSettings {
   annotativeScale?: number;
   /** Default transparency for newly created objects (0..0.9) */
   defaultTransparency?: number;
+  /**
+   * Linetype of newly drawn objects (CELTYPE), chosen on the Ribbon with nothing selected. Missing: ByLayer, the
+   * usual choice: new objects follow their layer (stregtype-indgang-01).
+   */
+  currentLinetype?: Exclude<LinetypeName, 'BYLAYER'>;
   /** Show parametric constraint icon badges on canvas */
   showConstraints?: boolean;
   /** Live dynamic constraint inference while drawing (CONSTRAINTINFER) */
@@ -406,6 +446,8 @@ export interface AssociativeArrayMeta {
 /** See `BaseEntity.nestCopy`. */
 /** Objects on the packed parts of one layer that the cutting files leave out (texts, open lines, dimensions …). */
 export interface NestLeftOutLayer {
+  /** Circles included in lines (absent on older nests). */
+  circles?: number;
   layer: string;
   texts: number;
   lines: number;
@@ -424,6 +466,8 @@ export interface NestCopyTag {
   sheet?: number;
   /** Part only: human-readable part name (marking text, block name, or label) for sheet summaries and PDFs. */
   partName?: string;
+  /** Preserve an explicit name even when it looks exactly like an automatic label. */
+  customPartName?: boolean;
   /** Optional material/layer group name when nested per material (nesting-materialer-01). */
   material?: string;
   /**
@@ -448,6 +492,22 @@ export interface NestCopyTag {
   members?: number;
 }
 
+/**
+ * ISOLINK (Preview): a linked iso view. Its member entities are regenerated from `sourceIds`
+ * on every committed edit (same Ctrl+Z step), with a FIXED projection origin so the view never jumps.
+ */
+export interface IsoLinkDef {
+  id: string;
+  mode: Projection2DMode;
+  cylinderRadius?: number;
+  /** Originals, in projection order (block inserts are projected through their block geometry). */
+  sourceIds: string[];
+  /** Projection origin in world coordinates, fixed when the link was made. */
+  sourceOrigin: Point2D;
+  /** Where the view sits relative to its projection (moving the whole view only changes this). */
+  placementOffset: Point2D;
+}
+
 export interface BaseEntity {
   id: string;
   /** Optional preserved DXF object handle (group code 5, uppercase hex) imported from DXF for HANDENT / ENTGET / DXFOUT round-trip. */
@@ -469,14 +529,22 @@ export interface BaseEntity {
   ltscale: number;
   visible?: boolean;
   groupId?: string;
+  /** ROOMTAG ownership, independent of user groups. Only intact sets can be replaced. */
+  roomTagPart?: { areaId: string; count: number; signature: string };
   /** Per-object transparency 0..0.9 (undefined = BYLAYER) */
   transparency?: number;
   /** Attached hyperlink (GOTOURL) */
   url?: string;
+  /** Explicit printed cap height, independent of legacy CANNOSCALE. */
+  paperHeightMm?: number;
   /** Annotative flag — scales automatically with annotativeScale */
   annotative?: boolean;
+  /** Last automatic model height. A missing or changed height requires explicit plot consent. */
+  standardHeight?: number;
   /** Associative array membership metadata */
   arrayMeta?: AssociativeArrayMeta;
+  /** ISOLINK: id of the linked iso view this generated object belongs to (never exported to DXF/DWG/PDF). */
+  isoLinkId?: string;
   /** Optional named SectionStyle override (FR-015) */
   sectionStyleId?: string;
   /** Optional named STB plot style override on this entity (GAP-08) */
@@ -486,6 +554,8 @@ export interface BaseEntity {
     sourceId: string;
     /** For chained contours assembled from multiple loose entities: all original entity IDs in the contour. */
     sourceIds?: string[];
+    /** Sheets-only toolpath. In DXF/DWG store its verified offset on the source instead of a second cut curve. */
+    sheetOffset?: boolean;
     width: number;
     sourceSig: string;
     /** Geometry signature of the toolpath itself when it was made (a moved, copied or edited path is out of date). */
@@ -501,7 +571,7 @@ export interface BaseEntity {
   /**
    * 2D Nesting output: the NEST run that made it, whether it is a packed part or the sheet frame/label, and for a
    * part the original object(s) it was copied from. Lets an export of the whole drawing see that it would hold both
-   * the originals and their packed copies (a laser would cut every part twice). Kept in .f2d.
+   * the originals and their packed copies (a laser would cut every part twice). Also kept as DXF/DWG XDATA.
    */
   nestCopy?: NestCopyTag;
   /** Optional woodworking Cut List / BOM part metadata (FR-041) */
@@ -543,6 +613,8 @@ export interface LineEntity extends BaseEntity {
    * the id; p1 lies on the picked wall face, p2 on the other face. Lets room areas bridge the opening.
    */
   wallJamb?: string;
+  /** Circle or arc picked for this arm of a CENTERMARK. */
+  centerMarkOf?: string;
 }
 
 export interface SlotMeta {
@@ -567,6 +639,8 @@ export interface PolylineEntity extends BaseEntity {
 }
 
 export interface CircleEntity extends BaseEntity {
+  /** An intentional ring, not an inferred countersink symbol. */
+  cutFromFill?: true;
   type: 'circle';
   center: Point2D;
   radius: number;
@@ -682,6 +756,8 @@ export interface AssociativeFillBoundary {
 }
 
 export interface HatchEntity extends BaseEntity {
+  /** The source painted a separate stroke in the same operation. */
+  importedWithStroke?: true;
   type: 'hatch';
   loops: Point2D[][];
   pattern: HatchPatternName;
@@ -786,17 +862,23 @@ export type DimensionKind =
   | 'jogged';
 
 export interface DimensionAssocRef {
+  /** Fraction along a straight wall extended to the original corner before a relief. */
+  wallFraction?: number;
   entityId: string;
   pointRole: 'p1' | 'p2' | 'center' | 'start' | 'end' | 'vertex' | 'rim' | 'edge';
   /** Optional loop index for multi-loop entities such as `region` */
   loopIndex?: number;
   vertexIndex?: number;
   angle?: number;
+  /** Direction along a straight edge (`+1` along p->q, `-1` along q->p) so 2-line angular dims keep their quadrant under ROTATE/STRETCH. */
+  edgeSign?: 1 | -1;
 }
 
 export interface DimensionEntity extends BaseEntity {
   type: 'dimension';
   dimType: DimensionKind;
+  /** Extension line angle relative to the dimension line, in radians (DXF 52). Omitted for perpendicular. */
+  extensionAngle?: number;
   /** A dimension taken from paper space into a block keeps its paper-only measurement until exploded. */
   blockPaperSpace?: boolean;
   p1: Point2D; // linear/aligned start, angular vertex, circle/arc center
@@ -910,6 +992,8 @@ export interface ArcTextEntity extends BaseEntity {
 }
 
 export interface LeaderEntity extends BaseEntity {
+  /** A tip attached to a surviving endpoint after a cut. */
+  arrowRef?: DimensionAssocRef;
   type: 'leader';
   points: Point2D[];
   /** Optional extra arrow branches for MLEADER */
@@ -923,6 +1007,12 @@ export interface LeaderEntity extends BaseEntity {
   textRotation?: number;
   arrowSize?: number;
   blockName?: string;
+  styleName?: string;
+  fontFamily?: 'sans' | 'mono' | 'serif';
+  widthFactor?: number;
+  obliqueDeg?: number;
+  bold?: boolean;
+  italic?: boolean;
 }
 
 export interface InsertEntity extends BaseEntity {
@@ -1031,6 +1121,15 @@ export interface TableEntity extends BaseEntity {
   mergedCells?: Array<{ row: number; col: number; rowSpan: number; colSpan: number }>;
   /** Optional raw formula expressions matching cells[r][c] */
   formulas?: Record<string, string>;
+  /** Source of a grouped parts list. Omitted on ordinary tables and static per-object reports. */
+  bomBinding?: {
+    ids?: string[];
+    blockNames?: string[];
+    includeHidden: boolean;
+    blocksOnly: boolean;
+    nested: boolean;
+    columns: string[];
+  };
   /** Optional bidirectional live worksheet binding (FR-022) */
   worksheetBinding?: {
     filterTypes?: EntityType[];
@@ -1250,6 +1349,11 @@ export interface BlockConnectionPin {
   name: string;
   position: Point2D; // relative to block basePoint
   direction?: 'left' | 'right' | 'up' | 'down';
+  /**
+   * Tag of the block field that shows this pin's terminal number on the drawing (e.g. 13, changed to 23). The wire
+   * list names the pin by that value, so drawing and list always agree. Without it the pin id is used.
+   */
+  labelTag?: string;
 }
 
 export interface BlockDefinition {
@@ -1357,6 +1461,16 @@ export interface PaperViewport {
   clipPolygon?: Point2D[];
   /** Per-viewport layer symbology overrides (MicroStation-style, FR-029) */
   layerOverrides?: Record<string, LayerSymbologyOverride>;
+  /**
+   * The layer of the viewport object (DXF group 8, the DWG viewport's layer). A frame on DEFPOINTS or on a layer set
+   * not to print is left out of PDF and print; what the viewport shows always prints. Missing = layer 0.
+   */
+  layer?: string;
+  /**
+   * Print border: draw the viewport frame in PDF and print. New Desk2D viewports start with false; missing (older
+   * sheets, received DXF/DWG) keeps the frame unless its layer does not print (`viewportPrintsBorder`).
+   */
+  plotBorder?: boolean;
 }
 
 export interface PlotStyleEntry {
@@ -1397,6 +1511,8 @@ export type PlotAreaChoice =
   | { kind: 'window'; box: { minX: number; minY: number; maxX: number; maxY: number } };
 
 export interface LayoutConfig {
+  /** False protects a typed name even when it resembles a generated sheet name. */
+  autoName?: boolean;
   id: string;
   name: string;
   paperSize: PaperSizeName;
@@ -1420,7 +1536,7 @@ export interface LayoutConfig {
   revision: string;
   /** The material of a workshop drawing ("S235JR, 3 mm"), shown in the title block. Only on the sheet: never in Model. */
   material?: string;
-  /** The title a reader or dialog filled in by itself (the file or drawing name). A title equal to it is not one the user typed. */
+  /** The title a reader or dialog filled in by itself (the file or drawing name). A match is automatic. An empty marker means the user typed a legacy placeholder. */
   autoTitle?: string;
   /** Multiple custom Paper Space viewports (MVIEW) */
   viewports?: PaperViewport[];
@@ -1459,9 +1575,22 @@ export interface CameraState {
   zoom: number;
 }
 
+export interface LayerIsolationSnapshot {
+  /** Layer visibility/freeze/lock flags captured before the first LAYISO in this isolation session. */
+  layers: Layer[];
+  /** Active layer before the first LAYISO in this isolation session. */
+  previousCurrentLayer: string;
+  /** A newly created layer with the same name must not take the deleted layer's place. */
+  previousLayerDeleted?: boolean;
+  /** Active layer set by the latest LAYISO (used to detect manual layer switches during isolation). */
+  isolatedCurrentLayer: string;
+}
+
 export interface CadDocument {
   id: string;
   name: string;
+  /** File origin, independent of title or extension. Older exchange files can lack placement metadata. */
+  importedCadFormat?: 'dxf' | 'dwg';
   version: string;
   entities: CadEntity[];
   layers: Layer[];
@@ -1478,6 +1607,7 @@ export interface CadDocument {
   layerStates?: LayerState[];
   /** Transient snapshot before LAYISO; follows layer renames/deletes/binds and is restored by LAYUNISO and Undo. Not saved. */
   preIsolateLayers?: Layer[];
+  layerIsolation?: LayerIsolationSnapshot;
   groups?: Record<string, GroupInfo>;
   constraints?: ParametricConstraint[];
   parameters?: UserParameter[];
@@ -1506,6 +1636,8 @@ export interface CadDocument {
   customHatchPatterns?: CustomPatDefinition[];
   /** Electrical wire netlist connections (FR-044) */
   wireNets?: WireNet[];
+  /** Linked iso views (ISOLINK, Preview) */
+  isoLinks?: IsoLinkDef[];
   /** User-synced custom symbol palette folders (FR-028) */
   paletteFolders?: Array<{ id: string; name: string; blocks: Record<string, BlockDefinition> }>;
   /** Free-form drawing custom properties (DWGPROPS / DXF $CUSTOMPROPERTY / Split Parts metadata) */

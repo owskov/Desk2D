@@ -9,9 +9,10 @@ import {
   createLiveWorksheet,
   createMidpointLineEntity,
   createSlotEntity,
-  diagnoseHatchBoundaryLeaks,
+  diagnoseHatchBoundaryGaps,
+  formatGapDistance,
+  formatGapNumber,
   editLiveWorksheetCell,
-  enforcePure2DDocument,
   equalizeSlotEntities,
   explodeStrokeTextToPolylines,
   FILLETRAD_STALE_MEMORY_MSG,
@@ -39,6 +40,8 @@ import {
   setViewportLayerOverride,
   stretchEntityMulti,
   switchDocumentUnits,
+  hasManualDimensionText,
+  trackUnlinkedDimensionsInPatch,
   updateAssociativeArray,
   updateSmartFilletRadius,
 } from '@core/index';
@@ -170,17 +173,6 @@ export function tryStartV4Command(
           points: [],
           entityIds: slotIds,
         },
-      };
-    }
-
-    // --- FR-005: Enforce Pure 2D ---
-    case 'PURE2D': {
-      const preview = enforcePure2DDocument(doc);
-      return {
-        nextState: null,
-        docPatch: (d) => enforcePure2DDocument(d).doc,
-        pushUndo: preview.zValuesFound > 0,
-        logs: [preview.report],
       };
     }
 
@@ -407,17 +399,69 @@ export function tryStartV4Command(
         },
       };
     case 'HATCHLEAKS': {
-      const leaks = diagnoseHatchBoundaryLeaks(doc, Math.max(1e-3, doc.settings.hatchGapTolerance ?? 0));
+      const hasSel = selectedIds.size > 0;
+      const gaps = diagnoseHatchBoundaryGaps(doc, { selectedIds: hasSel ? selectedIds : undefined });
+      const unit = doc.settings.units || 'mm';
+      if (gaps.length === 0) {
+        const msg = hasSel
+          ? historyLine('No boundary gaps found in the selection.')
+          : historyLine('No boundary gaps found — all contours are closed.');
+        const logLine = hasSel
+          ? historyLine('HATCHLEAKS: No boundary gaps found in the selection.')
+          : historyLine('HATCHLEAKS: No boundary gaps found — all contours are closed.');
+        return {
+          nextState: null,
+          executed: true,
+          logs: [logLine],
+          outcome: {
+            cmd: 'HATCHLEAKS',
+            summary: msg,
+            tone: 'success',
+            scope: hasSel ? 'selection' : 'drawing',
+            zero: true,
+          },
+        };
+      }
+      const maxSize = gaps[0].size;
+      const minSize = gaps[gaps.length - 1].size;
+      const maxText = formatGapDistance(maxSize, unit);
+      const minNum = formatGapNumber(minSize, unit);
+      const maxNum = formatGapNumber(maxSize, unit);
+      const summary =
+        gaps.length === 1
+          ? historyLine('1 boundary gap found ({size}).', { size: maxText })
+          : minNum === maxNum
+            ? historyLine('{count} boundary gaps found ({size}).', { count: gaps.length, size: maxText })
+            : historyLine('{count} boundary gaps found ({min}–{max} {unit}).', {
+                count: gaps.length,
+                min: minNum,
+                max: maxNum,
+                unit,
+              });
+      const logLine =
+        gaps.length === 1
+          ? historyLine('HATCHLEAKS: 1 boundary gap found ({size}).', { size: maxText })
+          : minNum === maxNum
+            ? historyLine('HATCHLEAKS: {count} boundary gaps found ({size}).', { count: gaps.length, size: maxText })
+            : historyLine('HATCHLEAKS: {count} boundary gaps found ({min}–{max} {unit}).', {
+                count: gaps.length,
+                min: minNum,
+                max: maxNum,
+                unit,
+              });
       return {
         nextState: null,
         executed: true,
-        logs: [
-          leaks.length === 0
-            ? 'HATCHLEAKS: No open boundary endpoints detected — all contours are tightly closed.'
-            : historyLineCount(leaks.length, 'HATCHLEAKS: Found 1 open boundary endpoint: {points}', 'HATCHLEAKS: Found {count} open boundary endpoints: {points}', {
-              points: `${leaks.slice(0, 6).map((p) => `(${p.x.toFixed(2)}, ${p.y.toFixed(2)})`).join(', ')}${leaks.length > 6 ? ' ...' : ''}`,
-            }),
-        ],
+        logs: [logLine],
+        outcome: {
+          cmd: 'HATCHLEAKS',
+          summary,
+          tone: 'warn',
+          scope: hasSel ? 'selection' : 'drawing',
+          persistent: true,
+          gapPoints: gaps.map((g) => g.point),
+          boundaryGaps: gaps,
+        },
       };
     }
 
@@ -572,16 +616,16 @@ export function tryStartV4Command(
         logs: [
           selectedIds.size > 0
             ? historyLineCount(selectedIds.size,
-              'AILASER: Preparing 1 selected object in Illustrator → Laser Studio — review before/after, then Apply or Save.',
-              'AILASER: Preparing {count} selected objects in Illustrator → Laser Studio — review before/after, then Apply or Save.')
-            : 'AILASER: Opened Illustrator → Laser Studio — drop .ai/.svg/.pdf files or review the current drawing, then Apply or Save.',
+              'AILASER: Preparing 1 selected object in Laser Studio — review before/after, then Apply or Save.',
+              'AILASER: Preparing {count} selected objects in Laser Studio — review before/after, then Apply or Save.')
+            : 'AILASER: Opened Laser Studio — drop .dxf/.ai/.svg/.pdf files or review the current drawing, then Apply or Save.',
         ],
       };
     case 'LASERHEAL':
       return {
         nextState: null,
         openDialog: 'aiToLaser',
-        logs: ['LASERHEAL: Opened Illustrator → Laser Studio with the Laser-Heal action plan — review the plan, then Apply plan to drawing.'],
+        logs: ['LASERHEAL: Opened Laser Studio with the Laser-Heal action plan — review the plan, then Apply plan to drawing.'],
       };
     case 'SAVEGIT':
       return { nextState: null, exportAction: 'saveCanonicalGit', logs: ['SAVEGIT: Saving deterministic Git-friendly canonical .f2d file...'] };
@@ -622,6 +666,8 @@ export function tryStartV4Command(
       return { nextState: null, openDialog: 'nesting', logs: ['NEST: Opened 2D True-Shape Nesting Studio.'] };
     case 'NESTREMNANT':
       return startNestRemnant(doc, selectedIds);
+    case 'UNFOLD':
+      return { nextState: null, openDialog: 'unfold' };
     case 'FINGERBOX':
       return {
         nextState: null,
@@ -668,6 +714,7 @@ export function tryStartV4Command(
               historyCount(n('openEnds'), '1 loose line end', '{count} loose line ends'),
               historyCount(n('doublePaths'), '1 double path', '{count} double paths'),
               historyCount(n('dimOverlap'), '1 overlapping dimension text', '{count} overlapping dimension texts'),
+              ...(n('unlinkedDims') > 0 ? [historyCount(n('unlinkedDims'), '1 dimension left behind', '{count} dimensions left behind')] : []),
               historyCount(n('stackedBlocks'), '1 stacked block copy', '{count} stacked block copies'),
               historyCount(n('hidden'), '1 hidden or non-printing object', '{count} hidden or non-printing objects'),
             ]),
@@ -711,12 +758,14 @@ export function tryHandleV4CommandPoint(
         return { nextState: state, logs: ['SYMOFFSET: Source shape crosses itself — offset skipped.'] };
       }
       if (res.status === 'no-room') {
-        return { nextState: state, logs: ['SYMOFFSET: No room left on either side at this distance.'] };
+        const summary = 'SYMOFFSET: No room left on either side at this distance.';
+        return { nextState: state, logs: [summary], outcome: { cmd: 'SYMOFFSET', summary, tone: 'warn' } };
       }
       const created = res.entities;
       if (created.length === 0) return { nextState: state, logs: ['SYMOFFSET: Selected object cannot be symmetrically offset.'] };
+      let warning: string | undefined;
       if (res.status === 'partial') {
-        const partialLog =
+        warning =
           res.omittedSide === 'inward'
             ? historyLineCount(
                 created.length,
@@ -730,19 +779,21 @@ export function tryHandleV4CommandPoint(
                 'SYMOFFSET: Created {count} objects on one side at {distance} — the other side has no room at this distance.',
                 { distance: distVal },
               );
-        return {
-          nextState: { ...state, prompt: symOffsetPrompt(distVal, state.mode, true) },
-          docPatch: (d) => ({ ...d, entities: [...d.entities, ...created] }),
-          pushUndo: true,
-          logs: [partialLog],
-          outcome: { cmd: 'SYMOFFSET', summary: partialLog, tone: 'warn' as const },
-        };
+      } else if (res.split) {
+        const values = { count: res.split.parts, distance: distVal };
+        switch (res.split.side) {
+          case 'inward': warning = historyLine('SYMOFFSET: The inward offset split into {count} parts at {distance}.', values); break;
+          case 'outward': warning = historyLine('SYMOFFSET: The outward offset split into {count} parts at {distance}.', values); break;
+          case 'one': warning = historyLine('SYMOFFSET: One side split into {count} parts at {distance}.', values); break;
+          case 'both': warning = historyLine('SYMOFFSET: Both sides split at {distance} ({count} parts in total).', values); break;
+        }
       }
       return {
         nextState: { ...state, prompt: symOffsetPrompt(distVal, state.mode, true) },
         docPatch: (d) => ({ ...d, entities: [...d.entities, ...created] }),
         pushUndo: true,
-        logs: [historyLineCount(created.length,
+        ...(warning ? { outcome: { cmd: 'SYMOFFSET', summary: warning, tone: 'warn' as const } } : {}),
+        logs: [warning ?? historyLineCount(created.length,
           'SYMOFFSET: Created 1 object at ±{distance}. Click another line, or press Enter / Esc to finish.',
           'SYMOFFSET: Created {count} objects at ±{distance}. Click another line, or press Enter / Esc to finish.', { distance: distVal })],
       };
@@ -916,7 +967,7 @@ export function tryHandleV4CommandPoint(
       const check = multiWindowStretch(doc, windows, delta);
       return {
         nextState: null,
-        docPatch: check.stretchedCount > 0 ? (d) => multiWindowStretch(d, windows, delta).doc : undefined,
+        docPatch: check.stretchedCount > 0 ? (d) => trackUnlinkedDimensionsInPatch(d, multiWindowStretch(d, windows, delta).doc, 'STRETCH') : undefined,
         pushUndo: check.stretchedCount > 0,
         selection: doc.settings.persistentSelection ? new Set(affectedIds) : new Set(),
         logs: [historyLineCount(check.stretchedCount, 'MSTRETCH: Stretched 1 object across {windows}.', 'MSTRETCH: Stretched {count} objects across {windows}.', {
@@ -1244,11 +1295,15 @@ export function tryHandleV4CommandInput(
         return { nextState: state, logs: ['UNITSWITCH: Valid units are mm, cm, m, in, ft.'] };
       }
       const check = switchDocumentUnits(doc, unit, true);
+      const warn = unit !== doc.settings.units && hasManualDimensionText(doc);
+      const values = { unit, factor: check.scaleFactor.toFixed(5) };
       return {
         nextState: null,
         docPatch: (d) => switchDocumentUnits(d, unit, true).doc,
         pushUndo: true,
-        logs: [historyLine('UNITSWITCH: Converted drawing to "{unit}" (scale factor {factor}).', { unit, factor: check.scaleFactor.toFixed(5) })],
+        logs: [warn
+          ? historyLine('UNITSWITCH: Converted drawing to "{unit}" (scale factor {factor}). Check manual dimension text. It was left unchanged.', values)
+          : historyLine('UNITSWITCH: Converted drawing to "{unit}" (scale factor {factor}).', values)],
       };
     }
 

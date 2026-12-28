@@ -2,10 +2,27 @@
 // Shared by model drawing entities, Nesting Studio Apply & SVG preview, Sheet DXF/DWG exports,
 // Nesting Overview PDF, and paper-sheet Plot PDF so every output obeys the exact same rule.
 
-import type { CadUnit } from '@core/index';
+import type { CadUnit, NestCopyTag } from '@core/index';
 import { trFmt, trUi, type AppLanguage } from '@core/i18n';
 import { CJK_TEXT_RE, estimateTextWidth, HELVETICA_CAP_EM } from '@core/textMetrics';
 import { decomposeLatinDiacritic, helveticaAdvanceEm, isCjkChar } from '@export/pdfUnicodeAndImages';
+import { decimalMarkForLang, formatOverviewNumber } from './nestSheetOverview';
+
+/** Older drawings have only the label. Match the complete engine format, never a user name with a similar prefix. */
+export function printedNestPartName(tag: NestCopyTag, lang: AppLanguage): string {
+  const name = tag.partName?.trim() ?? '';
+  if (tag.customPartName) return name;
+  const label = /^(Part|Disc|Ellipse|Spline|Contour|Block) #(\d+)(?: \((\d+\.\d+)×(\d+\.\d+)(?:, (\d+)H)?\))?$/.exec(name);
+  if (!label) return name;
+  const [, kind, index, width, height, holes] = label;
+  const title = `${trUi(kind, lang, 'nestPart')} #${index}`;
+  if (!width) return title;
+  const mark = decimalMarkForLang(lang);
+  const dimensions = `${width.replace('.', mark)}×${height.replace('.', mark)}`;
+  if (!holes) return `${title} (${dimensions})`;
+  const detail = holes === '1' ? trUi('1 hole', lang, 'nestPart') : trFmt('{count} holes', { count: holes }, lang, 'nestPart');
+  return `${title} (${dimensions}, ${detail})`;
+}
 
 const UNIT_TO_MM: Record<string, number> = {
   mm: 1,
@@ -196,7 +213,8 @@ export function layoutNestSheetTitle(options: NestSheetTitleOptions): NestSheetT
   // Keep printed height legible (>= 2.5 mm ISO standard; gentler on large sheets, adapts smoothly on narrow sheets)
   const minLegibleH = Math.min(preferredH, Math.max(mmToDoc(2.5), Math.min(preferredH * 0.5, safeSheetW * 0.05)));
 
-  const pct = sheet.utilizationPct.toFixed(1);
+  // The UI language's decimal mark, like the rest of the Studio (27,0 % in German; User Test core-pladerest-01 R1).
+  const pct = formatOverviewNumber(sheet.utilizationPct, 1, lang);
   const displayNum =
     sheet.material && typeof sheet.materialSheetIndex === 'number'
       ? sheet.materialSheetIndex + 1
@@ -211,13 +229,13 @@ export function layoutNestSheetTitle(options: NestSheetTitleOptions): NestSheetT
     : sheet.placedCount === 1
       ? trFmt(
           'SHEET {n} — {w}×{h} {units} · 1 part · {pct}% used',
-          { n: displayNum, w: sheet.width.toFixed(dimPrec), h: sheet.height.toFixed(dimPrec), units, pct },
+          { n: displayNum, w: formatOverviewNumber(sheet.width, dimPrec, lang), h: formatOverviewNumber(sheet.height, dimPrec, lang), units, pct },
           lang,
           'nest',
         )
       : trFmt(
           'SHEET {n} — {w}×{h} {units} · {count} parts · {pct}% used',
-          { n: displayNum, w: sheet.width.toFixed(dimPrec), h: sheet.height.toFixed(dimPrec), units, count: sheet.placedCount, pct },
+          { n: displayNum, w: formatOverviewNumber(sheet.width, dimPrec, lang), h: formatOverviewNumber(sheet.height, dimPrec, lang), units, count: sheet.placedCount, pct },
           lang,
           'nest',
         );

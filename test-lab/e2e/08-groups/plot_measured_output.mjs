@@ -10,6 +10,8 @@ import fs from 'node:fs';
 // The Pre-Export Check and Clean & prepare prepare for cutting, so they list them even on layer 0 (gns-pdf-plot-02).
 // A drawing that is not cut work (most of its ends free, no cut layer) gets one short note with Select & zoom instead
 // of an item to check (kontrol-foer-eksport-laser-01).
+// maalestok-forstoerret-01: a detail at 5:1 is picked with the mouse (MVIEW's scale list on the sheet and the PDF
+// dialog's list); the 10 mm pin prints 50 mm long, its dimension still says 10 and the title block says 5:1.
 
 const PT_PER_MM = 72 / 25.4;
 const base = { color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1 };
@@ -63,15 +65,16 @@ export default {
     const orientation = () => page.getByRole('combobox', { name: /Orientation/ });
     const scaleBox = () => page.getByRole('textbox', { name: /Plot Scale/ });
     const pdfButton = () => page.getByRole('button', { name: /Download Vector PDF/ });
-    const openDrawing = async (name, { units = 'mm', layers = [], entities, viewports }) => {
+    const openDrawing = async (name, { units = 'mm', layers = [], entities, viewports, titleBlock = false, dimStyles }) => {
       const fixture = await page.evaluate(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()));
       fixture.document.name = name;
       fixture.document.activeSpace = viewports ? 'layout-1' : 'model';
       fixture.document.settings.units = units;
       fixture.document.layers = [...fixture.document.layers.filter((l) => !layers.some((n) => n.name === l.name)), ...layers];
       fixture.document.layouts = [{ id: 'layout-1', name: 'Layout 1 (A3)', paperSize: 'A3', orientation: 'landscape', scale: 1, monochrome: false,
-        showTitleBlock: false, title: name.toUpperCase(), author: '', drawingNumber: '', revision: '', ...(viewports ? { viewports } : {}) }];
+        showTitleBlock: titleBlock, title: name.toUpperCase(), author: '', drawingNumber: '', revision: '', ...(viewports ? { viewports } : {}) }];
       fixture.document.entities = entities;
+      if (dimStyles) { fixture.document.dimStyles = dimStyles; fixture.document.dimStyle = dimStyles[0]; }
       // A Desk2D drawing, even when the tab before was opened from DXF (linjetype-skala-02).
       delete fixture.document.settings.linetypeUnits;
       delete fixture.document.settings.psltscale;
@@ -131,6 +134,11 @@ export default {
         await page.getByTestId('pdf-import-dialog').waitFor({ state: 'visible', timeout: 15000 });
         await page.getByTestId('pdf-import-scale').selectOption('1');
         await page.getByTestId('pdf-import-ok').click();
+        // Some font profiles draw glyphs with filled paths. Confirm the drawing default when offered.
+        await page.waitForFunction(() => document.querySelector('[data-testid="fill-import-dialog"]')
+          || window.__DESK2D_TEST__.getStateSummary().activeTabName.startsWith('scale-bar-roundtrip'));
+        const fill = page.getByTestId('fill-import-dialog');
+        if (await fill.isVisible()) await fill.getByTestId('fill-import-ok').click();
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeTabName.startsWith('scale-bar-roundtrip'));
         const doc = await page.evaluate(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document);
         const lines = doc.entities.filter((e) => e.type === 'line').map((e) => Math.hypot(e.p2.x - e.p1.x, e.p2.y - e.p1.y));
@@ -201,6 +209,81 @@ export default {
         return `${pdf.name}: ${walls.map((v) => v.toFixed(2)).join(' mm and ')} mm`;
       });
 
+      // maalestok-forstoerret-01: an enlarged detail, set with the mouse only.
+      const pin = [line('pin', 0, 0, 10, 0, { lineweight: 0.5 }),
+        { ...base, id: 'pin-dim', type: 'dimension', layer: '0', dimType: 'linear', linearDir: 'horizontal', p1: { x: 0, y: 0 }, p2: { x: 10, y: 0 }, textPos: { x: 5, y: 6 } }];
+      // A machine drawing: ISO-25 at 2.5 mm, not the 1:50 plan text the tab before left behind.
+      const iso25 = [{ name: 'ISO-25', textHeight: 2.5, arrowSize: 2.5, extOffset: 0.625, extExtend: 1.25, precision: 2, unitSuffix: '', scale: 1, tickStyle: 'arrow', textColor: 'BYLAYER', lineColor: 'BYLAYER' }];
+      await openDrawing('Pin detail', { entities: pin, viewports: [], titleBlock: true, dimStyles: iso25 });
+      await recordStep('MVIEW at 5:1 from the scale list on the sheet: the viewport is 5:1 and is named Viewport 1 · 5:1, the title block says 5:1', 'Output › + Viewport › Scale 5:1 › two corners', 'Canvas placement', async () => {
+        await page.evaluate(() => {
+          const own = CanvasRenderingContext2D.prototype.fillText;
+          window.scaleTextsOwn = own;
+          window.scaleTexts = [];
+          CanvasRenderingContext2D.prototype.fillText = function (text, ...args) { window.scaleTexts.push(String(text)); return own.call(this, text, ...args); };
+        });
+        await clickCmd('MVIEW');
+        const picker = page.locator('label', { hasText: /^Scale/ }).locator('select').first();
+        await picker.waitFor({ state: 'visible' });
+        const labels = await picker.locator('option').allInnerTexts();
+        for (const want of ['50:1', '20:1', '10:1', '5:1', '2:1', '1:1', '1:50']) assert.ok(labels.includes(want), `The scale list on the sheet has no ${want}: ${labels.join(', ')}`);
+        await picker.selectOption({ label: '5:1' });
+        await waitRaf(page);
+        const box = await page.locator('[data-testid="cad-viewport"]').boundingBox();
+        await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.3);
+        await page.mouse.click(box.x + box.width * 0.7, box.y + box.height * 0.62);
+        await waitRaf(page);
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        const doc = await page.evaluate(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document);
+        const vps = doc.layouts[0].viewports ?? [];
+        assert.equal(vps.length, 1, `${vps.length} viewports placed`);
+        assert.equal(vps[0].scale, 0.2, `The viewport scale is ${vps[0].scale}, expected 0.2 (5:1)`);
+        const shown = await page.evaluate(() => {
+          CanvasRenderingContext2D.prototype.fillText = window.scaleTextsOwn;
+          return window.scaleTexts;
+        });
+        assert.ok(shown.includes('Viewport 1 · 5:1'), `The viewport is not named Viewport 1 · 5:1 on the sheet: ${shown.filter((t) => /Viewport/.test(t)).slice(0, 4).join(', ')}`);
+        assert.ok(shown.includes('5:1'), 'The title block on the sheet does not say 5:1');
+        assert.ok(!shown.some((t) => /1:0\.2/.test(t)), 'The sheet still shows 1:0.2');
+        return `Viewport ${vps[0].width}×${vps[0].height} mm at scale ${vps[0].scale}; shown: Viewport 1 · 5:1 and 5:1`;
+      });
+      await recordStep('PDF of the 5:1 sheet: the 10 mm pin is 50 mm on paper, the dimension says 10.00 and the title block 5:1', 'Layout 1 › Output › Plot PDF', 'Dialog → file', async () => {
+        const pdf = await plot({});
+        const lines = strokes(pdf.text).filter((s) => near(s.width / PT_PER_MM, 0.5, 0.01)).map((s) => s.len / PT_PER_MM);
+        assert.ok(lines.some((v) => near(v, 50, 0.1)), `${pdf.name}: the 10 mm pin is ${lines.map((v) => v.toFixed(2)).join(', ')} mm on paper, expected 50 mm`);
+        assert.match(pdf.text, /\(10\.00\) Tj/, `${pdf.name}: the dimension does not say 10.00`);
+        assert.match(pdf.text, /\(5:1\) Tj/, `${pdf.name}: the title block does not say 5:1`);
+        assert.doesNotMatch(pdf.text, /\(1:0\.2\) Tj/, `${pdf.name}: the title block says 1:0.2`);
+        return `${pdf.name}: pin ${lines.find((v) => near(v, 50, 0.1)).toFixed(2)} mm, dimension 10.00, title block 5:1`;
+      });
+      await openDrawing('Pin model', { entities: pin, dimStyles: iso25 });
+      await recordStep('PDF dialog: 5:1 from the Scale list prints the pin 50 mm long; typed 0,2 shows 5:1, typed 2:50 gets a message', 'Output › Plot PDF › Scale 5:1', 'Dialog → file', async () => {
+        await clickCmd('PLOT');
+        await paper().selectOption('A4');
+        const list = page.getByTestId('plot-scale-preset');
+        const labels = await list.locator('option').allInnerTexts();
+        for (const want of ['50:1', '20:1', '10:1', '5:1', '2:1']) assert.ok(labels.includes(want), `The PDF dialog's Scale list has no ${want}: ${labels.join(', ')}`);
+        await list.selectOption({ label: '5:1' });
+        await waitRaf(page);
+        assert.equal(await scaleBox().inputValue(), '5:1', 'Picking 5:1 does not show 5:1 in the scale field');
+        await scaleBox().fill('0,2');
+        await waitRaf(page);
+        const picked = await list.evaluate((el) => el.options[el.selectedIndex].text);
+        assert.equal(picked, '5:1', `Typed 0,2 shows ${picked}, expected 5:1`);
+        await scaleBox().fill('2:50');
+        await page.getByTestId('plot-scale-invalid').waitFor({ state: 'visible', timeout: 3000 });
+        const message = await page.getByTestId('plot-scale-invalid').innerText();
+        assert.match(message, /5:1/, `The message does not show how to type an enlargement: ${message}`);
+        await scaleBox().fill('5:1');
+        await waitRaf(page);
+        assert.equal(await page.getByTestId('plot-scale-invalid').count(), 0, '5:1 is flagged as an invalid scale');
+        const pdf = await download(() => pdfButton().click());
+        const bar = longest(pdf.text);
+        assert.ok(near(bar.len / PT_PER_MM, 50, 0.1), `${pdf.name}: the 10 mm pin at 5:1 is ${(bar.len / PT_PER_MM).toFixed(2)} mm on paper`);
+        return `${pdf.name}: pin ${(bar.len / PT_PER_MM).toFixed(2)} mm; 0,2 → 5:1; 2:50 → "${message.trim()}"`;
+      });
+
       await openDrawing('Bracket inch', { units: 'in', entities: [line('edge', 0, 0, 4, 0, { lineweight: 0.5 })] });
       await recordStep('Drawing in inches at 1:1 on Letter: the 4 in edge is 101.6 mm and the sheet is 8.5 × 11 in', 'Output › Plot PDF › Letter, Portrait, 1:1', 'Dialog → file', async () => {
         const pdf = await plot({ size: 'Letter', orient: 'portrait', scale: '1:1' });
@@ -212,7 +295,12 @@ export default {
       });
 
       await recordStep('SVG of the inch drawing keeps inches: width in in and the 4 in edge 4 units long', 'Output › Export SVG', 'Ribbon → file', async () => {
-        const svg = await download(() => clickCmd('SVGOUT'));
+        // Export SVG first asks what the file is for (svg-folie-uden-ark-01): for viewing keeps the page as before.
+        const svg = await download(async () => {
+          await clickCmd('SVGOUT');
+          await page.getByTestId('svg-purpose-view').click();
+          await page.getByTestId('svg-export-confirm').click();
+        });
         const head = /<svg[^>]*>/.exec(svg.text)?.[0] ?? '';
         assert.match(head, /width="4\.4in"/, `${svg.name}: ${head}`);
         assert.match(svg.text, /M ?0[ ,]-?0 ?L ?4[ ,]-?0|d="M0 0L4 0"|x2="4"/, `${svg.name}: no 4 in edge found`);

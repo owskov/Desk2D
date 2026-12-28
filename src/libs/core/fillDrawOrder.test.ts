@@ -3,7 +3,7 @@ import { createBlankDocument, type CadDocument, type CadEntity, type HatchEntity
 import { handleCommandInput, handleCommandPoint, startCommand } from '../../engine/commandRunner';
 import { bindXrefGroup } from './blockOps';
 import { resolveCommandName } from './commands';
-import { screenInkColor } from './colors';
+import { darkenLightPlotColor, hexToRgb, screenInkColor } from './colors';
 import { insertFillInDrawOrder, resolveBuiltInHatchPattern } from './fillArea';
 import { writeDxf } from '../dxf/writer';
 import { parseDxf } from '../dxf/parser';
@@ -13,6 +13,9 @@ import { exportDocumentToSvg } from '../export/svgExporter';
 import { importSvgToCadDocument } from '../export/svgImporter';
 import { serializeProject, deserializeProject } from '../export/projectIO';
 import { renderCadScene, type RenderOverlayState } from '../renderer/canvasRenderer';
+
+// Paper ink for a green stroke, which is too pale to print unchanged on white.
+const greenStroke = hexToRgb(darkenLightPlotColor('#00ff00')).map((v) => Number((v / 255).toFixed(3))).join(' ') + ' RG';
 
 const base = { layer: '0', color: 'BYLAYER', linetype: 'BYLAYER' as const, lineweight: -1, ltscale: 1, visible: true };
 const rectPoly = (id: string, x0: number, y0: number, x1: number, y1: number): CadEntity => ({
@@ -310,11 +313,11 @@ describe('Fix C: New hatch, fill, and wipeout draw order (canvas, PDF, SVG, DXF,
     const dwgParsed = await parseDwg(dwgBytes, 'order-test.dwg');
     const dwgDoc = dwgParsed.doc;
     const dwgFirstSolid = dwgDoc.entities.findIndex((e) => e.type === 'hatch' && e.pattern === 'SOLID');
-    const dwgFirstRedLine = dwgDoc.entities.findIndex((e) => e.type === 'line' && e.layer.toUpperCase() === 'RED_HATCH');
+    const dwgRedHatch = dwgDoc.entities.findIndex((e) => e.type === 'hatch' && e.layer.toUpperCase() === 'RED_HATCH');
     const dwgLastEnt = dwgDoc.entities.length - 1;
     expect(dwgFirstSolid).toBeGreaterThanOrEqual(0);
-    expect(dwgFirstRedLine).toBeGreaterThan(dwgFirstSolid);
-    expect(dwgLastEnt).toBeGreaterThan(dwgFirstRedLine);
+    expect(dwgRedHatch).toBeGreaterThan(dwgFirstSolid);
+    expect(dwgLastEnt).toBeGreaterThan(dwgRedHatch);
   });
 
   it('does not reorder existing drawings when opened via F2D, DXF, or DWG', async () => {
@@ -667,12 +670,12 @@ describe('skravering-over-xref-01: Hatch/Gradient/Solid over XREF & Block fills,
     expect(idxCanvasGreenLine).toBeGreaterThan(idxCanvasRedHatch);
     expect(idxCanvasText).toBeGreaterThan(idxCanvasGreenLine);
 
-    // 2. PDF: grey XREF fill ('f*') -> red ANSI31 stroke ('1 0 0 RG') -> green line ('0 1 0 RG')
+    // 2. PDF: grey XREF fill ('f*') -> red ANSI31 stroke ('1 0 0 RG') -> green line (darkened on white paper)
     doc.layouts = [{ ...doc.layouts[0], monochrome: false }];
     const pdfText = new TextDecoder('latin1').decode(exportMultiLayoutPdf(doc, [doc.layouts[0].id]));
     const posPdfFill = pdfText.indexOf('f*');
     const posPdfRed = pdfText.search(/1(?:\.0+)? 0(?:\.0+)? 0(?:\.0+)? RG/);
-    const posPdfGreen = pdfText.search(/0(?:\.0+)? 1(?:\.0+)? 0(?:\.0+)? RG/);
+    const posPdfGreen = pdfText.indexOf(greenStroke);
     expect(posPdfFill).toBeGreaterThan(-1);
     expect(posPdfRed).toBeGreaterThan(posPdfFill);
     expect(posPdfGreen).toBeGreaterThan(posPdfRed);
@@ -709,7 +712,7 @@ describe('skravering-over-xref-01: Hatch/Gradient/Solid over XREF & Block fills,
     // 6. DWG R2000 roundtrip
     const dwgDoc = (await parseDwg(writeDwgR2000(doc), 'xref-order.dwg')).doc;
     const dwgXref = dwgDoc.entities.findIndex((e) => e.type === 'xref' || e.type === 'insert');
-    const dwgRed = dwgDoc.entities.findIndex((e) => e.type === 'line' && e.layer.toUpperCase() === 'RED_FILL');
+    const dwgRed = dwgDoc.entities.findIndex((e) => e.type === 'hatch' && e.layer.toUpperCase() === 'RED_FILL');
     const dwgGreen = dwgDoc.entities.findIndex((e) => e.type === 'line' && e.layer === '0');
     const dwgText = dwgDoc.entities.findIndex((e) => e.type === 'text');
     expect(dwgXref).toBeGreaterThanOrEqual(0);
@@ -770,6 +773,9 @@ describe('skravering-over-xref-01: Hatch/Gradient/Solid over XREF & Block fills,
     expect(dxfDoc.entities.some((e) => e.type === 'hatch' && e.pattern === 'SOLID')).toBe(true);
 
     // Custom .PAT name still routes to customPatternName
+    doc.customHatchPatterns = [
+      { name: 'MY_CUSTOM_STONE', description: 'Stone', lines: [{ angleDeg: 0, originX: 0, originY: 0, deltaX: 0, deltaY: 5, dashes: [] }] },
+    ];
     let stC = startCommand('HATCH', doc, new Set()).nextState!;
     stC = handleCommandInput(stC, 'P', doc, null, 2).nextState!;
     const customRes = handleCommandInput(stC, 'MY_CUSTOM_STONE', doc, null, 2);
@@ -870,7 +876,7 @@ describe('skravering-over-xref-01: Hatch/Gradient/Solid over XREF & Block fills,
     doc.layouts = [{ ...doc.layouts[0], monochrome: false }];
     const pdfText = new TextDecoder('latin1').decode(exportMultiLayoutPdf(doc, [doc.layouts[0].id]));
     const posFill = pdfText.indexOf('f*');
-    const posGreenWall = pdfText.search(/0(?:\.0+)? 1(?:\.0+)? 0(?:\.0+)? RG/);
+    const posGreenWall = pdfText.indexOf(greenStroke);
     expect(posFill).toBeGreaterThan(-1);
     expect(posGreenWall).toBeGreaterThan(posFill);
   });

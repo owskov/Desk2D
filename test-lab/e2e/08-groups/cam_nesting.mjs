@@ -608,8 +608,10 @@ export default {
         const summary = page.getByTestId('cam-depth-summary');
         const blind = page.getByTestId('cam-same-depth-note');
         assert(/enter sheet thickness/i.test(await summary.innerText()) && !await blind.count(), 'unknown thickness asserted a through cut');
+        assert(await page.getByTestId('cam-confirm-tab-stock').isVisible(), 'unverified tab height was not part of confirmation');
         await confirm.check();
         await sheetInput.fill('4');
+        assert(!await page.getByTestId('cam-confirm-tab-stock').count(), 'known thickness still asks to assume cut depth');
         assert(!await confirm.isChecked() && /deeper/.test(await summary.innerText()) && await blind.count(), 'through cut not flagged');
         await sheetInput.fill('6');
         assert(/matches/.test(await summary.innerText()) && await blind.count(), 'equal depth did not reach underside');
@@ -942,6 +944,8 @@ export default {
         await page.getByTestId('cam-confirm-tool-depth').check();
         const [all] = await Promise.all([page.waitForEvent('download', { timeout: 6000 }), page.locator('[data-testid="cam-export-gcode"]').click()]);
         const allText = await readFile(await all.path(), 'utf8');
+        const tabTops = [...allText.matchAll(/G1 Z(-?[\d.]+).*Holding tab/g)].map(m => Number(m[1]));
+        assert(tabTops.length >= 2 && tabTops.every(z => z === -16.5), 'default tabs measured from cut depth instead of stock');
         const cupBlock = allText.split('(Inner Cutout)')[1]?.split('; Path')[0] ?? '';
         assert(Math.min(...zOf(cupBlock)) === -18.3, `the cup is not cut at the job depth (Z ${zOf(cupBlock).join(', ')})`);
         await page.keyboard.press('Escape');
@@ -1081,6 +1085,37 @@ export default {
         assert(joined && selected.length === 1 && selected[0] === joined.id, 'selection must follow the joined pocket');
         await page.keyboard.press('Escape');
         return '4 loose pieces replaced by one pocket, 4 reliefs, depth and scope restored, verification cleared, one Undo, picked edge follows pocket';
+      });
+
+      await recordStep('Dog-bones', 'Output > Dog-bones > T-bone', 'Acute corner, cancel, accept diagonal, undo', async () => {
+        await startBlankViaRibbon(page);
+        const points = ['0,0', '80,0', '80,30', '40,30', '60,60', '0,60'];
+        for (let i = 0; i < points.length; i++) await line(points[i], points[(i + 1) % points.length]);
+        await zoomExtents();
+        await clickRibbonTab(page, 'Output');
+        const before = (await getActiveDoc(page)).entities;
+        const chooseT = async () => {
+          await clearSelection();
+          await clickWorld(20, 0);
+          await clickRibbonTool(page, /^Dog-bones$/i);
+          await clickChip(page, /^T-bone style/);
+          await submitCli(page, '6');
+          await waitPrompt(page, /T-bone cannot reach/);
+          await assertCommandFits();
+          assert(JSON.stringify((await getActiveDoc(page)).entities) === JSON.stringify(before), 'T-bone changed an acute corner before confirmation');
+        };
+        await chooseT();
+        await page.keyboard.press('Escape');
+        await waitNoCommand(page);
+        await chooseT();
+        await clickChip(page, /^Dog-bone style/);
+        await waitNoCommand(page);
+        const after = (await getActiveDoc(page)).entities;
+        assert(after.length === 1 && after[0].camDogbone?.style === 'dogbone', 'expected a single diagonal relief');
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        assert(JSON.stringify((await getActiveDoc(page)).entities) === JSON.stringify(before), 'one Undo must restore all six edges');
+        return 'T-bone declined, Esc unchanged, dog-bone applied only on request, restored with one Undo';
       });
 
       // 11. fokus-cnc-01 (K1, K2, K3): custom 4 mm bit remembered across DOGBONE/KERFCOMP/Studio, safe Re-apply step 3

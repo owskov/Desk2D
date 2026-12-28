@@ -153,6 +153,7 @@ export function pickSketchTarget(
     pt,
     pickTol,
     (e) => (isSketchable(e) || isRoundable(e)) && isEntityVisible(e, doc) && (!onlyIds || onlyIds.has(e.id)),
+    false, true,
   );
   if (!hit) {
     const other = pickBestEntity(doc, pt, pickTol, (e) => isEntityVisible(e, doc) && e.type !== 'dimension');

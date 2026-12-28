@@ -1266,7 +1266,7 @@ describe('Council R4 Regression Suite — Cumulative Polyline TRIM, LINE REVERSE
     );
     const trimCmd = startCommand('TRIM', docEl, new Set()).nextState!;
     const elRes = handleCommandPoint(trimCmd, { x: 50, y: 0 }, docEl, 5);
-    expect(elRes.logs?.join(' ')).toContain('Trimmed object');
+    expect(elRes.logs?.join(' ')).toContain('Opened closed curve');
     expect(elRes.docPatch).toBeDefined();
   });
 
@@ -2415,12 +2415,17 @@ describe('Council R9 Regression Suite — MTEXT Baselines, DWG SOLID Triangulati
         entities: [{ ...base, id: 'imb', type: 'image', name: 'r.png', dataUrl: 'data:image/png;base64,AA==', position: { x: 0, y: 0 }, width: 100, height: 50, rotation: 0, opacity: 1 }],
       },
     );
-    const dxfClip = parseDxf(writeDxf(clipDoc), 'clips.dxf');
+    const clippedText = writeDxf(clipDoc);
+    expect(clippedText).toContain('\n1\nWIPEOUT\n2\nAcDbWipeout\n');
+    const dxfClip = parseDxf(clippedText, 'clips.dxf');
     const dwgClip = (await parseDwg(writeDwg(clipDoc), 'clips.dwg')).doc;
     expect(dxfClip.entities.some((e) => e.type === 'hatch' && e.pattern === 'SOLID')).toBe(true);
-    // The wipeout's frame is a polyline. The picture never is (billede-i-dxf-01): with no picture data to link it is
-    // left out of the DXF, and the DWG has no images.
-    expect(dxfClip.entities.filter((e) => e.type === 'polyline').length).toBe(1);
+    const masks = dxfClip.entities.filter(e => e.type === 'wipeout');
+    expect(masks).toHaveLength(1);
+    expect(masks[0].points).toHaveLength(4);
+    expect(masks[0].points).toEqual(expect.arrayContaining([{ x: 20, y: 20 }, { x: 60, y: 20 }, { x: 60, y: 60 }, { x: 20, y: 60 }]));
+    expect(dxfClip.entities.filter(e => e.type === 'polyline')).toHaveLength(0);
+    // The legacy DWG writer still exports the frame as a polyline.
     expect(dwgClip.entities.some((e) => e.type === 'hatch' && e.pattern === 'SOLID')).toBe(true);
     expect(dwgClip.entities.filter((e) => e.type === 'polyline').length).toBe(1);
     expect([...dxfClip.entities, ...dwgClip.entities].some((e) => e.type === 'image')).toBe(false);

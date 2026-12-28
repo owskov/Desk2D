@@ -12,6 +12,7 @@
 import type {
   CadDocument,
   CadEntity,
+  CadUnit,
   DimStyle,
   Layer,
   LayerSymbologyOverride,
@@ -19,6 +20,7 @@ import type {
   PaperViewport,
   TextStyle,
 } from './types';
+import { fitDimDisplay, fitInsertedDimension } from './dimensionUnits';
 
 /** Locale-independent key: equal for names that differ only in letter case or Unicode composition. */
 export function tableNameKey(name: string): string {
@@ -326,6 +328,7 @@ function remapNestByLayer(
     if (hit) {
       hit.texts += item.texts;
       hit.lines += item.lines;
+      if (item.circles) hit.circles = (hit.circles ?? 0) + item.circles;
       hit.other += item.other;
     } else {
       order.push(k);
@@ -428,6 +431,21 @@ export function remapLayerReferences(
     }
   }
 
+  let layerIsolation = doc.layerIsolation;
+  if (layerIsolation) {
+    const snapshot = remapLayerSnapshots(layerIsolation.layers, displayResolve, keepSource);
+    const previous = layerIsolation.previousLayerDeleted ? undefined : resolve(layerIsolation.previousCurrentLayer);
+    const isolated = resolve(layerIsolation.isolatedCurrentLayer);
+    if (snapshot !== layerIsolation.layers || previous !== undefined || isolated !== undefined) {
+      layerIsolation = {
+        layers: snapshot,
+        previousCurrentLayer: previous ?? layerIsolation.previousCurrentLayer,
+        ...(previous === null || layerIsolation.previousLayerDeleted ? { previousLayerDeleted: true } : {}),
+        isolatedCurrentLayer: isolated === null ? '0' : isolated ?? layerIsolation.isolatedCurrentLayer,
+      };
+      changed = true;
+    }
+  }
   let preIsolateLayers = doc.preIsolateLayers;
   if (doc.preIsolateLayers?.length) {
     const nextPre = remapLayerSnapshots(doc.preIsolateLayers, displayResolve, keepSource);
@@ -470,6 +488,7 @@ export function remapLayerReferences(
         settings,
         currentLayer,
         ...(layerStates !== undefined ? { layerStates } : {}),
+        ...(layerIsolation ? { layerIsolation } : {}),
         ...(preIsolateLayers !== undefined ? { preIsolateLayers } : {}),
       }
     : doc;
@@ -816,6 +835,10 @@ export function getTableRecord<T>(map: ReadonlyMap<string, T>, name: string): T 
 
 /** The tables Paste carries from another drawing. */
 export interface IncomingTables {
+  /** Present only after geometry was actually converted (never same-tab or unitless paste). */
+  convertedFrom?: CadUnit;
+  /** Transient references to converted styles and overrides whose digits travelled with the units. */
+  swappedPrecision?: Set<Partial<DimStyle>>;
   entities: CadEntity[];
   blocks: CadDocument['blocks'];
   layers: Layer[];
@@ -840,6 +863,17 @@ export interface FittedIncomingTables<T extends IncomingTables> {
  * inside the pasted set itself follow the rule of Open first. The drawing itself never changes here.
  */
 export function fitIncomingTableNames<T extends IncomingTables>(host: CadDocument, incoming: T): FittedIncomingTables<T> {
+  const from = incoming.convertedFrom;
+  if (from && from !== host.settings.units) {
+    const swapped = incoming.swappedPrecision ?? new Set<Partial<DimStyle>>();
+    const fit = (e: CadEntity) => fitInsertedDimension(e, from, host, swapped);
+    incoming = {
+      ...incoming,
+      entities: incoming.entities.map(fit),
+      blocks: Object.fromEntries(Object.entries(incoming.blocks).map(([name, b]) => [name, b.units ? b : { ...b, entities: b.entities.map(fit) }])),
+      dimStyles: incoming.dimStyles.map(s => fitDimDisplay(s, host, host.dimStyle, swapped.has(s))),
+    };
+  }
   // Only what the rename helpers read: the incoming objects and tables, no sheets, states or current names.
   const asDoc = {
     entities: incoming.entities,

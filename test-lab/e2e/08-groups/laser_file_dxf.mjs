@@ -92,9 +92,9 @@ export default {
         const from = downloads.length;
         await laserBtn.click();
         const text = await asked(4000);
-        assert(/dimensions \(1\)/.test(text) && /sheets \(2\) with the text on them/.test(text),
+        assert(/dimensions \(1\)/.test(text) && !/sheet/i.test(text),
           `The question does not say in plain words what comes along: "${text.slice(0, 300)}"`);
-        assert(/only the part/.test(text) && /drawing stays as it is/.test(text),
+        assert(/cut them as lines/.test(text) && /drawing stays as it is/.test(text),
           `The question does not say what is left out and that the drawing stays: "${text.slice(0, 300)}"`);
         assert(!/viewport|paper space/i.test(text) && !/\bDIMENSION\b/.test(text), `The question uses technical words: "${text.slice(0, 300)}"`);
         const focused = await page.evaluate(() => document.activeElement?.getAttribute('data-testid'));
@@ -146,6 +146,67 @@ export default {
         assert(count(laser, 'DIMENSION') === 0 && count(laser, 'VIEWPORT') === 0, 'Save without them still wrote them');
         await unchanged();
         return 'Export DXF unchanged; Save without them gives the laser file';
+      });
+
+      await recordStep('Shelf in a block', 'Select all › BLOCK › SHELF › Laser file (DXF)', 'Count the dimension and omit its graphics', async () => {
+        await submitCli(page, 'SELECTALL');
+        await submitCli(page, 'BLOCK');
+        await page.locator('label:has-text("Block Name") input').fill('SHELF');
+        await page.locator('.modal-card button.btn-primary').first().click();
+        await page.locator('.modal-card').waitFor({ state: 'detached' });
+        await clickRibbonTab(page, 'Output');
+        const from = downloads.length;
+        await laserBtn.click();
+        assert(/dimensions \(1\)/.test(await asked(4000)), 'SHELF dimension missing from count');
+        await page.getByTestId('confirm-dialog-confirm').click();
+        const dxf = await takeDownload(from);
+        for (const kind of ['DIMENSION', 'TEXT', 'LINE', 'VIEWPORT']) assert(!count(dxf, kind), kind + ' in laser file');
+        assert(count(dxf, 'INSERT') === 1 && count(dxf, 'CIRCLE') === 2 && count(dxf, 'LWPOLYLINE') === 1, 'Shelf geometry changed');
+        assert((await getActiveDoc(page)).blocks.SHELF.entities.some(e => e.type === 'dimension'), 'SHELF changed');
+        return '1 insert, 1 shelf, 2 holes, no dimension graphics';
+      });
+
+      await recordStep('Automatic sheets only', 'Laser file (DXF)', 'Mouse', async () => {
+        await ctx.startBlankViaRibbon(page);
+        for (const t of ['RECTANG', '0,0', '600,200']) await submitCli(page, t);
+        await clickRibbonTab(page, 'Output');
+        const from = downloads.length;
+        await laserBtn.click();
+        const dxf = await takeDownload(from);
+        assert(count(dxf, 'VIEWPORT') === 0 && count(dxf, 'LWPOLYLINE') === 1, 'Expected only the part');
+        assert((await getActiveDoc(page)).layouts.length === 2, 'The original lost its two sheets');
+        return 'Automatic download without sheet viewports';
+      });
+
+      await recordStep('One selected outline', 'Laser file (DXF) > Only the selected part', 'Scope and extras in one question', async () => {
+        await ctx.startBlankViaRibbon(page);
+        for (const t of ['RECTANG', '0,0', '600,200', 'CIRCLE', '100,100', '4', 'CIRCLE', '500,100', '4',
+          'DIMLINEAR', '0,0', '600,0', '300,-30', 'RECTANG', '700,0', '800,100', 'CIRCLE', '750,50', '12', 'ZOOM', 'E']) await submitCli(page, t);
+        await page.keyboard.press('Escape');
+        await page.waitForTimeout(300);
+        const vp = await page.getByTestId('cad-viewport').boundingBox();
+        const pos = await page.evaluate(() => window.__DESK2D_TEST__.worldToScreen(300, 200, 0));
+        await page.mouse.click(vp.x + pos.x, vp.y + pos.y);
+        await waitRaf(page);
+        assert((await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds)).length === 1, 'Select one edge');
+        await clickRibbonTab(page, 'Output');
+        const from = downloads.length;
+        await laserBtn.click();
+        const text = await asked(4000);
+        assert(text.includes('Only the selected part (1)') && text.includes('Whole drawing (2)'), text);
+        assert(text.includes('2 holes inside the selected parts') && text.includes('dimensions (1)'), text);
+        assert(await question.locator('input[type=checkbox]').isChecked() === false, 'Leave out extras by default');
+        await page.keyboard.press('Enter');
+        const file = await takeDownload(from);
+        assert(count(file, 'LWPOLYLINE') === 1 && count(file, 'CIRCLE') === 2 && !count(file, 'DIMENSION'), 'Wrong contents');
+        assert((await bar.innerText()).includes('Parts: 1. Holes: 2.'), 'The visible result must count parts and holes');
+        await laserBtn.click();
+        await question.locator('input[type=checkbox]').check();
+        await page.getByTestId('confirm-dialog-secondary').click();
+        const all = await takeDownload(from + 1);
+        assert(count(all, 'LWPOLYLINE') === 2 && count(all, 'CIRCLE') === 3 && count(all, 'DIMENSION') === 1, 'Whole drawing with dimensions');
+        await page.keyboard.press('Escape');
+        return '1 of 2 parts, 2 of 3 holes, then both with dimensions';
       });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,

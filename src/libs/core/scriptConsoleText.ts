@@ -138,7 +138,7 @@ const FIXED_ERRORS: ReadonlySet<string> = new Set([
   'Macro result discarded because the drawing changed.',
   'TRACE is active: the base drawing is protected, so the macro could not move, delete or restyle it. Nothing was changed. Click "Exit Trace" (or run a macro that only adds new objects) and run it again.',
   'Macro result was not applied: the drawing is protected or changed while it ran. Nothing was changed. Run it again.',
-  'Macro result discarded: Paper Space is active. Switch to Model Space (click "Model" or type MSPACE) and run it again.',
+  'Macro result discarded: Paper Space is active. Switch to Model Space (click "Model") and run it again.',
   'Macro result discarded: the drawing view changed (layout or TRACE) while the macro was running. Run it again.',
   'Macro result discarded: drawing or units changed while the macro was running.',
   'Macro result discarded: the drawing was edited while the macro was running, so its result may be out of date. Run it again.',
@@ -195,8 +195,12 @@ export function scriptErrorText(text: string, lang: AppLanguage = 'en'): string 
     return trFmt('Invalid input "{input}" after "{whole}": a space ends the input like Enter. Type {suggestion} without a space.', { input: m[1], whole: m[2], suggestion: m[3] }, lang, TF);
   // vinkel-broek-og-valg-01: "<45" in a script (no angle lock), the same line as in the history.
   if (/^Invalid input ".*": there is no angle lock with </s.test(text)) return historyRestLine(text, lang) ?? text;
-  if ((m = /^Paper Space is active \("(.*)"\): JavaScript macros change Model Space geometry\. Switch to Model Space \(click "Model" or type MSPACE\) and run again\.$/s.exec(text)))
-    return trFmt('Paper Space is active ("{layout}"): JavaScript macros change Model Space geometry. Switch to Model Space (click "Model" or type MSPACE) and run again.', { layout: m[1] }, lang, TF);
+  // broek-mellemrum-01: feet/inch marks and invalid spaced fractions, the same lines as in the history.
+  if (/^Invalid input ".*"(?:\. Check the length|: a space only joins|: for a fraction type 14-1\/2)/s.test(text)) {
+    return historyRestLine(text, lang) ?? text;
+  }
+  if ((m = /^Paper Space is active \("(.*)"\): JavaScript macros change Model Space geometry\. Switch to Model Space \(click "Model"\) and run again\.$/s.exec(text)))
+    return trFmt('Paper Space is active ("{layout}"): JavaScript macros change Model Space geometry. Switch to Model Space (click "Model") and run again.', { layout: m[1] }, lang, TF);
   if ((m = /^Paper Space is active \("(.*)"\): \(command "(.*)"\) targets Model Space geometry\. Switch to Model Space \(MSPACE\) first\.$/s.exec(text)))
     return trFmt('Paper Space is active ("{layout}"): (command "{command}") targets Model Space geometry. Switch to Model Space (MSPACE) first.', { layout: m[1], command: m[2] }, lang, TF);
   if ((m = /^Paper Space is active \("(.*)"\): "(.*)" targets Model Space geometry\. Switch to Model Space \(MSPACE\) first\.$/s.exec(text)))

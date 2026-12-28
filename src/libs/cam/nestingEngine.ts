@@ -1,4 +1,5 @@
-import { isKerfToolpath, nestSourceIds } from './kerfSources';
+import { panelSize } from '@core/panelSize';
+import { includedKerf, isKerfToolpath, nestSourceIds } from './kerfSources';
 import {
   bboxFromPoints,
   bboxSize,
@@ -20,7 +21,7 @@ import {
   samplePolyline,
 } from '@geom/index';
 import { removePolylineSpikes } from './nestPrep';
-import { addLeftOut, addLeftOutLayers, entityCentre, marksOnParts, nestLayerName, NO_LEFT_OUT, partLocator, type NestLeftOut } from './nestLeftOut';
+import { addLeftOut, addLeftOutLayers, entityCentre, isNestSheetFrameTrace, marksOnParts, nestLayerName, NO_LEFT_OUT, partLocator, type NestLeftOut } from './nestLeftOut';
 import { parsePartTextNameAndQty } from './nestMaterials';
 import { fitPartLabelInContour } from './nestSheetOverview';
 import {
@@ -47,7 +48,7 @@ export {
   type NestSheetTitleOptions,
   type NestSheetTitleSheet,
 };
-import { classifyCadName, isMarkLayerName, layerRoleByName } from '../laser/layerRoles';
+import { classifyCadName, isMarkLayerName, nestLayerQuestion } from '../laser/layerRoles';
 import { nestSheetSuffix } from './nestSheetFiles';
 import { nestSheetKey, nestSheetNumbers } from './nestSheetCut';
 import { trFmt, trUi, type AppLanguage } from '@core/i18n';
@@ -72,6 +73,7 @@ import {
   sampleSplineEntity,
   TextEntity,
   translateEntity,
+  isDrawingNoteLayer,
 } from '@core/index';
 
 const UNIT_TO_MM: Record<CadUnit, number> = {
@@ -99,12 +101,7 @@ export function nestPartGrainDeg(part: Pick<ExtractedNestPart, 'outerEntities'>)
 
 /** Kerf already in the part's outline (drawing units, Box Maker plates), or undefined. */
 export function nestPartKerf(part: Pick<ExtractedNestPart, 'outerEntities'>): number | undefined {
-  const found = new Set<number>();
-  for (const e of part.outerEntities) {
-    const k = e.cutListMeta?.kerf;
-    if (typeof k === 'number' && Number.isFinite(k) && k > 0) found.add(k);
-  }
-  return found.size === 1 ? [...found][0] : undefined;
+  return includedKerf(part.outerEntities);
 }
 
 /** The part's own stock thickness from its cut-list data (drawing units), when its outline names exactly one. */
@@ -203,6 +200,23 @@ export function nestWorkerTimeoutMs(options: Pick<NestOptions, 'timeBudgetMs' | 
   return main + fill + 15000;
 }
 
+// A second pass is speculative. Run it only on small, complete, ordinary sheet jobs.
+export function highQualityProbeOptions(options: NestOptions, current: NestResult, requested: number): NestOptions | null {
+  if (
+    options.quality === 'high' || options.fillSheet || options.sheetContour ||
+    current.sheetsUsed < 2 || current.timedOut || current.unplacedIds.length ||
+    requested > 32 || current.placedCount !== requested || current.addedEntities.length > 256 ||
+    current.extractedParts.length > 32 || current.durationMs > 250
+  ) return null;
+  return { ...options, quality: 'high', timeBudgetMs: 200 };
+}
+
+export function savesWholeSheet(current: NestResult, high: NestResult): boolean {
+  return high.sheetsUsed > 0 && high.sheetsUsed < current.sheetsUsed &&
+    high.placedCount === current.placedCount && !high.unplacedIds.length && !high.timedOut &&
+    high.utilizationPct <= 100 && high.sheets.every((sheet) => sheet.utilizationPct <= 100);
+}
+
 export interface NestSheetPreset {
   id: string;
   label: string;
@@ -260,6 +274,8 @@ export interface NestOptions {
    * agents nest as before) or `mark` (Nesting Studio: nothing on it is cut before the user has chosen).
    */
   undecidedLayers?: NestLayerChoice;
+  /** Studio's answer for untagged CAM_KERF loops in a mixed drawing. Other callers retain their existing policy. */
+  legacyKerf?: 'omit' | 'pack';
   /** Text that travels with a part as marking: as text (default) or as the lines of its letters. */
   markTextAs?: 'text' | 'strokes';
   /** Automatically chain touching open LINE / ARC / open POLYLINE entities into closed parts. Default true. */
@@ -410,6 +426,10 @@ export interface ExtractedNestPart {
   suggestedQty?: number;
   /** Raw text snippet that supplied `suggestedQty`, shown in UI tooltips so the user sees where it came from. */
   suggestedQtySource?: string;
+  /** Matching untagged parts count once each unless the user opts into their repeated text quantity. */
+  repeatedQty?: { groupId: string; qty: number };
+  /** Competing counts or no unique owner for a nearby quantity. */
+  ambiguousQty?: boolean;
   /** Original entity IDs from `doc.entities` that belong to this part (outer + holes). */
   sourceEntityIds: string[];
   /** Primary entity type / origin tag (`polyline`, `circle`, `ellipse`, `spline`, `chained`, `block`). */
@@ -428,6 +448,8 @@ export interface ExtractedNestPart {
    * with the points of the part that is kept. Top-level entities only: lines inside a resolved block are not reported.
    */
   trimmedSourceGeometry?: Record<string, Point2D[]>;
+  /** Reported dimensions, separate from the packing bounds. */
+  cutSize?: { width: number; height: number };
   /** Width and height of the unrotated conservative bounding box. */
   width: number;
   height: number;
@@ -460,6 +482,9 @@ export interface PartExtractionResult {
   doubtfulLayers?: NestDoubtfulLayer[];
   /** When `groupHoles` is false: number of interior contours that would be holes of another part. */
   detachedHoleCount: number;
+  legacyKerfCount?: number;
+  /** Already accounted for by the toolpath question, not unassigned marks. */
+  omittedKerfIds?: Set<string>;
 }
 
 export interface NestedPartPlacement {
@@ -579,7 +604,13 @@ export interface NestResult {
    * Set when `sheetContour` was used: the remnant outline and cut-outs in sheet-local coordinates
    * (same frame as `previewOuter`) and its net area (outline minus cut-outs) that utilization is measured against.
    */
-  remnant?: { outerLocal: Point2D[]; holesLocal: Point2D[][]; netArea: number };
+  remnant?: {
+    outerLocal: Point2D[];
+    holesLocal: Point2D[][];
+    netArea: number;
+    /** The remnant outline and its cut-outs in the drawing (for the reference outline in a sheet DXF). */
+    sourceEntityIds?: string[];
+  };
 }
 
 /** Unit-aware standard industrial sheet presets (metal, wood, laser, CNC). */
@@ -3812,6 +3843,8 @@ export interface ChainedOpenIssue {
 }
 
 export interface ChainedOpenLoop {
+  /** Source spans in traversal order. The sorted IDs alone cannot identify a reversed wall. */
+  spans: { id: string; first: number; count: number; forward: boolean }[];
   /** Deterministic ID: `sourceEntityIds[0]` for a single near-closed entity, or `chain:${sourceEntityIds[0]}` for 2+ pieces. */
   id: string;
   sourceEntityIds: string[];
@@ -4047,11 +4080,13 @@ export function chainLooseEntitiesStrict(
 
     const rawPts: Point2D[] = [];
     const polyVerts: PolylineVertex[] = [];
+    const spans: ChainedOpenLoop['spans'] = [];
     for (const { ei, forward } of orderedEdges) {
       const edge = openEdges[ei];
       const segPts = forward ? edge.sampled : [...edge.sampled].reverse();
       for (let k = 0; k < segPts.length - 1; k++) rawPts.push(segPts[k]);
       const segVerts = forward ? edge.forwardVerts : edge.backwardVerts;
+      spans.push({ id: edge.sourceEntityId, first: polyVerts.length, count: segVerts.length, forward });
       for (const v of segVerts) polyVerts.push(v);
     }
 
@@ -4092,6 +4127,7 @@ export function chainLooseEntitiesStrict(
     candidates.push({
       loop: {
         id: loopId,
+        spans,
         sourceEntityIds: sortedIds,
         layer: firstEdge.layer,
         color: firstEdge.color,
@@ -4514,6 +4550,11 @@ function makePartLabel(
 }
 
 const BEND_LAYER_NAME_RE = /\b(buk|bukke|bend|fold|crease|kante|bieg|pli|plie|dobr|pieg|vouw|bock|buig)\b/i;
+/** A bend annotation is a machining instruction. Carry it, but never infer a name or quantity from it. */
+export function isBendInstruction(e: CadEntity): boolean {
+  return (e.type === 'text' || e.type === 'mtext') && nestLayerName(e.layer).toUpperCase() === 'BEND'
+    && /^\s*\d+\s+[\d.,]+°\s+.+\s+R[\d.,e+-]+\s*$/i.test(e.text);
+}
 const BEND_OR_DIM_TEXT_RE = /^(?:(?:buk|bend|fold|up|down|op|ned)\s*)?\d+(?:[.,]\d+)?\s*(?:°|deg|mm|cm|m|in|ft)?$|^[røØ∅d]\s*\d+(?:[.,]\d+)?(?:\s*(?:mm|cm|m|in|ft))?(?:\s*[/×x]\s*[røØ∅d]?\s*\d+(?:[.,]\d+)?(?:\s*(?:mm|cm|m|in|ft))?)?$/i;
 const ANON_BLOCK_NAME_RE = /^(?:\*|a\$c|_)/i;
 const MAX_PART_NAME_LEN = 48;
@@ -4576,7 +4617,8 @@ type NestExtractOptions = Pick<
   | 'excludeNonCuttingLayers'
   | 'layerChoices'
   | 'undecidedLayers'
->;
+  | 'legacyKerf'
+> & { exchangeSources?: ReadonlySet<string> };
 
 /**
  * Closed outlines (with their holes) that 2D Nesting can pack. With `attachMarkings`, marking travels with the part it
@@ -4616,14 +4658,11 @@ interface PartsOnce {
 /** See `NestDoubtfulLayer`: layer 0, layers with part outlines and layers whose name decides are never asked about. */
 function findDoubtfulLayers(doc: CadDocument, once: PartsOnce): NestDoubtfulLayer[] {
   const asked = (layer: string, closedHole: boolean): boolean => {
-    if (layer === '0' || once.outlineLayers.has(layer)) return false;
-    if (isMarkLayerName(layer)) return false;
-    const { role, byName } = layerRoleByName(layer);
-    if (role === 'cut' && byName) return false;
+    if (once.outlineLayers.has(layer)) return false;
     // Notes, dimensions, centre lines, hatch, hidden lines …: the name says what they are, so their text and lines are
     // left out by name; only a closed shape inside a part is asked about.
-    if (role !== 'cut' || classifyCadName(layer) !== null) return closedHole;
-    return true;
+    const q = nestLayerQuestion(layer);
+    return q === 'always' || (q === 'closed' && closedHole);
   };
   const rows = new Map<string, NestDoubtfulLayer>();
   const byPartMaps = new Map<string, Map<string, NestDoubtfulLayerPartCount>>();
@@ -4654,7 +4693,7 @@ function findDoubtfulLayers(doc: CadDocument, once: PartsOnce): NestDoubtfulLaye
       for (const [partId, cnt] of perPart) partRow(layer, partId).closed += cnt;
     }
   }
-  for (const [partId, m] of marksOnParts(doc, once.result.parts)) {
+  for (const [partId, m] of marksOnParts(doc, once.result.parts, once.result.omittedKerfIds)) {
     for (const l of m.byLayer) {
       const layer = nestLayerName(l.layer);
       if (!asked(layer, false) || l.lines + l.texts === 0) continue;
@@ -4675,12 +4714,17 @@ function findDoubtfulLayers(doc: CadDocument, once: PartsOnce): NestDoubtfulLaye
 
 const NEST_TEXT_TYPES = new Set<CadEntity['type']>(['text', 'mtext', 'arctext']);
 
-function extractPartsOnce(
+function isLegacyKerfLoop(loop: RawExtractedLoop): boolean {
+  return nestLayerName(loop.layer).toUpperCase() === 'CAM_KERF' &&
+    loop.entities.every(e => nestLayerName(e.layer).toUpperCase() === 'CAM_KERF' && !e.nestCopy);
+}
+
+function collectNestLoops(
   doc: CadDocument,
   entityIds: readonly string[] | undefined,
   options: NestExtractOptions | undefined,
   markedLayers: ReadonlySet<string> | null,
-): PartsOnce {
+) {
   const attach = options?.attachMarkings ?? false;
   const markMemo = new Map<string, boolean>();
   const isMarkLayer = (layer: string): boolean => {
@@ -4722,7 +4766,12 @@ function extractPartsOnce(
   };
 
   const collectEntity = (ent: CadEntity, originId: string, fromBlock: boolean, blockNames?: readonly string[]): void => {
-    if (isKerfToolpath(ent)) return;
+    if (ent.isoLinkId || isKerfToolpath(ent)) return;
+    // Drawing notes are never parts, whatever the non-cutting setting.
+    if (isDrawingNoteLayer(ent.layer)) {
+      skipped.push({ entityId: originId, entityType: ent.type, layer: ent.layer, reason: `Non-cutting layer (${ent.layer})` });
+      return;
+    }
     if (excludeNonCutting) {
       if (!isEntityVisible(ent, doc)) {
         skipped.push({ entityId: originId, entityType: ent.type, layer: ent.layer, reason: 'Hidden or frozen layer' });
@@ -4920,8 +4969,15 @@ function extractPartsOnce(
   const docOrderById = new Map<string, number>();
   for (let i = 0; i < doc.entities.length; i++) docOrderById.set(doc.entities[i].id, i);
 
+  let omittedKerfIds: Set<string> | undefined;
   for (const ent of doc.entities) {
-    if (idSet && !idSet.has(ent.id)) continue;
+    if (idSet && !idSet.has(ent.id)) {
+      // marksOnParts scans the whole drawing. Don't ask about offsets outside the current selection.
+      if (options?.legacyKerf && nestLayerName(ent.layer).toUpperCase() === 'CAM_KERF') {
+        (omittedKerfIds ??= new Set()).add(ent.id);
+      }
+      continue;
+    }
     collectEntity(ent, ent.id, false);
   }
 
@@ -4969,6 +5025,32 @@ function extractPartsOnce(
         });
       }
     }
+  }
+
+  // Decide before containment. An old offset outside the outline would otherwise turn the part into a hole.
+  // Count loops (including chains and block contents), independently for each drawing in a batch.
+  let legacyKerfCount = 0;
+  if (options?.legacyKerf && rawLoops.some(isLegacyKerfLoop)) {
+    const mixed = new Set<string>();
+    for (const loop of rawLoops) {
+      const layer = nestLayerName(loop.layer);
+      if (layer.toUpperCase() !== 'CAM_KERF' && !isMarkingLayer(layer) && !isNonCuttingLayer(layer)) {
+        mixed.add(sourceBoundaryKey(loop.sourceEntityIds[0]));
+      }
+    }
+    let kept = 0;
+    for (const loop of rawLoops) {
+      if (isLegacyKerfLoop(loop) && mixed.has(sourceBoundaryKey(loop.sourceEntityIds[0]))) {
+        legacyKerfCount++;
+        if (options.legacyKerf === 'omit') {
+          omittedKerfIds ??= new Set();
+          for (const id of loop.sourceEntityIds) omittedKerfIds.add(id);
+          continue;
+        }
+      }
+      rawLoops[kept++] = loop;
+    }
+    rawLoops.length = kept;
   }
 
   // Record extraction order before area-descending sort (which is only needed for parent-hole containment)
@@ -5066,6 +5148,7 @@ function extractPartsOnce(
         }
       }
       if (marking && bestParent >= 0 && depth[bestParent] % 2 === 0) {
+        parentIdx[i] = bestParent;
         attached.add(i);
         const paths = markings.get(bestParent) ?? [];
         paths.push(rawLoops[i]);
@@ -5080,6 +5163,98 @@ function extractPartsOnce(
     }
   }
 
+  return { rawLoops, parentIdx, depth, attached, markings, looseMarks, skipped, detachedHoleCount, legacyKerfCount, omittedKerfIds,
+    groupHoles, docOrderById, sourceBoundaryKey, idSet, mmToDoc };
+}
+
+/**
+ * Expand a picked outline in the same containment tree as Whole Drawing. CAM's expandPartsWithHoles
+ * returns direct CAM contour IDs only. Nesting needs source IDs (also for chains and blocks), islands
+ * as independent parts, and markings before the user answers the layer questions.
+ */
+export function nestDrawingScope(
+  doc: CadDocument, selected: readonly string[] | null, stock: ReadonlySet<string> | null, options: NestExtractOptions,
+) {
+  const picked = new Set(nestSourceIds(doc, selected ?? [], stock ?? undefined));
+  const pickedCopies = new Set<string>();
+  let includeOriginals = !selected;
+  if (picked.size) {
+    for (const e of doc.entities) {
+      const tag = e.nestCopy;
+      if (!picked.has(e.id)) continue;
+      if (tag?.role === 'part' && tag.place !== undefined) pickedCopies.add(`${tag.run}:${tag.place}`);
+      else includeOriginals = true;
+    }
+  }
+  const candidates = doc.entities.filter(e => {
+    if (e.isoLinkId || isKerfToolpath(e) || stock?.has(e.id)) return false;
+    if (picked.has(e.id)) return true;
+    const tag = e.nestCopy;
+    if (tag) return tag.role === 'part' && pickedCopies.has(`${tag.run}:${tag.place}`);
+    return includeOriginals && !(e.type === 'polyline' && e.nestedOutput);
+  });
+  const all = candidates.map(e => e.id);
+  if (!selected || all.every(id => picked.has(id))) return { ids: all, picked, skippedHoles: false };
+  if (!picked.size) return { ids: [], picked, skippedHoles: false };
+
+  // Always expand the original outline without treating a surrounding offset as its parent.
+  const scopeOptions: NestExtractOptions = options.legacyKerf ? { ...options, legacyKerf: 'omit' } : options;
+  const { rawLoops, parentIdx, depth, looseMarks, omittedKerfIds } = collectNestLoops(doc, all, scopeOptions, null);
+  const included = new Set<number>();
+  const closed = new Set<string>();
+  const ids = new Set<string>();
+  const outlines: RawExtractedLoop[] = [];
+  let skippedHoles = false;
+  // Parents precede children. Never decide containment of a closed curve by its centre.
+  rawLoops.forEach((loop, i) => {
+    for (const id of loop.sourceEntityIds) closed.add(id);
+    if (!included.has(parentIdx[i])) {
+      if (!loop.sourceEntityIds.some(id => picked.has(id))) return;
+      if (options.groupHoles !== false && depth[i] % 2 === 1) {
+        skippedHoles = true;
+        return;
+      }
+      outlines.push(loop);
+    }
+    included.add(i);
+    for (const id of loop.sourceEntityIds) ids.add(id);
+  });
+  const inside = (e: CadEntity) => {
+    const c = entityCentre(e, doc);
+    return c && outlines.some(({ meta: { bbox: b }, polygon }) =>
+      c.x >= b.minX && c.x <= b.maxX && c.y >= b.minY && c.y <= b.maxY && pointInPolygon(c, polygon));
+  };
+  // Match partLocator for open marks and text, including layers the user may still choose to engrave.
+  for (const { ent, originId } of looseMarks) if (inside(ent)) ids.add(originId);
+  for (const e of candidates) {
+    if (closed.has(e.id) || ids.has(e.id) || (omittedKerfIds?.has(e.id) && !picked.has(e.id))) continue;
+    if (picked.has(e.id) || ((NEST_TEXT_TYPES.has(e.type) || e.type === 'line' || e.type === 'arc' ||
+      e.type === 'polyline' || e.type === 'ellipse' || e.type === 'spline') && isEntityVisible(e, doc) && inside(e))) ids.add(e.id);
+  }
+  const scoped = all.filter(id => ids.has(id));
+  // The other cutting layer establishes the ambiguity even when only offsets were picked.
+  // Keep the question available with zero parts, without importing unselected outlines as holes.
+  if (!outlines.length && omittedKerfIds && scoped.some(id => omittedKerfIds.has(id))) {
+    const chosen = collectNestLoops(doc, scoped, options, null);
+    const selectedKerfCount = chosen.rawLoops.filter(isLegacyKerfLoop).length;
+    if (selectedKerfCount && !chosen.legacyKerfCount) {
+      return {
+        ids: options.legacyKerf === 'pack' ? scoped : scoped.filter(id => !omittedKerfIds.has(id)),
+        picked, skippedHoles, selectedKerfCount,
+      };
+    }
+  }
+  return { ids: scoped, picked, skippedHoles };
+}
+
+function extractPartsOnce(
+  doc: CadDocument,
+  entityIds: readonly string[] | undefined,
+  options: NestExtractOptions | undefined,
+  markedLayers: ReadonlySet<string> | null,
+): PartsOnce {
+  const { rawLoops, parentIdx, depth, attached, markings, looseMarks, skipped, detachedHoleCount, legacyKerfCount, omittedKerfIds,
+    groupHoles, docOrderById, sourceBoundaryKey, idSet, mmToDoc } = collectNestLoops(doc, entityIds, options, markedLayers);
   const holeLayers = new Map<string, number>();
   const holeLayersByPart = new Map<string, Map<string, number>>();
   const outlineLayers = new Set<string>();
@@ -5229,6 +5404,8 @@ function extractPartsOnce(
   const DIM_PAIR_TEXT_RE = /^\d+(?:[.,]\d+)?\s*[×x]\s*\d+(?:[.,]\d+)?(?:\s*[×x]\s*\d+(?:[.,]\d+)?)?(?:\s*(?:mm|cm|m|in|ft))?$/i;
   const innerTextsByPartId = new Map<string, Set<string>>();
   const innerQtyByPartId = new Map<string, Array<{ qty: number; source: string }>>();
+  const sharedQtyText = new Set<string>();
+  const outsideMarks = new Set<string>();
   const textInsideAnyPart = new Set<string>();
   const nearbyTextCandidates: Array<{
     ent: CadEntity;
@@ -5256,7 +5433,7 @@ function extractPartsOnce(
       const boundary = sourceBoundaryKey(ent.id);
       if (!partBoundaries.has(boundary)) continue;
       const cleanLayer = nestLayerName(ent.layer);
-      if (SKIP_NAME_TEXT_LAYER_RE.test(cleanLayer)) continue;
+      if (isBendInstruction(ent) || SKIP_NAME_TEXT_LAYER_RE.test(cleanLayer)) continue;
       const text = textStringOfEntity(ent);
       if (!text || BEND_OR_DIM_TEXT_RE.test(text) || DIM_PAIR_TEXT_RE.test(text)) continue;
       const parsed = parsePartTextNameAndQty(text);
@@ -5300,6 +5477,9 @@ function extractPartsOnce(
         }
         continue;
       }
+      // A mark may have its centre on one part and its anchor on another. Let the same
+      // distance check decide it as for other outside text, never the mark's centre alone.
+      if (parsed.qty !== undefined) outsideMarks.add(ent.id);
       // Candidate nearby text outside every part (allowed even on NOTES/TEXT layers or outside selection idSet)
       try {
         const bb = entityBBox(ent, doc);
@@ -5338,12 +5518,13 @@ function extractPartsOnce(
     if (part.markingEntities && part.markingEntities.length > 0) {
       let bestPriority = 99;
       for (const me of part.markingEntities) {
+        if (isBendInstruction(me)) continue;
         const text = textStringOfEntity(me);
         if (!text) continue;
         const parsed = parsePartTextNameAndQty(text);
         // A marking laid out with a packed copy already gave its quantity in that nest: each copy is one part
         // (nest-genaabn-antal-01). Reading "x6" again on all six copies would make 36.
-        if (parsed.qty !== undefined && !me.nestCopy) markQtys.push({ qty: parsed.qty, source: text });
+        if (parsed.qty !== undefined && !me.nestCopy && !outsideMarks.has(me.id)) markQtys.push({ qty: parsed.qty, source: text });
         if (!parsed.name) continue;
         // The shared 13-language bend words (PLEGADO, BUIGLIJN, 折弯…) besides the short stems this list always had.
         const isBendLayer = BEND_LAYER_NAME_RE.test(nestLayerName(me.layer)) || classifyCadName(nestLayerName(me.layer)) === 'bend';
@@ -5352,7 +5533,7 @@ function extractPartsOnce(
         if (prio < bestPriority) {
           bestPriority = prio;
           discoveredName = parsed.name;
-          if (prio === 0) break;
+          // Keep reading quantities even after finding the preferred name.
         }
       }
     }
@@ -5378,10 +5559,10 @@ function extractPartsOnce(
       }
     }
 
-    const qFromMark = pickUnambiguousQty(markQtys);
-    const qFromInner = pickUnambiguousQty(innerQtyByPartId.get(part.id));
-    const chosenQty = qFromMark ?? qFromInner;
+    const counts = [...markQtys, ...(innerQtyByPartId.get(part.id) ?? [])];
+    const chosenQty = pickUnambiguousQty(counts);
     if (chosenQty) resolvedQtys.set(part.id, chosenQty);
+    else if (counts.length) part.ambiguousQty = true;
     if (discoveredName) resolvedNames.set(part.id, discoveredName);
   }
 
@@ -5404,6 +5585,8 @@ function extractPartsOnce(
 
     const nearbyByPartId = new Map<string, Set<string>>();
     const nearbyQtyByPartId = new Map<string, Array<{ qty: number; source: string }>>();
+    // Texts that lie nearly as close to a second part: settled below once the clear texts are known.
+    const betweenParts: Array<{ cand: (typeof nearbyTextCandidates)[number]; hits: Array<{ partId: string; dist: number }>; band: number }> = [];
     for (const cand of nearbyTextCandidates) {
       if (textInsideAnyPart.has(cand.ent.id)) continue;
       const hits: Array<{ partId: string; dist: number; maxReach: number }> = [];
@@ -5424,7 +5607,17 @@ function extractPartsOnce(
       if (hits.length >= 2) {
         const best = hits[0].dist;
         const second = hits[1].dist;
-        if (second <= Math.max(best * 1.5, best + cand.textH * 1.5)) continue;
+        const band = Math.max(best * 1.5, best + cand.textH * 1.5);
+        if (second <= band) {
+          if (cand.parsedQty !== undefined) {
+            for (const hit of hits) {
+              if (hit.dist > band) break;
+              sharedQtyText.add(hit.partId);
+            }
+          }
+          if (cand.parsedName) betweenParts.push({ cand, hits, band });
+          continue;
+        }
       }
       const winnerId = hits[0].partId;
       if (cand.parsedName) {
@@ -5445,6 +5638,25 @@ function extractPartsOnce(
       }
     }
 
+    // A name between two parts (K2: PIASTRA-B 6 mm above its plate and 20 mm below a clip with its own name) belongs
+    // to the closer part when every other part nearly as close already has a name of its own and the closer part has
+    // none. When that is not so, the text still names nobody: the part keeps its number and can be renamed.
+    // Judged on the clear names only, so the drawing order never changes the answer; two such texts for one part
+    // name it neither.
+    const named = new Set(parts.filter((p) => resolvedNames.has(p.id) || nearbyByPartId.get(p.id)?.size === 1).map((p) => p.id));
+    const settled = new Map<string, Set<string>>();
+    for (const { cand, hits, band } of betweenParts) {
+      const [best, ...others] = hits;
+      const rivals = others.filter((h) => h.dist <= band);
+      if (rivals.length === 0 || rivals[0].dist <= best.dist + cand.textH * 0.5) continue;
+      if (named.has(best.partId) || nearbyByPartId.has(best.partId) || ambiguousInnerParts.has(best.partId)) continue;
+      if (!rivals.every((h) => named.has(h.partId))) continue;
+      const set = settled.get(best.partId) ?? new Set<string>();
+      set.add(cand.parsedName!);
+      settled.set(best.partId, set);
+    }
+    for (const [partId, set] of settled) nearbyByPartId.set(partId, set);
+
     for (const part of parts) {
       if (!resolvedNames.has(part.id) && !ambiguousInnerParts.has(part.id)) {
         const cands = nearbyByPartId.get(part.id);
@@ -5454,20 +5666,25 @@ function extractPartsOnce(
       }
       // A packed copy lies next to the drawing it was nested from: an original's text beside it is not its quantity.
       if (!resolvedQtys.has(part.id) && !part.outerEntities.some((e) => e.nestCopy?.role === 'part')) {
-        const q = pickUnambiguousQty(nearbyQtyByPartId.get(part.id));
-        if (q) resolvedQtys.set(part.id, q);
+        const counts = nearbyQtyByPartId.get(part.id);
+        const q = pickUnambiguousQty(counts);
+        if (sharedQtyText.has(part.id) || (counts && !q)) part.ambiguousQty = true;
+        if (q && !part.ambiguousQty) resolvedQtys.set(part.id, q);
       }
     }
   }
 
   for (let idx = 0; idx < parts.length; idx++) {
     const part = parts[idx];
+    const single = part.outerEntities.length === 1 ? part.outerEntities[0] : undefined;
+    part.cutSize = single ? panelSize(single) : panelSize(undefined, part.outerPolygon, nestPartGrainDeg(part));
     const discoveredName = resolvedNames.get(part.id);
     if (discoveredName) {
       part.partName = discoveredName;
       part.label = discoveredName;
     } else {
-      part.label = makePartLabel(part.sourceKind, idx, part.width, part.height, part.holes.length, doc.settings.units);
+      const { width, height } = part.cutSize ?? part;
+      part.label = makePartLabel(part.sourceKind, idx, width, height, part.holes.length, doc.settings.units);
     }
     const q = resolvedQtys.get(part.id);
     if (q) {
@@ -5476,38 +5693,60 @@ function extractPartsOnce(
     }
   }
 
-  // A file saved without the nest tags (another program, an older DXF / DWG): exactly N identical parts that all carry
-  // the same "xN" and all lie on a Desk2D sheet (its dashed frame on DEFPOINTS, kept by DXF and DWG) are the N copies
-  // a nest laid out, not N × N parts (nest-genaabn-antal-01). Each counts once. Two identical parts the user drew
-  // and marked "x2" lie on no sheet frame and keep 2 each: too few parts is as wrong as too many.
+  // An exchange file can lose both placement tags and sheet frames. A selection can contain fewer than N
+  // copies or include the original. Never pool separate files, materials or parts with a known placement.
   const sheetFrames: Array<{ minX: number; minY: number; maxX: number; maxY: number }> = [];
   for (const ent of doc.entities) {
-    if (ent.type !== 'polyline' || !ent.closed || ent.vertices.length !== 4) continue;
-    if (nestLayerName(ent.layer).toUpperCase() !== 'DEFPOINTS' || String(ent.linetype ?? '').toUpperCase() !== 'DASHED') continue;
-    if (ent.vertices.some((v) => v.bulge)) continue;
-    sheetFrames.push(bboxFromPoints(ent.vertices));
+    if (ent.type === 'polyline' && isNestSheetFrameTrace(ent)) sheetFrames.push(bboxFromPoints(ent.vertices));
   }
   const onSheet = (part: ExtractedNestPart): boolean => {
     const b = bboxFromPoints(part.outerPolygon);
     return sheetFrames.some((f) => b.minX >= f.minX && b.maxX <= f.maxX && b.minY >= f.minY && b.maxY <= f.maxY);
   };
   const sameText = new Map<string, ExtractedNestPart[]>();
-  for (const part of sheetFrames.length > 0 ? parts : []) {
-    if (!part.suggestedQty || part.suggestedQty < 2 || !onSheet(part)) continue;
-    const key = [part.suggestedQtySource, part.partName ?? '', part.holes.length, part.grossArea.toPrecision(6), part.netArea.toPrecision(6)].join('|');
+  for (const part of parts) {
+    if (!part.suggestedQty || part.suggestedQty < 2 || part.outerEntities.some(e => e.nestCopy)) continue;
+    const source = sourceBoundaryKey(part.sourceEntityIds[0] ?? part.id);
+    const imported = source === '__base__' ? doc.importedCadFormat : options?.exchangeSources?.has(source);
+    if (!imported && (!sheetFrames.length || !onSheet(part))) continue;
+    const key = JSON.stringify([source, part.layer, part.suggestedQtySource, part.partName, repeatedPartShape(part)]);
     const list = sameText.get(key);
     if (list) list.push(part);
     else sameText.set(key, [part]);
   }
   for (const list of sameText.values()) {
-    if (list.length !== list[0].suggestedQty) continue;
+    if (list.length < 2) continue;
+    const repeatedQty = { groupId: list[0].id, qty: list[0].suggestedQty! };
     for (const part of list) {
+      part.repeatedQty = repeatedQty;
       delete part.suggestedQty;
       delete part.suggestedQtySource;
     }
   }
 
-  return { result: { parts, skipped, detachedHoleCount }, holeLayers, holeLayersByPart, outlineLayers };
+  return { result: { parts, skipped, detachedHoleCount, legacyKerfCount, omittedKerfIds }, holeLayers, holeLayersByPart, outlineLayers };
+}
+
+/** Compare dimensions and hole positions independently of where and how a part was rotated on the sheet. */
+function repeatedPartShape(part: ExtractedNestPart): string[] {
+  const centre = pt(0, 0);
+  for (const p of part.outerPolygon) {
+    centre.x += p.x;
+    centre.y += p.y;
+  }
+  centre.x /= part.outerPolygon.length;
+  centre.y /= part.outerPolygon.length;
+  const ring = (points: readonly Point2D[], area: number) => {
+    let near = Infinity;
+    let far = 0;
+    for (const p of points) {
+      const r = dist(p, centre);
+      near = Math.min(near, r);
+      far = Math.max(far, r);
+    }
+    return [area, polygonPerimeter(points), near, far].map(n => n.toPrecision(6)).join('/');
+  };
+  return [ring(part.outerPolygon, part.grossArea), ...part.holes.map(h => ring(h.polygon, h.area)).sort()];
 }
 
 // ============================================================================
@@ -5553,7 +5792,11 @@ export function buildSheetLocalExportDocument(
   sheetFilter: number | 'all' | readonly number[],
   options?: {
     includeFrames?: boolean;
+    /** Number the studio's frames even when detailed part labels are off. */
+    includeSheetNumber?: boolean;
     includeLabels?: boolean;
+    /** Remnant only: its outline and cut-outs on NEST_SHEET (dashed, not printed, never cut). Off unless asked for. */
+    includeRemnantOutline?: boolean;
     lang?: AppLanguage;
     partLabelById?: ReadonlyMap<string, string>;
     useDrawingCoords?: boolean;
@@ -5603,6 +5846,12 @@ export function buildSheetLocalExportDocument(
       const ent = entityById.get(eid);
       if (!ent) continue;
       const zeroed = translateEntity(ent, shiftX, shiftY);
+      // Without a frame CAM uses this corner. Combined exports share the first selected sheet's offset.
+      const tag = zeroed.nestCopy;
+      if (tag?.sheetBox && (shiftX !== 0 || shiftY !== 0)) {
+        const box = tag.sheetBox;
+        zeroed.nestCopy = { ...tag, sheetBox: { ...box, x: box.x + shiftX, y: box.y + shiftY } };
+      }
       if ('dxfHandle' in zeroed) delete (zeroed as { dxfHandle?: string }).dxfHandle;
       const cleanLayer = sanitizeExportLayerName(zeroed.layer);
       const cleanEnt = cleanLayer === zeroed.layer ? zeroed : { ...zeroed, layer: cleanLayer };
@@ -5665,6 +5914,56 @@ export function buildSheetLocalExportDocument(
         });
         usedExtraLayers.add(NEST_SHEET_FRAME_LAYER);
       }
+    }
+  }
+  // The remnant's own outline and cut-outs as a reference on NEST_SHEET, so the operator can line the plate up. Taken
+  // from the drawing with its arcs and circles; the sampled outline only when the drawing objects are not there.
+  if (options?.includeRemnantOutline && nestResult.remnant) {
+    const sheet = selectedSheets[0];
+    const ref = { layer: NEST_SHEET_FRAME_LAYER, color: '#64748b', linetype: 'DASHED' as const };
+    const srcById = new Map(sourceDoc.entities.map((e) => [e.id, e]));
+    let emitted = 0;
+    for (const id of nestResult.remnant.sourceEntityIds ?? []) {
+      const src = srcById.get(id);
+      if (!src || !['polyline', 'line', 'arc', 'circle', 'ellipse', 'spline'].includes(src.type)) continue;
+      const moved = translateEntity(src, shiftX, shiftY);
+      const clean: CadEntity = { ...moved, ...baseProps, ...ref, id: createId() } as CadEntity;
+      for (const k of ['dxfHandle', 'nestCopy', 'camKerf', 'groupId', 'nestedOutput'] as const) delete (clean as unknown as Record<string, unknown>)[k];
+      extraEntities.push(clean);
+      emitted++;
+    }
+    if (emitted === 0 && sheet) {
+      const ox = sheet.originX + shiftX;
+      const oy = sheet.originY + shiftY;
+      for (const ring of [nestResult.remnant.outerLocal, ...nestResult.remnant.holesLocal]) {
+        if (ring.length < 3) continue;
+        extraEntities.push({
+          ...baseProps,
+          ...ref,
+          id: createId(),
+          type: 'polyline',
+          closed: true,
+          vertices: ring.map((p) => ({ x: p.x + ox, y: p.y + oy })),
+        });
+      }
+    }
+    usedExtraLayers.add(NEST_SHEET_FRAME_LAYER);
+  }
+  if (includeFrames && options?.includeSheetNumber && !includeLabels && !nestResult.remnant) {
+    for (const sh of selectedSheets) {
+      const tag = `${trUi('Sheet', lang, 'nest')} ${(sh.materialSheetIndex ?? sh.sheetIndex) + 1}`;
+      const text = sh.material ? `${sh.material} · ${tag}` : tag;
+      const height = Math.min(sh.height * 0.045, sh.width * 0.95 / measureNestTitleCapUnits(text));
+      extraEntities.push({
+        ...baseProps,
+        id: createId(),
+        layer: NEST_SHEET_LABEL_LAYER,
+        color: '#94a3b8',
+        type: 'text',
+        position: { x: sh.originX + shiftX, y: sh.originY + shiftY + sh.height + height * 0.6 },
+        text, height, rotation: 0, align: 'left',
+      });
+      usedExtraLayers.add(NEST_SHEET_LABEL_LAYER);
     }
   }
   if (includeLabels) {
@@ -5769,6 +6068,7 @@ export function buildSheetLocalExportDocument(
     ltscale: sourceDoc.settings.ltscale,
     ...(sourceDoc.settings.linetypeUnits ? { linetypeUnits: sourceDoc.settings.linetypeUnits } : {}),
     ...(sourceDoc.settings.linetypePatterns ? { linetypePatterns: { ...sourceDoc.settings.linetypePatterns } } : {}),
+    ...(sourceDoc.settings.linetypeDefinitions ? { linetypeDefinitions: { ...sourceDoc.settings.linetypeDefinitions } } : {}),
   };
   cleanDoc.blocks = {};
   cleanDoc.layouts = [];
@@ -7261,6 +7561,7 @@ function nestPartsByMaterialGroups(
     excludeNonCuttingLayers: options.excludeNonCuttingLayers ?? false,
     layerChoices: options.layerChoices,
     undecidedLayers: options.undecidedLayers,
+    legacyKerf: options.legacyKerf,
   });
 
   const qtyOfPart = (p: ExtractedNestPart): number => {
@@ -7502,6 +7803,7 @@ function nestParts2DOnClock(
     excludeNonCuttingLayers: options.excludeNonCuttingLayers ?? false,
     layerChoices: options.layerChoices,
     undecidedLayers: options.undecidedLayers,
+    legacyKerf: options.legacyKerf,
   });
 
   const jobs: PreparedPart[] = [];
@@ -7882,7 +8184,7 @@ function nestParts2DOnClock(
   const nestRun = createId();
   // Objects on a part that are neither cut nor carried as marking (notes, centre lines, dimensions, text on a cutting
   // layer) are left out: count them per layer for every copy placed, so Nesting Studio can name them.
-  const marks = marksOnParts(doc, extraction.parts);
+  const marks = marksOnParts(doc, extraction.parts, extraction.omittedKerfIds);
   const byLayerAll: NonNullable<NestLeftOut['byLayer']> = [];
   const sheetMarks = finalPlan.sheets.map((sh) => {
     let texts = 0;
@@ -7948,8 +8250,8 @@ function nestParts2DOnClock(
         shPartCounts.set(p.id, {
           partId: p.id,
           label: effectiveLabel(p),
-          width: p.width,
-          height: p.height,
+          width: p.cutSize?.width ?? p.width,
+          height: p.cutSize?.height ?? p.height,
           count: 1,
           ...(nestPartKerf(p) !== undefined ? { kerf: nestPartKerf(p) } : {}),
         });
@@ -8035,13 +8337,16 @@ function nestParts2DOnClock(
       const shiftX = item.variant.normShiftX + item.x + ox;
       const shiftY = item.variant.normShiftY + item.y + oy;
       const emittedIds: string[] = [];
+      const customPartName = nameOverrides?.[item.prepared.part.id]?.trim() || item.prepared.part.partName;
       const partTag: NestCopyTag = {
         run: nestRun,
         role: 'part',
         sourceIds: item.prepared.part.sourceEntityIds,
         place: placements.length,
         sheet: sIdx,
-        partName: effectiveLabel(item.prepared.part),
+        // Keep generated labels language-neutral until the sheet is printed.
+        partName: customPartName || item.prepared.part.label,
+        ...(customPartName ? { customPartName: true } : {}),
         ...(options.materialLabel ? { material: options.materialLabel } : {}),
         // The sheet's corner and size: CNC / CAM Studio zeroes each sheet's file there (cam-plader-nulpunkt-01).
         sheetBox: { x: ox, y: oy, w: sheetW, h: sheetH },
@@ -8207,7 +8512,12 @@ function nestParts2DOnClock(
     fillTimeBudgetMs: fillBudgetMs,
     durationMs: Date.now() - wallStartMs,
     remnant: remnantFrame && sheetShape
-      ? { outerLocal: remnantFrame.outerLocal, holesLocal: remnantFrame.holesLocal, netArea: sheetShape.netArea }
+      ? {
+          outerLocal: remnantFrame.outerLocal,
+          holesLocal: remnantFrame.holesLocal,
+          netArea: sheetShape.netArea,
+          ...(options.sheetContour?.sourceEntityIds?.length ? { sourceEntityIds: [...options.sheetContour.sourceEntityIds] } : {}),
+        }
       : undefined,
   };
 }

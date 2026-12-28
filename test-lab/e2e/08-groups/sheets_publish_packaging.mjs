@@ -566,7 +566,7 @@ export default {
         const magic = dwg.bytes.subarray(0, 6).toString('latin1');
         const card = await page.locator('[data-testid="package-result"]').innerText();
         assert(magic === 'AC1015' && card.includes(magic), `Expected R2000 DWG and matching report, got ${magic}: ${card}`);
-        assert(/saved viewports from the \.dwg file/.test(card), 'DWG viewport compatibility is unclear');
+        assert(/Native paper-space viewports in \.dwg — [1-9]/.test(card), 'DWG viewport compatibility is unclear');
         assert(!/Free2dCad/i.test(card), 'Result uses the old product name');
         const ascii = dxf?.bytes.toString('latin1') ?? '';
         assert(ascii.includes('AC1015') && ascii.includes('DESK2D_LAYOUTS_B64:') && !/FREE2DCAD_LAYOUTS/i.test(ascii), 'DXF version or layout metadata incorrect');

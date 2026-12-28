@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ALL_LINETYPES,
   AppLanguage,
@@ -6,14 +6,18 @@ import {
   CadDocument,
   Layer,
   LinetypeName,
-  STANDARD_LINEWEIGHTS,
+  lineweightChoices,
   findTableName,
+  sameTableName,
   isValidTableName,
   xrefLayerGroups,
   type XrefLayerPatch,
 } from '@core/index';
 import { XrefLayerGroups } from './XrefLayerGroups';
+import { CadIcon } from './CadIcons';
 import { useUiI18n } from './UiLanguageContext';
+import { linetypeOptionText, OWN_LINETYPE_VALUE } from './LinetypePicker';
+import { linetypeOwnName } from '@core/linetypeChoice';
 import { trFmt } from '@core/i18n';
 import { filterByLayerName } from '@core/layerFilter';
 import { dockCloseTitle } from './dockCloseTitle';
@@ -67,7 +71,11 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
   const [layerFilter, setLayerFilter] = useState('');
   const [newName, setNewName] = useState('');
   const [addError, setAddError] = useState('');
+  // The layer the user just added or clicked. Marking never changes the current layer (nyt-lag-aktuelt-01).
+  const [marked, setMarked] = useState<string | null>(null);
+  const panelRef = useRef<HTMLElement>(null);
   const layerStates = doc.layerStates ?? [];
+  const current = doc.layers.find((layer) => sameTableName(layer.name, doc.currentLayer));
   const [lsName, setLsName] = useState(`State_${layerStates.length + 1}`);
   const [localStatesOpen, setLocalStatesOpen] = useState(false);
   const statesOpen = onToggleLayerStates ? layerStatesExpanded : localStatesOpen;
@@ -102,7 +110,14 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
     setNewName('');
     const active = document.activeElement;
     if (active instanceof HTMLElement && e.currentTarget.contains(active)) active.blur();
+    setMarked(clean);
   };
+
+  useEffect(() => {
+    if (!marked) return;
+    const cards = panelRef.current?.querySelectorAll<HTMLElement>('.layer-card[data-layer-name]') ?? [];
+    Array.from(cards).find((el) => el.dataset.layerName === marked)?.scrollIntoView?.({ block: 'nearest' });
+  }, [marked, doc.layers]);
 
   const countByLayer = useMemo(() => {
     const map = new Map<string, number>();
@@ -117,6 +132,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
 
   return (
     <aside
+      ref={panelRef}
       className={`cad-dock-panel ${dockSide}-dock layers-dock${dockFlyout ? ' dock-flyout' : ''}`}
       data-testid="layer-manager"
       data-side-panel="layers"
@@ -139,7 +155,19 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
         </div>
       </div>
 
+      {current && (!current.visible || current.frozen) && (
+        <div className="layer-hidden-notice" role="status">
+          <span>{tr('New objects on this hidden layer will not be visible.')}</span>
+          <button type="button" className="mini-btn" data-testid="show-current-layer"
+            onClick={() => onUpdateLayer(current.name, { visible: true, frozen: false })}>
+            {tr('Show layer')}
+          </button>
+        </div>
+      )}
       <div className="dock-body">
+        <div className="layer-current-line">
+          {tr("Current layer")}: <strong data-testid="layer-current-name">{doc.currentLayer}</strong>
+        </div>
         {onSaveLayerState && (
           <div className="layer-states-collapsible" data-testid="layer-states-section">
             <button
@@ -252,16 +280,18 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
         )}
         <div className="layer-list">
           {filterByLayerName(doc.layers, layerFilter, (layer) => layer.name).map((layer) => {
-            const isCurrent = doc.currentLayer === layer.name;
+            const isCurrent = current === layer;
             const count = countByLayer.get(layer.name.toLowerCase()) ?? 0;
             return (
-              <div key={layer.name} className={`layer-card ${isCurrent ? 'current' : ''}`}>
+              <div key={layer.name} data-layer-name={layer.name}
+                className={`layer-card ${isCurrent ? 'current' : ''}${marked === layer.name ? ' marked' : ''}`}>
                 <div className="layer-card-top">
                   <button
                     type="button"
                     className={`layer-cur-btn ${isCurrent ? 'active' : ''}`}
                     onClick={() => onSetCurrentLayer(layer.name)}
                     title={tr("Set as Current Layer")}
+                    aria-pressed={isCurrent}
                   >
                     {isCurrent ? '✓' : '○'}
                   </button>
@@ -276,7 +306,8 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
 
                   <span
                     className="layer-name"
-                    onClick={() => onSetCurrentLayer(layer.name)}
+                    onClick={() => setMarked(layer.name)}
+                    onDoubleClick={() => onSetCurrentLayer(layer.name)}
                     title={layer.description || layer.name}
                   >
                     {layer.name}
@@ -288,6 +319,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                     <button
                       type="button"
                       className={`ltog ${layer.visible ? 'on' : 'off'}`}
+                      aria-pressed={!layer.visible}
                       onClick={() => onUpdateLayer(layer.name, { visible: !layer.visible })}
                       title={layer.visible ? tr('Hide Layer (On)') : tr('Show Layer (Off)')}
                     >
@@ -296,6 +328,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                     <button
                       type="button"
                       className={`ltog ${layer.frozen ? 'frozen' : ''}`}
+                      aria-pressed={layer.frozen}
                       onClick={() => onUpdateLayer(layer.name, { frozen: !layer.frozen })}
                       title={layer.frozen ? tr('Thaw Layer') : tr('Freeze Layer')}
                     >
@@ -304,10 +337,12 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                     <button
                       type="button"
                       className={`ltog ${layer.locked ? 'locked' : ''}`}
+                      aria-pressed={layer.locked}
+                      aria-label={layer.locked ? tr('Unlock Layer') : tr('Lock Layer')}
                       onClick={() => onUpdateLayer(layer.name, { locked: !layer.locked })}
                       title={layer.locked ? tr('Unlock Layer') : tr('Lock Layer')}
                     >
-                      {layer.locked ? '🔒' : '🔓'}
+                      <CadIcon name={layer.locked ? 'LAYLCK' : 'LAYULK'} size={14} />
                     </button>
                     <button
                       type="button"
@@ -322,7 +357,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                         type="button"
                         className="ltog danger"
                         onClick={() => onDeleteLayer(layer.name)}
-                        title={tr("Delete Layer (moves entities to layer 0)")}
+                        title={tr("Delete layer (asks first when it has objects)")}
                       >
                         ×
                       </button>
@@ -331,23 +366,32 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                 </div>
 
                 <div className="layer-card-meta">
-                  <select
-                    value={layer.linetype}
-                    onChange={(e) =>
-                      onUpdateLayer(layer.name, { linetype: e.target.value as Exclude<LinetypeName, 'BYLAYER'> })
-                    }
-                    title={tr("Layer Linetype")}
-                  >
-                    {ALL_LINETYPES.map((lt) => (
-                      <option key={lt} value={lt}>{lt}</option>
-                    ))}
-                  </select>
+                  {(() => {
+                    // Translated names with the code; a file's own name (FENCELINE1) shows as it is (stregtype-indgang-01 d).
+                    const own = linetypeOwnName(layer.linetype, layer.linetypeName, doc.settings);
+                    return (
+                      <select
+                        value={own ? OWN_LINETYPE_VALUE + own : layer.linetype}
+                        onChange={(e) => {
+                          if (e.target.value.startsWith(OWN_LINETYPE_VALUE)) return;
+                          onUpdateLayer(layer.name, { linetype: e.target.value as Exclude<LinetypeName, 'BYLAYER'>, linetypeName: undefined });
+                        }}
+                        title={tr("Layer Linetype")}
+                        data-testid="layer-linetype-select"
+                      >
+                        {own && <option value={OWN_LINETYPE_VALUE + own}>{own}</option>}
+                        {ALL_LINETYPES.map((lt) => (
+                          <option key={lt} value={lt}>{linetypeOptionText(tr, lt)}</option>
+                        ))}
+                      </select>
+                    );
+                  })()}
                   <select
                     value={layer.lineweight}
-                    onChange={(e) => onUpdateLayer(layer.name, { lineweight: parseFloat(e.target.value) })}
+                    onChange={(e) => onUpdateLayer(layer.name, { lineweight: parseFloat(e.target.value), lineweightDefault: undefined })}
                     title={tr("Layer Lineweight")}
                   >
-                    {STANDARD_LINEWEIGHTS.map((w) => (
+                    {lineweightChoices(layer.lineweight).map((w) => (
                       <option key={w} value={w}>{w.toFixed(2)} mm</option>
                     ))}
                   </select>

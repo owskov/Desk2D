@@ -5,6 +5,7 @@
  * Zero-Cookie/Zero-Third-Party Privacy, and Capture-Time Canary Token Redaction.
  */
 import fs from 'node:fs';
+import { watchLocalCookies } from '../../website/tools/local-cookie-check.mjs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -13,6 +14,7 @@ import {
   launchEdgeBrowser,
   SecretRedactor,
   waitForDesk2dReady,
+  waitForPageCondition,
 } from '../harness/browser.mjs';
 import { formatProductNameFindings, scanProductNames } from '../harness/productNames.mjs';
 import { LabSuiteRunner, LAB_ROOT, REPO_ROOT, assert } from '../harness/runner.mjs';
@@ -404,6 +406,38 @@ export async function runSuite01({ releaseCandidate = false } = {}) {
       const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'allow' });
       const page = await context.newPage();
       const guards = await attachDesk2dPageGuards(page, { redactor });
+      const session = await context.newCDPSession(page);
+      const cookieCheck = await watchLocalCookies(srv.baseUrl, (method, params) => session.send(method, params));
+      for (const event of ['Runtime.bindingCalled', 'Network.requestWillBeSent', 'Network.responseReceived', 'Network.responseReceivedExtraInfo']) {
+        session.on(event, (params) => cookieCheck.onEvent(event, params));
+      }
+      const expectedWorker = fs.readFileSync(path.join(BUILDS, 'dist-v1', 'sw.js'));
+      assert(await cookieCheck.checkWorkerScript('/sw.js', expectedWorker), 'Unexpected service worker script or cookie access');
+      // HTTP responses from this static server (including requests made
+      // by workers) can only set cookies through its parsed header rules.
+      const setsCookie = srv.rules.some(({ headers }) =>
+        headers.some(([name]) => name.toLowerCase() === 'set-cookie'));
+      const workers = [];
+      context.on('serviceworker', (worker) => {
+        if (new URL(worker.url()).origin !== srv.origin) return;
+        workers.push(worker.evaluate(() => {
+          // A worker can set a cookie for a path the page never requests.
+          if (!self.cookieStore) return;
+          const set = CookieStore.prototype.set;
+          CookieStore.prototype.set = function (...args) {
+            self.__cookieWrite = true;
+            return set.apply(this, args);
+          };
+        }).then(() => worker, () => null));
+      });
+      const checkPrivacy = async () => {
+        assert(new URL(page.url()).origin === srv.origin, 'Unexpected navigation origin');
+        assert(await cookieCheck.clean() && !setsCookie, 'Unexpected cookie write or Set-Cookie');
+        for (const worker of await Promise.all(workers)) {
+          assert(worker && await worker.evaluate(() => !self.__cookieWrite), 'Service worker cookie check failed');
+        }
+        assert(guards.telemetry.thirdPartyRequests.length === 0, 'Unexpected third-party request');
+      };
 
       const probeCspBlock = async (phaseLabel) => {
         canary.resetHits();
@@ -437,20 +471,20 @@ export async function runSuite01({ releaseCandidate = false } = {}) {
 
       const hasTestHook = await page.evaluate(() => Boolean(window.__DESK2D_TEST__));
       assert(!hasTestHook, 'Hook-free dist-v1 must NOT expose window.__DESK2D_TEST__!');
-      const cookies = await context.cookies();
-      assert(cookies.length === 0, `Expected 0 cookies, found ${cookies.length}`);
-      assert(guards.telemetry.thirdPartyRequests.length === 0, `Unexpected 3rd-party requests: ${JSON.stringify(guards.telemetry.thirdPartyRequests)}`);
+      await checkPrivacy();
       assert((await page.locator('[data-testid="ribbon-ai"]').count()) === 0, 'Clean v1 must NOT render AI ribbon button');
       await probeCspBlock('Phase A (First Load)');
+      await checkPrivacy();
 
       // Wait for Service Worker install + controller activation!
-      await page.waitForFunction(
-        async () => {
+      await waitForPageCondition(page,
+        async (origin) => {
+          if (location.origin !== origin) throw new Error('Service worker origin changed');
           if (!navigator.serviceWorker) return false;
           const reg = await navigator.serviceWorker.ready;
           return Boolean(reg.active && navigator.serviceWorker.controller);
         },
-        null,
+        srv.origin,
         { timeout: 20000 },
       );
 
@@ -463,7 +497,9 @@ export async function runSuite01({ releaseCandidate = false } = {}) {
         `DEFECT-01 REGRESSION: SW-controlled reload dropped CSP header! Got: "${swCspHeader}"`,
       );
       await waitForDesk2dReady(page, { requireTestHooks: false });
+      await checkPrivacy();
       await probeCspBlock('Phase B (SW-Controlled Reload)');
+      await checkPrivacy();
 
       // Phase C: Offline Reload (proves BOTH cached CSP header AND securitypolicyviolation while offline!)
       await context.setOffline(true);
@@ -475,7 +511,9 @@ export async function runSuite01({ releaseCandidate = false } = {}) {
         `DEFECT-01 REGRESSION: Offline SW reload dropped CSP header! Got: "${offlineCspHeader}"`,
       );
       await waitForDesk2dReady(page, { requireTestHooks: false });
+      await checkPrivacy();
       await probeCspBlock('Phase C (Offline Reload)');
+      await checkPrivacy();
 
       await context.close();
       return { cookies: 0, thirdPartyRequests: 0, phasesVerified: ['first-load', 'sw-controlled-reload', 'offline-reload'] };

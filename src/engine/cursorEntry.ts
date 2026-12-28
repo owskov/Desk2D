@@ -1,9 +1,10 @@
-import type { Point2D } from '@geom/index';
+import { dist, type Point2D } from '@geom/index';
 import {
   isAmbiguousCommaNumber,
   parseNumberExpr,
   withInputUnits,
   type CadUnit,
+  type CadDocument,
   type CommaReading,
   type CommaRefuseReason,
   type TypedCommaMode,
@@ -227,36 +228,6 @@ export function inspectRectCursorComma(
 }
 
 /**
- * Live opposite-corner preview while typing Width and/or Height in a rectangular cursor step.
- * Returns null if neither field has a valid typed length.
- */
-export function resolveTypedRectPreviewCorner(
-  state: ActiveCommandState | null | undefined,
-  base: Point2D | null | undefined,
-  livePoint: Point2D | null | undefined,
-  widthText: string,
-  heightText: string,
-  units: CadUnit | null | undefined,
-  commaMode: TypedCommaMode | null,
-  ucs?: UcsState | null,
-): Point2D | null {
-  if (!state || !base || !livePoint || !isRectSizeStep(state)) return null;
-  const rawW = widthText.trim();
-  const rawH = heightText.trim();
-  if (!rawW && !rawH) return null;
-  if (rawW && !rawH && isExplicitCoordText(rawW)) return null;
-  const allowComma = commaMode === 'decimal';
-  const wParsed = rawW ? parseRectLength(rawW, units, allowComma) : null;
-  const hParsed = rawH ? parseRectLength(rawH, units, allowComma) : null;
-  if ((rawW && wParsed === null) || (rawH && hParsed === null)) return null;
-  const rotRad = rectSizeRotationRad(state, ucs);
-  const { dx: liveDx, dy: liveDy } = rectLocalDelta(base, livePoint, rotRad);
-  const wVal = wParsed !== null ? applyRectAxisDirection(rawW, wParsed, liveDx) : liveDx;
-  const hVal = hParsed !== null ? applyRectAxisDirection(rawH, hParsed, liveDy) : liveDy;
-  return rectOppositeCorner(base, wVal, hVal, rotRad);
-}
-
-/**
  * "Comma on the command line" (#252): text with a comma in the field at the cursor goes to the command as typed, the
  * command-line way, so it follows the same choice, the same one-time question and the same history line. That is the
  * distance field without an angle, and the angle field of ROTATE (the only field there). Returns null otherwise.
@@ -351,10 +322,49 @@ export function resolveCursorEntry(
  */
 function isDirectNumericStep(state: ActiveCommandState): boolean {
   return (state.name === 'CIRCLE' && state.step === 1 && (!state.mode || state.mode === 'CR' || state.mode === 'CD')) ||
-    (state.name === 'SCALE' && state.step === 1 && (state.mode === 'REF_BASE' || state.mode === 'REF_NEW')) ||
+    (state.name === 'SCALE' &&
+      state.step === 1 &&
+      (state.mode === 'REF_BASE' || state.mode === 'REF_SECOND' || state.mode === 'REF_NEW' || state.mode === 'REF_NEW_SECOND')) ||
     (state.name === 'POLYGON' && state.step === 1 && (state.mode === 'CENTER' || state.mode === 'I' || state.mode === 'C')) ||
-    (state.name === 'ELLIPSE' && state.step === 2) ||
+    (state.name === 'ELLIPSE' && (state.step === 2 || (state.step === 1 && state.mode?.startsWith('ISO') === true))) ||
     (state.name === 'RECTANG' && (state.mode === 'DIM_W' || state.mode === 'DIM_H' || state.mode === 'WAIT_R')) ||
     (state.name === 'ARC' && state.step === 2 &&
       (state.mode === 'SER' || state.mode === 'SEA' || state.mode === 'SCA' || state.mode === 'CSA' || state.mode === 'SCL' || state.mode === 'CSL'));
+}
+
+/** The live defaults and coordinate system used both while editing the fields and on Enter. */
+export function cursorFieldEntry(
+  state: ActiveCommandState, doc: CadDocument, livePt: Point2D, d: string, a: string, mode: TypedCommaMode | null,
+): CursorEntry {
+  const base = state.basePoint;
+  if (!base) return { kind: 'none' };
+  const comma = cursorCommaText(state, d, a);
+  if (comma !== null) return { kind: 'text', input: comma, meta: 'direct', typedDist: !!d, typedAng: !!a };
+  const ucsRotDeg = ((doc.ucs?.rotation || 0) * 180) / Math.PI;
+  const curAWorld = ((Math.atan2(livePt.y - base.y, livePt.x - base.x) * 180) / Math.PI + 360) % 360;
+  const delta = isRectSizeStep(state) ? rectLocalDelta(base, livePt, rectSizeRotationRad(state, doc.ucs)) : null;
+  return resolveCursorEntry(state, d, a, {
+    liveDist: dist(base, livePt),
+    liveAngleUcs: ((curAWorld - ucsRotDeg) % 360 + 360) % 360,
+    inferConstraints: Boolean(doc.settings.inferConstraints),
+    liveDx: delta?.dx,
+    liveDy: delta?.dy,
+    units: doc.settings.units,
+    commaMode: mode,
+    ucs: doc.ucs,
+  });
+}
+
+/** Resolve the same text without opening a question or logging incomplete input. */
+export function cursorFieldDraft(
+  state: ActiveCommandState, doc: CadDocument, livePt: Point2D, d: string, a: string, mode: TypedCommaMode | null,
+): string {
+  if ((!d.trim() && !a.trim()) || /[,;.<@#+*/-]$/.test(d.trim()) || /[,;.<@#+*/-]$/.test(a.trim())) return '';
+  if (isRectSizeStep(state)) {
+    const check = inspectRectCursorComma(state, d, a, mode, doc.settings.units);
+    if (check.action === 'cli') return check.raw;
+    if (check.action !== 'none') return '';
+  }
+  const entry = cursorFieldEntry(state, doc, livePt, d, a, mode);
+  return entry.kind === 'text' ? entry.input : '';
 }

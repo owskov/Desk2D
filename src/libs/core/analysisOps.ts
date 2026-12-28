@@ -1,17 +1,18 @@
 import { generateRevCloudVertices, intersectPrimitives, type Point2D } from '@geom/index';
 import { createDefaultLayers, type BlockDefinition, type CadDocument, type CadEntity, type EntityType, type InsertEntity, type Layer, type TableEntity } from './types';
-import { createId, detectEnclosedLoops, entityBBox, exactLoopsNetArea, entityToPrimitives, getEntityMetrics, insertAttributeSlots, translateEntity } from './entityOps';
+import { computeDimensionGeometry, createId, detectEnclosedLoops, entityBBox, exactLoopsNetArea, entityToPrimitives, getEntityMetrics, insertAttributeSlots, translateEntity } from './entityOps';
 import { resolveDynamicInsertEntities } from './blockOps';
+import { changeCloudsFromBoxes, changedPairCloudParts, isRevisionCloudLayer, objectCloudParts, type ChangeBox } from './compareClouds';
 import { getLayerMap, isEntityVisible } from './colors';
 import { countBlocksWithNested } from './blockTally';
 import { findTableName } from './tableNames';
 
 export interface DwgCompareMovedPair { from: CadEntity; to: CadEntity; dx: number; dy: number }
 /** What changed on an object that is surely the same object in both drawings. */
-export type DwgCompareChangeKind = 'radius' | 'length' | 'text' | 'layer';
+export type DwgCompareChangeKind = 'radius' | 'length' | 'text' | 'layer' | 'dimension';
 /**
  * One object changed in place (opt-in via `detectChanges`): `from` lives in A, `to` in B, and `valueA` / `valueB`
- * are the radius, line length, text or layer name in each drawing.
+ * are the radius, line length, text or layer name in each drawing, or a dimension's value as it is shown (its label).
  */
 export interface DwgCompareChangedPair { from: CadEntity; to: CadEntity; kind: DwgCompareChangeKind; valueA: number | string; valueB: number | string }
 export interface DwgCompareResult {
@@ -44,20 +45,20 @@ export interface DwgCompareResult {
   shownBlocks?: Record<string, BlockDefinition>;
   /** With "ignore hidden layers": the ignored layer names (lower case), so the overlay can hide them in this drawing's blocks too. */
   ignoredLayers?: string[];
-  /** World box of every changed object by id, so a filtered view can rebuild its revision clouds. */
+  /** World box of every changed object by id ("A:id" / "B:id"): the zoom to a change and its mark on the canvas. */
   changeBoxes?: Record<string, ChangeBox>;
+  /**
+   * What the clouds wrap, by the same keys, so a filtered view can rebuild its clouds: a text with clear space round
+   * it, a dimension with its value, a line that changed length only where it changed (a pair's parts sit under its
+   * "B:" key). A key without parts falls back to its change box.
+   */
+  cloudParts?: Record<string, ChangeBox[]>;
   /** Display direction chosen by the user: drawing A is the NEWER revision (A-only = added, green). */
   currentIsNewer?: boolean;
   /** Display only: the change picked in the result list ("A:id" / "B:id"), marked on the canvas. */
   focusKey?: string;
 }
-export interface ChangeBox { minX: number; minY: number; maxX: number; maxY: number }
-/** Revision clouds around merged change boxes (touching or overlapping boxes become one cloud). */
-export function changeCloudsFromBoxes(input: readonly ChangeBox[], tol = 1e-6): Point2D[][] {
-  const boxes = input.filter(b => [b.minX,b.maxX,b.minY,b.maxY].every(Number.isFinite)).map(b => ({...b}));
-  for (let i=0; i<boxes.length; i++) for (let j=i+1; j<boxes.length;) { const a=boxes[i], b=boxes[j]; if (a.minX<=b.maxX+tol && a.maxX+tol>=b.minX && a.minY<=b.maxY+tol && a.maxY+tol>=b.minY) { a.minX=Math.min(a.minX,b.minX); a.minY=Math.min(a.minY,b.minY); a.maxX=Math.max(a.maxX,b.maxX); a.maxY=Math.max(a.maxY,b.maxY); boxes.splice(j,1); i=-1; break; } else j++; }
-  return boxes.map(b => { const pad=Math.max((b.maxX-b.minX+b.maxY-b.minY)*0.05,1); return generateRevCloudVertices([{x:b.minX-pad,y:b.minY-pad},{x:b.maxX+pad,y:b.minY-pad},{x:b.maxX+pad,y:b.maxY+pad},{x:b.minX-pad,y:b.maxY+pad}], Math.max(pad,1)); });
-}
+export { changeCloudsFromBoxes, type ChangeBox } from './compareClouds';
 export interface DwgCompareOptions {
   /** Ignore objects on layers that are off or frozen (and hidden objects) in either drawing. */
   skipHiddenLayers?: boolean;
@@ -537,13 +538,15 @@ function findGeometricMoveMatches(
  * Objects that are surely the same object, changed in one property (sammenlign-retning-01). The rule for "the same":
  *  - same object type, and everything the comparison looks at is equal except exactly one property:
  *    the radius of a circle or arc (same centre and angles), the text of a text, the layer of an object (not a
- *    block), or one end of a line that keeps its other end and its direction (the length changed);
+ *    block), or one end of a line that keeps its other end and its direction (the length changed), or a dimension
+ *    that keeps one of its two measured points and shows another value (sammenlign-panel-01: 200 → 220);
  *  - and that pair is the only candidate on BOTH sides: one removed and one added object, nothing else that fits.
  * Anything in doubt (two candidates, a block, two properties changed at once, a change and a move together) stays
  * removed + added: a wrong pair would be worse than an unexplained one.
  */
 function findChangedPairs(
   onlyInA: readonly CadEntity[], onlyInB: readonly CadEntity[], sigOf: (e: CadEntity) => unknown, tol: number,
+  docA: CadDocument, docB: CadDocument,
 ): DwgCompareChangedPair[] {
   if (!onlyInA.length || !onlyInB.length) return [];
   const step = Math.max(tol, 1e-9);
@@ -615,10 +618,30 @@ function findChangedPairs(
   };
   rule('length', ['p2'], (e) => e.type === 'line', lengthPair('p1'));
   rule('length', ['p1'], (e) => e.type === 'line', lengthPair('p2'), () => '\0end');
+  // A dimension that keeps one measured point and shows another value: the same dimension, measuring something
+  // else now. Everything but its points (and an override text) must match; the shown values must differ.
+  const dimLabel = (e: CadEntity, d: CadDocument) => {
+    if (e.type !== 'dimension') return '';
+    try { return computeDimensionGeometry(e, d).label; } catch { return ''; }
+  };
+  const dimPoints = ['p1', 'p2', 'p3', 'textPos', 'userTextPos', 'jogPoint', 'breaks', 'textOverride'];
+  const keepsPoint = (k: 'p1' | 'p2') => (e: CadEntity) => {
+    const p = e.type === 'dimension' ? e[k] : undefined;
+    return p ? `\0${k}:${Math.round(p.x / step)},${Math.round(p.y / step)}` : '';
+  };
+  const dimensionPair = (a: CadEntity, b: CadEntity): Candidate | undefined => {
+    const la = dimLabel(a, docA), lb = dimLabel(b, docB);
+    return la && lb && la !== lb ? { from: a, to: b, kind: 'dimension', valueA: la, valueB: lb } : undefined;
+  };
+  rule('dimension', dimPoints, (e) => e.type === 'dimension', dimensionPair, keepsPoint('p1'));
+  rule('dimension', dimPoints, (e) => e.type === 'dimension', dimensionPair, keepsPoint('p2'));
+  // The same pair found by two rules (a dimension that keeps both points) is one change.
+  const unique = new Map<string, Candidate>();
+  for (const c of candidates) unique.set(`${c.from.id}\0${c.to.id}\0${c.kind}`, c);
   // An object that two rules pair with different partners (or twice) is in doubt: keep it out.
   const uses = new Map<CadEntity, number>();
-  for (const c of candidates) for (const e of [c.from, c.to]) uses.set(e, (uses.get(e) ?? 0) + 1);
-  return candidates.filter((c) => uses.get(c.from) === 1 && uses.get(c.to) === 1);
+  for (const c of unique.values()) for (const e of [c.from, c.to]) uses.set(e, (uses.get(e) ?? 0) + 1);
+  return [...unique.values()].filter((c) => uses.get(c.from) === 1 && uses.get(c.to) === 1);
 }
 
 /** True when two objects are the same drawing content (ignores internal ids and DXF handles). */
@@ -633,8 +656,12 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
   const offLayers = new Set<string>();
   if (opts.skipHiddenLayers) for (const d of [docA, docB]) for (const l of d.layers) if (!l.visible || l.frozen) offLayers.add(l.name.toLowerCase());
   const shown = (e: CadEntity, d: CadDocument) => isEntityVisible(e, d) && !offLayers.has(String(e.layer).toLowerCase());
-  const entsA = opts.skipHiddenLayers ? docA.entities.filter((e) => shown(e, docA) || (skippedHidden++, false)) : docA.entities;
-  const entsB = opts.skipHiddenLayers ? docB.entities.filter((e) => shown(e, docB) || (skippedHidden++, false)) : docB.entities;
+  // Change clouds saved by an earlier comparison (layer REVISION_CLOUDS) are notes about the drawing, not part of it:
+  // comparing again must not list them as added objects or cloud them again.
+  const keep = (e: CadEntity, d: CadDocument) => !isRevisionCloudLayer(String(e.layer)) && (!opts.skipHiddenLayers || shown(e, d) || (skippedHidden++, false));
+  const withClouds = (d: CadDocument) => d.layers.some((l) => isRevisionCloudLayer(l.name));
+  const entsA = opts.skipHiddenLayers || withClouds(docA) ? docA.entities.filter((e) => keep(e, docA)) : docA.entities;
+  const entsB = opts.skipHiddenLayers || withClouds(docB) ? docB.entities.filter((e) => keep(e, docB)) : docB.entities;
   const offOrNone = opts.skipHiddenLayers ? offLayers : undefined;
   // Block definitions with their children on off layers hidden: a nested block placed on an off layer then
   // drops out together with its content. Children on layer "0" inherit the layer of the insert around them,
@@ -753,7 +780,7 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
   if (opts.detectChanges && !moveMatchingIncomplete && !needsDxfIdentityChoice) {
     const indexA = new Map(entsA.map((e, i) => [e, i])), indexB = new Map(entsB.map((e, i) => [e, i]));
     const sigOf = (e: CadEntity) => { const i = indexA.get(e); return i !== undefined ? sigA[i] : sigB[indexB.get(e)!]; };
-    changed = findChangedPairs(removed, onlyInB, sigOf, Math.max(0, tol));
+    changed = findChangedPairs(removed, onlyInB, sigOf, Math.max(0, tol), cmpA, cmpB);
     const fromA = new Set(changed.map((c) => c.from)), toB = new Set(changed.map((c) => c.to));
     removed = removed.filter((e) => !fromA.has(e));
     onlyInB = onlyInB.filter((e) => !toB.has(e));
@@ -771,11 +798,19 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
     return [bb.minX, bb.minY, bb.maxX, bb.maxY].every(Number.isFinite) ? bb : entityBBox(e, d);
   };
   const box = (e: CadEntity, d: CadDocument, side: 'A' | 'B') => { const b = shownBBox(e, d); const cb = { minX: b.minX, minY: b.minY, maxX: b.maxX, maxY: b.maxY }; changeBoxes[`${side}:${e.id}`] = cb; return cb; };
+  const cloudParts: Record<string, ChangeBox[]> = {};
+  const object = (e: CadEntity, d: CadDocument, side: 'A' | 'B') => { const parts = objectCloudParts(e, d, box(e, d, side)); cloudParts[`${side}:${e.id}`] = parts; return parts; };
+  const pair = (c: DwgCompareChangedPair) => {
+    const parts = changedPairCloudParts(c.kind, c.from, c.to, cmpA, cmpB, box(c.from, cmpA, 'A'), box(c.to, cmpB, 'B'));
+    cloudParts[`A:${c.from.id}`] = [];
+    cloudParts[`B:${c.to.id}`] = parts;
+    return parts;
+  };
   const boxes = [
-    ...removed.map(e => box(e, cmpA, 'A')),
-    ...onlyInB.map(e => box(e, cmpB, 'B')),
-    ...(moved ?? []).flatMap((m) => [box(m.from, cmpA, 'A'), box(m.to, cmpB, 'B')]),
-    ...(changed ?? []).flatMap((c) => [box(c.from, cmpA, 'A'), box(c.to, cmpB, 'B')]),
+    ...removed.flatMap(e => object(e, cmpA, 'A')),
+    ...onlyInB.flatMap(e => object(e, cmpB, 'B')),
+    ...(moved ?? []).flatMap((m) => [...object(m.from, cmpA, 'A'), ...object(m.to, cmpB, 'B')]),
+    ...(changed ?? []).flatMap(pair),
   ];
   const revClouds = changeCloudsFromBoxes(boxes, tol);
   const movedPart = (moved ? `, ${moved.length} moved` : '') + (changed ? `, ${changed.length} changed` : '');
@@ -799,6 +834,7 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
     ...(offOrNone && offOrNone.size > 0 ? { ignoredLayers: [...offOrNone] } : {}),
     comparedLayers: docB.layers,
     changeBoxes,
+    cloudParts,
   };
 }
 /** Counts of a compare result read in the chosen direction (older → newer): what the result card and the CSV show. */
@@ -807,7 +843,7 @@ export interface DwgCompareCounts {
   changedByKind: Record<DwgCompareChangeKind, number>;
 }
 export function compareResultCounts(res: DwgCompareResult, currentIsNewer: boolean): DwgCompareCounts {
-  const changedByKind: Record<DwgCompareChangeKind, number> = { radius: 0, length: 0, text: 0, layer: 0 };
+  const changedByKind: Record<DwgCompareChangeKind, number> = { radius: 0, length: 0, text: 0, layer: 0, dimension: 0 };
   for (const c of res.changed ?? []) changedByKind[c.kind]++;
   return {
     removed: currentIsNewer ? res.onlyInB.length : res.onlyInA.length,
@@ -967,4 +1003,35 @@ export function auditAndRecoverDocument(doc: CadDocument, fixErrors = false, opt
   } if(fixErrors) result.entities=kept; return {doc:fixErrors?result:doc,errorsFound:issues.length,errorsFixed:fixed,issues};
 }
 export interface QuickMeasureResult { cursor:Point2D; left?:{point:Point2D;dist:number}; right?:{point:Point2D;dist:number}; up?:{point:Point2D;dist:number}; down?:{point:Point2D;dist:number}; nearestSegmentAngleDeg?:number; enclosedArea?:number }
-export function computeQuickMeasure(cursor: Point2D, doc: CadDocument): QuickMeasureResult { const result:QuickMeasureResult={cursor:{...cursor}}; let nearest=Infinity; for(const e of doc.entities) { if(!isEntityVisible(e,doc)) continue; for(const prim of entityToPrimitives(e,doc)) for(const [key,dir] of [['left',{x:-1,y:0}],['right',{x:1,y:0}],['up',{x:0,y:1}],['down',{x:0,y:-1}]] as const) { for(const p of intersectPrimitives({kind:'ray',origin:cursor,dir},prim)) { const d=Math.hypot(p.x-cursor.x,p.y-cursor.y); if(!result[key]||d<result[key]!.dist) result[key]={point:p,dist:d}; if(prim.kind==='segment' && d<nearest) {nearest=d; result.nearestSegmentAngleDeg=Math.atan2(prim.p2.y-prim.p1.y,prim.p2.x-prim.p1.x)*180/Math.PI;} } } } const sources:(CadEntity|null)[]=[]; const loops=detectEnclosedLoops(doc,cursor,sources); if(loops?.length) result.enclosedArea=exactLoopsNetArea(doc,loops,sources); return result; }
+export function computeQuickMeasure(cursor: Point2D, doc: CadDocument): QuickMeasureResult {
+  const result: QuickMeasureResult = { cursor: { ...cursor } };
+  const rot = doc.ucs?.rotation ?? 0;
+  const cosR = Math.cos(rot);
+  const sinR = Math.sin(rot);
+  const dirs = [
+    ['left', { x: -cosR, y: -sinR }],
+    ['right', { x: cosR, y: sinR }],
+    ['up', { x: -sinR, y: cosR }],
+    ['down', { x: sinR, y: -cosR }],
+  ] as const;
+  let nearest = Infinity;
+  for (const e of doc.entities) {
+    if (!isEntityVisible(e, doc)) continue;
+    for (const prim of entityToPrimitives(e, doc)) {
+      for (const [key, dir] of dirs) {
+        for (const p of intersectPrimitives({ kind: 'ray', origin: cursor, dir }, prim)) {
+          const d = Math.hypot(p.x - cursor.x, p.y - cursor.y);
+          if (!result[key] || d < result[key]!.dist) result[key] = { point: p, dist: d };
+          if (prim.kind === 'segment' && d < nearest) {
+            nearest = d;
+            result.nearestSegmentAngleDeg = Math.atan2(prim.p2.y - prim.p1.y, prim.p2.x - prim.p1.x) * 180 / Math.PI;
+          }
+        }
+      }
+    }
+  }
+  const sources: (CadEntity | null)[] = [];
+  const loops = detectEnclosedLoops(doc, cursor, sources);
+  if (loops?.length) result.enclosedArea = exactLoopsNetArea(doc, loops, sources);
+  return result;
+}

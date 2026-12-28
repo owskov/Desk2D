@@ -17,7 +17,7 @@ const ptNear = (p, q, tol = 1e-6) => near(p.x, q.x, tol) && near(p.y, q.y, tol);
 export default {
   id: 'symbol_library',
   title: 'Symbol Library & Smart Domain Tools: palette, wall openings, room tags, wires & wire list',
-  commands: ['TOOLPALETTES', 'WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'AUTOWIRENUM', 'WIREREPORT'],
+  commands: ['STDPART', 'TOOLPALETTES', 'SCALEBAR', 'NORTHARROW', 'WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'AUTOWIRENUM', 'WIREREPORT'],
 
   async run(ctx) {
     const { assert, submitCli, recordStep, startBlankViaRibbon, getActiveDoc, worldToPagePoint, clickRibbonTab, clickRibbonTool, waitRaf } = ctx;
@@ -180,7 +180,85 @@ export default {
     };
 
     try {
+      await recordStep('Steel sections (STDPART)', 'Insert -> Parts & Steel', 'Snap, rotate, stamp, undo and redo', async () => {
+        await startBlankViaRibbon(page);
+        for (const input of ['LINE', '-250,0', '0,0', '']) await submitCli(page, input);
+        await zoomWindow(-450, -300, 650, 300);
+        await esc();
+        const choose = async (family, size) => {
+          await clickRibbonTab(page, 'Insert');
+          await clickRibbonTool(page, /^Parts & Steel$/);
+          const dialog = page.locator('[role="dialog"]').filter({ has: page.getByTestId('stdpart-place-canvas-btn') });
+          await dialog.getByLabel('Part Type').selectOption(family);
+          await dialog.getByLabel('Section size (mm)').selectOption(size);
+          await waitRaf(page);
+          assert((await dialog.innerText()).includes(family + ' ' + size), 'Missing steel designation');
+          assert(await dialog.locator('svg path[d*=" A "]').count() > 0, 'No curved section preview');
+          await dialog.getByTestId('stdpart-place-canvas-btn').click();
+          await waitRaf(page);
+          assert(await activeName() === 'PLACEBLOCK', 'Placement did not start');
+        };
+        await choose('HEA', '200');
+        await moveWorld(50, 50);
+        assert(await ghostPixels() > 25, 'Missing section ghost');
+        const before = await sceneSnapshot();
+        const end = await worldToPagePoint(page, 0, 0);
+        await page.mouse.move(end.x + 3, end.y - 2);
+        await waitRaf(page);
+        await page.mouse.click(end.x + 3, end.y - 2);
+        await waitRaf(page);
+        assert(await changedScenePixels(before, { x: 0, y: 95 }) > 10, 'Missing top flange');
+        await moveWorld(300, 0);
+        await page.keyboard.press('r');
+        await waitRaf(page);
+        await clickWorld(300, 0);
+        await page.keyboard.press('Enter');
+        await waitRaf(page);
+        const parts = inserts(await getActiveDoc(page));
+        assert(parts.length === 2 && parts[0].blockName === 'HEA_200_EN10365' && parts[0].blockName === parts[1].blockName, 'Wrong blocks');
+        assert(ptNear(parts[0].position, { x: 0, y: 0 }) && near(parts[1].rotation, Math.PI / 2), 'Snap or rotation failed');
+        assert(!await activeName(), 'Enter did not finish stamping');
+        await undo();
+        assert(inserts(await getActiveDoc(page)).length === 1, 'Undo must remove one stamp');
+        await page.keyboard.press('Control+y');
+        await waitRaf(page);
+        assert(inserts(await getActiveDoc(page)).length === 2, 'Redo must restore the second stamp');
+        await clickWorld(-175, 0);
+        assert((await summary()).selectionIds.length === 1, 'Select the original line first');
+        await choose('RHS', '100x50x5');
+        await clickWorld(150, 150);
+        await esc();
+        const doc = await getActiveDoc(page);
+        assert(!await activeName() && inserts(doc).length === 3 && doc.entities.some(e => e.type === 'line'), 'Noun-first placement lost geometry');
+        assert(doc.blocks[inserts(doc)[2].blockName].entities.length === 2, 'Missing hollow bore');
+      });
+
       // ------------------------------------------------------------------------------------------
+      await recordStep('Site plan', 'Insert -> Symbol Library', 'Parking row, north arrow and scale bar', async () => {
+        await startBlankViaRibbon(page);
+        await zoomWindow(-10000, -7000, 18000, 12000);
+        await openPalette();
+        await page.getByTestId('symbol-cat-Site').click();
+        await page.getByTestId('site-count').fill('3');
+        await page.getByTestId('site-count').press('Tab');
+        await pickTile('SITE-PARKING');
+        await clickWorld(0, 0);
+        await esc();
+        assert(inserts(await getActiveDoc(page)).some(e => e.blockName === 'SITE-PARKING-3'), 'Parking row missing');
+        await closePalette();
+        for (const [label, command, x] of [[/^North arrow$/i, 'NORTHARROW', -5000], [/^Scale bar$/i, 'SCALEBAR', 0]]) {
+          await clickRibbonTab(page, 'Insert');
+          await clickRibbonTool(page, label);
+          await moveWorld(x, -3500);
+          await capture(command);
+          await clickWorld(x, -3500);
+          await esc();
+          await closePalette();
+        }
+        const rows = inserts(await getActiveDoc(page));
+        assert(rows.some(e => e.blockName === 'NORTH-ARROW') && rows.some(e => e.blockName.startsWith('D2D-SCALE-')), 'Annotations missing');
+      });
+
       // 1. TOOLPALETTES: search, verb/noun-first, ghost + OSNAP, R/F, multi-stamp, Esc, Undo, units
       // ------------------------------------------------------------------------------------------
       await recordStep('Symbol Library (TOOLPALETTES)', 'Ribbon Insert -> Symbol Library', 'Verb-First + Canvas-First stamping', async () => {
@@ -221,6 +299,21 @@ export default {
           const txt = await page.locator('[data-testid="symbol-grid"]').innerText().catch(() => '');
           assert((await tileIds()).length >= 1 && new RegExp(q, 'i').test(txt), `Search "${q}" found nothing useful: ${txt.slice(0, 120)}`);
         }
+        await page.getByTestId('symbol-cat-Plumbing').click();
+        await search.fill('NF');
+        for (const id of ['CONTACT-NC', 'PUSHBUTTON-NC']) {
+          assert(await page.getByTestId('symbol-place-ELEC-' + id).isVisible(), 'Search hid ' + id + ' outside Electrical');
+        }
+        await search.fill('HPFI');
+        assert(await page.getByTestId('symbol-place-ELEC-RCD').isVisible(), 'Missing residual current device');
+        for (const word of ['ruhed', 'Ra', 'rugosità', '粗糙度']) {
+          await search.fill(word);
+          await waitRaf(page);
+          assert((await tileIds()).filter(id => id.startsWith('symbol-place-SURFACE-FINISH')).length === 3, word);
+        }
+        await search.fill('Schweiß');
+        await waitRaf(page);
+        assert((await tileIds()).includes('symbol-place-WELD-FILLET'), 'Missing fillet weld');
         // Actionable empty result
         await search.fill('zzqx');
         await waitRaf(page);
@@ -439,9 +532,12 @@ export default {
         await capture('WALLOPENING');
         assert((await activeName()) === 'WALLOPENING', 'Tool did not stay active for the next door');
         await esc();
+        await submitCli(page, 'DXFOUT');
+        const warning = await page.getByTestId('confirm-dialog').innerText({ timeout: 5000 });
+        assert(warning.includes('Walls with openings or joints are saved as fixed lines.'), `Missing wall opening warning: ${warning}`);
         const [cutWallDxf] = await Promise.all([
           page.waitForEvent('download', { timeout: 12000 }),
-          submitCli(page, 'DXFOUT'),
+          page.getByRole('button', { name: 'Create DXF copy', exact: true }).click(),
         ]);
         // Undo: one step reverts cut + alignment
         await undo();
@@ -691,6 +787,28 @@ export default {
       // ------------------------------------------------------------------------------------------
       // 5. WIRECONNECT / AUTOWIRENUM / WIREREPORT on an 8-component schematic
       // ------------------------------------------------------------------------------------------
+      await recordStep('Shared relay reference', 'Insert -> Symbol Library', 'Continuous placement', async () => {
+        await startBlankViaRibbon(page);
+        await openPalette();
+        await zoomWindow(-100, -120, 180, 90);
+        await pickTile('ELEC-RELAY-COIL');
+        await clickWorld(-50, 0);
+        await page.getByTestId('symbol-placing-bar').getByRole('button', { name: /Rotate 90/i }).click();
+        await pickTile('ELEC-CONTACT-NC');
+        await page.getByTestId('symbol-reference').selectOption({ label: 'K1' });
+        await clickWorld(10, 0);
+        await pickTile('ELEC-MAIN-SWITCH');
+        await clickWorld(65, 0);
+        await clickWorld(130, 0);
+        await esc();
+        const devices = inserts(await getActiveDoc(page));
+        assert(devices.map(e => e.attributes?.TAG).join() === 'K1,K1,Q1,Q2', 'Wrong shared reference or stamp sequence');
+        assert(devices.slice(1).every(e => near(e.rotation, Math.PI / 2, 1e-6)), 'Working angle lost');
+        await capture('shared-contact');
+        await closePalette();
+        return 'K1 shared by relay and NC contact, Q1 and Q2 at the chosen angle';
+      });
+
       let f2dPath = null;
       await recordStep('Wires (WIRECONNECT, AUTOWIRENUM, WIREREPORT)', 'Ribbon Annotate -> Connect Wire / Renumber / Wire List', 'Verb-First + Noun-First', async () => {
         await startBlankViaRibbon(page);
@@ -964,7 +1082,7 @@ export default {
         await undo();
         assert(!(await getActiveDoc(page)).entities.some((e) => e.type === 'table'), 'Undo did not remove the placed table');
 
-        // Duplicate designators after COPY: warning + one-click fix
+        // COPY allocates H10. An explicit duplicate still gets the warning and one-click fix.
         await esc();
         await clickWorld(tag('H9').position.x, tag('H9').position.y + 3);
         await submitCli(page, 'COPY');
@@ -972,6 +1090,16 @@ export default {
         await submitCli(page, '0,-60');
         await submitCli(page, '');
         await esc();
+        const copied = inserts(await getActiveDoc(page)).find(e => e.attributes?.TAG === 'H10');
+        assert(copied, 'COPY failed to allocate H10');
+        await submitCli(page, 'ATTEDIT');
+        await clickWorld(copied.position.x, copied.position.y + 3);
+        const field = page.locator('.modal-card [data-testid="attr-value-TAG"]');
+        await field.fill('H9');
+        await field.press('Enter');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        await esc(); // ATTEDIT keeps its insert selected. Start the wire-list and deletion checks with no selection.
+        assert((await summary()).selectionIds.length === 0, 'Esc did not clear the edited lamp');
         await annotateTool(/^Wire List$/i);
         await page.waitForSelector('[data-testid="wire-report-fix-designators"]', { timeout: 3000 });
         await page.locator('[data-testid="wire-report-fix-designators"]').click();
@@ -1073,6 +1201,7 @@ export default {
         await esc();
         const checkLabels = async (beforePlacement) => {
           const current = await getActiveDoc(page);
+          assert(current.wireNets.every(net => byId(current, net.labelEntityId).height === 3.5), 'Wire numbers should match component label height');
           assert(current.wireNets.length === 3, 'Expected one horizontal wire and two branches');
           const branches = current.wireNets.slice(1).map((net) => {
             const wire = byId(current, net.entityId);
@@ -1136,6 +1265,53 @@ export default {
         await esc();
         await closePalette();
         return 'Both opening orders work; Escape ends placement first; WIREREPORT starts from active placement';
+      });
+
+      await recordStep('Weld dimensions', 'Insert -> Symbol Library', 'Fields on the cursor', async () => {
+        await startBlankViaRibbon(page);
+        await zoomWindow(-100, -80, 120, 80);
+        await openPalette();
+        await page.getByTestId('symbol-search-input').fill('welding');
+        await page.getByTestId('symbol-place-WELD-FILLET').click();
+        await page.getByTestId('weld-size').fill('4');
+        await page.getByTestId('weld-length').fill('60');
+        await page.getByTestId('weld-both').check();
+        await page.getByTestId('weld-around').check();
+        await clickWorld(-50, 0);
+        await page.getByTestId('weld-size').fill('3');
+        await clickWorld(10, 0);
+        await esc();
+        const doc = await getActiveDoc(page);
+        const [first, second] = inserts(doc);
+        assert(first?.attributes?.A === 'a4' && second?.attributes?.A === 'a3', 'A copy changed an earlier throat size');
+        assert(second.attributes.A_OTHER === 'a3' && second.attributes.LENGTH === '60' && second.attributes.LENGTH_OTHER === '60',
+          'Missing reverse side or length');
+        assert(doc.blocks[first.blockName].entities.some(e => e.type === 'circle'), 'Missing all-around ring');
+        await closePalette();
+        return 'Two copies keep their own weld dimensions on both sides and the ring';
+      });
+
+      await recordStep('Surface texture', 'Insert -> Symbol Library', 'Place a roughness note on a vertical edge', async () => {
+        await startBlankViaRibbon(page);
+        for (const token of ['LINE', '0,-40', '0,40', '']) await submitCli(page, token);
+        await zoomWindow(-60, -55, 60, 55);
+        await esc();
+        await openPalette();
+        await page.getByTestId('symbol-search-input').fill('roughness');
+        await page.getByTestId('symbol-place-SURFACE-FINISH').click();
+        await moveWorld(0, 0);
+        const before = await sceneSnapshot();
+        await clickWorld(0, 0);
+        const box = page.getByTestId('block-field-box');
+        await box.getByRole('button', { name: /^Ra 1[.,]6$/ }).click();
+        await box.getByRole('button', { name: 'Apply', exact: true }).click();
+        await esc();
+        const note = inserts(await getActiveDoc(page)).at(-1);
+        assert(/^Ra 1[.,]6$/.test(note?.attributes?.ROUGHNESS), 'The value did not stay on the note');
+        assert(near(note.position.x, 0) && near(Math.cos(note.rotation), 0), 'Tip or angle off the edge');
+        assert(await changedScenePixels(before, note.position, 100) > 25, 'No visible surface mark');
+        await closePalette();
+        return 'A vertical surface carries its own roughness value';
       });
 
       await recordStep('Drawing units', 'Ribbon Output -> Units & Scale', 'Open and inspect dialog', async () => {

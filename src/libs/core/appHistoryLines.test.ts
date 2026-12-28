@@ -142,7 +142,6 @@ describe('app history lines in the UI language (oversaet-rest-app-01)', () => {
     'Academy Mode ON: start a command (for example LINE) to see its short video on the right. Turn it off in View → Academy.',
     // academy-visning (333): the OFF line names the way back.
     'Academy Mode OFF. Turn it on again in View → Academy.',
-    'ACADEMY: Academy Mode is a Preview feature. Turn on Settings → Show Preview / Experimental Features first.',
     'ACADEMY: Panel closed. It opens again at your next command. Turn Academy off in View → Academy.',
     'Opened AI script help in Scripts & Macros. Describe the task; nothing runs until you click Run.',
   ]);
@@ -180,8 +179,8 @@ describe('app history lines in the UI language (oversaet-rest-app-01)', () => {
       'DD runs DRAWDOOR, a LISP command that is not loaded in this drawing. Load it in Tools → LISP (or tick "Load in every drawing" there).'],
     '2 is not available inside Block Editor (BEDIT) — save or close the block first.': [
       'LAYOUT is not available inside Block Editor (BEDIT) — save or close the block first.'],
-    'Paper Space is active ("2"): "2" targets Model Space geometry. Switch to Model Space (click "Model" or type MSPACE) first.': [
-      'Paper Space is active ("Layout 1"): "MOVE" targets Model Space geometry. Switch to Model Space (click "Model" or type MSPACE) first.'],
+    'Paper Space is active ("2"): "2" targets Model Space geometry. Switch to Model Space (click "Model") first.': [
+      'Paper Space is active ("Layout 1"): "MOVE" targets Model Space geometry. Switch to Model Space (click "Model") first.'],
     'ARRAYPATH: Selected 2 on layer 2 as path curve.': ['ARRAYPATH: Selected LINE on layer Walls as path curve.'],
     'ARRAYPATH: Created 2 associative copies along 2.': ['ARRAYPATH: Created 4 associative copies along SPLINE.'],
     '*Cancel* 2 — the review trace changed, so the unfinished command was ended.': [
@@ -226,7 +225,7 @@ describe('app history lines in the UI language (oversaet-rest-app-01)', () => {
   it('finds the app history lines in App.tsx', () => {
     expect(appLines()).toEqual(expect.arrayContaining([
       // The PURGE "Found …" line is built by purgeFoundText since it got singular and plural; purgeHistoryLine shows it.
-      'SHAREVIEWER: Saved "2_review.html" on this computer (nothing is uploaded).',
+      'SHAREVIEWER: Saved "2" on this computer (nothing is uploaded).',
       'Exported viewport snapshot "2.png".', 'BEDIT: Deleted block "2" and 2 model insertions.',
     ]));
     expect(appLines().length).toBeGreaterThanOrEqual(130);
@@ -268,6 +267,8 @@ describe('Smart Dimension notes, imports and the download check (UT r1)', () => 
       'SVG imported: 3 objects, 44.98 × 25.93 mm.',
       'Not imported: Fills (outline kept): 1, Images: 2, Links to other files (not loaded): 3.',
       'Texts as single-line text (font not kept): 4.',
+      'Solid fills imported: 2.',
+      'Not imported: Backgrounds: 1, Other fills: 3, Letter shapes: 5.',
     ];
     expect(translatedEverywhere(lines)).toEqual([]);
     expect(commandHistoryLine(lines[0], 'da')).toBe('SVG importeret: 3 objekter, 44,98 × 25,93 mm.');

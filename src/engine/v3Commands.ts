@@ -1,3 +1,6 @@
+import { prepareSplitTransfer, splitWarnings } from '@core/splitTransfer';
+import { resolveSplitPair } from '@parametric/splitPair';
+import { acceptsPaperHeight, validPaperHeight } from '@core/paperHeight';
 import {
   angleBetweenPoints,
   arcEndpoints,
@@ -58,6 +61,7 @@ import {
   createJoggedRadiusDim,
   createQuickDimensions,
   computeSuperHatch,
+  formatGapDistance,
   superHatchWorkEstimate,
   detectFillArea,
   insertFillInDrawOrder,
@@ -86,9 +90,8 @@ import {
   type CadUnit,
   DimensionalConstraintKind,
   entityDistanceToPoint,
-  explodeTextToPolylines,
-  missingStrokeGlyphs,
-  shownEngravingLines,
+  isEngravableText,
+  textToEngravingStrokes,
   flattenDocument2D,
   flattenDocument2DWithStats,
   GeometricConstraintKind,
@@ -98,14 +101,7 @@ import {
   getLayerMap,
   isEntityLocked,
   isEntityVisible,
-  FREEZE_CURRENT_REFUSED,
-  setAllXrefLayers,
-  layerDeleteForce,
-  XREF_LAYER_UNCHANGED_NOTE,
-  xrefHasLayer,
-  layerFreezeByEntity,
-  layerMakeCurrent,
-  layerThawAll,
+
   makeBaseProps,
   mmPerUnit,
   ParametricConstraint,
@@ -162,11 +158,14 @@ import {
   polylineSegmentArc,
   redundantRuleFeedback,
 } from '@parametric/index';
-import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
+import type { ActiveCommandState, CommandActionResult, CommandPointMeta, CommandPreview } from './commandRunner';
+import { lockedRefusalLine, splitLocked } from '@core/lockedLayers';
 import { dimLayerNote, dimLayerOutcome } from '@core/annotationLayer';
 import { annotationLayerFor, createDimInspectOptionsState, createQdimPlaceState, createVerbFirstPickState, qdimHasChain, unusableLayerMessage } from './annotatePlacement';
 import { historyCount, historyJoin, historyLine, historyLineCount, historyPart, type HistoryText } from '@core/historyMessage';
 import { withInsertClip, withInsertClipOff } from '@core/blockClip';
+import { startLayerDelete } from './layerDeleteCommand';
+import { formatDrawingScale, parseDrawingScale, QUICK_DRAWING_SCALES } from '@core/drawingScale';
 import { evaluateFieldText } from '@scripting/index';
 
 /** Max radial chord deviation (sagitta) for polyline arcs in 2D Regions & Booleans: 0.005 mm (5 µm). */
@@ -1594,7 +1593,7 @@ const ANNOTATIVE_TYPES = new Set(['text', 'mtext']);
 export function makeSelectedTextAnnotative(state: ActiveCommandState, doc: CadDocument): CommandActionResult {
   const selected = new Set(state.entityIds);
   const ids = new Set(doc.entities
-    .filter((e) => selected.has(e.id) && ANNOTATIVE_TYPES.has(e.type) && !isEntityLocked(e, doc))
+    .filter((e) => selected.has(e.id) && ANNOTATIVE_TYPES.has(e.type) && !e.paperHeightMm && !isEntityLocked(e, doc))
     .map((e) => e.id));
   if (ids.size === 0) {
     const pick = createVerbFirstPickState('CANNOSCALE', 'the text to make annotative', 'Pick unlocked text or multiline text.');
@@ -1628,8 +1627,8 @@ export function makeSelectedTextAnnotative(state: ActiveCommandState, doc: CadDo
     pushUndo: true,
     selection: ids,
     logs: [historyLineCount(ids.size,
-      'CANNOSCALE: 1 object is now annotative and follows 1:{scale}.', 'CANNOSCALE: {count} objects are now annotative and follow 1:{scale}.',
-      { scale: getActiveAnnotationScale(doc) })],
+      'CANNOSCALE: 1 object is now annotative and follows {scale}.', 'CANNOSCALE: {count} objects are now annotative and follow {scale}.',
+      { scale: formatDrawingScale(getActiveAnnotationScale(doc)) })],
   };
 }
 
@@ -2190,6 +2189,7 @@ export function tryStartV3Command(
   cmd: string,
   doc: CadDocument,
   selectedIds: ReadonlySet<string>,
+  keepIsometric = false,
 ): CommandActionResult | null {
   // Never mutate base-model constraints while active TRACE markup overlay is enabled
   if (
@@ -2338,18 +2338,19 @@ export function tryStartV3Command(
         return { nextState: pickState(paramMsg('figPickFirst', { cmd, label: constraintKindName(dcSpec.kind) })) };
       }
       const label = figurePartLabel(dcSpec.kind, span.part);
+      const canPickSide = span.edge.entity.type === 'polyline';
       const mid = { x: (span.edge.a.x + span.edge.b.x) / 2, y: (span.edge.a.y + span.edge.b.y) / 2 };
       return {
         nextState: {
           name: cmd,
           step: 2,
-          mode: 'VALUE',
+          mode: canPickSide ? 'PICK_OR_VALUE' : 'VALUE',
           entityIds: [span.edge.entity.id],
           clickPoints: [mid],
           numbers: [span.value],
           points: [],
           dimFigurePart: { part: span.part, pointIndices: span.pointIndices },
-          prompt: paramMsg('dcValue', { cmd, label, val: span.value.toFixed(prec) }),
+          prompt: paramMsg(canPickSide ? 'dcFigureOrEdge' : 'dcValue', { cmd, label, val: span.value.toFixed(prec) }),
           options: [{ label: paramMsg('lockChip', { val: span.value.toFixed(prec) }), keyword: exactValueText(span.value) }],
         },
       };
@@ -2461,12 +2462,10 @@ export function tryStartV3Command(
       return { nextState: null, exportAction: 'saveTemplate', logs: ['TEMPLATE: Saving layers, styles & blocks as .dwt drawing template...'] };
     case 'OOPS':
       return { nextState: null, exportAction: 'oops' };
-    case 'MEASUREGEOM':
-      return { nextState: null, exportAction: 'toggleQuickMeasure' };
     case 'ACADEMY':
       return { nextState: null, exportAction: 'toggleAcademy' };
-    case 'LAYUNISO':
-      return { nextState: null, exportAction: 'layUniso' };
+    case 'QUICKBAR':
+      return { nextState: null, exportAction: 'toggleQuickBar' };
 
     // --- IMMEDIATE SPACE / VIEW / SETTING COMMANDS ---
     case 'MSPACE':
@@ -2488,7 +2487,7 @@ export function tryStartV3Command(
       const order: Array<'left' | 'top' | 'right'> = ['top', 'right', 'left'];
       const cur = doc.settings.isoplane ?? 'top';
       const nextIso = doc.settings.isometricSnap ? order[(order.indexOf(cur) + 1) % 3] : 'top';
-      const enable = !(doc.settings.isometricSnap && cur === 'left');
+      const enable = keepIsometric || !(doc.settings.isometricSnap && cur === 'left');
       return {
         nextState: null,
         docPatch: (d) => ({
@@ -2542,15 +2541,21 @@ export function tryStartV3Command(
     case 'CANNOSCALE': {
       // Show the scale list instead of silently cycling (RAPPORT §4) and offer to make objects annotative.
       const cur = getActiveAnnotationScale(doc);
-      const annoCount = doc.entities.filter((e) => e.annotative && ANNOTATIVE_TYPES.has(e.type)).length;
-      const selCount = doc.entities.filter((e) => selectedIds.has(e.id) && ANNOTATIVE_TYPES.has(e.type) && !isEntityLocked(e, doc)).length;
+      const fixed = doc.entities.filter(e => validPaperHeight(e.paperHeightMm)).length;
+      const canSetHeight = doc.activeSpace === 'model' && doc.entities.some(e => acceptsPaperHeight(e) && !isEntityLocked(e, doc));
+      const annoCount = doc.entities.filter((e) => e.annotative && !e.paperHeightMm && ANNOTATIVE_TYPES.has(e.type)).length;
+      const selCount = doc.entities.filter((e) => selectedIds.has(e.id) && ANNOTATIVE_TYPES.has(e.type) && !e.paperHeightMm && !isEntityLocked(e, doc)).length;
       return {
         nextState: {
           name: 'CANNOSCALE',
           step: 0,
-          prompt: `CANNOSCALE: Current 1:${cur}. ${annoCount} annotative ${annoCount === 1 ? 'object follows' : 'objects follow'} this scale. Pick a scale or make text annotative:`,
+          prompt: fixed || canSetHeight
+            ? `CANNOSCALE: Fixed paper height: ${fixed}. Text following ${formatDrawingScale(cur)}: ${annoCount}. Choose a scale or set paper height for text and dimensions.`
+            : `CANNOSCALE: Current ${formatDrawingScale(cur)}. ${annoCount} annotative ${annoCount === 1 ? 'object follows' : 'objects follow'} this scale. Pick a scale or make text annotative:`,
           options: [
-            ...[1, 2, 5, 10, 20, 50, 100].map((n) => ({ label: `${n === cur ? '● ' : ''}1:${n}`, keyword: `1:${n}` })),
+            ...QUICK_DRAWING_SCALES.map((n) => ({ label: `${n === cur ? '● ' : ''}${formatDrawingScale(n)}`, keyword: formatDrawingScale(n) })),
+            ...(canSetHeight
+              ? [{ label: 'Height on paper', keyword: 'PAPERHEIGHT' }] : []),
             { label: selCount > 0 ? `Make ${selCount} selected annotative` : 'Select Text to Make Annotative', keyword: 'MAKEANNO' },
           ],
           points: [],
@@ -2665,15 +2670,7 @@ export function tryStartV3Command(
             'FLATTEN: Normalized {count} objects to clean 2D Z=0 plane (0 non-zero Z values).')],
       };
     }
-    case 'LAYTHW':
-      return {
-        nextState: null,
-        docPatch: (d) => setAllXrefLayers(layerThawAll(d), { frozen: false }),
-        pushUndo: true,
-        logs: ['LAYTHW: All frozen layers thawed.'],
-      };
-    case 'LAYFRZ':
-    case 'LAYMCUR':
+
     case 'LAYDEL': {
       if (selectedIds.size === 0) {
         return { nextState: null, logs: [historyLine('{cmd}: Select an object on the target layer first.', { cmd })] };
@@ -2682,38 +2679,11 @@ export function tryStartV3Command(
       if (!ent) return { nextState: null };
       // The layer as the table spells it: a file may name it "Walls" for the layer WALLS (laymrg-retning-01).
       const layer = getLayer(doc, ent.layer).name;
-      if (cmd === 'LAYFRZ') {
-        if (ent.layer.toLowerCase() === doc.currentLayer.toLowerCase()) {
-          return { nextState: null, logs: [historyLine(FREEZE_CURRENT_REFUSED, { cmd, layer: doc.currentLayer })] };
-        }
-        return {
-          nextState: null,
-          docPatch: (d) => layerFreezeByEntity(d, layer),
-          pushUndo: true,
-          selection: new Set(),
-          logs: [historyLine('LAYFRZ: Froze layer "{layer}".', { layer })],
-        };
-      }
-      if (cmd === 'LAYMCUR') {
-        return {
-          nextState: null,
-          docPatch: (d) => layerMakeCurrent(d, layer),
-          logs: [historyLine('LAYMCUR: Current layer set to "{layer}".', { layer })],
-        };
-      }
       if (layer === '0') {
         return { nextState: null, logs: ['LAYDEL: Layer "0" cannot be deleted. Select an object on the layer you want to delete.'] };
       }
-      return {
-        nextState: null,
-        docPatch: (d) => layerDeleteForce(d, layer),
-        pushUndo: true,
-        selection: new Set(),
-        logs: [
-          historyLine('LAYDEL: Deleted layer "{layer}" and all entities on it.', { layer }),
-          ...(xrefHasLayer(doc, layer) ? [historyLine(XREF_LAYER_UNCHANGED_NOTE, { cmd: 'LAYDEL', layer })] : []),
-        ],
-      };
+      // slet-lag-spoerg-01: say what the layer holds and ask Delete/Move/Cancel before anything changes.
+      return startLayerDelete(doc, layer);
     }
     case 'SELECTSIMILAR': {
       if (selectedIds.size === 0) {
@@ -2886,35 +2856,33 @@ export function tryStartV3Command(
     }
     case 'TXTEXP': {
       const targets = doc.entities.filter(
-        (e) => selectedIds.has(e.id) && (e.type === 'text' || e.type === 'mtext') && !isEntityLocked(e, doc),
+        (e) => selectedIds.has(e.id) && isEngravableText(e) && !isEntityLocked(e, doc),
       );
-      if (targets.length === 0) return { nextState: null, logs: ['TXTEXP: Select TEXT or MTEXT objects first.'] };
+      if (targets.length === 0) return { nextState: null, logs: ['TXTEXP: Select text objects first.'] };
       const strokes: CadEntity[] = [];
       const rm = new Set<string>();
       const missing = new Set<string>();
       let blank = 0;
       let stacked = 0;
       for (const t of targets) {
-        if (t.type !== 'text' && t.type !== 'mtext') continue;
+        if (!isEngravableText(t)) continue;
         // Engrave what the drawing shows: field values and MTEXT formatting resolved.
-        const shownText = t.fieldExpr ? { ...t, text: evaluateFieldText(t.fieldExpr, doc, t, { space: 'model' }) } : t;
-        const { lines, stackedFractions } = shownEngravingLines(shownText);
-        if (stackedFractions) {
+        const shown = evaluateFieldText(t.type === 'arctext' ? t.text : t.fieldExpr || t.text, doc, t, { space: 'model' });
+        const res = textToEngravingStrokes(t, shown, doc);
+        if (res.stacked) {
           stacked++;
           continue;
         }
-        const unsupported = missingStrokeGlyphs(lines.map((l) => l.spans.map((s) => s.text).join('')).join('\n'));
-        if (unsupported.length > 0) {
-          for (const ch of unsupported) missing.add(ch);
+        if (res.missing.length > 0) {
+          for (const ch of res.missing) missing.add(ch);
           continue;
         }
-        const converted = explodeTextToPolylines(shownText, doc);
-        if (converted.length === 0) {
+        if (res.strokes.length === 0) {
           blank++;
           continue;
         }
         rm.add(t.id);
-        strokes.push(...converted);
+        strokes.push(...res.strokes);
       }
       const logs = [];
       if (missing.size > 0) {
@@ -3223,16 +3191,78 @@ export function tryStartV3Command(
           clickPoints: [],
         },
       };
-    case 'BREAKATPOINT':
-      return {
-        nextState: {
-          name: 'BREAKATPOINT',
-          step: 0,
-          prompt: 'BREAKATPOINT: Pick object and split point:',
-          options: [],
-          points: [],
-        },
-      };
+    case 'BREAKATPOINT': {
+      const visibleSel = doc.entities.filter((e) => selectedIds.has(e.id) && isEntityVisible(e, doc));
+      const pickState = (): ActiveCommandState => ({
+        name: 'BREAKATPOINT',
+        step: 0,
+        prompt: 'BREAKATPOINT: Select object to split:',
+        options: [],
+        points: [],
+        entityIds: [],
+      });
+      if (visibleSel.length > 1) {
+        return {
+          nextState: pickState(),
+          selection: new Set(),
+          logs: ['BREAKATPOINT: Select one object at a time — click the object to split.'],
+        };
+      }
+      if (visibleSel.length === 1) {
+        const ent = visibleSel[0];
+        if (isEntityLocked(ent, doc)) {
+          const split = splitLocked(doc, [ent]);
+          const line = lockedRefusalLine('BREAKATPOINT', split);
+          return {
+            nextState: pickState(),
+            selection: new Set(),
+            logs: [line],
+            outcome: { cmd: 'BREAKATPOINT', summary: line, tone: 'warn', zero: true, persistent: false, lockedLayers: [...split.layers] },
+          };
+        }
+        if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(ent.id))) {
+          return { nextState: null, logs: ['BREAKATPOINT: Parametric FIX constraint prevents breaking anchored object.'] };
+        }
+        const isClosedConic =
+          ent.type === 'circle' ||
+          (ent.type === 'ellipse' &&
+            (ent.startAngle === undefined ||
+              ent.endAngle === undefined ||
+              Math.abs(ent.endAngle - ent.startAngle) >= Math.PI * 2 - 1e-4));
+        if (isClosedConic) {
+          return {
+            nextState: pickState(),
+            selection: new Set(),
+            logs: ['BREAKATPOINT: Closed circles and full ellipses cannot be split at a single point. Use BREAK with two points.'],
+          };
+        }
+        const canSplit =
+          ent.type === 'line' ||
+          ent.type === 'arc' ||
+          ent.type === 'polyline' ||
+          ent.type === 'spline' ||
+          ent.type === 'ellipse';
+        if (!canSplit) {
+          return {
+            nextState: pickState(),
+            selection: new Set(),
+            logs: ['BREAKATPOINT: Selected object cannot be split — click a line, polyline, arc, ellipse arc, or spline.'],
+          };
+        }
+        return {
+          nextState: {
+            name: 'BREAKATPOINT',
+            step: 1,
+            prompt: 'BREAKATPOINT: Specify split point:',
+            options: [],
+            points: [],
+            entityIds: [ent.id],
+          },
+          selection: new Set([ent.id]),
+        };
+      }
+      return { nextState: pickState() };
+    }
     case 'DIMJOGGED': {
       // Noun-first: a preselected circle/arc is the one dimensioned; the click only marks the rim point.
       const pre = [...selectedIds]
@@ -3348,6 +3378,7 @@ export function tryHandleV3CommandPoint(
   pt: Point2D,
   doc: CadDocument,
   pickTol: number,
+  pointMeta?: CommandPointMeta,
 ): CommandActionResult | null {
   switch (state.name) {
     case 'DELCONSTRAINT': {
@@ -3373,33 +3404,53 @@ export function tryHandleV3CommandPoint(
       const style = (doc.settings.gradientStyle ?? (state.mode as GradientEntity['gradientStyle'])) || 'linear';
       if (!area.loops) {
         const unit = doc.settings.units || 'mm';
-        const gapText = area.measuredGap != null ? ` (~${Number(area.measuredGap.toFixed(2))} ${unit})` : '';
-        const summary =
-          area.leakPoints.length > 0
-            ? area.canAutoBridge
-              ? historyLine('Boundary is open{gap} — gap marked on canvas.', { gap: gapText })
-              : historyLine('Open gap{gap} is too wide to bridge automatically — close the opening first.', { gap: gapText })
-            : 'No closed area around that point.';
+        const roomGaps = area.roomGaps ?? [];
+        const gapStr = area.measuredGap != null ? formatGapDistance(area.measuredGap, unit) : '';
+        const gapText = gapStr ? ` (~${gapStr})` : '';
+        const hasGaps = roomGaps.length > 0 || area.leakPoints.length > 0;
+        const summary = hasGaps
+          ? area.canAutoBridge
+            ? roomGaps.length > 1 && gapStr
+              ? historyLine('Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas.', {
+                  count: roomGaps.length,
+                  gap: gapStr,
+                })
+              : historyLine('Boundary is open{gap} — gap marked on canvas.', { gap: gapText })
+            : historyLine('Open gap{gap} is too wide to bridge automatically — close the opening first.', {
+                gap: gapText,
+              })
+          : 'GRADIENT: No closed area around that point.';
+        const logLine = hasGaps
+          ? area.canAutoBridge
+            ? roomGaps.length > 1 && gapStr
+              ? historyLine('GRADIENT: Boundary is open ({count} gaps, max {gap}) — gaps marked on canvas.', {
+                  count: roomGaps.length,
+                  gap: gapStr,
+                })
+              : historyLine('GRADIENT: Boundary is open{gap} — gap marked on canvas.', { gap: gapText })
+            : historyLine('GRADIENT: Open gap{gap} is too wide to bridge automatically — close the opening first.', {
+                gap: gapText,
+              })
+          : 'GRADIENT: No closed area around that point.';
+        const markerPts = roomGaps.length > 0 ? roomGaps.map((g) => g.point) : area.leakPoints.slice(0, 12);
         return {
           nextState: state,
-          logs: [area.leakPoints.length > 0
-            ? area.canAutoBridge
-              ? historyLine('GRADIENT: Boundary is open{gap} — gap marked on canvas.', { gap: gapText })
-              : historyLine('GRADIENT: Open gap{gap} is too wide to bridge automatically — close the opening first.', { gap: gapText })
-            : 'GRADIENT: No closed area around that point.'],
+          logs: [logLine],
           outcome: {
             cmd: 'GRADIENT',
             summary,
             tone: 'warn',
             zero: true,
-            persistent: area.leakPoints.length > 0,
-            gapPoints: area.leakPoints.slice(0, 12),
+            persistent: markerPts.length > 0,
+            gapPoints: markerPts,
+            boundaryGaps: roomGaps,
             hatchGapRepair: {
               command: 'GRADIENT',
               point: pt,
               measuredGap: area.measuredGap ?? null,
               suggestedTol: area.suggestedTol ?? null,
               canAutoBridge: Boolean(area.canAutoBridge),
+              gaps: roomGaps,
               gradientStyle: style,
             },
           },
@@ -3549,21 +3600,99 @@ export function tryHandleV3CommandPoint(
     }
 
     case 'BREAKATPOINT': {
-      const hit = doc.entities
-        .filter((e) => isEntityVisible(e, doc) && !isEntityLocked(e, doc))
-        .map((e) => ({ e, d: entityDistanceToPoint(e, pt, doc) }))
-        .sort((a, b) => a.d - b.d)[0];
-      if (!hit || hit.d > pickTol * 2) return { nextState: state, logs: ['BREAKATPOINT: No line, arc, or circle at click point.'] };
-      if ((doc.constraints ?? []).some((c) => c.kind === 'fix' && c.entityIds.includes(hit.e.id))) {
+      const isClosedConic = (ent: CadEntity) =>
+        ent.type === 'circle' ||
+        (ent.type === 'ellipse' &&
+          (ent.startAngle === undefined ||
+            ent.endAngle === undefined ||
+            Math.abs(ent.endAngle - ent.startAngle) >= Math.PI * 2 - 1e-4));
+      const canSplit = (ent: CadEntity) =>
+        ent.type === 'line' ||
+        ent.type === 'arc' ||
+        ent.type === 'polyline' ||
+        ent.type === 'spline' ||
+        (ent.type === 'ellipse' && !isClosedConic(ent));
+      if (!state.entityIds || state.entityIds.length === 0) {
+        const hit = doc.entities
+          .filter((e) => isEntityVisible(e, doc))
+          .map((e) => ({ e, d: entityDistanceToPoint(e, pt, doc) }))
+          .sort((a, b) => a.d - b.d)[0];
+        if (!hit || hit.d > pickTol * 2) {
+          return { nextState: state, logs: ['BREAKATPOINT: No object at click point — click a line, polyline, arc, ellipse arc, or spline.'] };
+        }
+        if (isEntityLocked(hit.e, doc)) {
+          const split = splitLocked(doc, [hit.e]);
+          const line = lockedRefusalLine('BREAKATPOINT', split);
+          return {
+            nextState: state,
+            logs: [line],
+            outcome: { cmd: 'BREAKATPOINT', summary: line, tone: 'warn', zero: true, persistent: false, lockedLayers: [...split.layers] },
+          };
+        }
+        if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(hit.e.id))) {
+          return { nextState: null, logs: ['BREAKATPOINT: Parametric FIX constraint prevents breaking anchored object.'] };
+        }
+        if (isClosedConic(hit.e)) {
+          return {
+            nextState: state,
+            logs: ['BREAKATPOINT: Closed circles and full ellipses cannot be split at a single point. Use BREAK with two points.'],
+          };
+        }
+        if (!canSplit(hit.e)) {
+          return {
+            nextState: state,
+            logs: ['BREAKATPOINT: Selected object cannot be split — click a line, polyline, arc, ellipse arc, or spline.'],
+          };
+        }
+        return {
+          nextState: {
+            ...state,
+            step: 1,
+            entityIds: [hit.e.id],
+            prompt: 'BREAKATPOINT: Specify split point:',
+          },
+          selection: new Set([hit.e.id]),
+        };
+      }
+      const target = doc.entities.find((e) => e.id === state.entityIds![0]);
+      if (!target || !isEntityVisible(target, doc)) return { nextState: null };
+      if (isEntityLocked(target, doc)) {
+        const split = splitLocked(doc, [target]);
+        const line = lockedRefusalLine('BREAKATPOINT', split);
+        return {
+          nextState: null,
+          logs: [line],
+          outcome: { cmd: 'BREAKATPOINT', summary: line, tone: 'warn', zero: true, persistent: true, lockedLayers: [...split.layers] },
+        };
+      }
+      if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(target.id))) {
         return { nextState: null, logs: ['BREAKATPOINT: Parametric FIX constraint prevents breaking anchored object.'] };
       }
-      const parts = breakEntityAtPoints(hit.e, pt, pt);
-      if (!parts || parts.length === 0) return { nextState: null, logs: ['BREAKATPOINT: Could not split selected object at that point.'] };
+      const offTol = pointMeta?.typedPoint ? 1e-2 : pickTol * 1.5;
+      if (entityDistanceToPoint(target, pt, doc) > offTol) {
+        return {
+          nextState: state,
+          logs: ['BREAKATPOINT: Split point is outside the selected object — pick a point on the object.'],
+        };
+      }
+      const parts = breakEntityAtPoints(target, pt, pt);
+      const isClosedCurve = (target.type === 'polyline' || target.type === 'spline') && Boolean(target.closed);
+      if (!isClosedCurve && (!parts || parts.length < 2)) {
+        return {
+          nextState: state,
+          logs: ['BREAKATPOINT: Pick a point between the endpoints of the object.'],
+        };
+      }
+      if (!parts || parts.length === 0) {
+        return { nextState: state, logs: ['BREAKATPOINT: Could not split selected object at that point.'] };
+      }
+      const { next, removed, detached } = prepareSplitTransfer(doc, target, parts, resolveSplitPair);
       return {
         nextState: null,
-        docPatch: (d) => ({ ...d, entities: [...d.entities.filter((e) => e.id !== hit.e.id), ...parts] }),
+        docPatch: d => d === doc ? next : prepareSplitTransfer(d, target, parts, resolveSplitPair).next,
         pushUndo: true,
-        logs: [historyLineCount(parts.length, 'BREAKATPOINT: Split {type} into 1 segment.', 'BREAKATPOINT: Split {type} into {count} segments.', { type: hit.e.type.toUpperCase() })],
+        selection: new Set(),
+        logs: [historyLineCount(parts.length, 'BREAKATPOINT: Split {type} into 1 segment.', 'BREAKATPOINT: Split {type} into {count} segments.', { type: target.type.toUpperCase() }), ...splitWarnings(removed, detached)],
       };
     }
 
@@ -3780,6 +3909,14 @@ export function tryHandleV3CommandPoint(
       const dcSpec = DIRECT_DIM_CONSTRAINTS[state.name];
       if (dcSpec) {
         const prec = doc.settings.precision;
+        // A selected polyline proposes its overall span. A canvas click replaces that proposal with a
+        // fresh first pick. Discard both the span indices and its default value, even on a missed click.
+        if (state.dimFigurePart && state.mode === 'PICK_OR_VALUE') {
+          state = {
+            ...state, step: 0, mode: 'PICK', dimFigurePart: undefined, entityIds: [], clickPoints: [],
+            numbers: [], options: [], prompt: paramMsg('dcFirst', { cmd: state.name, label: constraintKindName(dcSpec.kind) }),
+          };
+        }
         const prevIds = state.entityIds ?? [];
         const prevEnts = prevIds
           .map((id) => doc.entities.find((e) => e.id === id))
@@ -3793,6 +3930,7 @@ export function tryHandleV3CommandPoint(
           pickTol,
           (e) => !isEntityLocked(e, doc) &&
             (isEntityCompatibleForConstraint(dcSpec.kind, e, slotIdx, prevEnts) || (radial && hasArcSegment(e))),
+          false, radial,
         );
         if (hit && radial && hit.type === 'polyline') {
           // Only the curved segment of a polyline has a radius: a straight one gets a clear way on, nothing else.
@@ -4324,6 +4462,7 @@ export function tryHandleV3CommandInput(
         endAngle: arc.endAngle,
         text,
         height: doc.settings.textHeight || defaultTextHeightForUnits(doc.settings.units),
+        standardHeight: doc.settings.textHeight,
         side: 'convex',
         offsetFromArc: 4,
       });
@@ -4359,18 +4498,23 @@ export function tryHandleV3CommandInput(
 
     case 'CANNOSCALE': {
       const raw = rawInput.trim().toUpperCase();
-      if (!raw) return { nextState: null, logs: [historyLine('CANNOSCALE: Kept 1:{scale}.', { scale: getActiveAnnotationScale(doc) })] };
+      if (!raw) return { nextState: null, logs: [historyLine('CANNOSCALE: Kept {scale}.', { scale: formatDrawingScale(getActiveAnnotationScale(doc)) })] };
+      if (raw === 'PAPERHEIGHT') {
+        const selected = new Set(state.entityIds);
+        const notes = doc.entities.filter(e => acceptsPaperHeight(e) && !isEntityLocked(e, doc));
+        const picked = notes.filter(e => selected.has(e.id));
+        return { nextState: null, togglePanel: 'properties', selection: new Set((picked.length ? picked : notes).map(e => e.id)) };
+      }
       if (raw === 'MAKEANNO') return makeSelectedTextAnnotative(state, doc);
-      const m = /^(?:1\s*:\s*)?(\d+(?:[.,]\d+)?)$/.exec(raw);
-      const n = m ? (m[1].includes(',') ? (parseCommandNumber(m[1]) ?? NaN) : Number(m[1])) : NaN;
-      if (!(n > 0)) return { nextState: state, logs: ['CANNOSCALE: Type a scale such as 1:50, or pick one of the options.'] };
+      const n = parseDrawingScale(raw, { readComma: parseCommandNumber }) ?? NaN;
+      if (!(n > 0)) return { nextState: state, logs: ['CANNOSCALE: Type a scale such as 1:50 or 5:1, or pick one of the options.'] };
       // Same limit as the project file loader, so a saved drawing always opens again.
       if (n > 1e6) return { nextState: state, logs: ['CANNOSCALE: The largest scale is 1:1000000 — type a smaller one.'] };
       return {
         nextState: null,
         docPatch: (d) => applyAnnotationScale(d, n),
         pushUndo: true,
-        logs: [historyLine('CANNOSCALE: Annotative scale set to 1:{scale}.', { scale: n })],
+        logs: [historyLine('CANNOSCALE: Annotative scale set to {scale}.', { scale: formatDrawingScale(n) })],
       };
     }
 

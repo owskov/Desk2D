@@ -1,3 +1,4 @@
+import { withModelSizes, validPaperHeight, acceptsPaperHeight } from '@core/paperHeight';
 import {
   applyParsedDimAltPost,
   CadDocument,
@@ -18,12 +19,13 @@ import {
   sanitizeRegionCurves,
   upgradeLegacyAttributeKeys,
   withLayerTableSpelling,
+  sanitizeIsoLinks,
 } from '@core/index';
 import { isMutantActive } from '@core/testHooks';
 import { SaveTooLargeError } from '@core/memoryGuard';
 
 function applySerializeMutants(doc: CadDocument): CadDocument {
-  let outDoc = doc;
+  let outDoc = withModelSizes(doc);
   if (typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M07_DRAWORDER_SWAP') && outDoc.entities.length >= 2) {
     const swapped = [...outDoc.entities];
     [swapped[0], swapped[1]] = [swapped[1], swapped[0]];
@@ -359,6 +361,8 @@ function isValidViewportRecord(vp: unknown): boolean {
   }
   if (vp.clipPolygon !== undefined && !isValidClipPolygon(vp.clipPolygon)) return false;
   if (vp.viewTwistAngle !== undefined && !isFiniteNum(vp.viewTwistAngle)) return false;
+  if (vp.layer !== undefined && typeof vp.layer !== 'string') return false;
+  if (vp.plotBorder !== undefined && typeof vp.plotBorder !== 'boolean') return false;
   return true;
 }
 
@@ -386,8 +390,18 @@ function isValidConnectionPin(p: unknown): boolean {
     typeof p.name === 'string' &&
     p.name.length > 0 &&
     isValidPoint(p.position) &&
-    (p.direction === undefined || p.direction === 'left' || p.direction === 'right' || p.direction === 'up' || p.direction === 'down')
+    (p.direction === undefined || p.direction === 'left' || p.direction === 'right' || p.direction === 'up' || p.direction === 'down') &&
+    (p.labelTag === undefined || (typeof p.labelTag === 'string' && p.labelTag.length > 0))
   );
+}
+
+function validPartsListBinding(binding: unknown): boolean {
+  const strings = (v: unknown) => Array.isArray(v) && v.every(x => typeof x === 'string');
+  return isPlainObject(binding) && strings(binding.columns) &&
+    (binding.ids === undefined || strings(binding.ids)) &&
+    (binding.blockNames === undefined || strings(binding.blockNames)) &&
+    typeof binding.includeHidden === 'boolean' && typeof binding.blocksOnly === 'boolean' &&
+    typeof binding.nested === 'boolean';
 }
 
 function isValidEntityRecord(e: unknown, depth = 0): boolean {
@@ -562,6 +576,7 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         (e.ordinateAxis === undefined || e.ordinateAxis === 'x' || e.ordinateAxis === 'y') &&
         (e.ordinateOrigin === undefined || isValidPoint(e.ordinateOrigin)) &&
         (e.ordinateRotation === undefined || isFiniteNum(e.ordinateRotation)) &&
+        (e.extensionAngle === undefined || isFiniteNum(e.extensionAngle)) &&
         (e.ordinatePlain === undefined || typeof e.ordinatePlain === 'boolean') &&
         (e.rotation === undefined || isFiniteNum(e.rotation)) &&
         (e.dimScale === undefined || (isFiniteNum(e.dimScale) && e.dimScale > 0)) &&
@@ -608,7 +623,13 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         (e.arrowSize === undefined || isFiniteNum(e.arrowSize)) &&
         (e.textRotation === undefined || isFiniteNum(e.textRotation)) &&
         (e.blockName === undefined || typeof e.blockName === 'string') &&
-        (e.extraLeaders === undefined || (Array.isArray(e.extraLeaders) && e.extraLeaders.every(isValidPointArray)))
+        (e.extraLeaders === undefined || (Array.isArray(e.extraLeaders) && e.extraLeaders.every(isValidPointArray))) &&
+        (e.styleName === undefined || typeof e.styleName === 'string') &&
+        (e.fontFamily === undefined || e.fontFamily === 'sans' || e.fontFamily === 'mono' || e.fontFamily === 'serif') &&
+        (e.widthFactor === undefined || (isFiniteNum(e.widthFactor) && e.widthFactor > 0)) &&
+        (e.obliqueDeg === undefined || isFiniteNum(e.obliqueDeg)) &&
+        (e.bold === undefined || typeof e.bold === 'boolean') &&
+        (e.italic === undefined || typeof e.italic === 'boolean')
       );
     case 'insert':
       return (
@@ -663,7 +684,10 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         isValidPoint(e.position) &&
         Number.isInteger(e.rows) &&
         (e.rows as number) >= 0 &&
-        (e.rows as number) <= 5000 &&
+        (e.bomBinding === undefined ? (e.rows as number) <= 5000 :
+          // A complete grouped list may exceed the static table limit. Require real, dense rows.
+          validPartsListBinding(e.bomBinding) && Array.isArray(e.cells) && e.cells.length === e.rows &&
+          e.cells.every(row => Array.isArray(row) && row.length === e.cols)) &&
         Number.isInteger(e.cols) &&
         (e.cols as number) >= 0 &&
         (e.cols as number) <= 1000 &&
@@ -727,6 +751,7 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
       );
     case 'xref':
       return (
+        (e.sourceUnit === undefined || (typeof e.sourceUnit === 'string' && VALID_UNITS.has(e.sourceUnit))) &&
         (e.linetypeUnitFactor === undefined || (isFiniteNum(e.linetypeUnitFactor) && e.linetypeUnitFactor > 0)) &&
         typeof e.name === 'string' &&
         typeof e.fileName === 'string' &&
@@ -912,6 +937,33 @@ function isValidDimStyleFields(ds: unknown, requireAll: boolean): boolean {
   return true;
 }
 
+/** DXF groups as a file wrote them: `[code, text]`, at most `max`. */
+function isValidRawPairs(v: unknown, max: number): boolean {
+  return Array.isArray(v) && v.length <= max && v.every((p) => Array.isArray(p) && p.length === 2
+    && typeof p[0] === 'number' && Number.isInteger(p[0]) && p[0] >= 0 && p[0] <= 1071
+    && typeof p[1] === 'string' && p[1].length <= 4096);
+}
+
+/** `DrawingSettings.linetypeDefinitions` (linjetyper-bevares-01). */
+function isValidLinetypeDefinitions(v: unknown): boolean {
+  if (!isPlainObject(v)) return false;
+  const entries = Object.entries(v);
+  if (entries.length > 4096) return false;
+  for (const [k, d] of entries) {
+    if (isForbiddenKey(k) || k.length > 255 || !isPlainObject(d)) return false;
+    if (d.name !== undefined && (typeof d.name !== 'string' || d.name.length > 255)) return false;
+    if (d.description !== undefined && (typeof d.description !== 'string' || d.description.length > 4096)) return false;
+    if (d.complex !== undefined) {
+      const c = d.complex;
+      if (!isPlainObject(c)) return false;
+      if (c.pairs !== undefined && !isValidRawPairs(c.pairs, 2048)) return false;
+      if (c.styles !== undefined && !(Array.isArray(c.styles) && c.styles.length <= 64 && c.styles.every((st) =>
+        isPlainObject(st) && typeof st.name === 'string' && st.name.length <= 255 && isValidRawPairs(st.pairs, 256)))) return false;
+    }
+  }
+  return true;
+}
+
 function isValidDrawingSettings(s: unknown): boolean {
   if (!isPlainObject(s)) return false;
   if (s.units !== undefined && (typeof s.units !== 'string' || !VALID_UNITS.has(s.units))) return false;
@@ -957,6 +1009,7 @@ function isValidDrawingSettings(s: unknown): boolean {
       if (isForbiddenKey(k) || k.length > 255 || !Array.isArray(v) || v.length > 64 || !v.every((x) => isFiniteNum(x))) return false;
     }
   }
+  if (s.linetypeDefinitions !== undefined && !isValidLinetypeDefinitions(s.linetypeDefinitions)) return false;
   if (s.pdmode !== undefined && (typeof s.pdmode !== 'number' || !Number.isInteger(s.pdmode) || s.pdmode < 0 || s.pdmode > 100)) return false;
   if (s.pdsize !== undefined && (!isFiniteNum(s.pdsize) || s.pdsize < -1000 || s.pdsize > 1e6)) return false;
   for (const k of ['filletRadius', 'chamferDist1', 'chamferDist2', 'offsetDist', 'donutInner', 'donutOuter']) {
@@ -973,6 +1026,7 @@ function isValidDrawingSettings(s: unknown): boolean {
   if (s.mlineJustification !== undefined && s.mlineJustification !== 'top' && s.mlineJustification !== 'zero' && s.mlineJustification !== 'bottom') return false;
   if (s.annotativeScale !== undefined && (!isFiniteNum(s.annotativeScale) || s.annotativeScale <= 0 || s.annotativeScale > 1e6)) return false;
   if (s.defaultTransparency !== undefined && (!isFiniteNum(s.defaultTransparency) || s.defaultTransparency < 0 || s.defaultTransparency > 1)) return false;
+  if (s.currentLinetype !== undefined && (typeof s.currentLinetype !== 'string' || s.currentLinetype.length > 64)) return false;
   if (s.osmode !== undefined && (typeof s.osmode !== 'number' || !Number.isInteger(s.osmode) || s.osmode < 0 || s.osmode > 32767)) return false;
   if (s.autosnap !== undefined && (typeof s.autosnap !== 'number' || !Number.isInteger(s.autosnap) || s.autosnap < 0 || s.autosnap > 63)) return false;
   if (s.dynmode !== undefined && (typeof s.dynmode !== 'number' || !Number.isInteger(s.dynmode) || s.dynmode < -3 || s.dynmode > 3)) return false;
@@ -1381,6 +1435,11 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
   const sanitizeEntityList = (list: CadDocument['entities']): CadDocument['entities'] => {
     let changed = false;
     const out = list.map((ent) => {
+      if (ent.paperHeightMm !== undefined && (!validPaperHeight(ent.paperHeightMm) || !acceptsPaperHeight(ent))) {
+        ent = { ...ent };
+        delete ent.paperHeightMm;
+        changed = true;
+      }
       if (ent.type === 'dimension') {
         let nextDim = ent;
         if (nextDim.dimType === 'ordinate' && nextDim.ordinateAxis === undefined) {
@@ -1456,6 +1515,19 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
     textStyles: Array.isArray(src.textStyles) && src.textStyles.length > 0 ? (src.textStyles as CadDocument['textStyles']) : blank.textStyles,
     currentTextStyle: typeof src.currentTextStyle === 'string' ? src.currentTextStyle : blank.currentTextStyle,
     layerStates: Array.isArray(src.layerStates) ? (src.layerStates as CadDocument['layerStates']) : [],
+    layerIsolation:
+      isPlainObject(src.layerIsolation) &&
+      Array.isArray(src.layerIsolation.layers) &&
+      src.layerIsolation.layers.every(isValidLayerRecord) &&
+      typeof src.layerIsolation.previousCurrentLayer === 'string' &&
+      typeof src.layerIsolation.isolatedCurrentLayer === 'string'
+        ? ({
+            layers: src.layerIsolation.layers as CadDocument['layers'],
+            previousCurrentLayer: src.layerIsolation.previousCurrentLayer,
+            ...(src.layerIsolation.previousLayerDeleted === true ? { previousLayerDeleted: true } : {}),
+            isolatedCurrentLayer: src.layerIsolation.isolatedCurrentLayer,
+          })
+        : undefined,
     groups: isPlainObject(src.groups) ? (src.groups as CadDocument['groups']) : {},
     constraints: Array.isArray(src.constraints) ? (src.constraints as CadDocument['constraints']) : [],
     parameters: Array.isArray(src.parameters) ? (src.parameters as CadDocument['parameters']) : [],
@@ -1484,6 +1556,8 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
           return Object.keys(clean).length > 0 ? clean : undefined;
         })()
       : undefined,
+    // ISOLINK: keep only well-formed linked iso views; their members are plain entities.
+    isoLinks: sanitizeIsoLinks(src.isoLinks),
     camera: validCamera,
   }, { backfillRepeatedTags }));
   const cleanEntities = sanitizeEntityList(doc.entities);

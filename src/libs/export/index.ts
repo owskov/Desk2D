@@ -1,5 +1,16 @@
 export { exportDocumentToSvg, type SvgExportOptions } from './svgExporter';
 export {
+  readSvgPurpose,
+  readSvgTextToLines,
+  svgCutTextNotice,
+  svgDocWithTextAsLines,
+  svgExportOptions,
+  svgTextInDrawing,
+  writeSvgPurpose,
+  writeSvgTextToLines,
+  type SvgPurpose,
+} from './svgCutFile';
+export {
   countConstructionLines,
   svgConstructionLinesLeftOutText,
   svgConstructionLinesNotice,
@@ -45,7 +56,7 @@ export {
   type TiledPdfGrid,
 } from './multiPagePdf';
 export { loadCjkPdfFont, setCjkPdfFontBytes } from './cjkPdfFont';
-export { checkSheetFit, sheetFreeAreaMm, type SheetFitIssue } from './sheetFit';
+export { checkSheetFit, sheetFreeAreaMm, suggestInchPaper, windowSheetViewport, type SheetFitIssue } from './sheetFit';
 export { modelPlotExtents } from './multiPagePdf';
 export { createZipArchive, createETransmitPackage, createETransmitPackageWithListing, crc32, type ETransmitOptions } from './zipPackager';
 export {
@@ -69,9 +80,11 @@ export {
   filterCompareResult,
   compareResultToCsv,
   resolvePlotColorSafe,
+  type CompareCsvFormat,
   type CompareFilterKind,
   type ImageTraceOptions,
 } from './v4Export';
+export { compareChangeText, formatCompareLength, type CompareChangeFormat, type CompareChangeText } from './compareChangeText';
 export {
   buildFeedbackZipBundle,
   dataUrlToPngBytes,
@@ -125,6 +138,8 @@ export {
   deduplicateBatchFileNames,
   serializeDrawingBlobForFormat,
   serializeDrawingForFormat,
+  buildSvgFile,
+  type SvgFileOptions,
   buildSaveAllArtifacts,
   buildSaveAllZip,
   saveAllDwgLossFiles,
@@ -177,6 +192,7 @@ export {
   countSplitCleanupTargets,
   previewSplitCleanupTexts,
   applySplitTextCleanupToDocument,
+  planSplitPartRemoval,
   type SplitDetectionMode,
   type SplitTextAssociationDirection,
   type SplitTextParseMode,
@@ -188,6 +204,9 @@ export {
   type SplitCustomRegexRules,
   type SplitCustomerProfile,
   type SplitManualOverrides,
+  type SplitMetadataAmbiguity,
+  type SplitMetadataAmbiguityOption,
+  type SplitSheetDefaults,
   type SplitPartUserEdit,
   type ParsedPartMetadata,
   type DetectedTextItem,

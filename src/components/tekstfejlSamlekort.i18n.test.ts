@@ -13,7 +13,7 @@ import { createVerbFirstPickState } from '../engine/annotatePlacement';
 import {
   ENGRAVE_KEYS, ENGRAVE_TITLE, engraveFitLabel, engraveHistoryLine, engraveWarning,
 } from '../libs/cam/engraveStudioText';
-import { SPLIT_KEYS, splitFolderSavedLog, splitFolderSavedNotice, splitPartsHistoryLine } from './splitPartsSaveText';
+import { SPLIT_KEYS, splitFolderSavedLog, splitFolderSavedNotice, splitPartsHistoryLine, splitTextActionSummary } from './splitPartsSaveText';
 import { EngraveDialog } from './EngraveDialog';
 import { SymbolLibraryBrowser } from './SymbolLibraryPanel';
 import { UiLanguageProvider } from './UiLanguageContext';
@@ -77,6 +77,17 @@ describe('tekstfejl-samlekort (#327)', () => {
     expect(engraveHistoryLine('ENGRAVETEXT: Studio opened (1 file).', 'en')).toBeNull();
   });
 
+  it('describes the ZIP text action in the same language as the split dialog', () => {
+    const profile = { textAction: 'move-to-property', freeFieldName: ' PartInfo ', targetTextLayer: 'ETCH' } as const;
+    expect(splitTextActionSummary(profile, 'da')).toBe('Tekst → PartInfo');
+    for (const lang of ['en', ...OTHER_LANGS] as const) {
+      expect(splitTextActionSummary(profile, lang)).toBe(trUi('Text → ', lang) + 'PartInfo');
+      expect(splitTextActionSummary({ ...profile, textAction: 'move-to-layer' }, lang)).toContain('ETCH');
+      expect(splitTextActionSummary({ ...profile, textAction: 'keep' }, lang)).toBe(trUi('Keep text', lang));
+      expect(splitTextActionSummary({ ...profile, textAction: 'delete-only' }, lang)).toBe(trUi('Delete text', lang));
+    }
+  });
+
   it('(2) Split Parts names 1 file and N files instead of "file(s)", in every language and in the history', () => {
     expectCatalog(SPLIT_KEYS, 'split');
     expect(splitFolderSavedLog(1, 1, 'parts', 0)).toBe('SPLITPARTS: Saved 1/1 file to folder "parts".');
@@ -105,7 +116,7 @@ describe('tekstfejl-samlekort (#327)', () => {
   });
 
   it('(4) Paper Space and other Desk2D run errors in the Scripts panel follow the UI language', () => {
-    const js = 'Paper Space is active ("Layout1"): JavaScript macros change Model Space geometry. Switch to Model Space (click "Model" or type MSPACE) and run again.';
+    const js = 'Paper Space is active ("Layout1"): JavaScript macros change Model Space geometry. Switch to Model Space (click "Model") and run again.';
     const lisp = 'Line 3: Paper Space is active ("Layout1"): (command "LINE") targets Model Space geometry. Switch to Model Space (MSPACE) first.';
     const ranBefore = 'Macro failed. (2 command(s) ran before the error)';
     for (const lang of OTHER_LANGS) {

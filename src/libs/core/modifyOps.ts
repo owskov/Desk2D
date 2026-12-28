@@ -1,3 +1,5 @@
+import { followIsoDuplicates } from './isoSourceCleanup';
+import { prepareSplitTransfer } from './splitTransfer';
 import {
   angleBetweenPoints,
   arcEndpoints,
@@ -24,6 +26,7 @@ import {
   decomposePolyline,
   DEG2RAD,
   dist,
+  ellipticalArcLength,
   emptyBBox,
   EPS,
   eqPt,
@@ -36,6 +39,7 @@ import {
   refilletPolylineVertices,
   intersectPrimitives,
   isBBoxValid,
+  isFullEllipseSweep,
   lengthenSplineGeom,
   mergeCollinearSegments,
   midpoint,
@@ -84,6 +88,7 @@ import { DIM_LAYER_CURRENT } from './annotationLayer';
 import { remapLayerReferences, tableNameKey } from './tableNames';
 import { isHostSharedLayer, xrefHasOwnLayers } from './xrefLayers';
 import {
+  joinedEntityStyle,
   cloneEntity,
   createId,
   entityBBox,
@@ -99,7 +104,7 @@ function isFullEllipse(el: EllipseEntity): boolean {
   return (
     el.startAngle === undefined ||
     el.endAngle === undefined ||
-    Math.abs(el.endAngle - el.startAngle) >= TWO_PI - 1e-4
+    isFullEllipseSweep(el.startAngle, el.endAngle)
   );
 }
 
@@ -109,7 +114,7 @@ function ellipseSpanInfo(el: EllipseEntity): { isFull: boolean; start: number; e
   const start = normalizeAngle(el.startAngle!);
   const end = normalizeAngle(el.endAngle!);
   const sweep = arcSweepCCW(start, end);
-  return { isFull: sweep >= TWO_PI - 1e-4, start, end, sweep };
+  return { isFull: sweep === TWO_PI, start, end, sweep };
 }
 
 function ellipseParamForPoint(el: EllipseEntity, pt: Point2D): number {
@@ -122,7 +127,7 @@ function ellipseParamForPoint(el: EllipseEntity, pt: Point2D): number {
   return normalizeAngle(Math.atan2(ly / Math.max(EPS, el.ry), lx / Math.max(EPS, el.rx)));
 }
 
-function closestEllipseParam(el: EllipseEntity, pt: Point2D): number {
+function closestEllipseParam(el: EllipseEntity, pt: Point2D, iterations = 24): number {
   const { isFull, start, sweep } = ellipseSpanInfo(el);
   const steps = Math.max(48, Math.round((sweep / TWO_PI) * 144));
   let bestT = start;
@@ -143,7 +148,7 @@ function closestEllipseParam(el: EllipseEntity, pt: Point2D): number {
   const dt = sweep / steps;
   let lo = isFull ? bestT - dt : Math.max(start, bestT - dt);
   let hi = isFull ? bestT + dt : Math.min(start + sweep, bestT + dt);
-  for (let iter = 0; iter < 24; iter++) {
+  for (let iter = 0; iter < iterations; iter++) {
     const m1 = lo + (hi - lo) / 3;
     const m2 = hi - (hi - lo) / 3;
     if (dist(pt, pointOnEllipse(el, m1)) < dist(pt, pointOnEllipse(el, m2))) hi = m2;
@@ -293,6 +298,57 @@ function buildSplineCoarseSegments(spline: SplineEntity, segsPerSpan = 64): Arra
   return segs;
 }
 
+/** True when `entity` is one of the 6 curve types supported by TRIM (and open curves by EXTEND). */
+export function isTrimmableCurve(entity: CadEntity): boolean {
+  return (
+    entity.type === 'line' ||
+    entity.type === 'arc' ||
+    entity.type === 'circle' ||
+    entity.type === 'polyline' ||
+    entity.type === 'ellipse' ||
+    entity.type === 'spline'
+  );
+}
+
+/** True when `entity` is a closed curve with no open endpoints (cannot be extended, needs 2 cuts to trim). */
+export function isClosedCurveEntity(entity: CadEntity): boolean {
+  if (entity.type === 'circle') return true;
+  if (entity.type === 'polyline') return Boolean(entity.closed);
+  if (entity.type === 'spline') return Boolean(entity.closed);
+  if (entity.type === 'ellipse') return ellipseSpanInfo(entity).isFull;
+  return false;
+}
+
+/**
+ * Called only after `trimEntityAtPoint` returns null on a closed curve: returns true when at least one cutting
+ * intersection exists (so trimming failed specifically because a closed curve needs two cutting intersections).
+ */
+export function closedCurveHasSingleCut(
+  doc: CadDocument,
+  target: CadEntity,
+  cuttingEdgeIds?: ReadonlySet<string>,
+): boolean {
+  if (!isClosedCurveEntity(target)) return false;
+  const cutters = doc.entities.filter((e) => {
+    if (e.id === target.id) return false;
+    if (!isEntityVisible(e, doc)) return false;
+    if (cuttingEdgeIds && cuttingEdgeIds.size > 0) return cuttingEdgeIds.has(e.id);
+    return e.type !== 'pdfunderlay';
+  });
+  const cutterPrims = cutters.flatMap((c) => entityToPrimitives(c, doc));
+  if (cutterPrims.length === 0) return false;
+  if (target.type === 'ellipse') {
+    return intersectEllipseWithPrimitives(target, cutterPrims, false).length === 1;
+  }
+  const targetPrims = entityToPrimitives(target, doc);
+  for (const tp of targetPrims) {
+    for (const cp of cutterPrims) {
+      if (intersectPrimitives(tp, cp, false).length > 0) return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Perform AutoCAD TRIM on `target` entity at `clickPoint` against `cuttingEdges` (defaults to all visible entities!).
  * Returns `{ removeIds, addEntities }` or null if nothing can be trimmed.
@@ -303,6 +359,35 @@ export function trimEntityAtPoint(
   clickPoint: Point2D,
   cuttingEdgeIds?: ReadonlySet<string>,
 ): { removeIds: string[]; addEntities: CadEntity[] } | null {
+  return prepareTrim(doc, target, cuttingEdgeIds)?.(clickPoint, false) ?? null;
+}
+
+// Arclength intervals for polylines and splines. A closed span may cross the seam.
+type CutRange = [number, number];
+function trimRanges(cuts: number[], total: number, click: number, closed: boolean, removedOnly: boolean): CutRange[][] {
+  const bounds = closed ? cuts : [0, ...cuts.filter(s => s > 1e-4 && s < total - 1e-4), total];
+  if (bounds.length < (closed ? 2 : 3)) return [];
+  const last = bounds.length - 1;
+  if (closed && (click < bounds[0] || click > bounds[last])) {
+    return removedOnly ? [[[bounds[last], total], [0, bounds[0]]]] : [[[bounds[0], bounds[last]]]];
+  }
+  const pos = Math.max(0, Math.min(total, click));
+  let i = 0;
+  while (i < last - 1 && pos > bounds[i + 1] + 1e-5) i++;
+  const lo = bounds[i], hi = bounds[i + 1];
+  if (removedOnly) return [[[lo, hi]]];
+  if (closed) return [[[hi, total], [0, lo]]];
+  const ranges: CutRange[][] = [];
+  if (lo > 1e-4) ranges.push([[0, lo]]);
+  if (total - hi > 1e-4) ranges.push([[hi, total]]);
+  return ranges;
+}
+
+// Intersections are independent of pointer position. Keep them for the duration of a hover,
+// and use exactly the same interval selection for the removed piece and the retained pieces.
+function prepareTrim(
+  doc: CadDocument, target: CadEntity, cuttingEdgeIds?: ReadonlySet<string>,
+): ((clickPoint: Point2D, removedOnly: boolean) => { removeIds: string[]; addEntities: CadEntity[] } | null) | null {
   if (isEntityLocked(target, doc)) return null;
 
   const cutters = doc.entities.filter((e) => {
@@ -317,20 +402,8 @@ export function trimEntityAtPoint(
 
   // Preserve full entity metadata (colorAci, colorTrueColor, linetypeName, plotStyleName, transparency, groupId, url, annotative) across TRIM!
   const style = {
-    layer: target.layer,
-    color: target.color,
-    ...(target.colorAci !== undefined ? { colorAci: target.colorAci } : {}),
-    ...(target.colorTrueColor !== undefined ? { colorTrueColor: target.colorTrueColor } : {}),
-    linetype: target.linetype,
-    ...(target.linetypeName !== undefined ? { linetypeName: target.linetypeName } : {}),
-    lineweight: target.lineweight,
-    ltscale: target.ltscale,
-    visible: target.visible,
-    ...(target.transparency !== undefined ? { transparency: target.transparency } : {}),
-    ...(target.groupId !== undefined ? { groupId: target.groupId } : {}),
-    ...(target.url !== undefined ? { url: target.url } : {}),
-    ...(target.annotative !== undefined ? { annotative: target.annotative } : {}),
-    ...(target.plotStyleName !== undefined ? { plotStyleName: target.plotStyleName } : {}),
+    ...joinedEntityStyle(target),
+    ...(target.cutListMeta ? { cutListMeta: { ...target.cutListMeta } } : {}),
   };
 
   if (target.type === 'line') {
@@ -343,18 +416,20 @@ export function trimEntityAtPoint(
         cutTs.push(proj.t);
       }
     }
-    const clickT = closestPointOnSegment(clickPoint, target.p1, target.p2).t;
-    const rem = trimSegmentByParams({ p1: target.p1, p2: target.p2 }, cutTs, clickT);
-    if (!rem) return null;
-    return {
-      removeIds: [target.id],
-      addEntities: rem.map((seg, idx) => ({
-        ...style,
-        id: idx === 0 ? target.id : createId(),
-        type: 'line' as const,
-        p1: seg.p1,
-        p2: seg.p2,
-      })),
+    return (clickPoint, removedOnly) => {
+      const clickT = closestPointOnSegment(clickPoint, target.p1, target.p2).t;
+      const rem = trimSegmentByParams({ p1: target.p1, p2: target.p2 }, cutTs, clickT, removedOnly);
+      if (!rem) return null;
+      return {
+        removeIds: [target.id],
+        addEntities: rem.map((seg, idx) => ({
+          ...style,
+          id: idx === 0 ? target.id : createId(),
+          type: 'line' as const,
+          p1: seg.p1,
+          p2: seg.p2,
+        })),
+      };
     };
   }
 
@@ -366,23 +441,25 @@ export function trimEntityAtPoint(
         cutAngles.push(angleBetweenPoints(target.center, h));
       }
     }
-    const clickAng = angleBetweenPoints(target.center, clickPoint);
-    const arc = trimCircleByAngles(target, cutAngles, clickAng);
-    if (!arc) return null;
-    return {
-      removeIds: [target.id],
-      addEntities: [
-        {
-          ...style,
-          id: target.id,
-          type: 'arc',
-          center: arc.center,
-          radius: arc.radius,
-          startAngle: arc.startAngle,
-          endAngle: arc.endAngle,
-          clockwise: false,
-        },
-      ],
+    return (clickPoint, removedOnly) => {
+      const clickAng = angleBetweenPoints(target.center, clickPoint);
+      const arc = trimCircleByAngles(target, cutAngles, clickAng);
+      if (!arc) return null;
+      return {
+        removeIds: [target.id],
+        addEntities: [
+          {
+            ...style,
+            id: target.id,
+            type: 'arc',
+            center: arc.center,
+            radius: arc.radius,
+            startAngle: removedOnly ? arc.endAngle : arc.startAngle,
+            endAngle: removedOnly ? arc.startAngle : arc.endAngle,
+            clockwise: false,
+          },
+        ],
+      };
     };
   }
 
@@ -401,22 +478,24 @@ export function trimEntityAtPoint(
         cutAngles.push(angleBetweenPoints(target.center, h));
       }
     }
-    const clickAng = closestPointOnArc(clickPoint, target).angle;
-    const rem = trimArcByAngles(target, cutAngles, clickAng);
-    if (!rem) return null;
-    return {
-      removeIds: [target.id],
-      addEntities: rem.map((a, idx) => ({
-        ...style,
-        id: idx === 0 ? target.id : createId(),
-        type: 'arc' as const,
-        center: a.center,
-        radius: a.radius,
-        // Preserve clockwise orientation so start/end endpoints don't silently flip on associative dimensions!
-        startAngle: target.clockwise ? a.endAngle : a.startAngle,
-        endAngle: target.clockwise ? a.startAngle : a.endAngle,
-        clockwise: Boolean(target.clockwise),
-      })),
+    return (clickPoint, removedOnly) => {
+      const clickAng = closestPointOnArc(clickPoint, target).angle;
+      const rem = trimArcByAngles(target, cutAngles, clickAng, removedOnly);
+      if (!rem) return null;
+      return {
+        removeIds: [target.id],
+        addEntities: (target.clockwise ? rem.reverse() : rem).map((a, idx) => ({
+          ...style,
+          id: idx === 0 ? target.id : createId(),
+          type: 'arc' as const,
+          center: a.center,
+          radius: a.radius,
+          // Preserve clockwise orientation so start/end endpoints don't silently flip on associative dimensions!
+          startAngle: target.clockwise ? a.endAngle : a.startAngle,
+          endAngle: target.clockwise ? a.startAngle : a.endAngle,
+          clockwise: Boolean(target.clockwise),
+        })),
+      };
     };
   }
 
@@ -456,23 +535,6 @@ export function trimEntityAtPoint(
       }
       return Math.max(0, Math.min(1, delta / absSweep));
     };
-
-    // Locate clickS on closest piece
-    let bestIdx = 0;
-    let bestDist = Infinity;
-    for (let i = 0; i < pieces.length; i++) {
-      const pc = pieces[i];
-      const d =
-        pc.kind === 'line'
-          ? closestPointOnSegment(clickPoint, pc.p1, pc.p2).dist
-          : closestPointOnArc(clickPoint, pc.arc).dist;
-      if (d < bestDist) {
-        bestDist = d;
-        bestIdx = i;
-      }
-    }
-    let clickS = starts[bestIdx] + pieceParamAt(pieces[bestIdx], clickPoint) * lens[bestIdx];
-    if (target.closed && clickS >= totalLen - 1e-6) clickS = 0;
 
     // Collect intersections across EVERY piece along cumulative parameter s in [0, totalLen]
     const rawCuts: number[] = [];
@@ -559,142 +621,123 @@ export function trimEntityAtPoint(
       return verts;
     };
 
-    const survivingPolys: PolylineVertex[][] = [];
-
-    if (target.closed) {
-      if (cuts.length < 2) return null;
-      const m = cuts.length;
-      if (clickS < cuts[0] || clickS > cuts[m - 1]) {
-        // Removed span wraps across s = 0; surviving piece is [cuts[0], cuts[m - 1]]
-        const verts = sliceRangesToVerts([[cuts[0], cuts[m - 1]]]);
-        if (verts.length >= 2) survivingPolys.push(verts);
-      } else {
-        let k = 0;
-        for (let i = 0; i < m - 1; i++) {
-          if (clickS >= cuts[i] - 1e-5 && clickS <= cuts[i + 1] + 1e-5) {
-            k = i;
-            break;
-          }
-        }
-        // Removed span is (cuts[k], cuts[k + 1]); surviving single open polyline wraps [cuts[k + 1], totalLen] + [0, cuts[k]]
-        const verts = sliceRangesToVerts([
-          [cuts[k + 1], totalLen],
-          [0, cuts[k]],
-        ]);
-        if (verts.length >= 2) survivingPolys.push(verts);
-      }
-    } else {
-      const interior = cuts.filter((s) => s > 1e-4 && s < totalLen - 1e-4);
-      if (interior.length === 0) return null;
-      const bounds = [0, ...interior, totalLen];
-      const clampedClick = Math.max(0, Math.min(totalLen, clickS));
-      let k = 0;
-      for (let i = 0; i < bounds.length - 1; i++) {
-        if (clampedClick >= bounds[i] - 1e-5 && clampedClick <= bounds[i + 1] + 1e-5) {
-          k = i;
-          break;
+    return (clickPoint, removedOnly) => {
+      // Locate clickS on closest piece
+      let bestIdx = 0;
+      let bestDist = Infinity;
+      for (let i = 0; i < pieces.length; i++) {
+        const pc = pieces[i];
+        const d =
+          pc.kind === 'line'
+            ? closestPointOnSegment(clickPoint, pc.p1, pc.p2).dist
+            : closestPointOnArc(clickPoint, pc.arc).dist;
+        if (d < bestDist) {
+          bestDist = d;
+          bestIdx = i;
         }
       }
-      if (bounds[k] > 1e-4) {
-        const leftVerts = sliceRangesToVerts([[0, bounds[k]]]);
-        if (leftVerts.length >= 2) survivingPolys.push(leftVerts);
-      }
-      if (totalLen - bounds[k + 1] > 1e-4) {
-        const rightVerts = sliceRangesToVerts([[bounds[k + 1], totalLen]]);
-        if (rightVerts.length >= 2) survivingPolys.push(rightVerts);
-      }
-    }
+      let clickS = starts[bestIdx] + pieceParamAt(pieces[bestIdx], clickPoint) * lens[bestIdx];
+      if (target.closed && clickS >= totalLen - 1e-6) clickS = 0;
 
-    if (survivingPolys.length === 0) return null;
-    const addEntities: PolylineEntity[] = survivingPolys.map((vertices, idx) => ({
-      ...style,
-      ...(target.width !== undefined ? { width: target.width } : {}),
-      id: idx === 0 ? target.id : createId(),
-      type: 'polyline',
-      vertices,
-      closed: false,
-    }));
-    return { removeIds: [target.id], addEntities };
+      const survivingPolys = trimRanges(cuts, totalLen, clickS, !!target.closed, removedOnly)
+        .map(sliceRangesToVerts).filter(v => v.length >= 2);
+      if (survivingPolys.length === 0) return null;
+      const addEntities: PolylineEntity[] = survivingPolys.map((vertices, idx) => ({
+        ...style,
+        ...(target.width !== undefined ? { width: target.width } : {}),
+        id: idx === 0 ? target.id : createId(),
+        type: 'polyline',
+        vertices,
+        closed: false,
+      }));
+      return { removeIds: [target.id], addEntities };
+    };
   }
 
   if (target.type === 'ellipse') {
     const cuts = intersectEllipseWithPrimitives(target, cutterPrims, false);
     if (cuts.length === 0) return null;
-    const clickT = closestEllipseParam(target, clickPoint);
-    const { isFull, start, end, sweep } = ellipseSpanInfo(target);
+    return (clickPoint, removedOnly) => {
+      const clickT = closestEllipseParam(target, clickPoint);
+      const { isFull, start, end, sweep } = ellipseSpanInfo(target);
 
-    if (isFull) {
-      if (cuts.length < 2) return null;
-      const m = cuts.length;
-      let startOut = cuts[0];
-      let endOut = cuts[m - 1];
-      if (clickT >= cuts[0] && clickT <= cuts[m - 1]) {
-        for (let i = 0; i < m - 1; i++) {
-          if (clickT >= cuts[i] - 1e-5 && clickT <= cuts[i + 1] + 1e-5) {
-            startOut = cuts[i + 1];
-            endOut = cuts[i];
-            break;
+      if (isFull) {
+        if (cuts.length < 2) return null;
+        const m = cuts.length;
+        let startOut = cuts[0];
+        let endOut = cuts[m - 1];
+        if (clickT >= cuts[0] && clickT <= cuts[m - 1]) {
+          for (let i = 0; i < m - 1; i++) {
+            if (clickT >= cuts[i] - 1e-5 && clickT <= cuts[i + 1] + 1e-5) {
+              startOut = cuts[i + 1];
+              endOut = cuts[i];
+              break;
+            }
           }
         }
+        if (arcSweepCCW(startOut, endOut) < 1e-4) return null;
+        const trimmed: EllipseEntity = {
+          ...style,
+          id: target.id,
+          type: 'ellipse',
+          center: { ...target.center },
+          rx: target.rx,
+          ry: target.ry,
+          rotation: target.rotation,
+          startAngle: removedOnly ? endOut : startOut,
+          endAngle: removedOnly ? startOut : endOut,
+        };
+        return { removeIds: [target.id], addEntities: [trimmed] };
       }
-      if (arcSweepCCW(startOut, endOut) < 1e-4) return null;
-      const trimmed: EllipseEntity = {
-        ...style,
-        id: target.id,
-        type: 'ellipse',
-        center: { ...target.center },
-        rx: target.rx,
-        ry: target.ry,
-        rotation: target.rotation,
-        startAngle: startOut,
-        endAngle: endOut,
-      };
-      return { removeIds: [target.id], addEntities: [trimmed] };
-    }
 
-    const interior = cuts
-      .map((a) => normalizeAngle(a - start))
-      .filter((o) => o > 1e-4 && o < sweep - 1e-4)
-      .sort((a, b) => a - b);
-    if (interior.length === 0) return null;
-    const bounds = [0, ...interior, sweep];
-    let clickOff = normalizeAngle(clickT - start);
-    if (clickOff > sweep) clickOff = TWO_PI - clickOff < clickOff - sweep ? 0 : sweep;
-    let k = 0;
-    for (let i = 0; i < bounds.length - 1; i++) {
-      if (clickOff >= bounds[i] - 1e-5 && clickOff <= bounds[i + 1] + 1e-5) {
-        k = i;
-        break;
+      const interior = cuts
+        .map((a) => normalizeAngle(a - start))
+        .filter((o) => o > 1e-4 && o < sweep - 1e-4)
+        .sort((a, b) => a - b);
+      if (interior.length === 0) return null;
+      const bounds = [0, ...interior, sweep];
+      let clickOff = normalizeAngle(clickT - start);
+      if (clickOff > sweep) clickOff = TWO_PI - clickOff < clickOff - sweep ? 0 : sweep;
+      let k = 0;
+      for (let i = 0; i < bounds.length - 1; i++) {
+        if (clickOff >= bounds[i] - 1e-5 && clickOff <= bounds[i + 1] + 1e-5) {
+          k = i;
+          break;
+        }
       }
-    }
-    const addEntities: EllipseEntity[] = [];
-    if (bounds[k] > 1e-4) {
-      addEntities.push({
-        ...style,
-        id: target.id,
-        type: 'ellipse',
-        center: { ...target.center },
-        rx: target.rx,
-        ry: target.ry,
-        rotation: target.rotation,
-        startAngle: start,
-        endAngle: normalizeAngle(start + bounds[k]),
-      });
-    }
-    if (sweep - bounds[k + 1] > 1e-4) {
-      addEntities.push({
-        ...style,
-        id: addEntities.length === 0 ? target.id : createId(),
-        type: 'ellipse',
-        center: { ...target.center },
-        rx: target.rx,
-        ry: target.ry,
-        rotation: target.rotation,
-        startAngle: normalizeAngle(start + bounds[k + 1]),
-        endAngle: end,
-      });
-    }
-    return { removeIds: [target.id], addEntities };
+      if (removedOnly) return {
+        removeIds: [target.id],
+        addEntities: [{ ...target, startAngle: normalizeAngle(start + bounds[k]), endAngle: normalizeAngle(start + bounds[k + 1]) }],
+      };
+      const addEntities: EllipseEntity[] = [];
+      if (bounds[k] > 1e-4) {
+        addEntities.push({
+          ...style,
+          id: target.id,
+          type: 'ellipse',
+          center: { ...target.center },
+          rx: target.rx,
+          ry: target.ry,
+          rotation: target.rotation,
+          startAngle: start,
+          endAngle: normalizeAngle(start + bounds[k]),
+        });
+      }
+      if (sweep - bounds[k + 1] > 1e-4) {
+        addEntities.push({
+          ...style,
+          id: addEntities.length === 0 ? target.id : createId(),
+          type: 'ellipse',
+          center: { ...target.center },
+          rx: target.rx,
+          ry: target.ry,
+          rotation: target.rotation,
+          startAngle: normalizeAngle(start + bounds[k + 1]),
+          endAngle: end,
+        });
+      }
+      return { removeIds: [target.id], addEntities };
+    };
   }
 
   if (target.type === 'spline') {
@@ -704,7 +747,6 @@ export function trimEntityAtPoint(
     const segs = buildSplineCoarseSegments(target, 64);
     if (segs.length === 0) return null;
 
-    const clickS = arcLengthOfPoint(clickPoint);
     const rawCuts: number[] = [];
     for (let i = 0; i < segs.length; i++) {
       const segPrim = { kind: 'segment' as const, p1: segs[i].p1, p2: segs[i].p2 };
@@ -743,57 +785,99 @@ export function trimEntityAtPoint(
       cuts.pop();
     }
 
-    const survivingPieces: SplineGeomResult[] = [];
-    if (target.closed) {
-      if (cuts.length < 2) return null;
-      const m = cuts.length;
-      if (clickS < cuts[0] || clickS > cuts[m - 1]) {
-        const geom = extractSplineByArcRanges(target, [[cuts[0], cuts[m - 1]]]);
-        if (geom) survivingPieces.push(geom);
-      } else {
-        let k = 0;
-        for (let i = 0; i < m - 1; i++) {
-          if (clickS >= cuts[i] - 1e-5 && clickS <= cuts[i + 1] + 1e-5) {
-            k = i;
-            break;
-          }
-        }
-        const geom = extractSplineByArcRanges(target, [
-          [cuts[k + 1], totalLen],
-          [0, cuts[k]],
-        ]);
-        if (geom) survivingPieces.push(geom);
-      }
-    } else {
-      const interior = cuts.filter((s) => s > 1e-4 && s < totalLen - 1e-4);
-      if (interior.length === 0) return null;
-      const bounds = [0, ...interior, totalLen];
-      const clampedClick = Math.max(0, Math.min(totalLen, clickS));
-      let k = 0;
-      for (let i = 0; i < bounds.length - 1; i++) {
-        if (clampedClick >= bounds[i] - 1e-5 && clampedClick <= bounds[i + 1] + 1e-5) {
-          k = i;
-          break;
-        }
-      }
-      if (bounds[k] > 1e-4) {
-        const leftGeom = extractSplineByArcRanges(target, [[0, bounds[k]]]);
-        if (leftGeom) survivingPieces.push(leftGeom);
-      }
-      if (totalLen - bounds[k + 1] > 1e-4) {
-        const rightGeom = extractSplineByArcRanges(target, [[bounds[k + 1], totalLen]]);
-        if (rightGeom) survivingPieces.push(rightGeom);
-      }
-    }
-
-    if (survivingPieces.length === 0) return null;
-    const addEntities: SplineEntity[] = survivingPieces.map((geom, idx) =>
-      applySplineGeomToStyle(style, idx === 0 ? target.id : createId(), geom),
-    );
-    return { removeIds: [target.id], addEntities };
+    return (clickPoint, removedOnly) => {
+      const clickS = arcLengthOfPoint(clickPoint);
+      const survivingPieces = trimRanges(cuts, totalLen, clickS, !!target.closed, removedOnly)
+        .map(ranges => extractSplineByArcRanges(target, ranges)).filter((g): g is SplineGeomResult => !!g);
+      if (survivingPieces.length === 0) return null;
+      const addEntities: SplineEntity[] = survivingPieces.map((geom, idx) =>
+        applySplineGeomToStyle(style, idx === 0 ? target.id : createId(), geom),
+      );
+      return { removeIds: [target.id], addEntities };
+    };
   }
 
   return null;
+}
+
+export interface CurveEditPreview {
+  piece: CadEntity;
+  stop?: Point2D;
+}
+
+function openEnds(e: CadEntity) {
+  switch (e.type) {
+    case 'line': return { start: e.p1, end: e.p2 };
+    case 'arc': return arcEndpoints(e);
+    case 'ellipse': {
+      const { start, end } = ellipseSpanInfo(e);
+      return { start: pointOnEllipse(e, start), end: pointOnEllipse(e, end) };
+    }
+    case 'polyline': return e.vertices.length < 2 ? null : { start: e.vertices[0], end: e.vertices[e.vertices.length - 1] };
+    case 'spline': {
+      const start = splineEndTangentRay(e, true), end = splineEndTangentRay(e, false);
+      return start && end ? { start: start.point, end: end.point } : null;
+    }
+    default: return null;
+  }
+}
+
+/** From an actual EXTEND result, isolate the newly added span. Spline extensions follow the end tangent. */
+function extensionSpan(target: CadEntity, result: CadEntity, atStart: boolean, from: Point2D): CurveEditPreview | null {
+  const ends = openEnds(result);
+  if (!ends) return null;
+  const stop = atStart ? ends.start : ends.end;
+  if (target.type === 'ellipse' && result.type === 'ellipse') {
+    const old = ellipseSpanInfo(target);
+    return { stop, piece: { ...result, ...(atStart ? { endAngle: old.start } : { startAngle: old.end }) } };
+  }
+  if (target.type === 'arc' && result.type === 'arc') {
+    // At the zero seam a sub-nanoradian preview can normalize to a full circle.
+    // Use its chord for the overlay only, keeping the exact arc in the drawing.
+    const angle = atStart ? 'startAngle' : 'endAngle';
+    if (normalizeAngle(target[angle]) === normalizeAngle(result[angle])) {
+      return { stop, piece: { ...joinedEntityStyle(target), id: target.id, type: 'line', p1: from, p2: stop } };
+    }
+    return { stop, piece: { ...result, ...(atStart ? { endAngle: target.startAngle } : { startAngle: target.endAngle }) } };
+  }
+  if (target.type === 'polyline') {
+    const v = target.vertices;
+    const i = atStart ? 0 : v.length - 2;
+    const bulge = v[i].bulge ?? 0;
+    const arc = Math.abs(bulge) > 1e-7 && bulgeToArc(v[i], v[i + 1], bulge);
+    if (arc) {
+      const angle = angleBetweenPoints(arc.center, stop);
+      return { stop, piece: { ...joinedEntityStyle(target), id: target.id, type: 'arc', ...arc,
+        startAngle: atStart ? angle : arc.endAngle, endAngle: atStart ? arc.startAngle : angle } };
+    }
+  }
+  return { stop, piece: { ...joinedEntityStyle(target), id: target.id, type: 'line', p1: from, p2: stop } };
+}
+
+/** One picker per hovered target. Even on a large drawing, compute EXTEND at most once per end. */
+export function prepareCurveEdit(
+  doc: CadDocument, target: CadEntity, operation: 'TRIM' | 'EXTEND', edges?: ReadonlySet<string>,
+): ((point: Point2D) => CurveEditPreview | null) | null {
+  if (operation === 'TRIM') {
+    const trim = prepareTrim(doc, target, edges);
+    if (!trim) return null;
+    return point => {
+      const piece = trim(point, true)?.addEntities[0];
+      return piece ? { piece } : null;
+    };
+  }
+  if (isClosedCurveEntity(target)) return null;
+  const ends = openEnds(target);
+  if (!ends) return null;
+  const cache: (CurveEditPreview | null | undefined)[] = [];
+  return point => {
+    const atStart = dist(point, ends.start) < dist(point, ends.end);
+    const index = atStart ? 0 : 1;
+    const cached = cache[index];
+    if (cached !== undefined) return cached;
+    const result = extendEntityAtPoint(doc, target, point, edges);
+    return cache[index] = result && extensionSpan(target, result, atStart, atStart ? ends.start : ends.end);
+  };
 }
 
 /**
@@ -1463,22 +1547,25 @@ function buildPolylineArcLengthTable(entity: PolylineEntity): {
   return { pieces, starts, lens, totalLen, paramOfPoint };
 }
 
+// Absolute distance in drawing units. A fraction of a long curve can be a real part.
+const BREAK_EPS = 1e-6;
+
 function slicePolylinePiecesToVerts(
   pieces: readonly PolylinePiece[],
   starts: readonly number[],
   lens: readonly number[],
   ranges: ReadonlyArray<[number, number]>,
+  minLength = 1e-5,
 ): PolylineVertex[] {
   const segs: { p1: Point2D; p2: Point2D; bulge: number }[] = [];
   for (const [lo, hi] of ranges) {
-    if (hi - lo < 1e-5) continue;
+    if (hi - lo < minLength) continue;
     for (let i = 0; i < pieces.length; i++) {
       const segStart = starts[i];
       const segEnd = segStart + lens[i];
-      if (segEnd <= lo + 1e-5 || segStart >= hi - 1e-5) continue;
+      if (Math.min(segEnd, hi) - Math.max(segStart, lo) <= minLength) continue;
       const u0 = Math.max(0, (lo - segStart) / lens[i]);
       const u1 = Math.min(1, (hi - segStart) / lens[i]);
-      if (u1 - u0 < 1e-6) continue;
       const pc = pieces[i];
       if (pc.kind === 'line') {
         segs.push({
@@ -1510,27 +1597,25 @@ function slicePolylinePiecesToVerts(
   return verts;
 }
 
-/** Break a line, circle, arc, polyline, ellipse, or spline between two points (or split at a single point if p1 ~= p2) */
+/** Compare projected cuts by distance around the loop, including across its seam. */
+function sameClosedCut(gap: number, length: number, tolerance: number): boolean {
+  return Math.min(gap, length - gap) <= Math.max(1e-4, tolerance);
+}
+
+/**
+ * Split at an interior point or remove the span between distinct cuts.
+ * null rejects a cut (including a repeated endpoint). Only [] removes the whole object.
+ */
 export function breakEntityAtPoints(
   entity: CadEntity,
   p1: Point2D,
   p2: Point2D,
+  // BREAK requires distinct cuts on closed curves. Omit for single-point splits (BREAKATPOINT).
+  closedPointTolerance?: number,
 ): CadEntity[] | null {
   const style = {
-    layer: entity.layer,
-    color: entity.color,
-    ...(entity.colorAci !== undefined ? { colorAci: entity.colorAci } : {}),
-    ...(entity.colorTrueColor !== undefined ? { colorTrueColor: entity.colorTrueColor } : {}),
-    linetype: entity.linetype,
-    ...(entity.linetypeName !== undefined ? { linetypeName: entity.linetypeName } : {}),
-    lineweight: entity.lineweight,
-    ltscale: entity.ltscale,
-    visible: entity.visible,
-    ...(entity.transparency !== undefined ? { transparency: entity.transparency } : {}),
-    ...(entity.groupId !== undefined ? { groupId: entity.groupId } : {}),
-    ...(entity.url !== undefined ? { url: entity.url } : {}),
-    ...(entity.annotative !== undefined ? { annotative: entity.annotative } : {}),
-    ...(entity.plotStyleName !== undefined ? { plotStyleName: entity.plotStyleName } : {}),
+    ...joinedEntityStyle(entity),
+    ...(entity.cutListMeta ? { cutListMeta: { ...entity.cutListMeta } } : {}),
   };
 
   if (entity.type === 'line') {
@@ -1538,13 +1623,15 @@ export function breakEntityAtPoints(
     const t2 = closestPointOnSegment(p2, entity.p1, entity.p2).t;
     const lo = Math.min(t1, t2);
     const hi = Math.max(t1, t2);
+    const length = dist(entity.p1, entity.p2);
+    if (hi * length <= BREAK_EPS || (1 - lo) * length <= BREAK_EPS) return null;
     const pAt = (t: number) => ({
       x: entity.p1.x + (entity.p2.x - entity.p1.x) * t,
       y: entity.p1.y + (entity.p2.y - entity.p1.y) * t,
     });
     const out: CadEntity[] = [];
-    if (lo > 1e-4) out.push({ ...style, id: createId(), type: 'line', p1: entity.p1, p2: pAt(lo) });
-    if (hi < 1 - 1e-4) out.push({ ...style, id: createId(), type: 'line', p1: pAt(hi), p2: entity.p2 });
+    if (lo * length > BREAK_EPS) out.push({ ...style, id: createId(), type: 'line', p1: entity.p1, p2: pAt(lo) });
+    if ((1 - hi) * length > BREAK_EPS) out.push({ ...style, id: createId(), type: 'line', p1: pAt(hi), p2: entity.p2 });
     return out;
   }
 
@@ -1553,6 +1640,7 @@ export function breakEntityAtPoints(
     const a2 = normalizeAngle(angleBetweenPoints(entity.center, p2));
     const diff = normalizeAngle(a1 - a2);
     if (diff < 1e-4 || TWO_PI - diff < 1e-4) return null;
+    if (closedPointTolerance && 2 * entity.radius * Math.sin(diff / 2) <= closedPointTolerance) return null;
     // Remove CCW arc from a1 to a2, keep CCW arc from a2 to a1
     return [
       {
@@ -1572,12 +1660,17 @@ export function breakEntityAtPoints(
     const start = entity.clockwise ? normalizeAngle(entity.endAngle) : normalizeAngle(entity.startAngle);
     const end = entity.clockwise ? normalizeAngle(entity.startAngle) : normalizeAngle(entity.endAngle);
     const total = arcSweepCCW(start, end);
-    const o1 = normalizeAngle(closestPointOnArc(p1, entity).angle - start);
-    const o2 = normalizeAngle(closestPointOnArc(p2, entity).angle - start);
+    const offset = (p: Point2D) => {
+      const t = normalizeAngle(closestPointOnArc(p, entity).angle - start);
+      return t <= total ? t : TWO_PI - t < t - total ? 0 : total;
+    };
+    const o1 = offset(p1);
+    const o2 = offset(p2);
     const lo = Math.min(o1, o2);
     const hi = Math.max(o1, o2);
-    const out: CadEntity[] = [];
-    if (lo > 1e-4 && lo < total) {
+    if (hi * entity.radius <= BREAK_EPS || (total - lo) * entity.radius <= BREAK_EPS) return null;
+    const out: ArcEntity[] = [];
+    if (lo * entity.radius > BREAK_EPS) {
       out.push({
         ...style,
         id: createId(),
@@ -1589,7 +1682,7 @@ export function breakEntityAtPoints(
         clockwise: false,
       });
     }
-    if (hi < total - 1e-4 && hi > 0) {
+    if ((total - hi) * entity.radius > BREAK_EPS) {
       out.push({
         ...style,
         id: createId(),
@@ -1601,6 +1694,13 @@ export function breakEntityAtPoints(
         clockwise: false,
       });
     }
+    if (entity.clockwise) {
+      out.reverse();
+      for (const arc of out) {
+        [arc.startAngle, arc.endAngle] = [arc.endAngle, arc.startAngle];
+        arc.clockwise = true;
+      }
+    }
     return out;
   }
 
@@ -1609,7 +1709,7 @@ export function breakEntityAtPoints(
     if (!tbl) return null;
     const { pieces, starts, lens, totalLen, paramOfPoint } = tbl;
     const sliceRangesToVerts = (ranges: Array<[number, number]>): PolylineVertex[] =>
-      slicePolylinePiecesToVerts(pieces, starts, lens, ranges);
+      slicePolylinePiecesToVerts(pieces, starts, lens, ranges, BREAK_EPS);
 
     const s1 = paramOfPoint(p1);
     const s2 = paramOfPoint(p2);
@@ -1619,6 +1719,7 @@ export function breakEntityAtPoints(
     const widthProp = entity.width !== undefined ? { width: entity.width } : {};
 
     if (entity.closed) {
+      if (closedPointTolerance !== undefined && sameClosedCut(hi - lo, totalLen, closedPointTolerance)) return null;
       if (hi - lo < 1e-4) {
         // Single-point break on closed polyline opens it into a single open polyline starting/ending at `lo`
         const verts = sliceRangesToVerts(lo > 1e-4 ? [[lo, totalLen], [0, lo]] : [[0, totalLen]]);
@@ -1639,28 +1740,30 @@ export function breakEntityAtPoints(
       return out;
     }
 
-    if (lo > 1e-4) {
+    if (hi <= BREAK_EPS || totalLen - lo <= BREAK_EPS) return null;
+    if (lo > BREAK_EPS) {
       const left = sliceRangesToVerts([[0, lo]]);
-      if (left.length >= 2) {
-        out.push({ ...style, ...widthProp, id: createId(), type: 'polyline', vertices: left, closed: false });
-      }
+      if (left.length < 2) return null;
+      out.push({ ...style, ...widthProp, id: createId(), type: 'polyline', vertices: left, closed: false });
     }
-    if (totalLen - hi > 1e-4) {
+    if (totalLen - hi > BREAK_EPS) {
       const right = sliceRangesToVerts([[hi, totalLen]]);
-      if (right.length >= 2) {
-        out.push({ ...style, ...widthProp, id: createId(), type: 'polyline', vertices: right, closed: false });
-      }
+      if (right.length < 2) return null;
+      out.push({ ...style, ...widthProp, id: createId(), type: 'polyline', vertices: right, closed: false });
     }
     return out;
   }
 
   if (entity.type === 'ellipse') {
-    const t1 = closestEllipseParam(entity, p1);
-    const t2 = closestEllipseParam(entity, p2);
     const { isFull, start, end, sweep } = ellipseSpanInfo(entity);
+    // Refine open-arc projections below the endpoint tolerance even on large ellipses.
+    const iterations = isFull ? 24 : 80;
+    const t1 = closestEllipseParam(entity, p1, iterations);
+    const t2 = closestEllipseParam(entity, p2, iterations);
     if (isFull) {
       const diff = normalizeAngle(t1 - t2);
       if (diff < 1e-4 || TWO_PI - diff < 1e-4) return null;
+      if (closedPointTolerance && dist(pointOnEllipse(entity, t1), pointOnEllipse(entity, t2)) <= closedPointTolerance) return null;
       return [
         {
           ...style,
@@ -1681,8 +1784,10 @@ export function breakEntityAtPoints(
     if (o2 > sweep) o2 = TWO_PI - o2 < o2 - sweep ? 0 : sweep;
     const lo = Math.min(o1, o2);
     const hi = Math.max(o1, o2);
+    const length = (a: number, b: number) => ellipticalArcLength(entity.rx, entity.ry, start + a, start + b);
+    if (length(0, hi) <= BREAK_EPS || length(lo, sweep) <= BREAK_EPS) return null;
     const out: EllipseEntity[] = [];
-    if (lo > 1e-4 && lo < sweep) {
+    if (length(0, lo) > BREAK_EPS) {
       out.push({
         ...style,
         id: createId(),
@@ -1695,7 +1800,7 @@ export function breakEntityAtPoints(
         endAngle: normalizeAngle(start + lo),
       });
     }
-    if (hi < sweep - 1e-4 && hi > 0) {
+    if (length(hi, sweep) > BREAK_EPS) {
       out.push({
         ...style,
         id: createId(),
@@ -1722,6 +1827,7 @@ export function breakEntityAtPoints(
     const out: SplineEntity[] = [];
 
     if (entity.closed) {
+      if (closedPointTolerance !== undefined && sameClosedCut(hi - lo, totalLen, closedPointTolerance)) return null;
       const keepRanges: Array<[number, number]> =
         hi - lo < 1e-4
           ? lo > 1e-4
@@ -1735,13 +1841,16 @@ export function breakEntityAtPoints(
       return out;
     }
 
-    if (lo > 1e-4) {
+    if (hi <= BREAK_EPS || totalLen - lo <= BREAK_EPS) return null;
+    if (lo > BREAK_EPS) {
       const leftGeom = extractSplineByArcRanges(entity, [[0, lo]]);
-      if (leftGeom) out.push(applySplineGeomToStyle(style, createId(), leftGeom));
+      if (!leftGeom) return null;
+      out.push(applySplineGeomToStyle(style, createId(), leftGeom));
     }
-    if (totalLen - hi > 1e-4) {
+    if (totalLen - hi > BREAK_EPS) {
       const rightGeom = extractSplineByArcRanges(entity, [[hi, totalLen]]);
-      if (rightGeom) out.push(applySplineGeomToStyle(style, createId(), rightGeom));
+      if (!rightGeom) return null;
+      out.push(applySplineGeomToStyle(style, createId(), rightGeom));
     }
     return out;
   }
@@ -1801,6 +1910,11 @@ export function cloneEntitySetWithRemap(
         openings: openings?.length ? openings : undefined,
       };
     }
+    if (e.type === 'leader' && e.arrowRef) {
+      const entityId = idMap.get(e.arrowRef.entityId);
+      return { ...e, arrowRef: entityId ? { ...e.arrowRef, entityId } : undefined };
+    }
+    if (e.type === 'line' && e.centerMarkOf) return { ...e, centerMarkOf: idMap.get(e.centerMarkOf) };
     if (e.type === 'dimension') {
       const remapRef = (ref: typeof e.assocRef1) => {
         if (!ref) return undefined;
@@ -2730,7 +2844,7 @@ export function linkedEntityIds(doc: CadDocument): Set<string> {
 
 /** Objects that belong to a group, carry a hyperlink, or were made by nesting, CAM, cut list, array, slot or engraving. */
 function hasOwnAssociation(e: CadEntity): boolean {
-  return Boolean(e.groupId || e.url || e.nestCopy || e.camKerf || e.cutListMeta || e.arrayMeta ||
+  return Boolean(e.isoLinkId || e.groupId || e.url || e.nestCopy || e.camKerf || e.cutListMeta || e.arrayMeta ||
     (e.type === 'polyline' && (e.slotMeta || e.nestedOutput || e.engravingStroke)));
 }
 
@@ -2748,6 +2862,9 @@ export function overkillDocument(
   doc: CadDocument;
   removedCount: number;
   mergedCount: number;
+  partialIsoOverlap?: boolean;
+  /** Remaining segments keyed by the line whose overlap was trimmed. */
+  trimmedLines?: ReadonlyMap<string, LineEntity[]>;
   removedEntities: CadEntity[];
   mergedIds: string[];
   /** Hidden lines, circles, arcs, points and polylines in scope that were left out of the comparison. */
@@ -2756,6 +2873,7 @@ export function overkillDocument(
   zSkipped: number;
 } {
   let removedCount = 0;
+  let partialIsoOverlap = false;
   let mergedCount = 0;
   let hiddenSkipped = 0;
   const kept: CadEntity[] = [];
@@ -2763,10 +2881,34 @@ export function overkillDocument(
   let hasNonZeroImportedZ = false;
   const removedEntities: CadEntity[] = [];
   const mergedIdSet = new Set<string>();
-  const polylines = new Set<string>();
+  const polylines = new Map<string, string>();
   const hasScope = Boolean(scopeIds && scopeIds.size > 0);
   const inScope = (id: string) => !hasScope || scopeIds!.has(id);
   const linked = linkedEntityIds(doc);
+  // Unlike constraints, iso links can follow a surviving duplicate. Never extend
+  // an original just because an unrelated line touches it at an endpoint.
+  const originals = doc.isoLinks?.length ? new Set(doc.isoLinks.flatMap(l => l.sourceIds)) : undefined;
+  const replacements = originals ? new Map<string, string>() : undefined;
+  const trimmedLines = originals ? new Map<string, LineEntity[]>() : undefined;
+  // Prefer an eligible original to an exact free copy, even if the free
+  // copy appears first and could merge with a third line before we see it.
+  const signature = (e: LineEntity) => {
+    const { p1: a, p2: b } = e;
+    const [p, q] = a.x < b.x || (a.x === b.x && a.y < b.y) ? [a, b] : [b, a];
+    return overkillStyleKey(e) + JSON.stringify([p.x, p.y, q.x, q.y]);
+  };
+  const protectedLines = originals ? new Set<string>() : undefined;
+  if (originals && protectedLines) {
+    for (const e of doc.entities) {
+      if (e.type === 'line' && originals.has(e.id) && inScope(e.id) && !hasOwnAssociation(e) &&
+          !linked.has(e.id) && !isEntityLocked(e, doc) && isEntityVisible(e, doc)) protectedLines.add(signature(e));
+    }
+  }
+  const follow = (removed: string, keptId: string) => {
+    if (!originals?.has(removed)) return;
+    originals.add(keptId);
+    replacements!.set(removed, keptId);
+  };
   // Indices into `kept` of the comparable objects, per type and style: only these can be kept or merged into.
   const buckets = new Map<string, number[]>();
 
@@ -2787,6 +2929,12 @@ export function overkillDocument(
     }
     if (normalizedImportedZ(e) !== 0) hasNonZeroImportedZ = true;
 
+    if (e.type === 'line' && protectedLines?.size && !originals?.has(e.id) && protectedLines.has(signature(e))) {
+      removedCount++;
+      removedEntities.push(e);
+      continue;
+    }
+
     // RECTANG creates a closed polyline. Keep the first matching contour in scope.
     if (e.type === 'polyline') {
       const key = overkillPolylineKey(e, tol);
@@ -2794,11 +2942,13 @@ export function overkillDocument(
         kept.push(e);
         continue;
       }
-      if (polylines.has(key)) {
+      const first = polylines.get(key);
+      if (first !== undefined) {
+        follow(e.id, first);
         removedCount++;
         removedEntities.push(e);
       } else {
-        polylines.add(key);
+        polylines.set(key, e.id);
         kept.push(e);
         comparableKept.push(e);
       }
@@ -2823,13 +2973,14 @@ export function overkillDocument(
         const k = kept[i];
         if (k.type !== 'line') continue;
         if (sameOverkillGeometry(k, e, tol)) {
+          follow(e.id, k.id);
           removedCount++;
           removedEntities.push(e);
           merged = true;
           break;
         }
         // Export cleanup must not straighten an angled segment or silently bridge a gap.
-        if (strictOverlap) {
+        if (strictOverlap || originals?.has(e.id) || originals?.has(k.id)) {
           const dx = k.p2.x - k.p1.x, dy = k.p2.y - k.p1.y;
           const len = Math.hypot(dx, dy);
           const offset = (p: typeof k.p1) => Math.abs(dx * (p.y - k.p1.y) - dy * (p.x - k.p1.x));
@@ -2837,10 +2988,51 @@ export function overkillDocument(
           const along = (p: typeof k.p1) => ((p.x - k.p1.x) * dx + (p.y - k.p1.y) * dy) / len;
           const a = along(e.p1), b = along(e.p2);
           if (Math.min(len, Math.max(a, b)) - Math.max(0, Math.min(a, b)) <= tol) continue;
+          // Never extend a selected original into an unselected stretch. A
+          // contained free copy can still be removed, in either input order.
+          const keepK = originals?.has(k.id), keepE = originals?.has(e.id);
+          const extendsK = Math.min(a, b) < -tol || Math.max(a, b) > len + tol;
+          const extendsE = Math.min(a, b) > tol || Math.max(a, b) < len - tol;
+          if ((keepK && extendsK) || (keepE && extendsE)) {
+            const belongs = (ids: string[], id: string) => ids.some(source => (replacements?.get(source) ?? source) === id);
+            const different = doc.isoLinks!.some(link => belongs(link.sourceIds, e.id) !== belongs(link.sourceIds, k.id));
+            if (different && keepE && keepK) {
+              partialIsoOverlap = true;
+              continue;
+            }
+            if (different) {
+              // Cut only the free line back to the original's endpoints.
+              // A line covering both ends leaves two disjoint stretches.
+              const original = keepK ? k : e, free = keepK ? e : k;
+              const start = along(original.p1) < along(original.p2) ? original.p1 : original.p2;
+              const end = start === original.p1 ? original.p2 : original.p1;
+              const pieces: LineEntity[] = [];
+              for (const point of [free.p1, free.p2]) {
+                const edge = along(point) < along(start) - tol ? start :
+                  along(point) > along(end) + tol ? end : null;
+                if (!edge) continue;
+                pieces.push({ ...free, id: pieces.length ? createId() : free.id,
+                  p1: point === free.p1 ? point : edge, p2: point === free.p1 ? edge : point });
+              }
+              trimmedLines!.set(free.id, pieces);
+              kept[i] = original;
+              for (const piece of pieces) {
+                bucket.push(kept.length);
+                kept.push(piece);
+                comparableKept.push(piece);
+                mergedIdSet.add(piece.id);
+              }
+              mergedCount++;
+              removedEntities.push(free);
+              merged = true;
+              break;
+            }
+          }
         }
         // Collinear overlapping merge
         const m = mergeCollinearSegments({ p1: k.p1, p2: k.p2 }, { p1: e.p1, p2: e.p2 }, tol);
         if (m) {
+          follow(e.id, k.id);
           kept[i] = { ...k, p1: m.p1, p2: m.p2 };
           mergedCount++;
           removedEntities.push(e);
@@ -2853,8 +3045,9 @@ export function overkillDocument(
       continue;
     }
 
-    const dup = bucket.some((i) => sameOverkillGeometry(kept[i], e, tol));
-    if (dup) {
+    const dup = bucket.find((i) => sameOverkillGeometry(kept[i], e, tol));
+    if (dup !== undefined) {
+      follow(e.id, kept[dup].id);
       removedCount++;
       removedEntities.push(e);
     } else keep();
@@ -2881,10 +3074,16 @@ export function overkillDocument(
     }
   }
 
+  const cleaned = removedCount > 0 || mergedCount > 0 ? { ...doc, entities: kept } : doc;
+  if (replacements?.size) {
+    cleaned.isoLinks = followIsoDuplicates(doc.isoLinks!, replacements);
+  }
   return {
-    doc: removedCount > 0 || mergedCount > 0 ? { ...doc, entities: kept } : doc,
+    doc: cleaned,
     removedCount,
     mergedCount,
+    ...(partialIsoOverlap ? { partialIsoOverlap } : {}),
+    ...(trimmedLines?.size ? { trimmedLines } : {}),
     removedEntities,
     mergedIds: [...mergedIdSet],
     hiddenSkipped,
@@ -2985,6 +3184,7 @@ export function createCenterMark(target: CircleEntity | ArcEntity, doc: CadDocum
   const layer = doc.layers.some((l) => l.name === 'CENTER') ? 'CENTER' : doc.currentLayer;
   const ext = target.radius * 1.18;
   const base = {
+    ...(doc.entities.includes(target) ? { centerMarkOf: target.id } : {}),
     layer,
     color: 'BYLAYER' as const,
     linetype: 'CENTER' as const,
@@ -3137,6 +3337,7 @@ export function createCenterLineBetweenLines(
 }
 
 export interface PowerTrimOptions {
+  resolvePair?: Parameters<typeof prepareSplitTransfer>[3];
   /** When true (e.g. Shift held during TRIM drag), extends crossed entities instead of trimming. */
   extendMode?: boolean;
   /** Optional restricted set of cutting/boundary edge IDs (default: all visible entities). */
@@ -3144,6 +3345,8 @@ export interface PowerTrimOptions {
 }
 
 export interface PowerTrimResult {
+  removed?: number;
+  detached?: number;
   doc: CadDocument;
   modifiedCount: number;
   affectedIds: string[];
@@ -3163,6 +3366,7 @@ export function powerTrimAlongStroke(
     return { doc, modifiedCount: 0, affectedIds: [] };
   }
 
+  let removed = 0, detached = 0;
   let curDoc = doc;
   let modifiedCount = 0;
   const affectedIds: string[] = [];
@@ -3261,16 +3465,15 @@ export function powerTrimAlongStroke(
         const trimRes = trimEntityAtPoint(curDoc, ent, item.hit, options.cuttingEdgeIds);
         if (!trimRes) continue;
         handledInStep.add(item.entId);
-        const removeSet = new Set(trimRes.removeIds);
-        curDoc = {
-          ...curDoc,
-          entities: [...curDoc.entities.filter((e) => !removeSet.has(e.id)), ...trimRes.addEntities],
-        };
+        const cut = prepareSplitTransfer(curDoc, ent, trimRes.addEntities, options.resolvePair);
+        curDoc = cut.next;
+        removed += cut.removed;
+        detached += cut.detached;
       }
       modifiedCount++;
       affectedIds.push(item.entId);
     }
   }
 
-  return { doc: curDoc, modifiedCount, affectedIds };
+  return { doc: curDoc, modifiedCount, affectedIds, removed, detached };
 }

@@ -1,3 +1,4 @@
+import { isSurfaceFinish } from '@core/surfaceFinish';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   attributeDefKeys,
@@ -94,8 +95,11 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
   onDirtyChange,
 }) => {
   const { tr, trFmt } = useUiI18n();
+  const surface = isSurfaceFinish(doc.blocks[insert.blockName]);
   const ownRows = useMemo(() => getInsertAttributeRows(insert, doc), [insert, doc]);
   const rows: readonly (InsertAttributeRowLike)[] = sharedRows ?? ownRows;
+  const fieldPrompt = (r: InsertAttributeRowLike) =>
+    r.tag === 'TAG' && r.prompt === 'Designation' && insert.blockName.startsWith('ELEC-') ? tr('Designation') : r.prompt;
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const cancelBlurRef = useRef(false);
 
@@ -157,9 +161,9 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
       {rows.map((r, idx) => (
         <React.Fragment key={r.tag}>
         <div className="prop-row">
-          <label htmlFor={`attv-${insert.id}-${idx}`} title={r.prompt || r.name}>
-            {r.name}
-            {r.invisible ? ' (hidden)' : ''}
+          <label htmlFor={`attv-${insert.id}-${idx}`} title={fieldPrompt(r) || r.name}>
+            {surface && r.tag === 'ROUGHNESS' ? tr('Roughness') : surface && r.tag === 'PROCESS' ? tr('Process (optional)') : r.name}
+            {r.invisible ? ` (${tr('hidden')})` : ''}
             {r.extra ? tr(" (no field in block)") : ''}
             {r.constant ? tr(" (constant)") : ''}
           </label>
@@ -171,7 +175,7 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
             disabled={disabled || r.constant}
             title={r.constant ? tr("A constant field has the same value on every copy. Change it in the block.") : undefined}
             data-testid={`attr-value-${r.tag}`}
-            placeholder={r.varies ? tr("Different values") : r.prompt || r.defaultValue}
+            placeholder={r.varies ? tr("Different values") : surface && r.tag === 'PROCESS' ? '' : fieldPrompt(r) || r.defaultValue}
             data-varies={r.varies ? 'true' : undefined}
             aria-describedby={r.varies ? `attv-${insert.id}-${idx}-varies` : undefined}
             value={drafts[r.tag] ?? r.value}
@@ -457,7 +461,7 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
   const tagExists = Boolean(blk?.attDefs?.some((a) => a.tag === cleanTag));
   const parsedHeight = Number(heightRaw);
   const explicitHeight = Number.isFinite(parsedHeight) && parsedHeight > 0 ? parsedHeight : undefined;
-  const heightPlaceholder = free ? String(doc.settings.textHeight || 2.5) : blk ? `${Number(autoHeight.toFixed(3))} (block text)` : 'Auto (picked block)';
+  const heightPlaceholder = free ? String(doc.settings.textHeight || 2.5) : blk ? trFmt('{height} (block text)', { height: Number(autoHeight.toFixed(3)) }) : tr('Auto (picked block)');
   // Only copies in the space you are looking at can be clicked (a layout click never reaches Model Space).
   const refInsert = blk
     ? (spaceEnts.find((e): e is InsertEntity => e.type === 'insert' && e.blockName === blkName && selectedIds.has(e.id)) ??
@@ -468,7 +472,7 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
 
   const buildDef = (): Omit<BlockAttributeDef, 'position'> => ({
     tag: cleanTag,
-    prompt: prompt.trim() || `Enter ${cleanTag}`,
+    prompt: prompt.trim() || trFmt('Enter {tag}', { tag: cleanTag }),
     // Empty default shows "?" on the drawing so an unfilled field is still visible (same as chained fields).
     defaultValue: defVal || '?',
     // 0 = use the text height of whichever block gets clicked (a free field: the drawing's text height).
@@ -509,7 +513,7 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
       </label>
       <label className="span-2">
         {tr("Prompt (question shown when filling in)")}
-        <input type="text" value={prompt} data-testid="attdef-prompt" placeholder={cleanTag ? `Enter ${cleanTag}` : 'e.g. Revision letter'} onKeyDown={submitOnEnter} onChange={(e) => setPrompt(e.target.value)} />
+        <input type="text" value={prompt} data-testid="attdef-prompt" placeholder={cleanTag ? trFmt('Enter {tag}', { tag: cleanTag }) : tr('e.g. Revision letter')} onKeyDown={submitOnEnter} onChange={(e) => setPrompt(e.target.value)} />
       </label>
       <label>
         {tr("Text height")}
@@ -669,7 +673,7 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
                     return;
                   }
                   onCommitDoc((d) => updateInsertAttributes(d, selectedInsert.id, attrs), true);
-                  onLog([`ATTEDIT: ${values} on "${selectedInsert.blockName}".`]);
+                  onLog([historyLine('ATTEDIT: {values} on "{name}".', { values, name: selectedInsert.blockName })]);
                   if (multiCopy) {
                     // Several copies: stay open for the next one.
                     setSavedNote(trFmt('Saved on copy {v0} of {v1}.', { v0: copyIndex + 1, v1: selectedInserts.length }));
@@ -710,9 +714,9 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
         {/* 2. Field definitions */}
         <section aria-label={tr("Fields on the block")} ref={defineRef} style={{ borderTop: '1px solid var(--border)', paddingTop: 8 }}>
           <div className="prop-section-title">{tr("Fields on the block (ATTDEF)")}</div>
-          <label style={{ display: 'block' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             {tr("Block")}
-            <select value={blkName} data-testid="attdef-block" onChange={(e) => setBlkName(e.target.value)}>
+            <select style={{ minWidth: 0 }} value={blkName} data-testid="attdef-block" onChange={(e) => setBlkName(e.target.value)}>
               <option value="">{tr("— the block I click on the canvas —")}</option>
               <option value={FREE_FIELD} data-testid="attdef-free-option">{tr("— no block yet: a field on the drawing —")}</option>
               {blockNames.map((n) => {
@@ -727,18 +731,18 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
               <div key={key} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
                 <span>
                   <code>{ad.tag}</code> {tr("default \"")}{ad.defaultValue}{tr("\" · height")} {Number(ad.height.toFixed(3))}
-                  {ad.align && ad.align !== 'left' ? ` · ${ad.align}` : ''}
-                  {ad.invisible ? ' · hidden' : ''}
+                  {ad.align && ad.align !== 'left' ? ` · ${ad.align === 'center' ? tr('Center') : tr('Right')}` : ''}
+                  {ad.invisible ? ` · ${tr('hidden')}` : ''}
                 </span>
                 <button
                   type="button"
                   className="mini-btn"
                   style={{ flex: '0 0 auto' }}
-                  aria-label={`Remove field ${ad.tag}`}
-                  title={`Remove field ${ad.tag} from every "${blkName}" copy`}
+                  aria-label={trFmt('Remove field {tag}', { tag: ad.tag })}
+                  title={trFmt('Remove field {tag} from all copies of "{name}"', { tag: ad.tag, name: blkName })}
                   onClick={() => {
                     onCommitDoc((d) => removeAttributeDefFromBlock(d, blkName, key), true);
-                    onLog([`ATTDEF: Removed field "${ad.tag}" from "${blkName}".`]);
+                    onLog([historyLine('ATTDEF: Removed field "{tag}" from "{name}".', { tag: ad.tag, name: blkName })]);
                   }}
                 >
                   ×

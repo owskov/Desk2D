@@ -22,7 +22,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { attachDesk2dPageGuards, waitForDesk2dReady } from '../../harness/browser.mjs';
+import { attachDesk2dPageGuards, waitForDesk2dReady, waitForPageCondition } from '../../harness/browser.mjs';
 import { startStaticAppServer } from '../../harness/staticServer.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -77,6 +77,83 @@ function makeNextBuild(src, tag) {
   return { dir: out, entry };
 }
 
+// Ask the server directly. A Playwright request shares the browser's cookie
+// store, and a page fetch could be answered by the installed service worker.
+export async function checkWorkerCache(base) {
+  if (!/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(base) || new URL(base).origin !== base) {
+    throw new Error('Expected the local test server');
+  }
+  const response = await fetch(base + '/sw.js', {
+    credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(10000),
+  });
+  await response.body?.cancel();
+  const directives = (response.headers.get('cache-control') || '').toLowerCase().split(',').map((v) => v.trim());
+  if (response.status !== 200 || !directives.includes('no-store') || !directives.includes('no-cache')) {
+    throw new Error('sw.js must be served successfully with no-store and no-cache');
+  }
+}
+
+// The document may have changed since navigation, including during an update.
+// Check inside each evaluation and keep storage contents in the page.
+export function languageChecks(base) {
+  if (!/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(base) || new URL(base).origin !== base) {
+    throw new Error('Expected the local test server');
+  }
+  const controlled = (page) =>
+    waitForPageCondition(page, async (origin) => {
+      if (location.origin !== origin) throw new Error('Language origin changed');
+      const reg = await navigator.serviceWorker.ready;
+      return Boolean(reg.active && navigator.serviceWorker.controller);
+    }, base, { timeout: 30000 });
+  const updateWorker = (page, waitForInstall = false) =>
+    page.evaluate(async ({ origin, waitForInstall }) => {
+      if (location.origin !== origin) throw new Error('Language origin changed');
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (!waitForInstall) return reg.update();
+      const found = new Promise((resolve) => reg.addEventListener('updatefound', () => resolve(reg.installing), { once: true }));
+      await reg.update().catch(() => undefined);
+      const worker = await Promise.race([found, new Promise((r) => setTimeout(() => r(null), 15000))]);
+      if (!worker) return 'no-update';
+      if (worker.state === 'redundant') return 'redundant';
+      return new Promise((resolve) => worker.addEventListener('statechange', () => {
+        if (worker.state === 'redundant' || worker.state === 'installed') resolve(worker.state);
+      }));
+    }, { origin: base, waitForInstall });
+  const cacheSummary = (page) =>
+    page.evaluate(async (origin) => {
+      if (location.origin !== origin) throw new Error('Language origin changed');
+      const names = (await caches.keys()).filter((key) => key.startsWith('free2dcad-offline-scope:'));
+      const locales = [];
+      let oldLocales = 0;
+      for (const key of names) {
+        const cache = await caches.open(key);
+        for (const request of await cache.keys()) {
+          const path = new URL(request.url).pathname;
+          if (/^\/assets\/[a-z]{2}-[A-Za-z0-9_-]+\.js$/.test(path)) oldLocales++;
+          if (!path.includes('/locale-')) continue;
+          const match = /locale-(ui|help)-([a-z]{2})-/.exec(path);
+          if (!match) throw new Error('Unexpected locale path');
+          locales.push(match[1] + ':' + match[2]);
+        }
+      }
+      return { count: names.length, next: names.length === 1 && /-n1$/.test(names[0]), locales: locales.sort(), oldLocales };
+    }, base);
+  const screen = (page) =>
+    page.evaluate(({ origin, key }) => {
+      if (location.origin !== origin) throw new Error('Language origin changed');
+      return {
+        lang: document.documentElement.lang,
+        storedGerman: localStorage.getItem(key) === 'de',
+        tabs: Array.from(document.querySelectorAll('.ribbon-tab-btn')).map((b) => (b.textContent || '').trim()),
+        first: window.__d2dFirst,
+        states: window.__d2dTabStates,
+        rawKeys: (document.body.textContent || '').match(/\b(?:cmd\.history|app\.history|log|opened|option|prompt|cmdLabel|cmdDesc|tekstfejl)::\S+/g) || [],
+        entry: Array.from(document.scripts).map((s) => s.src).find((s) => /\/assets\/index-/.test(s)) || '',
+      };
+    }, { origin: base, key: LANG_KEY });
+  return { controlled, updateWorker, cacheSummary, screen };
+}
+
 export default {
   id: 'language_on_demand',
   title: 'Only the chosen language is fetched; offline after one visit, offline language switch, update with two tabs and a dropped connection',
@@ -98,6 +175,11 @@ export default {
     };
     const newContext = async (locale) => {
       const context = await browser.newContext({ locale, viewport: { width: 1280, height: 800 }, serviceWorkers: 'allow' });
+      // Exercise the manual update button in both tabs. With empty start drawings the default
+      // automatic mode can already have reloaded both pages before applyUpdate sees the button.
+      await context.addInitScript((origin) => {
+        if (location.origin === origin) localStorage.setItem('desk2d_app_update_mode_v2', 'notify');
+      }, base);
       await context.addInitScript(firstScreenProbe);
       contexts.push(context);
       return context;
@@ -113,43 +195,16 @@ export default {
       await page.reload({ waitUntil: 'load' });
       await waitForDesk2dReady(page, { requireTestHooks: hooks, timeoutMs: 30000 });
     };
-    const controlled = (page) =>
-      page.waitForFunction(async () => {
-        const reg = await navigator.serviceWorker.ready;
-        return Boolean(reg.active && navigator.serviceWorker.controller);
-      }, null, { timeout: 30000 });
-    /** Paths of every Desk2D cache: { cacheName: ['/assets/…'] }. */
-    const cachedPaths = (page) =>
-      page.evaluate(async () => {
-        const out = {};
-        for (const key of await caches.keys()) {
-          if (!key.startsWith('free2dcad-offline-scope:')) continue;
-          const c = await caches.open(key);
-          out[key] = (await c.keys()).map((r) => new URL(r.url).pathname).sort();
-        }
-        return out;
-      });
-    const localeIn = (paths) => paths.filter((p) => p.includes('/locale-')).map((p) => /locale-(ui|help)-([a-z]{2})-/.exec(p).slice(1).join(':')).sort();
+    const { controlled, updateWorker, cacheSummary, screen } = languageChecks(base);
     const waitStored = async (page, lang) => {
       const deadline = Date.now() + 20000;
       for (;;) {
-        const all = Object.values(await cachedPaths(page)).flat();
-        const got = localeIn(all);
+        const { locales: got } = await cacheSummary(page);
         if (got.includes(`help:${lang}`) && got.includes(`ui:${lang}`)) return got;
         if (Date.now() > deadline) throw new Error(`Language ${lang} not stored for offline use: ${JSON.stringify(got)}`);
         await page.waitForTimeout(150);
       }
     };
-    const screen = (page) =>
-      page.evaluate((key) => ({
-        lang: document.documentElement.lang,
-        stored: localStorage.getItem(key),
-        tabs: Array.from(document.querySelectorAll('.ribbon-tab-btn')).map((b) => (b.textContent || '').trim()),
-        first: window.__d2dFirst,
-        states: window.__d2dTabStates,
-        rawKeys: (document.body.textContent || '').match(/\b(?:cmd\.history|app\.history|log|opened|option|prompt|cmdLabel|cmdDesc|tekstfejl)::\S+/g) || [],
-        entry: Array.from(document.scripts).map((s) => s.src).find((s) => /\/assets\/index-/.test(s)) || '',
-      }), LANG_KEY);
     const englishTabs = (tabs, lang) => {
       const dict = ui(lang);
       return tabs.filter((t) => Object.entries(en).some(([k, v]) => v === t && dict[k] && dict[k] !== t));
@@ -225,7 +280,7 @@ export default {
         await page.waitForFunction((t) => Array.from(document.querySelectorAll('.sw-update-banner__text')).some((n) => n.textContent === t), notice, { timeout: 8000 });
         const s = await screen(page);
         // The browser-detected Danish may still be unsaved (null); it must never become German.
-        assert(s.lang === 'da' && s.stored !== 'de', `Language must stay Danish, got ${s.lang}/${s.stored}`);
+        assert(s.lang === 'da' && !s.storedGerman, 'Language must stay Danish');
         assert(s.tabs.join('|') === danishTabs.join('|'), 'Tabs changed although German could not be fetched');
         assert(s.rawKeys.length === 0, 'Raw keys after the failed switch');
         return `notice "${notice}"`;
@@ -257,29 +312,38 @@ export default {
         return `tab states ${s.states.length}; history "${line}"; offline German, F1 "${helpLabel}"`;
       });
 
+      await recordStep('Language on demand', 'Settings › Startup & defaults › Language › Nederlands › Save (online)', 'Dutch at once, no offline notice', async () => {
+        const { page } = tab1;
+        const pick = async (lang) => {
+          await page.getByTestId('ribbon-settings').click();
+          const select = page.getByTestId('settings-language-select');
+          if (!(await select.isVisible())) await page.locator('details.startup-defaults > summary').click();
+          await select.selectOption(lang);
+          await page.locator('.modal-footer .btn-primary').last().click();
+          await page.waitForFunction((l) => document.documentElement.lang === l, lang, { timeout: 10000 });
+        };
+        await pick('nl');
+        const s = await screen(page);
+        assert(englishTabs(s.tabs, 'nl').length === 0, `English tabs in Dutch: ${englishTabs(s.tabs, 'nl')}`);
+        const banners = await page.locator('.sw-update-banner__text').allTextContents();
+        assert(!banners.some((t) => /internet|Internetverbindung|internetverbinding/i.test(t)), `Offline notice although Dutch was fetched: ${banners.join(' | ')}`);
+        // Back to German for the update steps below.
+        await pick('de');
+        await waitStored(page, 'de');
+        return `Dutch shown without reload, ${banners.length} banner(s)`;
+      });
+
       await recordStep('Language on demand', 'Two open tabs, new deployment, connection lost midway', 'Old version stays whole; update completes in German', async () => {
         const tab2 = await openTab(ctxA);
         const tabs = [tab1.page, tab2.page];
         const before = (await screen(tab1.page)).entry;
         const next = makeNextBuild(DIST, 'n1');
         temps.push(next.dir);
-        const sw = await (await tab1.page.request.get(`${base}/sw.js`)).headersArray();
-        const cc = sw.find((h) => h.name.toLowerCase() === 'cache-control')?.value || '';
-        assert(/no-store/.test(cc) && /no-cache/.test(cc), `sw.js must be served uncached, got "${cc}"`);
+        await checkWorkerCache(base);
         const deLocale = fs.readdirSync(path.join(next.dir, 'assets')).find((f) => /^locale-ui-de-/.test(f));
         srv.setDistDir(next.dir);
         srv.failPaths.add(`/assets/${deLocale}`);
-        const attempt = await tab1.page.evaluate(async () => {
-          const reg = await navigator.serviceWorker.getRegistration();
-          const found = new Promise((resolve) => reg.addEventListener('updatefound', () => resolve(reg.installing), { once: true }));
-          await reg.update().catch(() => undefined);
-          const worker = await Promise.race([found, new Promise((r) => setTimeout(() => r(null), 15000))]);
-          if (!worker) return 'no-update';
-          if (worker.state === 'redundant') return 'redundant';
-          return new Promise((resolve) => worker.addEventListener('statechange', () => {
-            if (worker.state === 'redundant' || worker.state === 'installed') resolve(worker.state);
-          }));
-        });
+        const attempt = await updateWorker(tab1.page, true);
         assert(attempt === 'redundant', `With the language chunk unreachable the update must not install, got ${attempt}`);
         for (const p of tabs) {
           const s = await screen(p);
@@ -291,12 +355,10 @@ export default {
         assert((await screen(tab2.page)).entry === before, 'Offline reload should stay on the old version');
         await setOffline(ctxA, false);
         srv.failPaths.clear();
-        await tab1.page.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update());
+        await updateWorker(tab1.page);
         for (const p of tabs) await applyUpdate(p, next.entry);
-        const caches = await cachedPaths(tab1.page);
-        const names = Object.keys(caches);
-        assert(names.length === 1 && /-n1$/.test(names[0]), `Only the new version's cache should remain: ${names}`);
-        const stored = localeIn(caches[names[0]]);
+        const { next: onlyNext, locales: stored } = await cacheSummary(tab1.page);
+        assert(onlyNext, "Only the new version's cache should remain");
         assert(stored.join() === 'help:de,ui:de', `The update must store German (and only German) before it takes over: ${stored}`);
         await setOffline(ctxA, true);
         for (const p of tabs) {
@@ -339,24 +401,12 @@ export default {
           await controlled(t1.page);
           const t2 = await openTab(ctxB, { hooks: false });
           const old = (await screen(t1.page)).entry;
-          const before = await cachedPaths(t1.page);
-          // Older releases name language chunks "<lang>-<hash>.js" (UI and Help) and store all of them.
-          const oldLocales = Object.values(before).flat().filter((p) => /^\/assets\/[a-z]{2}-[A-Za-z0-9_-]+\.js$/.test(p));
-          assert(oldLocales.length >= 23, `The older release should have stored every language, got ${oldLocales.length}`);
+          const { oldLocales } = await cacheSummary(t1.page);
+          assert(oldLocales >= 23, 'The older release should have stored every language');
           srv.setDistDir(DIST);
           const daLocale = fs.readdirSync(path.join(DIST, 'assets')).find((f) => /^locale-ui-da-/.test(f));
           srv.failPaths.add(`/assets/${daLocale}`);
-          const attempt = await t1.page.evaluate(async () => {
-            const reg = await navigator.serviceWorker.getRegistration();
-            const found = new Promise((resolve) => reg.addEventListener('updatefound', () => resolve(reg.installing), { once: true }));
-            await reg.update().catch(() => undefined);
-            const worker = await Promise.race([found, new Promise((r) => setTimeout(() => r(null), 15000))]);
-            if (!worker) return 'no-update';
-            if (worker.state === 'redundant') return 'redundant';
-            return new Promise((resolve) => worker.addEventListener('statechange', () => {
-              if (worker.state === 'redundant' || worker.state === 'installed') resolve(worker.state);
-            }));
-          });
+          const attempt = await updateWorker(t1.page, true);
           assert(attempt === 'redundant', `Older release → this build must not install without the language, got ${attempt}`);
           await setOffline(ctxB, true);
           await reload(t2.page, false);
@@ -364,12 +414,10 @@ export default {
           assert(offOld.entry === old && offOld.lang === 'da', `Older release offline: ${offOld.entry} ${offOld.lang}`);
           await setOffline(ctxB, false);
           srv.failPaths.clear();
-          await t1.page.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update());
+          await updateWorker(t1.page);
           const entry = fs.readdirSync(path.join(DIST, 'assets')).find((f) => /^index-.*\.js$/.test(f));
           for (const p of [t1.page, t2.page]) await applyUpdate(p, entry);
-          const after = await cachedPaths(t1.page);
-          const names = Object.keys(after);
-          assert(names.length === 1, `Only this build's cache should remain: ${names}`);
+          assert((await cacheSummary(t1.page)).count === 1, "Only this build's cache should remain");
           await setOffline(ctxB, true);
           for (const p of [t1.page, t2.page]) {
             await reload(p);
@@ -380,16 +428,15 @@ export default {
           const next = makeNextBuild(DIST, 'n2');
           temps.push(next.dir);
           srv.setDistDir(next.dir);
-          await t1.page.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update());
+          await updateWorker(t1.page);
           for (const p of [t1.page, t2.page]) await applyUpdate(p, next.entry);
-          const nextCaches = await cachedPaths(t1.page);
-          const stored = localeIn(Object.values(nextCaches).flat());
+          const { locales: stored } = await cacheSummary(t1.page);
           assert(stored.join() === 'help:da,ui:da', `The following update should store only Danish: ${stored}`);
           return `${old.split('/').pop()} → ${entry} (failed once midway, old version stayed whole offline) → ${next.entry} storing ${stored.join(' ')}`;
         });
       }
       for (const { guards } of [tab1]) {
-        assert(guards.telemetry.pageErrors.length === 0, `Page errors: ${guards.telemetry.pageErrors.slice(0, 2).join(' | ')}`);
+        assert(guards.telemetry.pageErrors.length === 0, 'Page errors during language check');
       }
     } finally {
       for (const c of contexts) await c.close().catch(() => undefined);

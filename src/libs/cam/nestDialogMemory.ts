@@ -8,6 +8,8 @@ export const DEFAULT_NEST_USE_DEDICATED_LAYER = false;
 /** Remembered per-part choices, matched by stable source entity IDs and geometry fingerprint. */
 export interface NestRememberedPartState {
   qty: number;
+  /** Re-evaluate text defaults when reopening on a different selection of matching parts. */
+  automaticQty?: boolean;
   enabled: boolean;
   rot: NestPartRotOverride;
   customName?: string;
@@ -38,6 +40,8 @@ export interface NestRememberedSettings {
   useDedicatedLayer?: boolean;
   includeFramesInDxf?: boolean;
   includeLabelsInDxf?: boolean;
+  /** Explicit opt-in for this set of drawing sources only. */
+  packKerfFor?: string;
   markTextAs?: 'text' | 'strokes';
   /** Remembered multi-material choice for this drawing ('separate' = each material on its own sheet, 'combined' = all together). */
   materialMode?: 'separate' | 'combined';
@@ -114,7 +118,7 @@ export function reconcileRememberedParts(
       continue;
     }
     keptCount++;
-    partQty[p.id] = saved.qty;
+    if (!saved.automaticQty) partQty[p.id] = saved.qty;
     partEnabled[p.id] = saved.enabled;
     partRot[p.id] = saved.rot;
     if (saved.customName) partCustomNames[p.id] = saved.customName;

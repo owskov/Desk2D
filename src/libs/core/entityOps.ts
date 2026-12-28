@@ -1,3 +1,4 @@
+import { isSurfaceFinish, roughnessText } from './surfaceFinish';
 import { finishWallSegments, jointOutlines } from './wallJoints';
 import { remapFilletMemoryIds } from './filletMemory';
 import {
@@ -113,6 +114,7 @@ import {
   CadEntity,
   DimensionEntity,
   DimStyle,
+  DrawingSettings,
   EllipseEntity,
   GradientEntity,
   HatchEntity,
@@ -120,6 +122,7 @@ import {
   Layer,
   LeaderEntity,
   LineEntity,
+  LinetypeName,
   MLineEntity,
   MTextEntity,
   PdfUnderlayEntity,
@@ -135,13 +138,15 @@ import {
   XrefEntity,
 } from './types';
 import { withDimDecimalSeparator, type DimDecimalSeparator } from './dimDecimalSeparator';
-import { getLayer, getLayerExactMap, isEntityLocked, isEntityVisible, layerColorAci, LINEWEIGHT_BYBLOCK, resolveEntityLinetype, resolveEntityLineweight, setInlineBlockColor } from './colors';
+import { getLayer, getLayerExactMap, isEntityLocked, isEntityVisible, layerColorAci, LINETYPE_DASHES, LINEWEIGHT_BYBLOCK, resolveEntityLinetype, resolveEntityLineweight, setInlineBlockColor } from './colors';
 import { layoutToleranceCell, parseToleranceCellTokens } from './gdtFrameText';
 import { xrefChildDoc } from './xrefLayers';
 import { blockInsertionScale, setBlockLinetypeScale } from './linetypeScale';
+import { peekCachedStraightDimensionNeighborLayout, resolveStraightDimensionNeighborLayout, type NeighborResolverHelpers } from './dimensionNeighbors';
 import { entityLinetypeName } from './linetypePatterns';
 import { parseRichMText } from './richMtext';
 import {
+  CJK_TEXT_RE,
   estimateTextWidth,
   leaderTextOrigin,
   MTEXT_STACK_CAP,
@@ -168,6 +173,7 @@ import {
 import {
   cloneRegionCurves,
   expandOperandEdgeCurves,
+  getCachedPolylineTessellatedCurves,
   getCachedRegionSnapData,
   mirrorRegionCurves,
   reconstructRegionCurves,
@@ -356,12 +362,18 @@ export function cloneEntity<T extends CadEntity>(entity: T, newId = false): T {
   return copy;
 }
 
+/** The linetype new objects get: the one chosen on the Ribbon, else ByLayer (stregtype-indgang-01). */
+export function currentLinetypeOf(settings: Pick<DrawingSettings, 'currentLinetype'>): LinetypeName {
+  const lt = settings.currentLinetype;
+  return lt !== undefined && Object.prototype.hasOwnProperty.call(LINETYPE_DASHES, lt) ? lt : 'BYLAYER';
+}
+
 export function makeBaseProps(doc: CadDocument): Omit<CadEntity, 'type'> {
   return {
     id: createId(),
     layer: doc.currentLayer || '0',
     color: 'BYLAYER',
-    linetype: 'BYLAYER',
+    linetype: currentLinetypeOf(doc.settings),
     lineweight: -1,
     ltscale: 1,
     visible: true,
@@ -387,6 +399,111 @@ export function effectiveTextHeight(
     ? anno
     : (doc.dimStyle?.scale !== undefined && Number.isFinite(doc.dimStyle.scale) && doc.dimStyle.scale > 0 ? doc.dimStyle.scale : 1);
   return Number.isFinite(factor) && factor > 0 ? entity.height * factor : entity.height;
+}
+
+/**
+ * Effective callout text height of a `leader` entity in drawing units: multiplied by `doc.settings.annotativeScale`
+ * when `entity.annotative` is true in model space, and kept raw (`entity.textHeight`) in paper space.
+ */
+export function effectiveLeaderTextHeight(
+  doc: Pick<CadDocument, 'settings'> | undefined,
+  entity: Pick<LeaderEntity, 'textHeight' | 'annotative'>,
+  inPaperSpace = false,
+): number {
+  if (inPaperSpace || !entity.annotative) return entity.textHeight;
+  const factor = doc?.settings?.annotativeScale ?? 1;
+  return Number.isFinite(factor) && factor > 0 ? entity.textHeight * factor : entity.textHeight;
+}
+
+export interface ResolvedLeaderTextStyle {
+  tStyle?: TextStyle;
+  fontFamily: 'sans' | 'mono' | 'serif';
+  widthFactor: number;
+  obliqueDeg: number;
+  bold: boolean;
+  italic: boolean;
+  strokeFont?: Exclude<TextStyle['strokeFont'], 'none' | undefined>;
+}
+
+/**
+ * Resolve effective text style properties for a `leader` entity. Legacy leaders without style fields
+ * resolve to plain `'sans'`, widthFactor `1`, obliqueDeg `0`, non-bold, non-italic.
+ */
+export function resolveLeaderTextStyle(
+  doc: Pick<CadDocument, 'textStyles'> | undefined,
+  entity: Pick<LeaderEntity, 'styleName' | 'fontFamily' | 'widthFactor' | 'obliqueDeg' | 'bold' | 'italic'>,
+): ResolvedLeaderTextStyle {
+  const tStyle = entity.styleName
+    ? doc?.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
+    : undefined;
+  const rawWf = entity.widthFactor ?? tStyle?.widthFactor ?? 1;
+  const widthFactor = Number.isFinite(rawWf) && rawWf > 0 ? rawWf : 1;
+  const rawObl = entity.obliqueDeg ?? tStyle?.obliqueDeg ?? 0;
+  const obliqueDeg = Number.isFinite(rawObl) ? rawObl : 0;
+  const strokeFont = tStyle?.strokeFont && tStyle.strokeFont !== 'none' ? tStyle.strokeFont : undefined;
+  return {
+    tStyle,
+    fontFamily: entity.fontFamily ?? tStyle?.fontFamily ?? 'sans',
+    widthFactor,
+    obliqueDeg,
+    bold: Boolean(entity.bold ?? tStyle?.bold),
+    italic: Boolean(entity.italic ?? tStyle?.italic),
+    strokeFont,
+  };
+}
+
+function estimateStyledTextWidth(
+  norm: string,
+  th: number,
+  widthFactor: number,
+  style: Pick<ResolvedLeaderTextStyle, 'fontFamily' | 'bold'>,
+): number {
+  let units = 0;
+  if (style.fontFamily === 'mono') {
+    const perChar = style.bold ? 0.95 : 0.9;
+    for (const ch of norm) units += CJK_TEXT_RE.test(ch) ? 1.04 : perChar;
+  } else {
+    const faceScale =
+      style.fontFamily === 'serif'
+        ? (style.bold ? 1.18 : 1.08)
+        : (style.bold ? 1.1 : 1.02);
+    for (const ch of norm) {
+      if (CJK_TEXT_RE.test(ch)) {
+        units += 1.04;
+      } else if (/[ilIjtf1.,:;'|! ]/.test(ch)) {
+        units += 0.52 * faceScale;
+      } else if (/[MW]/.test(ch)) {
+        units += 1.28 * faceScale;
+      } else if (/[0-9—–]/.test(ch) || (ch !== ch.toLowerCase() && ch === ch.toUpperCase())) {
+        units += 0.98 * faceScale;
+      } else {
+        units += 0.78 * faceScale;
+      }
+    }
+  }
+  return units * th * widthFactor;
+}
+
+/**
+ * Estimate horizontal span of styled leader callout text, accounting for font family (serif/mono/sans),
+ * bold weight, uppercase/wide glyphs, widthFactor, italic overhang, and oblique shear.
+ */
+function estimateLeaderTextSpan(
+  text: string,
+  th: number,
+  rs: ResolvedLeaderTextStyle,
+): { leftPad: number; rightSpan: number } {
+  const norm = text.normalize('NFC');
+  const baseW = Math.max(th, estimateStyledTextWidth(norm, th, rs.widthFactor, rs));
+  const shear = Math.abs(rs.obliqueDeg) > 1e-4
+    ? Math.tan((Math.max(-85, Math.min(85, rs.obliqueDeg)) * Math.PI) / 180)
+    : 0;
+  const italicPad = rs.italic ? 0.18 * th : 0;
+  const topShear = shear * th * TEXT_ASCENT;
+  const botShear = -shear * th * TEXT_DESCENT;
+  const rightOverhang = Math.max(0, topShear, botShear) + italicPad;
+  const leftOverhang = Math.max(0, -topShear, -botShear);
+  return { leftPad: leftOverhang, rightSpan: baseW + rightOverhang };
 }
 
 /**
@@ -489,19 +606,29 @@ export function textShownCorners(
   e: Pick<TextEntity, 'position' | 'text' | 'height' | 'rotation' | 'align'>,
   widthFactor: number | undefined,
   obliqueDeg: number | undefined,
+  style?: Pick<ResolvedLeaderTextStyle, 'fontFamily' | 'bold' | 'italic'>,
 ): Point2D[] {
   const wf = widthFactor !== undefined && Number.isFinite(widthFactor) && widthFactor > 0 ? widthFactor : 1;
-  const w = Math.max(e.height * TEXT_CHAR_WIDTH * wf, estimateTextWidth(e.text.normalize('NFC'), e.height, wf));
+  const norm = e.text.normalize('NFC');
+  const useStyledWidth = Boolean(
+    style &&
+      (style.fontFamily === 'serif' ||
+        (style.fontFamily === 'mono' && wf >= 1) ||
+        (style.bold && wf > 1)),
+  );
+  const styledW = useStyledWidth ? estimateStyledTextWidth(norm, e.height, wf, style!) : 0;
+  const w = Math.max(e.height * TEXT_CHAR_WIDTH * wf, estimateTextWidth(norm, e.height, wf), styledW);
   const bottom = -e.height * TEXT_DESCENT;
   const top = e.height * TEXT_ASCENT;
   const obl = obliqueDeg ?? 0;
   const shear = Math.abs(obl) > 1e-4 ? Math.tan((Math.max(-85, Math.min(85, obl)) * Math.PI) / 180) : 0;
+  const italicTopPad = style?.italic ? 0.18 * e.height : 0;
   const x0 = e.position.x + (e.align === 'center' ? -w * 0.5 : e.align === 'right' ? -w : 0);
   const y0 = e.position.y;
   return [
     { x: x0 + shear * bottom, y: y0 + bottom },
     { x: x0 + w + shear * bottom, y: y0 + bottom },
-    { x: x0 + w + shear * top, y: y0 + top },
+    { x: x0 + w + shear * top + italicTopPad, y: y0 + top },
     { x: x0 + shear * top, y: y0 + top },
   ].map((p) => rotatePoint(p, e.position, e.rotation));
 }
@@ -1195,9 +1322,11 @@ export function clipEntitiesToPolygon(
             }
           }
         }
-        const leaderText = e.text ? leaderTextPlacement(e) : null;
-        if (leaderText) {
-          const clipped = clipTextToPolygons(leaderText.position, e.text, e.textHeight, leaderText.rotation, polys, 'left');
+        if (e.text && e.points.length > 0) {
+          const rs = resolveLeaderTextStyle(doc, e);
+          const effH = effectiveLeaderTextHeight(doc, e);
+          const { position, rotation } = leaderTextPlacement(e, effH)!;
+          const clipped = clipTextToPolygons(position, e.text, effH, rotation, polys, 'left', rs.widthFactor, rs.obliqueDeg);
           if (clipped) {
             out.push({
               ...baseStyle,
@@ -1206,8 +1335,15 @@ export function clipEntitiesToPolygon(
               position: clipped.pos,
               text: clipped.text,
               height: e.textHeight,
-              rotation: leaderText.rotation,
+              rotation,
               align: 'left',
+              ...(e.styleName ? { styleName: e.styleName } : {}),
+              ...(e.fontFamily ? { fontFamily: e.fontFamily } : {}),
+              ...(e.widthFactor !== undefined ? { widthFactor: e.widthFactor } : {}),
+              ...(e.obliqueDeg !== undefined ? { obliqueDeg: e.obliqueDeg } : {}),
+              ...(e.bold !== undefined ? { bold: e.bold } : {}),
+              ...(e.italic !== undefined ? { italic: e.italic } : {}),
+              ...(e.annotative ? { annotative: true } : {}),
             });
           }
         }
@@ -1577,7 +1713,7 @@ export function resolveBlockAttributeTexts(
   insert: InsertEntity,
   blockDef: BlockDefinition,
   parentMatrix?: Matrix2D,
-  options?: { includeExtraAttributes?: boolean },
+  options?: { includeExtraAttributes?: boolean; decimalSeparator?: DimDecimalSeparator },
 ): TextEntity[] {
   const slots = insertAttributeSlots(insert, blockDef).filter(s => s.shown || options?.includeExtraAttributes);
   if (slots.length === 0) return [];
@@ -1594,15 +1730,18 @@ export function resolveBlockAttributeTexts(
   const mConformal = isConformalLinear(m.a, m.b, m.c, m.d);
   const parentConformal = !parentMatrix || isConformalLinear(parentMatrix.a, parentMatrix.b, parentMatrix.c, parentMatrix.d);
 
+  const surface = isSurfaceFinish(blockDef);
   const out: TextEntity[] = [];
   for (const { key, def, value: rawVal, constant } of slots) {
+    // Writers also need empty ATTRIB slots. A blank drawing field has no glyphs or pick box.
+    if (surface && !options?.includeExtraAttributes && !rawVal.trim()) continue;
     const ov =
       !constant && insert.attributeOverrides && Object.prototype.hasOwnProperty.call(insert.attributeOverrides, key)
         ? insert.attributeOverrides[key]
         : undefined;
 
     const isInvisible = ov?.invisible ?? def.invisible ?? false;
-    const worldPos = ov?.position ? (parentMatrix ? matApply(parentMatrix, ov.position) : ov.position) : matApply(m, def.position);
+    let worldPos = ov?.position ? (parentMatrix ? matApply(parentMatrix, ov.position) : ov.position) : matApply(m, def.position);
     const localRot = ov?.rotation ?? def.rotation ?? 0;
     // ATTRIB overrides are already in the containing block's coordinates, unlike ATTDEF.
     const rotationMatrix = ov?.rotation === undefined ? m : parentMatrix;
@@ -1637,6 +1776,17 @@ export function resolveBlockAttributeTexts(
       effObl = textFrame.obliqueDeg;
     }
     const finalHeight = Math.max(1e-4, effHeight);
+    if (surface) {
+      // Read from below or the right. Keep the text on its side of the shelf, including on an underside
+      // or a flipped stamp. File ATTRIB positions are already baselines in the containing frame.
+      if (textRot > Math.PI / 2 + 1e-9 && textRot <= 3 * Math.PI / 2 + 1e-9) {
+        textRot = normalizeAngle(textRot + Math.PI);
+        align = align === 'left' ? 'right' : align === 'right' ? 'left' : 'center';
+      }
+      if (!ov?.position && m.d * Math.cos(textRot) - m.c * Math.sin(textRot) < 0) {
+        worldPos = polarPoint(worldPos, finalHeight, textRot - Math.PI / 2);
+      }
+    }
 
     const lines = def.multiline || rawVal.includes('\n') ? rawVal.split(/\r?\n/) : [rawVal];
     const downAngle = textRot - Math.PI * 0.5;
@@ -1655,7 +1805,8 @@ export function resolveBlockAttributeTexts(
         ltscale: insert.ltscale,
         visible: !isInvisible && (insert.visible ?? true),
         position: linePos,
-        text: lines[li],
+        text: surface && key === 'ROUGHNESS' && !options?.includeExtraAttributes
+          ? roughnessText(lines[li], options?.decimalSeparator) : lines[li],
         height: finalHeight,
         rotation: textRot,
         align,
@@ -2235,7 +2386,7 @@ function resolveInsertLevel(
   }
 
   // 5. Resolved BlockAttributeDef TextEntity objects (composed with parentMatrix when nested!)
-  const attTexts = resolveBlockAttributeTexts(ins, block, parentMatrix);
+  const attTexts = resolveBlockAttributeTexts(ins, block, parentMatrix, { decimalSeparator: doc.dimStyle.decimalSeparator });
   for (const at of attTexts) {
     if (at.layer === '0') {
       at.layer = effParentLayer;
@@ -2309,7 +2460,9 @@ export function resetDimensionTextPosition<T extends CadEntity>(entity: T): T {
   return rest as T;
 }
 
-type StraightLayout = Pick<ComputedDimension, 'textPoint' | 'extraLines' | 'arrowsOutside' | 'dimLineHidden'>;
+type StraightLayout = Pick<ComputedDimension, 'textPoint' | 'extraLines' | 'arrowsOutside' | 'dimLineHidden'> & {
+  textOutside?: boolean;
+};
 
 /**
  * Where the value, the arrows and any further strokes of a linear or aligned dimension go (maal-tekst-udenfor-01),
@@ -2394,6 +2547,7 @@ function straightDimensionLayout(dim: DimensionEntity, ds: DimStyle, sc: number,
     ...(extra.length ? { extraLines: extra } : {}),
     ...(arrowsOut ? { arrowsOutside: true } : {}),
     ...(arrowsOut && ds.lineInside === false ? { dimLineHidden: true } : {}),
+    ...(textOut ? { textOutside: true } : {}),
   };
 }
 
@@ -3016,6 +3170,15 @@ function movedArcDimensionText(dim: DimensionEntity, ds: DimStyle, sc: number, l
   return { textPoint: baseline, extraLines: [[arcMid, start], [start, end]] };
 }
 
+let solvingDimensionNeighbors = false;
+const neighborResolverHelpers: NeighborResolverHelpers = {
+  resolveDimStyle,
+  computeBase: (d, doc) => computeDimensionGeometry(d, doc, false),
+  computeTextPos: (g, textHeight) => computeDimensionTextPos(g as ComputedDimension, textHeight),
+  wrapLabel: wrapDimLabel,
+  labelWidth: dimensionLabelWidth,
+};
+
 export function computeDimensionGeometry(
   dim: DimensionEntity,
   doc: CadDocument,
@@ -3058,6 +3221,19 @@ export function computeDimensionGeometry(
       ang = rot;
     }
 
+    // Intersect each extension ray with the original dimension line. Each end has its
+    // own perpendicular offset (the measured points need not have the same height).
+    if (dim.extensionAngle !== undefined && Math.abs(Math.sin(dim.extensionAngle)) > 1e-8) {
+      const ux = Math.cos(ang), uy = Math.sin(ang);
+      const slope = 1 / Math.tan(dim.extensionAngle);
+      const skew = (anchor: Point2D, foot: Point2D): Point2D => {
+        const shift = ((foot.y - anchor.y) * ux - (foot.x - anchor.x) * uy) * slope;
+        return { x: foot.x + shift * ux, y: foot.y + shift * uy };
+      };
+      dStart = skew(dim.p1, dStart);
+      dEnd = skew(dim.p2, dEnd);
+    }
+
     // Keep text upright
     let textAngle = normalizeAngle(ang);
     if (textAngle > Math.PI * 0.5 + 0.01 && textAngle <= Math.PI * 1.5 + 0.01) {
@@ -3075,7 +3251,22 @@ export function computeDimensionGeometry(
     const ext2End = { x: dEnd.x + dirExt2.x * extExt, y: dEnd.y + dirExt2.y * extExt };
 
     const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, dim, '', isPaper));
-    const layout = straightDimensionLayout(dim, ds, sc, dStart, dEnd, textAngle, label);
+    const cachedLayout = !solvingDimensionNeighbors ? peekCachedStraightDimensionNeighborLayout(dim, doc) : undefined;
+    let layout: Pick<ComputedDimension, 'textPoint' | 'extraLines' | 'arrowsOutside' | 'dimLineHidden'>;
+    if (cachedLayout) {
+      layout = cachedLayout;
+    } else {
+      const { textOutside, ...baseLayout } = straightDimensionLayout(dim, ds, sc, dStart, dEnd, textAngle, label);
+      layout = baseLayout;
+      if (cachedLayout === undefined && !solvingDimensionNeighbors && textOutside && !dim.userTextPos) {
+        solvingDimensionNeighbors = true;
+        try {
+          layout = resolveStraightDimensionNeighborLayout(dim, doc, neighborResolverHelpers) ?? baseLayout;
+        } finally {
+          solvingDimensionNeighbors = false;
+        }
+      }
+    }
 
     return {
       value: val,
@@ -3358,12 +3549,12 @@ export function computeDimensionTextPos(g: ComputedDimension, textHeight: number
  * Where a leader's text starts and how it is turned (tekst-i-drejet-ucs-01): a little after the last point, along
  * the text direction. A leader without a text direction gives exactly the horizontal placement used before.
  */
-export function leaderTextPlacement(e: Pick<LeaderEntity, 'points' | 'textHeight' | 'textRotation'>): { position: Point2D; rotation: number } | null {
+export function leaderTextPlacement(e: Pick<LeaderEntity, 'points' | 'textHeight' | 'textRotation'>, height = e.textHeight): { position: Point2D; rotation: number } | null {
   const last = e.points[e.points.length - 1];
   if (!last) return null;
   const rot = typeof e.textRotation === 'number' && Number.isFinite(e.textRotation) ? e.textRotation : 0;
   // The text origin of every output (leaderTextOrigin); in a rotated UCS it turns about the last point.
-  const origin = leaderTextOrigin(last, e.textHeight);
+  const origin = leaderTextOrigin(last, height);
   if (rot === 0) return { position: origin, rotation: 0 };
   return { position: rotatePoint(origin, last, rot), rotation: rot };
 }
@@ -3372,16 +3563,19 @@ export function leaderTextPlacement(e: Pick<LeaderEntity, 'points' | 'textHeight
  * The four corners of a leader's text box (tekst-i-drejet-ucs-01), turned with its text: from the last point to the
  * end of the text, descenders to capitals. Null without text. Unturned, the box of leaderTextOrigin.
  */
-export function leaderTextCorners(e: Pick<LeaderEntity, 'points' | 'text' | 'textHeight' | 'textRotation'>, th: number): Point2D[] | null {
+export function leaderTextCorners(e: Pick<LeaderEntity, 'points' | 'text' | 'textHeight' | 'textRotation'>, th: number, style?: ResolvedLeaderTextStyle): Point2D[] | null {
   const last = e.points[e.points.length - 1];
   if (!e.text || !last) return null;
   const at = leaderTextOrigin(last, th);
-  const w = Math.max(th, estimateTextWidth(e.text, th));
+  const { leftPad, rightSpan } = style
+    ? estimateLeaderTextSpan(e.text, th, style)
+    : { leftPad: 0, rightSpan: Math.max(th, estimateTextWidth(e.text, th)) };
+  const left = Math.min(last.x, at.x - leftPad);
   const box = [
-    { x: last.x, y: at.y - th * TEXT_DESCENT },
-    { x: at.x + w, y: at.y - th * TEXT_DESCENT },
-    { x: at.x + w, y: at.y + th * TEXT_ASCENT },
-    { x: last.x, y: at.y + th * TEXT_ASCENT },
+    { x: left, y: at.y - th * TEXT_DESCENT },
+    { x: at.x + rightSpan, y: at.y - th * TEXT_DESCENT },
+    { x: at.x + rightSpan, y: at.y + th * TEXT_ASCENT },
+    { x: left, y: at.y + th * TEXT_ASCENT },
   ];
   const rot = typeof e.textRotation === 'number' && Number.isFinite(e.textRotation) ? e.textRotation : 0;
   return rot === 0 ? box : box.map((p) => rotatePoint(p, last, rot));
@@ -4144,7 +4338,13 @@ function* buildSceneIndex(d: CadDocument, layerVisSig: string): Generator<void, 
               centerCoords.push(pc.arc.center.x, pc.arc.center.y, pc.arc.center.x, pc.arc.center.y);
             }
           }
-        } else if (lf.type === 'region' && lf.curves && lf.curves.length > 0) {
+          const tess = getCachedPolylineTessellatedCurves(lf);
+          for (let ti = 0; ti < tess.length; ti++) {
+            const c = tess[ti].center;
+            centerOwnerIds.push(i);
+            centerCoords.push(c.x, c.y, c.x, c.y);
+          }
+        } else if (lf.type === 'region') {
           const rCurves = getCachedRegionSnapData(lf).curves;
           for (let ri = 0; ri < rCurves.length; ri++) {
             const c = rCurves[ri].center;
@@ -4172,7 +4372,13 @@ function* buildSceneIndex(d: CadDocument, layerVisSig: string): Generator<void, 
             centerCoords.push(pc.arc.center.x, pc.arc.center.y, pc.arc.center.x, pc.arc.center.y);
           }
         }
-      } else if (e.type === 'region' && e.curves && e.curves.length > 0) {
+        const tess = getCachedPolylineTessellatedCurves(e);
+        for (let ti = 0; ti < tess.length; ti++) {
+          const c = tess[ti].center;
+          centerOwnerIds.push(i);
+          centerCoords.push(c.x, c.y, c.x, c.y);
+        }
+      } else if (e.type === 'region') {
         const rCurves = getCachedRegionSnapData(e).curves;
         for (let ri = 0; ri < rCurves.length; ri++) {
           const c = rCurves[ri].center;
@@ -4204,7 +4410,13 @@ function* buildSceneIndex(d: CadDocument, layerVisSig: string): Generator<void, 
                     centerCoords.push(c.x, c.y, c.x, c.y);
                   }
                 }
-              } else if (ch.type === 'region' && ch.curves && ch.curves.length > 0) {
+                const tess = getCachedPolylineTessellatedCurves(ch);
+                for (let ti = 0; ti < tess.length; ti++) {
+                  const c = matApply(xm, tess[ti].center);
+                  centerOwnerIds.push(i);
+                  centerCoords.push(c.x, c.y, c.x, c.y);
+                }
+              } else if (ch.type === 'region') {
                 const rCurves = getCachedRegionSnapData(ch).curves;
                 for (let ri = 0; ri < rCurves.length; ri++) {
                   const c = matApply(xm, rCurves[ri].center);
@@ -4355,14 +4567,13 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
     case 'point':
       return bboxFromPoints([entity.position]);
     case 'text': {
-      const tStyle = entity.styleName
-        ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
-        : undefined;
+      const rs = resolveLeaderTextStyle(doc, entity);
       const effH = effectiveTextHeight(doc, entity, inPaperSpace);
       const corners = textShownCorners(
         effH === entity.height ? entity : { ...entity, height: effH },
-        entity.widthFactor ?? tStyle?.widthFactor,
-        entity.obliqueDeg ?? tStyle?.obliqueDeg,
+        rs.widthFactor,
+        rs.obliqueDeg,
+        rs,
       );
       return bboxFromPoints(corners);
     }
@@ -4508,16 +4719,18 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       }
       if (entity.text && entity.points.length > 0) {
         const last = entity.points[entity.points.length - 1];
-        const th = Math.max(0.1, entity.textHeight || 2.5);
+        const rs = resolveLeaderTextStyle(doc, entity);
+        const th = Math.max(0.1, effectiveLeaderTextHeight(doc, entity, inPaperSpace) || 2.5);
         const at = leaderTextOrigin(last, th);
-        const w = Math.max(th, estimateTextWidth(entity.text, th));
-        const turned = entity.textRotation ? leaderTextCorners(entity, th) : null;
-        // Text along a rotated UCS (tekst-i-drejet-ucs-01): the same box, turned about the last point.
+        const turned = entity.textRotation ? leaderTextCorners(entity, th, rs) : null;
         if (turned) pts.push(...turned);
-        else pts.push(
-          { x: at.x + w, y: at.y + th * TEXT_ASCENT },
-          { x: last.x, y: at.y - th * TEXT_DESCENT },
-        );
+        else {
+          const { leftPad, rightSpan } = estimateLeaderTextSpan(entity.text, th, rs);
+          pts.push(
+            { x: at.x + rightSpan, y: at.y + th * TEXT_ASCENT },
+            { x: Math.min(last.x, at.x - leftPad), y: at.y - th * TEXT_DESCENT },
+          );
+        }
       }
       return bboxFromPoints(pts);
     }
@@ -4874,7 +5087,13 @@ export function entityDistanceToPoint(entity: CadEntity, p: Point2D, doc: CadDoc
       }
       return best;
     }
-    case 'table':
+    case 'table': {
+      const bb = entityBBox(entity, doc);
+      if (bboxContainsPoint(bb, p)) return 0;
+      const cx = Math.max(bb.minX, Math.min(p.x, bb.maxX));
+      const cy = Math.max(bb.minY, Math.min(p.y, bb.maxY));
+      return Math.hypot(p.x - cx, p.y - cy);
+    }
     case 'image':
     case 'pdfunderlay': {
       const bb = entityBBox(entity, doc);
@@ -4938,13 +5157,30 @@ export function entityDistanceToPoint(entity: CadEntity, p: Point2D, doc: CadDoc
       return dist(p, entity.position);
     }
     case 'arctext': {
-      return closestPointOnArc(p, {
+      const onArc = closestPointOnArc(p, {
         center: entity.center,
         radius: entity.radius,
         startAngle: entity.startAngle,
         endAngle: entity.endAngle,
         clockwise: false,
       }).dist;
+      // The letters themselves pick the arc text too (svg-folie-uden-ark-01), in the boxes its extents use.
+      let best = onArc;
+      const hw = Math.max(entity.height * TEXT_CHAR_WIDTH * 0.5, 1e-4);
+      const down = -entity.height * TEXT_DESCENT;
+      const up = entity.height * TEXT_ASCENT;
+      for (const g of arctextGlyphs(entity)) {
+        const ux = Math.cos(g.rotation);
+        const uy = Math.sin(g.rotation);
+        const dx = p.x - g.pos.x;
+        const dy = p.y - g.pos.y;
+        const along = dx * ux + dy * uy;
+        const across = -dx * uy + dy * ux;
+        const ox = Math.max(0, Math.abs(along) - hw);
+        const oy = Math.max(0, down - across, across - up);
+        best = Math.min(best, Math.hypot(ox, oy));
+      }
+      return best;
     }
     case 'xref': {
       if (entity.loaded && entity.entities.length > 0) {
@@ -5519,14 +5755,13 @@ export function entityMatchesBox(
       return false;
     }
     case 'text': {
-      const tStyle = entity.styleName
-        ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
-        : undefined;
+      const rs = resolveLeaderTextStyle(doc, entity);
       const effH = effectiveTextHeight(doc, entity);
       const corners = textShownCorners(
         effH === entity.height ? entity : { ...entity, height: effH },
-        entity.widthFactor ?? tStyle?.widthFactor,
-        entity.obliqueDeg ?? tStyle?.obliqueDeg,
+        rs.widthFactor,
+        rs.obliqueDeg,
+        rs,
       );
       return loopsIntersectRect([corners], box);
     }
@@ -5659,12 +5894,17 @@ export function entityMatchesBox(
       }
       if (entity.text && entity.points.length > 0) {
         const tip = entity.points[entity.points.length - 1];
-        const th = Math.max(0.1, entity.textHeight || 2.5);
+        const rs = resolveLeaderTextStyle(doc, entity);
+        const th = Math.max(0.1, effectiveLeaderTextHeight(doc, entity) || 2.5);
         const at = leaderTextOrigin(tip, th);
-        const tw = Math.max(th, estimateTextWidth(entity.text, th));
-        const tb: BBox = { minX: tip.x, minY: at.y - th * TEXT_DESCENT, maxX: at.x + tw, maxY: at.y + th * TEXT_ASCENT };
-        const turned = entity.textRotation ? leaderTextCorners(entity, th) : null;
-        // Text along a rotated UCS (tekst-i-drejet-ucs-01): the turned box, as it is drawn.
+        const { leftPad, rightSpan } = estimateLeaderTextSpan(entity.text, th, rs);
+        const tb: BBox = {
+          minX: Math.min(tip.x, at.x - leftPad),
+          minY: at.y - th * TEXT_DESCENT,
+          maxX: at.x + rightSpan,
+          maxY: at.y + th * TEXT_ASCENT,
+        };
+        const turned = entity.textRotation ? leaderTextCorners(entity, th, rs) : null;
         if (turned ? loopsIntersectRect([turned], box) : bboxIntersects(box, tb)) return true;
       }
       return false;
@@ -6112,7 +6352,8 @@ export function pickBestEntity(
   worldPt: Point2D,
   pickTol: number,
   filter?: (e: CadEntity) => boolean,
-  pickBlockInterior = false,
+  pickInterior = false,
+  pickCircleCenter = false,
 ): CadEntity | null {
   let interior: CadEntity | null = null;
   let bestCurve: CadEntity | null = null;
@@ -6169,10 +6410,17 @@ export function pickBestEntity(
       dimExtOnly = parts.ext < parts.main - 1e-6;
     } else {
       rawD = entityDistanceToPoint(e, worldPt, doc);
+      // Radial dimensions can target a centre. Keep the same tolerance, spatial index and tie-breaking as the rim.
+      if (pickCircleCenter && e.type === 'circle') rawD = Math.min(rawD, dist(e.center, worldPt));
     }
 
     // Selection only. Keep command hit tests on the geometry and let any direct hit win.
-    if (pickBlockInterior && !bestCurve && !bestFill && !interior && e.type === 'insert' && rawD > pickTol
+    if (pickInterior && !bestCurve && !bestFill && !interior && e.nestCopy?.role === 'part' && !e.nestCopy.mark &&
+      ((e.type === 'polyline' && e.closed && pointInBulgePolyline(worldPt, e.vertices)) ||
+       (e.type === 'circle' && dist(worldPt, e.center) < e.radius))) {
+      interior = e;
+    }
+    if (pickInterior && !bestCurve && !bestFill && !interior && e.type === 'insert' && rawD > pickTol
       && (!e.clipPolygon?.length || pointInPolygon(worldPt, e.clipPolygon))) {
       const children = compiledIns?.leaves ?? resolveInsertEntities(e, doc);
       for (const child of children) {
@@ -6735,6 +6983,7 @@ export function mirrorEntity<T extends CadEntity>(
       break;
     case 'dimension': {
       const prevRot = e.dimType === 'linear' ? effectiveLinearRotation(e) : undefined;
+      if (e.extensionAngle !== undefined) e.extensionAngle = Math.PI - e.extensionAngle;
       e.p1 = mr(e.p1);
       e.p2 = mr(e.p2);
       if (e.p3) e.p3 = mr(e.p3);
@@ -7837,6 +8086,16 @@ function hoistNestedInsert(
   return out;
 }
 
+// Record exact input identities across a single edit. No drawing fields, copies
+// or exports inherit the mapping; it expires with the replacement object.
+const replacementSources = new WeakMap<CadEntity, readonly string[]>();
+export function recordReplacementSources(piece: CadEntity, ids: readonly string[]): void {
+  replacementSources.set(piece, ids);
+}
+export function sourcesOfReplacement(piece: CadEntity): readonly string[] | undefined {
+  return replacementSources.get(piece);
+}
+
 /**
  * EXPLODE of one block: breaks it up one level. Its own objects become loose objects exactly as `explodeEntity` makes
  * them (layer 0 and ByBlock taken from the block, attribute values as text), and each nested block becomes an INSERT
@@ -7907,10 +8166,17 @@ export function explodeInsertOneLevel(ins: InsertEntity, doc: CadDocument): Expl
     return next;
   });
   entities = entities.map((e) => (kept.has(e) ? e : remapFilletMemoryIds(e, idMap, ambiguous)));
+  if (doc.isoLinks?.length) for (const piece of entities) recordReplacementSources(piece, [ins.id]);
   return { entities, keptBlocks: kept.size, skewedBlocks, clippedBlocks };
 }
 
 export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: ResolveInsertOptions): CadEntity[] | null {
+  const pieces = explodeGeometry(entity, doc, options);
+  if (pieces && doc.isoLinks?.length) for (const piece of pieces) recordReplacementSources(piece, [entity.id]);
+  return pieces;
+}
+
+function explodeGeometry(entity: CadEntity, doc: CadDocument, options?: ResolveInsertOptions): CadEntity[] | null {
   const style = {
     layer: entity.layer,
     color: entity.color,
@@ -8087,7 +8353,7 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
         } as HatchEntity);
       }
     }
-    const leaderText = entity.text ? leaderTextPlacement(entity) : null;
+    const leaderText = entity.text ? leaderTextPlacement(entity, effectiveLeaderTextHeight(doc, entity)) : null;
     if (leaderText) {
       out.push({
         ...style,
@@ -8098,6 +8364,13 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
         height: entity.textHeight,
         rotation: leaderText.rotation,
         align: 'left',
+        ...(entity.styleName ? { styleName: entity.styleName } : {}),
+        ...(entity.fontFamily ? { fontFamily: entity.fontFamily } : {}),
+        ...(entity.widthFactor !== undefined ? { widthFactor: entity.widthFactor } : {}),
+        ...(entity.obliqueDeg !== undefined ? { obliqueDeg: entity.obliqueDeg } : {}),
+        ...(entity.bold !== undefined ? { bold: entity.bold } : {}),
+        ...(entity.italic !== undefined ? { italic: entity.italic } : {}),
+        ...(entity.annotative ? { annotative: true } : {}),
       });
     }
     return out;
@@ -8179,11 +8452,17 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
   return null;
 }
 
+// Record traversal while assembling the chain. Endpoint searches after the fact
+// cannot distinguish reversed spans or several edges meeting at the same vertex.
+export interface JoinSpan { id: string; first: number; forward: boolean }
+export type JoinPaths = Map<string, JoinSpan[]>;
+
 /** AutoCAD JOIN: connect touching lines, arcs, and open polylines into continuous LWPolylines in O(N)! */
 export function joinEntities(
   entities: readonly CadEntity[],
   tol = 1e-3,
   closedOnly = false,
+  paths?: JoinPaths,
 ): { joined: PolylineEntity[]; consumedIds: Set<string>; consumedIdsByChain: Set<string>[] } {
   if (closedOnly) {
     interface ChainSeg {
@@ -8754,6 +9033,7 @@ export function joinEntities(
 
   interface ChainUnit {
     sourceId: string;
+    reversed?: boolean;
     verts: PolylineVertex[];
     start: Point2D;
     end: Point2D;
@@ -8887,6 +9167,7 @@ export function joinEntities(
     const revVerts = reverseOpenVerts(u.verts);
     return {
       ...u,
+      reversed: true,
       verts: revVerts,
       start: revVerts[0],
       end: revVerts[revVerts.length - 1],
@@ -8931,7 +9212,9 @@ export function joinEntities(
 
       const closed = eqPt(ordered[0].start, ordered[ordered.length - 1].end, tol);
       const vertices: PolylineVertex[] = [];
+      const spans: JoinSpan[] = [];
       for (let k = 0; k < ordered.length; k++) {
+        if (paths) spans.push({ id: ordered[k].sourceId, first: vertices.length, forward: !ordered[k].reversed });
         const uv = ordered[k].verts;
         for (let v = 0; v < uv.length - 1; v++) {
           vertices.push(uv[v].bulge ? { x: uv[v].x, y: uv[v].y, bulge: uv[v].bulge } : { x: uv[v].x, y: uv[v].y });
@@ -8954,6 +9237,7 @@ export function joinEntities(
         vertices,
         closed,
       });
+      paths?.set(joined[joined.length - 1].id, spans);
       for (const u of ordered) for (const extra of u.alsoConsumes ?? []) sourceIds.add(extra);
       for (const sid of sourceIds) consumedIds.add(sid);
       consumedIdsByChain.push(sourceIds);
@@ -8961,6 +9245,201 @@ export function joinEntities(
   }
 
   return { joined, consumedIds, consumedIdsByChain };
+}
+
+/** Maximum physical gap in millimetres that JOIN offers to bridge in one click (all drawing units). */
+export const JOIN_GAP_AUTO_MAX_MM = 5;
+
+export interface NearestOpenGap {
+  minGap: number;
+  points: [Point2D, Point2D];
+  entityIds: [string, string];
+}
+
+export interface SelfCloseGap {
+  entityId: string;
+  minGap: number;
+  points: [Point2D, Point2D];
+}
+
+/** True for open curve types that JOIN can connect (lines, arcs, open polylines with >= 2 vertices). */
+export function isJoinableEntity(e: CadEntity): boolean {
+  if (e.type === 'line' || e.type === 'arc') return true;
+  if (e.type === 'polyline' && !e.closed && e.vertices.length >= 2) return true;
+  return false;
+}
+
+/**
+ * Find the smallest self-closing gap (> `baseTol`) on an open polyline that already forms a near-closed contour
+ * (>= 3 segments, or >= 2 segments with at least one arc bulge) where the end-to-end opening is small relative
+ * to its perimeter (<= 25%). Keeps open L-shapes and straight segments from being misreported as gaps.
+ */
+export function measureSelfCloseGap(
+  entities: readonly CadEntity[],
+  baseTol = 1e-3,
+): SelfCloseGap | null {
+  let best: SelfCloseGap | null = null;
+  for (const e of entities) {
+    if (e.type !== 'polyline' || e.closed) continue;
+    const verts = e.vertices;
+    const hasArc = verts.length >= 3 && verts.slice(0, -1).some((v) => Math.abs(v.bulge ?? 0) > 1e-6);
+    if (verts.length < 4 && !hasArc) continue;
+    const start = verts[0];
+    const end = verts[verts.length - 1];
+    const gap = dist(start, end);
+    if (!(gap > baseTol)) continue;
+    let perimeter = 0;
+    for (let i = 0; i < verts.length - 1; i++) {
+      perimeter += dist(verts[i], verts[i + 1]);
+    }
+    if (!(perimeter > baseTol) || gap > perimeter * 0.25) continue;
+    if (!best || gap < best.minGap) {
+      best = {
+        entityId: e.id,
+        minGap: gap,
+        points: [
+          { x: start.x, y: start.y },
+          { x: end.x, y: end.y },
+        ],
+      };
+    }
+  }
+  return best;
+}
+
+/**
+ * Close an open polyline whose start and end points lie within `tol`. Drops the duplicate closing vertex
+ * when the remaining vertices still form a valid closed contour (matching `joinEntities` closure semantics).
+ */
+export function closePolylineGap(poly: PolylineEntity, tol: number): PolylineEntity | null {
+  if (poly.closed || poly.vertices.length < 3) return null;
+  const start = poly.vertices[0];
+  const end = poly.vertices[poly.vertices.length - 1];
+  const gap = dist(start, end);
+  if (gap > tol * (1 + 1e-6)) return null;
+  const trimmed = poly.vertices.slice(0, -1);
+  const canDropLast =
+    trimmed.length >= 3 ||
+    (trimmed.length === 2 && trimmed.some((v) => Math.abs(v.bulge ?? 0) > 1e-6));
+  const vertices = (canDropLast ? trimmed : poly.vertices).map((v) =>
+    v.bulge ? { x: v.x, y: v.y, bulge: v.bulge } : { x: v.x, y: v.y },
+  );
+  return {
+    ...poly,
+    vertices,
+    closed: true,
+  };
+}
+
+function unitMmFactor(units: CadDocument['settings']['units'] | undefined): number {
+  switch (units) {
+    case 'in':
+      return 25.4;
+    case 'ft':
+      return 304.8;
+    case 'cm':
+      return 10;
+    case 'm':
+      return 1000;
+    default:
+      return 1;
+  }
+}
+
+/**
+ * Find the smallest open-endpoint gap > `baseTol` between two DIFFERENT joinable entities
+ * (lines, arcs, open polylines). Capped at 200 endpoints so large selections stay O(1) instant.
+ */
+export function measureNearestOpenGap(
+  entities: readonly CadEntity[],
+  baseTol = 1e-3,
+): NearestOpenGap | null {
+  const MAX_ENDPOINTS = 200;
+  const ends: Array<{ entityId: string; point: Point2D }> = [];
+  for (const e of entities) {
+    if (ends.length >= MAX_ENDPOINTS) break;
+    if (e.type === 'line') {
+      ends.push({ entityId: e.id, point: e.p1 }, { entityId: e.id, point: e.p2 });
+    } else if (e.type === 'arc') {
+      const { start, end } = arcEndpoints(e);
+      ends.push({ entityId: e.id, point: start }, { entityId: e.id, point: end });
+    } else if (e.type === 'polyline' && !e.closed && e.vertices.length >= 2) {
+      ends.push(
+        { entityId: e.id, point: e.vertices[0] },
+        { entityId: e.id, point: e.vertices[e.vertices.length - 1] },
+      );
+    }
+  }
+  if (ends.length < 2) return null;
+
+  const baseTolSq = baseTol * baseTol;
+  let bestDistSq = Infinity;
+  let bestPair: [number, number] | null = null;
+  for (let i = 0; i < ends.length; i++) {
+    const a = ends[i];
+    for (let j = i + 1; j < ends.length; j++) {
+      const b = ends[j];
+      if (a.entityId === b.entityId) continue;
+      const dx = a.point.x - b.point.x;
+      const dy = a.point.y - b.point.y;
+      const dSq = dx * dx + dy * dy;
+      if (dSq <= baseTolSq) continue;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestPair = [i, j];
+      }
+    }
+  }
+  if (!bestPair) return null;
+  const first = ends[bestPair[0]];
+  const second = ends[bestPair[1]];
+  return {
+    minGap: Math.sqrt(bestDistSq),
+    points: [
+      { x: first.point.x, y: first.point.y },
+      { x: second.point.x, y: second.point.y },
+    ],
+    entityIds: [first.entityId, second.entityId],
+  };
+}
+
+/**
+ * Clean one-shot join tolerance in drawing units for `measuredGap`, enforcing the 5 mm physical
+ * maximum across mm, cm, m, in, and ft. Returns `null` when the gap exceeds 5 mm.
+ */
+export function suggestJoinGapTolerance(
+  measuredGap: number,
+  units: CadDocument['settings']['units'] | undefined,
+): number | null {
+  if (!(measuredGap > 0) || !Number.isFinite(measuredGap)) return null;
+  const mmPer = unitMmFactor(units);
+  if (measuredGap * mmPer > JOIN_GAP_AUTO_MAX_MM + 1e-9) return null;
+  const maxUnits = JOIN_GAP_AUTO_MAX_MM / mmPer;
+  const ladders: Record<CadDocument['settings']['units'], readonly number[]> = {
+    mm: [0.05, 0.1, 0.2, 0.5, 1, 2, 5],
+    cm: [0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5],
+    m: [0.00005, 0.0001, 0.0002, 0.0005, 0.001, 0.002, 0.005],
+    in: [0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.15, 0.1968],
+    ft: [0.0005, 0.001, 0.002, 0.005, 0.01, 0.0164],
+  };
+  const steps = ladders[units ?? 'mm'] ?? ladders.mm;
+  for (const step of steps) {
+    if (step + 1e-12 >= measuredGap && step * mmPer <= JOIN_GAP_AUTO_MAX_MM + 1e-9) {
+      return step;
+    }
+  }
+  return maxUnits;
+}
+
+/** Format a gap or tolerance measurement cleanly in the drawing's unit without trailing zeros. */
+export function formatJoinGapValue(
+  value: number,
+  units: CadDocument['settings']['units'] | undefined,
+): string {
+  if (!Number.isFinite(value)) return '0';
+  const decimals = units === 'm' || units === 'in' || units === 'ft' ? 4 : units === 'cm' ? 3 : value < 0.05 ? 3 : 2;
+  const rounded = Number(value.toFixed(decimals));
+  return String(rounded);
 }
 
 export const joinedEntityStyle = (tmpl: CadEntity) => ({
@@ -9016,13 +9495,20 @@ function joinPolygonAreaAbs(pts: readonly Point2D[]): number {
 export function joinEntitiesForCommand(
   entities: readonly CadEntity[],
   tol = 1e-3,
-): { joined: (PolylineEntity | LineEntity | ArcEntity)[]; consumedIds: Set<string> } {
-  const { joined: rawJoined, consumedIds: rawConsumed, consumedIdsByChain } = joinEntities(entities, tol, false);
+  paths?: JoinPaths,
+  retainVertices?: ReadonlySet<string>,
+): {
+  joined: (PolylineEntity | LineEntity | ArcEntity)[];
+  consumedIds: Set<string>;
+  consumedIdsByChain: Set<string>[];
+} {
+  const { joined: rawJoined, consumedIds: rawConsumed, consumedIdsByChain } = joinEntities(entities, tol, false, paths);
   const byId = new Map<string, CadEntity>();
   for (const e of entities) byId.set(e.id, e);
 
   const consumedIds = new Set<string>(rawConsumed);
   const out: (PolylineEntity | LineEntity | ArcEntity)[] = [];
+  const outConsumedByChain: Set<string>[] = [];
 
   for (let i = 0; i < rawJoined.length; i++) {
     const poly = rawJoined[i];
@@ -9036,6 +9522,12 @@ export function joinEntitiesForCommand(
     }
     const tmpl = sources[0] ?? poly;
     const style = joinedEntityStyle(tmpl);
+
+    if (retainVertices && sources.some(s => retainVertices.has(s.id))) {
+      out.push({ ...poly, ...style });
+      outConsumedByChain.push(chainIds);
+      continue;
+    }
 
     // 1. Open chain made solely of collinear LineEntity pieces -> single LineEntity
     if (!poly.closed && sources.length >= 2 && sources.every((s) => s.type === 'line') && poly.vertices.length >= 2) {
@@ -9071,6 +9563,7 @@ export function joinEntitiesForCommand(
               p1: { x: pStart.x, y: pStart.y },
               p2: { x: pEnd.x, y: pEnd.y },
             });
+            outConsumedByChain.push(chainIds ?? new Set<string>());
             continue;
           }
         }
@@ -9122,6 +9615,7 @@ export function joinEntitiesForCommand(
               endAngle: outEnd,
               clockwise: false,
             });
+            outConsumedByChain.push(chainIds ?? new Set<string>());
             continue;
           }
         }
@@ -9136,6 +9630,7 @@ export function joinEntitiesForCommand(
       vertices: poly.vertices,
       closed: poly.closed,
     });
+    outConsumedByChain.push(chainIds ?? new Set<string>());
   }
 
   // 4. Standalone overlapping collinear line groups not chained to any third object
@@ -9154,9 +9649,10 @@ export function joinEntitiesForCommand(
       p1: { x: merged.p1.x, y: merged.p1.y },
       p2: { x: merged.p2.x, y: merged.p2.y },
     });
+    outConsumedByChain.push(new Set<string>([keepId, ...merged.alsoConsumes]));
   }
 
-  return { joined: out, consumedIds };
+  return { joined: out, consumedIds, consumedIdsByChain: outConsumedByChain };
 }
 
 /**
@@ -9424,8 +9920,13 @@ export function getEntityGrips(entity: CadEntity, doc?: CadDocument): EntityGrip
     case 'wipeout':
     case 'mline':
       return entity.points.map((p, idx) => ({ entityId: entity.id, gripId: `p${idx}`, point: p, kind: 'vertex' as const }));
-    case 'table':
-      return [{ entityId: entity.id, gripId: 'pos', point: entity.position, kind: 'center' }];
+    case 'table': {
+      const { w, h } = tableSize(entity);
+      return [
+        { entityId: entity.id, gripId: 'pos', point: entity.position, kind: 'center' },
+        { entityId: entity.id, gripId: 'scale', point: { x: entity.position.x + w, y: entity.position.y - h }, kind: 'vertex' },
+      ];
+    }
     case 'image':
       return [
         { entityId: entity.id, gripId: 'pos', point: entity.position, kind: 'center' },
@@ -9551,7 +10052,20 @@ export function applyEntityGripMove(entity: CadEntity, gripId: string, newPos: P
       break;
     }
     case 'table':
-      e.position = { ...newPos };
+      if (gripId === 'scale') {
+        const { w, h } = tableSize(e);
+        const denom = w * w + h * h;
+        if (denom > 1e-12) {
+          const dx = newPos.x - e.position.x;
+          const dy = e.position.y - newPos.y;
+          const f = Math.max(0.05, (dx * w + dy * h) / denom);
+          e.colWidths = e.colWidths.map((cw) => cw * f);
+          e.rowHeights = e.rowHeights.map((rh) => rh * f);
+          e.textHeight = Math.max(0.001, e.textHeight * f);
+        }
+      } else {
+        e.position = { ...newPos };
+      }
       break;
     case 'image':
       if (gripId === 'pos') {
@@ -10500,6 +11014,9 @@ export function routeAndProtectActiveTrace(
     nextBaseEntities.length !== prevDoc.entities.length ||
     !layersStructurallyEqual(prevDoc.layers, nextDoc.layers) ||
     blocksMutated ||
+    (nextDoc.isoLinks !== prevDoc.isoLinks &&
+      JSON.stringify(nextDoc.isoLinks ?? []) !== JSON.stringify(prevDoc.isoLinks ?? [])) ||
+    added.some(e => e.isoLinkId) ||
     (added.length === 0 && constraintsMutated) ||
     parametersMutated ||
     paletteFoldersMutated;

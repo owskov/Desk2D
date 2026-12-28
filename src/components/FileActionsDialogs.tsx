@@ -26,10 +26,12 @@ import {
   sanitizeDrawingBaseName,
   SaveAsFormat,
   supportsSaveToDirectoryPicker,
+  type SvgFileOptions,
 } from '@export/index';
 import { useUiI18n } from './UiLanguageContext';
 import { trFmt } from '@core/i18n';
 import { PdfExportButton } from './PdfExportButton';
+import { SvgPurposeChoice, useRememberedSvgChoice, type SvgTextCount } from './SvgPurposeChoice';
 import type { BatchSource } from './batchSelection';
 
 export interface FileTabSummary {
@@ -712,7 +714,9 @@ export interface SaveAsDialogProps {
   /** A save is being written: the Save button is disabled until it finishes. */
   busy?: boolean;
   onClose: () => void;
-  onConfirm: (baseName: string, format: SaveAsFormat, renameActiveTab: boolean, copy2018?: boolean) => void;
+  /** Counts the text in the drawing, named under SVG for a cutter or plotter (svg-folie-uden-ark-01). */
+  svgText?: () => SvgTextCount;
+  onConfirm: (baseName: string, format: SaveAsFormat, renameActiveTab: boolean, copy2018?: boolean, svg?: SvgFileOptions) => void;
 }
 
 const SAVE_AS_FORMAT_OPTIONS: ReadonlyArray<{
@@ -775,17 +779,21 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
   uiLang = 'en',
   error = null,
   busy = false,
+  svgText,
   onClose,
   onConfirm,
 }) => {
   const { tr } = useUiI18n();
   const da = uiLang === 'da';
+  const [svgChoice, setSvgChoice] = useRememberedSvgChoice(open);
   const [name, setName] = useState(() => sanitizeDrawingBaseName(initialName, 'Drawing1'));
   const [format, setFormat] = useState<SaveAsFormat>(initialFormat);
   const [r2018, setR2018] = useState(false);
   const [renameTab, setRenameTab] = useState(true);
   const [syncedOpenKey, setSyncedOpenKey] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  // Counted only once SVG is chosen: it runs Text to Lines over every text object.
+  const svgCount = useMemo(() => (open && format === 'svg' && svgText ? svgText() : { lines: 0, kept: 0 }), [open, format, svgText]);
 
   // Sync fields before paint and focus/select synchronously on open (never via a delayed timer that
   // can fire mid-typing and overwrite the user's filename or steal focus back from format buttons).
@@ -817,7 +825,8 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (busy) return;
-    onConfirm(sanitizeDrawingBaseName(name, 'Drawing1'), format, isNativeEditable && renameTab && !copy2018 && !arrayCopy, copy2018);
+    onConfirm(sanitizeDrawingBaseName(name, 'Drawing1'), format, isNativeEditable && renameTab && !copy2018 && !arrayCopy, copy2018,
+      format === 'svg' ? svgChoice : undefined);
   };
 
   return (
@@ -880,6 +889,16 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
               ))}
             </div>
 
+            {format === 'svg' && (
+              <SvgPurposeChoice
+                purpose={svgChoice.purpose}
+                textToLines={svgChoice.textToLines}
+                text={svgCount}
+                uiLang={uiLang}
+                onPurpose={(purpose) => setSvgChoice({ purpose })}
+                onTextToLines={(textToLines) => setSvgChoice({ textToLines })}
+              />
+            )}
             {offer2018 && (
               <label className="check-row" style={{ marginTop: 10 }}>
                 <input type="checkbox" checked={r2018} disabled={busy} onChange={e => setR2018(e.target.checked)} />
@@ -988,6 +1007,7 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
   const [includeAllLayouts, setIncludeAllLayouts] = useState(BATCH_PDF_DEFAULTS.includeAllLayouts);
   const [failed, setFailed] = useState(false);
   const wasOpen = useRef(false);
+  const cardRef = useRef<HTMLDivElement>(null);
 
   React.useLayoutEffect(() => {
     const opening = open && !wasOpen.current;
@@ -998,6 +1018,8 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
     setSelectedIds(new Set(tabs.map((t) => t.tabId)));
     setArchiveBaseName(defaultBatchExportFileName(initialFormat, tabs.map((t) => t.docName)));
     setUserEditedName(false);
+    // The keyboard starts on the chosen format, inside this dialog (the shared dialog host draws nothing for it).
+    cardRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"], [role="tab"]')?.focus();
   }, [open, initialFormat, tabs]);
 
   const isPdf = format === 'pdf-merged' || format === 'pdf-zip';
@@ -1080,6 +1102,7 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div
+        ref={cardRef}
         className="modal-card modal-batch-export"
         data-testid="batch-export-dialog"
         role="dialog"

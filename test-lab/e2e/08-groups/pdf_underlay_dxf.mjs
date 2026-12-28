@@ -180,6 +180,9 @@ export default {
           await clickRibbonTab(page, 'Output');
           const from = downloads.length;
           await tool('SVGOUT');
+          // Export SVG first asks what the file is for (svg-folie-uden-ark-01): for viewing, as before.
+          await page.getByTestId('svg-purpose-view').click();
+          await page.getByTestId('svg-export-confirm').click();
           const file = await takeDownload(from);
           const svg = fs.readFileSync(file, 'utf8');
           // The circle and the trimmed XLINE; the underlay's frame and diagonal would be two more.

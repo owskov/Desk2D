@@ -39,12 +39,16 @@ import {
   findNearestBlockPin,
   createOutlineRoomTag,
   DEFAULT_ROOM_OPENING_MM,
+  replaceRoomTagWithFullArea,
   ROOM_TAG_LAYER,
+  roomOpeningLimitInUnits,
   type RoomOpeningBridge,
   WIRE_LAYER,
+  wireLayerFor,
   findPinNearPoint,
   generateElectricalCrossRefReport,
   insertSmartWallOpening,
+  pinTerminalLabel,
   isOpeningBlockInsert,
   resolveBlockPinWorldPosition,
   resolveComponentDesignators,
@@ -64,6 +68,7 @@ const STATE_KEYWORDS: Record<string, ReadonlySet<string>> = {
   ROOMTAG: new Set(['DONE', 'D', 'N', 'NAME', 'W', 'U']),
   WIRECONNECT: new Set(['DONE', 'D', 'AUTO', 'A', 'U']),
   WIREREPORT: new Set(['DONE', 'D']),
+  AUTOWIRENUM: new Set(['KEEP', 'K', 'ALL', 'A']),
   PLACEBLOCK: new Set(['DONE', 'D', 'R', 'R90', 'R-90', 'R270', 'A', 'ANGLE', 'ROTATE', 'S', 'SCALE', 'F', 'FLIP', 'U']),
   // FILLET repeats after each corner and its result points to RESTORECORNER: typing that (or another command) starts it
   FILLET: new Set(['R', 'RADIUS', 'P', 'POLYLINE', 'ZERO', 'U']),
@@ -355,6 +360,29 @@ function hiddenLayerNote(doc: CadDocument, layerName: string): HistoryText | str
     : historyPart(' Note: layer {name} is off — turn it on (Layers) to see the result.', { name: l.name });
 }
 
+/**
+ * el-numre-01 (fund 3): at the start of WIRECONNECT, say which layer the wires go on when that is not obvious: the
+ * current layer the first time it gets wires, or E-WIRE when the current layer cannot be used or E-WIRE is new.
+ */
+function wireLayerStartNote(doc: CadDocument): string | null {
+  const { layer, why, current } = wireLayerFor(doc);
+  const onLayer = (name: string) => (doc.wireNets ?? []).some((n) => doc.entities.find((e) => e.id === n.entityId)?.layer.toLowerCase() === name.toLowerCase());
+  switch (why) {
+    case 'current':
+      return onLayer(layer) ? null : historyLine('WIRECONNECT: Wires go on the current layer {layer}.', { layer });
+    case 'hidden':
+      return historyLine('WIRECONNECT: Layer {current} is off or frozen, so wires go on layer {layer}.', { current, layer });
+    case 'locked':
+      return historyLine('WIRECONNECT: Layer {current} is locked, so wires go on layer {layer}.', { current, layer });
+    case 'startLayer':
+      return doc.layers.some((l) => l.name.toUpperCase() === WIRE_LAYER)
+        ? null
+        : historyLine('WIRECONNECT: Wires go on layer {layer}. To use a layer of your own, make it current first (Layers).', { layer });
+    default:
+      return null;
+  }
+}
+
 /** Tag each selected closed outline with `name` + its area (one undo step), then keep tagging by click. */
 function tagSelectedOutlines(doc: CadDocument, outlineIds: readonly string[], name: string, count: number, useOutlineArea = false): CommandActionResult {
   const opts = { decimalComma: useDecimalComma(), skipIfTagged: true, useOutlineArea };
@@ -406,7 +434,9 @@ function roomTagClick(state: ActiveCommandState, worldPt: Point2D, doc: CadDocum
   const count = state.numbers?.[0] ?? 0;
   const units = doc.settings.units;
   const widthMm = roomTagOpeningMm();
-  const opts = { decimalComma: useDecimalComma(), skipIfTagged: true, maxOpening: widthMm / mmPerUnit(units) };
+  const maxOpening = roomOpeningLimitInUnits(units, widthMm);
+  const decimalComma = useDecimalComma();
+  const opts = { decimalComma, skipIfTagged: true, maxOpening };
   const res = createRoomAreaTag(doc, worldPt, name, opts);
   const pick = roomTagState(name, count, 'PICK', units);
   if (res.alreadyTagged) {
@@ -414,10 +444,10 @@ function roomTagClick(state: ActiveCommandState, worldPt: Point2D, doc: CadDocum
   }
   const pair = (b: RoomOpeningBridge): [Point2D, Point2D] => [{ ...b.a }, { ...b.b }];
   const widths = (list: readonly RoomOpeningBridge[]) => list.map((b) => roomLength(b.width, units)).join(', ');
+  const limit = roomLength(maxOpening, units);
   if (!res.tagEntity) {
     const gaps = res.gaps ?? [];
     const ends = res.openEnds ?? [];
-    const limit = roomLength(widthMm / mmPerUnit(units), units);
     let why: string;
     if (res.inOpening) why = roomTagSentence('inOpening');
     else if (res.inWall) why = roomTagSentence('inWall');
@@ -437,16 +467,112 @@ function roomTagClick(state: ActiveCommandState, worldPt: Point2D, doc: CadDocum
     };
   }
   const openings = res.openings ?? [];
-  const openingNote = openings.length === 0 ? '' : roomTagSentence(openings.length === 1 ? 'opening' : 'openings', { widths: widths(openings) });
+  const ambiguous = res.ambiguousOpenings ?? [];
+  const neighborBridges = res.neighborBridges ?? [];
+  const hasNeighbor = Boolean(res.hasNeighbor && neighborBridges.length > 0);
+  const openingNote =
+    openings.length === 0
+      ? ''
+      : hasNeighbor
+        ? roomTagSentence(neighborBridges.length === 1 ? 'closedToNeighbor' : 'closedToNeighbors', { widths: widths(neighborBridges) })
+        : roomTagSentence(openings.length === 1 ? 'opening' : 'openings', { widths: widths(openings) });
+  const ambiguousNote =
+    ambiguous.length === 0
+      ? ''
+      : res.ambiguousReason === 'multiple'
+        ? roomTagSentence('multiOpenings', { widths: widths(ambiguous) })
+        : roomTagSentence(ambiguous.length === 1 ? 'widePassage' : 'widePassages', { widths: widths(ambiguous), limit });
   const tagged = roomTagSentence('tagged', { name, area: res.formattedArea, perimeter: res.formattedPerimeter ?? '' });
+  const summaryParts = [tagged, openingNote, ambiguousNote].filter(Boolean).join(' ');
+  const replacedIds = res.partIds!;
+  const hasMarks = openings.length > 0 || ambiguous.length > 0;
+  const gapPoints = [...openings, ...ambiguous].flatMap((b) => [{ ...b.a }, { ...b.b }]);
   return {
-    nextState: { ...roomTagState(name, count + 1, 'PICK', units), ...(openings.length > 0 ? { roomTagMarks: { closed: openings.map(pair), gaps: [], ends: [] } } : {}) },
-    docPatch: (d) => createRoomAreaTag(d, worldPt, name, opts).doc,
+    nextState: {
+      ...roomTagState(name, count + 1, 'PICK', units),
+      ...(hasMarks ? { roomTagMarks: { closed: openings.map(pair), gaps: ambiguous.map(pair), ends: [] } } : {}),
+    },
+    // Reuse the computed doc when unchanged (avoids double boundary tracing on large 5,000-object plans).
+    docPatch: (d) => (d === doc ? res.doc : createRoomAreaTag(d, worldPt, name, opts).doc),
     pushUndo: true,
-    logs: [roomTagLine(tagged + (openingNote ? ' ' + openingNote : '') + hiddenLayerNote(doc, ROOM_TAG_LAYER), roomTagSentence('next'))],
-    ...(openings.length > 0
-      ? { outcome: { cmd: 'ROOMTAG', summary: `${tagged} ${openingNote}`, tone: 'success' as const, gapPoints: openings.flatMap((b) => [{ ...b.a }, { ...b.b }]) } }
+    logs: [roomTagLine(summaryParts + hiddenLayerNote(doc, ROOM_TAG_LAYER), roomTagSentence('next'))],
+    ...(hasMarks
+      ? {
+          outcome: {
+            cmd: 'ROOMTAG',
+            summary: summaryParts,
+            tone: openings.length > 0 ? ('success' as const) : ('info' as const),
+            persistent: hasNeighbor,
+            gapPoints,
+            ...(hasNeighbor
+              ? {
+                  roomTagIncludeNeighbor: {
+                    seedPt: { ...worldPt },
+                    roomName: name,
+                    decimalComma,
+                    maxOpening,
+                    replacedIds,
+                    openingWidths: widths(neighborBridges),
+                    openingCount: neighborBridges.length,
+                    excludedBridges: neighborBridges.map((b) => ({
+                      a: { ...b.a },
+                      b: { ...b.b },
+                      width: b.width,
+                      ...(b.single !== undefined ? { single: b.single } : {}),
+                      ...(b.collinear !== undefined ? { collinear: b.collinear } : {}),
+                    })),
+                  },
+                }
+              : {}),
+          },
+        }
       : {}),
+  };
+}
+
+/** Execute the one-click "Include next room" action from the ROOMTAG outcome banner. */
+export function applyRoomTagIncludeNeighbor(
+  doc: CadDocument,
+  offer: NonNullable<NonNullable<CommandActionResult['outcome']>['roomTagIncludeNeighbor']>,
+): { doc: CadDocument; logLine: string; summary: string; changedIds: string[]; absorbedTags: number } | null {
+  const res = replaceRoomTagWithFullArea(doc, offer.seedPt, offer.roomName, offer.replacedIds, {
+    decimalComma: offer.decimalComma,
+    maxOpening: offer.maxOpening,
+    excludedBridges: offer.excludedBridges,
+  });
+  if (!res.tagEntity) return null;
+  const tagged = roomTagSentence('tagged', {
+    name: offer.roomName,
+    area: res.formattedArea,
+    perimeter: res.formattedPerimeter ?? '',
+  });
+  const note = roomTagSentence(offer.openingCount === 1 ? 'includedNeighbor' : 'includedNeighbors', {
+    widths: offer.openingWidths,
+  });
+  const summary = `${tagged} ${note}`;
+  const changedIds = res.partIds!;
+  return {
+    doc: res.doc,
+    logLine: roomTagLine(summary, roomTagSentence('next')),
+    summary,
+    changedIds,
+    absorbedTags: res.absorbedTags ?? 0,
+  };
+}
+
+/** Updated ROOMTAG active state after one-click "Include next room" (clears door marks and keeps the tagged count accurate). */
+export function roomTagStateAfterIncludeNeighbor(
+  state: ActiveCommandState,
+  absorbedTags: number,
+  units: CadDocument['settings']['units'],
+): ActiveCommandState {
+  const prevCount = state.numbers?.[0] ?? 1;
+  const nextCount = Math.max(1, prevCount - Math.max(0, absorbedTags));
+  const nextBase = roomTagState(state.pendingText || defaultRoomName(), nextCount, 'PICK', units);
+  return {
+    ...state,
+    ...nextBase,
+    roomTagMarks: undefined,
   };
 }
 
@@ -496,6 +622,16 @@ function pairOnly(state: ActiveCommandState): readonly string[] | null {
   if (state.step === 0 && state.mode === 'PAIR' && state.entityIds && state.entityIds.length >= 2) return state.entityIds;
   if (state.step === 1 && state.entityIds && state.entityIds.length >= 2) return state.entityIds.slice(1);
   return null;
+}
+
+/** The terminal number the drawing shows at a pin ("23"), else the pin id. */
+function terminalOf(doc: CadDocument, insertId: string, pinId: string): string {
+  return pinTerminalLabel(doc, doc.entities.find((e): e is InsertEntity => e.id === insertId && e.type === 'insert'), pinId);
+}
+
+/** "K1:23" — the designation and the terminal number as the drawing shows them. */
+function pinLabel(doc: CadDocument, insertId: string, pinId: string, designators?: Map<string, string>): string {
+  return `${componentLabel(doc, insertId, designators)}:${terminalOf(doc, insertId, pinId)}`;
 }
 
 function componentLabel(doc: CadDocument, insertId: string, designators?: Map<string, string>): string {
@@ -594,7 +730,7 @@ export function startSymbolDomainCommand(
         }
         // Noun-first: ask which pins (they light up under the cursor); Enter takes the closest free pair
         const designators = resolveComponentDesignators(doc);
-        const auto = `${componentLabel(doc, pair.from.insertId, designators)}:${pair.from.pinId} → ${componentLabel(doc, pair.to.insertId, designators)}:${pair.to.pinId}`;
+        const auto = `${componentLabel(doc, pair.from.insertId, designators)}:${terminalOf(doc, pair.from.insertId, pair.from.pinId)} → ${componentLabel(doc, pair.to.insertId, designators)}:${terminalOf(doc, pair.to.insertId, pair.to.pinId)}`;
         const busyNote =
           pair.usedPins > 0 ? historyPart(' Note: no free pin pair left — the suggested pins are already wired; click the pins you want instead.') : '';
         const scanNote = selInserts.length > cand.length
@@ -611,27 +747,20 @@ export function startSymbolDomainCommand(
           selection: new Set(),
           logs: [historyLine('WIRECONNECT: {count} symbols selected — click the pins to connect, or press Enter for the closest pins ({pins}){scan}.{busy}', {
             count: selInserts.length, pins: auto, scan: scanNote, busy: busyNote,
-          })],
+          }), ...[wireLayerStartNote(doc)].filter((n): n is string => n !== null)],
         };
       }
-      return { nextState: wireState(0) };
+      const layerNote = wireLayerStartNote(doc);
+      return { nextState: wireState(0), ...(layerNote ? { logs: [layerNote] } : {}) };
     }
     case 'AUTOWIRENUM': {
-      const res = autoNumberWireNets(doc);
-      if (res.count === 0) {
+      if (!doc.wireNets?.length) {
         return { nextState: null, logs: ['AUTOWIRENUM: No wires yet. Connect Electrical symbols with WIRECONNECT first.'] };
       }
-      return {
-        nextState: null,
-        docPatch: (d) => autoNumberWireNets(d).doc,
-        pushUndo: true,
-        logs: [historyLineCount(res.count,
-          'AUTOWIRENUM: Renumbered 1 wire W001…W{last} (labels on the drawing updated).',
-          'AUTOWIRENUM: Renumbered {count} wires W001…W{last} (labels on the drawing updated).', { last: res.last.slice(1) }),
-          ...(res.skipped.length ? [historyLineCount(res.skipped.length,
-            'AUTOWIRENUM: Skipped {numbers}: already on the drawing as text of a wire that is no longer connected.',
-            'AUTOWIRENUM: Skipped {numbers}: already on the drawing as text of wires that are no longer connected.', { numbers: res.skipped.join(', ') })] : [])],
-      };
+      const res = autoNumberWireNets(doc);
+      // The user's own numbers are never changed without asking: Enter keeps them, All renumbers every wire.
+      if (res.kept > 0) return { nextState: renumberAskState(res.kept, res.count) };
+      return renumberWires(doc, false);
     }
     case 'WIREREPORT': {
       const rep = generateElectricalCrossRefReport(doc);
@@ -651,6 +780,52 @@ export function startSymbolDomainCommand(
     default:
       return null;
   }
+}
+
+const RENUMBER_KEEP = 'KEEP';
+const RENUMBER_ALL = 'ALL';
+
+function renumberAskState(keptCount: number, otherCount: number): ActiveCommandState {
+  return {
+    name: 'AUTOWIRENUM',
+    step: 0,
+    mode: 'ASK',
+    prompt: `AUTOWIRENUM: Wire numbers you set yourself: ${keptCount} (kept). Enter = renumber the others (${otherCount}), or choose [Keep/All]:`,
+    options: [
+      { label: 'Keep my numbers (Enter)', keyword: RENUMBER_KEEP },
+      { label: 'Renumber all wires', keyword: RENUMBER_ALL },
+    ],
+    points: [],
+  };
+}
+
+/** One Undo step: the other wires get free numbers, or with `all` every wire is numbered again. */
+function renumberWires(doc: CadDocument, all: boolean): CommandActionResult {
+  const res = autoNumberWireNets(doc, undefined, 1, undefined, { all });
+  if (res.count === 0) {
+    return {
+      nextState: null,
+      logs: [historyLineCount(res.kept,
+        'AUTOWIRENUM: Nothing to renumber. The 1 wire number you set yourself is kept.',
+        'AUTOWIRENUM: Nothing to renumber. All {count} wire numbers you set yourself are kept.')],
+    };
+  }
+  return {
+    nextState: null,
+    docPatch: (d) => autoNumberWireNets(d, undefined, 1, undefined, { all }).doc,
+    pushUndo: true,
+    logs: [
+      historyLineCount(res.count,
+        'AUTOWIRENUM: Renumbered 1 wire {first}…{last} (labels on the drawing updated).',
+        'AUTOWIRENUM: Renumbered {count} wires {first}…{last} (labels on the drawing updated).', { first: res.first, last: res.last }),
+      ...(res.kept > 0 && !all ? [historyLineCount(res.kept,
+        'AUTOWIRENUM: Kept 1 wire number you set yourself.',
+        'AUTOWIRENUM: Kept {count} wire numbers you set yourself.')] : []),
+      ...(res.skipped.length ? [historyLineCount(res.skipped.length,
+        'AUTOWIRENUM: Skipped {numbers}: already on the drawing as text of a wire that is no longer connected.',
+        'AUTOWIRENUM: Skipped {numbers}: already on the drawing as text of wires that are no longer connected.', { numbers: res.skipped.join(', ') })] : []),
+    ],
+  };
 }
 
 export function handleSymbolDomainPoint(
@@ -748,7 +923,7 @@ export function handleSymbolDomainPoint(
       }
       if ('error' in hit) return { nextState: state, logs: [hit.error] };
       const designators = resolveComponentDesignators(doc);
-      const label = `${componentLabel(doc, hit.insertId, designators)}:${hit.pinId}`;
+      const label = `${componentLabel(doc, hit.insertId, designators)}:${terminalOf(doc, hit.insertId, hit.pinId)}`;
       if (state.step === 0) {
         return {
           nextState: wireState(count, {
@@ -779,7 +954,7 @@ export function handleSymbolDomainPoint(
         docPatch: (d) => connectBlockPinsWithWire(d, fromRef, toRef).doc,
         pushUndo: true,
         logs: [historyLine('WIRECONNECT: {wire} {from} → {to}.{hidden} Click the next first pin, or Enter/Esc when done.', {
-          wire: check.wireNet.wireNumber, from: `${componentLabel(doc, idA, designators)}:${pinA}`, to: label, hidden: hiddenLayerNote(doc, WIRE_LAYER),
+          wire: check.wireNet.wireNumber, from: pinLabel(doc, idA, pinA, designators), to: label, hidden: hiddenLayerNote(doc, wireLayerFor(doc).layer),
         })],
       };
     }
@@ -800,6 +975,13 @@ export function handleSymbolDomainInput(
       if (parsed.kind === 'point') return handleSymbolDomainPoint(state, parsed.point, doc, 0);
     }
     return { nextState: state, logs: ['WIREREPORT: Click on the drawing to place the table, or Esc to cancel.'] };
+  }
+  if (state.name === 'AUTOWIRENUM' && state.mode === 'ASK') {
+    const up = rawInput.trim().toUpperCase();
+    if (!doc || !doc.wireNets?.length) return { nextState: null };
+    if (!up || up === RENUMBER_KEEP || up === 'K') return renumberWires(doc, false);
+    if (up === RENUMBER_ALL || up === 'A') return renumberWires(doc, true);
+    return { nextState: state, logs: ['AUTOWIRENUM: Press Enter to keep your own numbers, or type ALL to renumber every wire (Esc = cancel).'] };
   }
   if (state.name !== 'WALLOPENING' && state.name !== 'ROOMTAG' && state.name !== 'WIRECONNECT') return null;
   const trimmed = rawInput.trim();
@@ -864,10 +1046,10 @@ export function handleSymbolDomainInput(
         logs: [
           historyLine('WIRECONNECT: {wire} {from} → {to} ({which}).{hidden} Click more pins, or Enter/Esc when done.', {
             wire: res.wireNet.wireNumber,
-            from: `${componentLabel(doc, idA, designators)}:${pinA}`,
-            to: `${componentLabel(doc, idB, designators)}:${pinB}`,
+            from: pinLabel(doc, idA, pinA, designators),
+            to: pinLabel(doc, idB, pinB, designators),
             which,
-            hidden: hiddenLayerNote(doc, WIRE_LAYER),
+            hidden: hiddenLayerNote(doc, wireLayerFor(doc).layer),
           }),
         ],
       };

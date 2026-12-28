@@ -202,7 +202,8 @@ function buildManifest(
     `Packaged:  ${new Date().toISOString()}`,
     `Model space entities: ${doc.entities.length}`,
     `${dwgName}: ${describeDwgVersion(dwg.dwgVersion)}`,
-    ...(viewportNote ? [viewportNote, 'Use the accompanying DXF for native paper-space viewports.'] : []),
+    ...(dwg.report.layoutViewports.kept ? [`${dwgName} contains ${dwg.report.layoutViewports.kept} native paper-space viewports.`] : []),
+    ...(viewportNote ? [viewportNote] : []),
     ...section('Package files', packaged),
     ...section('Entity types', [...typeCounts].map(([type, count]) => `${type}: ${count}`)),
     ...section(

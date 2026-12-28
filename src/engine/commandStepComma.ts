@@ -10,7 +10,7 @@
  * Safe fallback: any unlisted future command whose prompt matches `promptExpectsNumber` defaults to `number-only`,
  * so a new single-number step can never silently misread a comma-pair as coordinates.
  */
-import { promptExpectsNumber, type CommaStepRole } from '@core/index';
+import { decideTypedComma, type CommaReading, type TypedCommaMode, promptExpectsNumber, type CommaStepRole } from '@core/index';
 import type { ActiveCommandState } from './commandRunner';
 
 const DIM_CONSTRAINT_CMDS = new Set([
@@ -43,6 +43,7 @@ export function commandStepCommaRole(state: ActiveCommandState | null | undefine
   // Commands whose typed syntax intentionally uses commas as list separators.
   if (COMMA_LIST_CMDS.has(name)) return 'point';
   if (name === 'WORKSHEET' && mode === 'EDIT_CELL') return 'point';
+  if (name === 'WORKSHEET' && step === 1) return 'number-only';
   if (name === 'VPLAYER' && step >= 1) return 'point';
   if (name === 'MLEADERALIGN') return 'point';
 
@@ -73,7 +74,9 @@ export function commandStepCommaRole(state: ActiveCommandState | null | undefine
       return mode === 'D1' || mode === 'D2' ? 'number-only' : 'point';
 
     case 'SCALE':
-      return step === 1 ? 'number-or-point' : 'point';
+      if (step !== 1) return 'point';
+      if (mode === 'REF_NEW_FIRST' || mode === 'REF_NEW_SECOND') return 'point';
+      return 'number-or-point';
 
     case 'HATCH':
       // -HATCH P <pattern>: the scale and the angle take a number; a point goes on to the internal point (script-svar-01).
@@ -84,8 +87,10 @@ export function commandStepCommaRole(state: ActiveCommandState | null | undefine
       if (mode === 'REF_BASE' || mode === 'REF_SECOND') return 'number-only';
       return 'number-or-point';
 
+    case 'DIMEDIT':
+      return step === 1 ? 'number-or-point' : 'point';
     case 'ELLIPSE':
-      return step === 2 ? 'number-or-point' : 'point';
+      return step === 2 || (step === 1 && mode?.startsWith('ISO')) ? 'number-or-point' : 'point';
 
     case 'POLYGON':
       if (step === 0 && mode !== 'EDGE' && mode !== 'CENTER') return 'number-only';
@@ -109,6 +114,9 @@ export function commandStepCommaRole(state: ActiveCommandState | null | undefine
       // whose distance or direction from the start point gives it (TEXT_HEIGHT_STEP / TEXT_ROTATION_STEP).
       if (step === 2 || step === 3) return 'number-or-point';
       return step === 0 && mode === 'H' ? 'number-only' : 'point';
+
+    case 'MTEXT':
+      return 'point';
 
     case 'ARCTEXT':
       return step === 1 ? 'number-only' : 'point';
@@ -183,6 +191,9 @@ export function commandStepCommaRole(state: ActiveCommandState | null | undefine
     case 'FINDBLOCKS':
       return mode === 'TOL' ? 'number-only' : 'point';
 
+    case 'SIMPLIFYCURVES':
+      return mode === 'TOL' ? 'number-only' : 'point';
+
     case 'CANNOSCALE':
     case 'DIMSCALE':
       return 'number-only';
@@ -194,4 +205,15 @@ export function commandStepCommaRole(state: ActiveCommandState | null | undefine
       // Safe fallback for any future command: if its prompt asks for a number, protect it as number-only.
       return promptExpectsNumber(state.prompt) ? 'number-only' : 'point';
   }
+}
+
+/** Shared by Enter and the ghost. Retry only an otherwise rejected, coordinate-only input. */
+export function resolveCommandComma<T extends { readings: CommaReading[]; refused: boolean }>(
+  state: ActiveCommandState, saved: TypedCommaMode | null, run: (mode: TypedCommaMode) => T,
+) {
+  const first = run(saved ?? 'separator');
+  const alternate = saved === 'decimal' && first.readings.some(r => r.as === 'rejected') ? run('separator') : undefined;
+  const role = commandStepCommaRole(state);
+  const decision = decideTypedComma(first.readings, saved, role, first.refused, !alternate || alternate.readings.some(r => r.as === 'point'));
+  return { role, decision, trial: decision.kind === 'submit' && decision.asPoint && alternate ? alternate : first };
 }

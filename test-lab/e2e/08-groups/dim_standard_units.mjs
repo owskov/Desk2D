@@ -33,6 +33,85 @@ export default {
         await scaleBox.fill('1:1');
         await waitRaf(page);
         assert(await page.getByTestId('plot-dim-legibility').count() === 0, '2.5 mm dims should pass 1:1 PDF legibility without warning');
+        await scaleBox.fill('1:10');
+        const warning = page.getByTestId('plot-dim-legibility');
+        await warning.waitFor({ state: 'visible' });
+        assert((await warning.innerText()).includes('Text on paper'), 'The same warning must cover notes');
+        await page.getByTestId('plot-dim-fix-btn').click();
+        await warning.waitFor({ state: 'hidden' });
+        doc = await getActiveDoc(page);
+        assert(doc.dimStyle.scale === 10 && doc.settings.textHeight === 35 && doc.entities.find(e => e.type === 'text')?.height === 35, 'Fix both the note and the next suggestion');
+        await page.keyboard.press('Control+z');
+        await warning.waitFor({ state: 'visible' });
+        doc = await getActiveDoc(page);
+        assert(doc.dimStyle.scale === 1 && doc.settings.textHeight === 3.5 && doc.entities.find(e => e.type === 'text')?.height === 3.5, `One undo restores all sizes, got scale ${doc.dimStyle.scale}, next ${doc.settings.textHeight}, note ${doc.entities.find(e => e.type === 'text')?.height}`);
+        // Redo is a canvas shortcut. Only Undo is available inside the PDF dialog.
+        await page.keyboard.press('Escape');
+        await page.locator('.modal-card').waitFor({ state: 'hidden', timeout: 5000 });
+        await page.keyboard.press('Control+y');
+        await waitRaf(page);
+        doc = await getActiveDoc(page);
+        assert(doc.dimStyle.scale === 10 && doc.settings.textHeight === 35 && doc.entities.find(e => e.type === 'text')?.height === 35, 'One redo restores all sizes');
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        const checkRestored = async () => {
+          const { settings, dimStyle, entities } = await getActiveDoc(page);
+          const note = entities.find(e => e.type === 'text' && e.text === 'PLATE');
+          const dimension = entities.find(e => e.type === 'dimension');
+          assert(settings.units === 'mm' && settings.textHeight === 3.5 && note?.height === 3.5 &&
+            dimStyle.scale === 1 && dimStyle.textHeight === 2.5 && dimStyle.arrowSize === 2.5 &&
+            dimension?.p2.x === 90 && (dimension.dimScale ?? dimStyle.scale) === 1,
+            'Undo must restore the 90 mm dimension, DIMSCALE 1, 2.5 mm text/arrows and 3.5 mm note/default');
+          return { dim: dimStyle.textHeight, note: note.height };
+        };
+        const heights = await checkRestored();
+        await submitCli(page, 'PLOT');
+        const paper = page.getByRole('combobox', { name: /Paper Size/ });
+        const orientation = page.getByRole('combobox', { name: /Orientation/ });
+        const readFit = async (sheet) => {
+          const preview = await page.getByTestId('plot-preview-meta').innerText();
+          const factor = Number(preview.match(/≈(\d+(?:\.\d+)?):1/)?.[1]);
+          assert(await paper.inputValue() === sheet && await orientation.inputValue() === 'landscape' &&
+            await page.getByTestId('plot-scale-preset').inputValue() === '0' &&
+            preview.includes(`${sheet} Landscape`) && preview.includes('Fit') && factor > 1,
+            `Expected landscape ${sheet} with Fit enlargement, got ${preview}`);
+          return factor;
+        };
+
+        // The automatic sheet fits this part without making its lettering too large.
+        await scaleBox.fill('0');
+        await waitRaf(page);
+        const a4 = await readFit('A4');
+        assert(heights.dim * a4 >= 1.8 && heights.note * a4 <= 8 && await warning.count() === 0 &&
+          (await page.getByTestId('plot-precheck-chip').innerText()).includes('Drawing passed pre-export check'),
+          `Expected legible dimensions and note at A4 Fit ≈${a4}:1`);
+
+        // Enlarge both the dimension and the note past 8 mm before testing the fix.
+        await paper.selectOption('A2');
+        await orientation.selectOption('landscape');
+        await page.getByTestId('plot-scale-preset').selectOption('0');
+        await waitRaf(page);
+        const a2 = await readFit('A2');
+        assert(heights.dim * a2 > 8 && heights.note * a2 > 8, `Expected both heights above 8 mm at A2 Fit ≈${a2}:1`);
+        const message = await warning.innerText();
+        assert(await warning.getAttribute('data-dim-status') === 'tooLarge' && message.includes('Dimensions print too large') &&
+          message.includes(`Text on paper at ≈${a2}:1`) && message.includes('too small: 0, too large: 1'),
+          `Expected oversized dimension and one oversized note at the preview scale, got ${message}`);
+        await page.getByTestId('plot-dim-fix-btn').click();
+        const adjusted = await page.getByTestId('plot-dim-fixed').innerText();
+        const finalFit = await readFit('A2');
+        assert(adjusted.includes(`≈${finalFit}:1`), 'Success message must use the final fitted scale');
+        const fixed = await getActiveDoc(page);
+        const fixedNote = fixed.entities.find(e => e.type === 'text' && e.text === 'PLATE')?.height;
+        const fixedDimension = fixed.entities.find(e => e.type === 'dimension');
+        const fixedDim = fixed.dimStyle.textHeight * (fixedDimension.dimScale ?? fixed.dimStyle.scale);
+        assert(fixedDim * finalFit >= 1.8 && fixedDim * finalFit <= 8 && fixedNote * finalFit >= 1.8 &&
+          fixedNote * finalFit <= 8 && await warning.count() === 0, 'One click must make both heights legible');
+        await page.keyboard.press('Control+z');
+        await warning.waitFor({ state: 'visible' });
+        await checkRestored();
+        const fitSummary = `A4 Fit ≈${a4}:1 clean, A2 Fit ≈${a2}:1 too large, fixed ≈${finalFit}:1 (DIMSCALE ${fixed.dimStyle.scale}, note ${fixedNote} mm)`;
+        console.log(`    [dim_standard_units] ${fitSummary}`);
         await page.keyboard.press('Escape');
         await page.locator('.modal-card').waitFor({ state: 'hidden', timeout: 5000 });
 
@@ -49,6 +128,35 @@ export default {
 
         const adaptBtn = page.getByTestId('file-notice-adapt-unit-sizes');
         await adaptBtn.waitFor({ state: 'visible', timeout: 4000 });
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        assert((await getActiveDoc(page)).settings.units === 'mm' && !(await adaptBtn.isVisible()), 'Undo must dismiss the old unit offer');
+
+        const mmView = (await getActiveDoc(page)).camera;
+        await submitCli(page, 'UNITS');
+        await page.getByTestId('settings-units-select').selectOption('in');
+        await page.getByTestId('settings-convert-drawing').check();
+        await page.locator('.modal-card .btn-primary').click();
+        await page.locator('.modal-card').waitFor({ state: 'hidden' });
+        doc = await getActiveDoc(page);
+        const dim = doc.entities.find(e => e.type === 'dimension');
+        assert(doc.settings.units === 'in' && Math.abs(dim.p2.x * 25.4 - 90) < 1e-6 &&
+          Math.abs(doc.dimStyle.textHeight * 25.4 - 2.5) < 1e-6, 'Conversion scales coordinates and style together');
+        const inchView = doc.camera;
+        assert(Math.abs(inchView.zoom / mmView.zoom - 25.4) < 1e-8, 'Keep the same framing in inches');
+        for (const [key, unit, view] of [['z', 'mm', mmView], ['y', 'in', inchView], ['z', 'mm', mmView]]) {
+          await page.keyboard.press('Control+' + key);
+          await waitRaf(page);
+          const restored = await getActiveDoc(page);
+          assert(restored.settings.units === unit &&
+            ['x', 'y', 'zoom'].every(k => Math.abs(restored.camera[k] - view[k]) < 1e-8),
+            'Undo and Redo must restore the view in ' + unit);
+        }
+
+        await submitCli(page, 'UNITS');
+        await page.getByTestId('settings-units-select').selectOption('m');
+        await page.locator('.modal-card .btn-primary').click();
+        await adaptBtn.waitFor({ state: 'visible', timeout: 4000 });
         await adaptBtn.click();
         await waitRaf(page);
         doc = await getActiveDoc(page);
@@ -61,7 +169,7 @@ export default {
         assert(doc.dimStyle.textHeight === 2.5, `Undo did not restore previous dimStyle, got ${doc.dimStyle.textHeight}`);
 
         assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length, 'Unexpected browser errors');
-        return 'Blank mm used 2.5/3.5 mm, passed 1:1 PDF, preserved dims on mm->m until one-click adapt, and Undo restored';
+        return `Blank mm used ${heights.dim}/${heights.note} mm, passed 1:1 PDF, ${fitSummary}, preserved dims on mm->m until one-click adapt, and Undo restored`;
       } finally {
         await context.close();
       }
@@ -98,11 +206,11 @@ export default {
         await submitCli(page, 'DIMSCALE');
         await submitCli(page, '2');
         doc = await getActiveDoc(page);
-        assert(doc.dimStyle.scale === 2, `DIMSCALE 2 did not apply, got ${doc.dimStyle.scale}`);
+        assert(doc.dimStyle.scale === 2 && doc.settings.textHeight === 0.7, `DIMSCALE 2 did not apply, got ${doc.dimStyle.scale}`);
         await submitCli(page, 'DIMSCALE');
         await submitCli(page, '1');
         doc = await getActiveDoc(page);
-        assert(doc.dimStyle.scale === 1, `DIMSCALE 1 did not apply, got ${doc.dimStyle.scale}`);
+        assert(doc.dimStyle.scale === 1 && doc.settings.textHeight === 0.35, `DIMSCALE 1 did not apply, got ${doc.dimStyle.scale}`);
 
         // Draw 20 x 15 m site plan + dimension, check PDF at 1:100 (clean) and 1:20 (tooLarge -> 1-click fix)
         for (const inp of ['RECTANG', '0,0', '20,15']) await submitCli(page, inp);

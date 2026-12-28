@@ -1,3 +1,4 @@
+import { fillCounts, sampledCircle, solid, type FillCounts } from './solidImport';
 import { CJK_PDF_FACE_EM, CJK_TEXT_RE, HELVETICA_CAP_EM, SYMBOL_CAP_EM } from '@core/textMetrics';
 import {
   bboxCenter,
@@ -24,6 +25,7 @@ import {
   hexToRgb,
   Layer,
   LinetypeName,
+  PAPER_SIZES_MM,
 } from '@core/index';
 import { decomposeAccentedGreek, decomposeLatinDiacritic, helveticaAdvanceEm, PDF_SYMBOL_MAP, standardPdfFontMetrics } from './pdfUnicodeAndImages';
 import { joinPdfTextRuns, type PdfDividerSegment, type PdfTextRun } from './pdfTextJoin';
@@ -58,6 +60,8 @@ const GEOMETRY_LAYER = 'PDF_Geometry';
 const TEXT_LAYER = 'PDF_Text';
 
 export interface PdfImportOptions {
+  /** Cutting and underlay consumers need the original vector contours. */
+  outlinesOnly?: boolean;
   /** Max chordal error in mm when adaptively flattening non-circular curves inside mixed paths (default 0.05 mm). */
   curveToleranceMm?: number;
   /** Detect circular Bezier curves and emit native CAD Circle / Arc / bulged Polyline entities (default true). */
@@ -82,6 +86,7 @@ export interface PdfImportOptions {
 }
 
 export interface PdfImportResult {
+  fills: FillCounts;
   doc: CadDocument;
   pageCount: number;
   vectorCount: number;
@@ -1251,7 +1256,15 @@ export function tryFitCircleFromCubics(
 
   // Validate dense samples: standard 4-cubic kappa circle has max radial error ~0.000273*r,
   // while even a 1% eccentric ellipse has peak radial error ~0.005*r.
-  const radialTol = Math.max(0.005, r * 0.0012);
+  // Four quarter cubics of a true circle also have identical opposite
+  // diameters. Their approximation error between the ends must not give
+  // a slightly eccentric ellipse the same allowance at the ends.
+  if (cubics.length === 4) {
+    const d0 = dist2D(cubics[0].p0, cubics[2].p0);
+    const d1 = dist2D(cubics[1].p0, cubics[3].p0);
+    if (Math.abs(d0 - d1) > 0.001) return null;
+  }
+  const radialTol = Math.max(0.0004, r * 0.00035);
   let prevAngle: number | null = null;
   let sign = 0;
   let totalSweep = 0;
@@ -1451,6 +1464,10 @@ export function convertSubPathToCadEntity(
       isClosed = true;
     }
     if (pts.length < 2) return null;
+    if (recognize && isClosed && pts.length === 64) {
+      const fitted = sampledCircle(pts);
+      if (fitted) return { ...base, type: 'circle', ...fitted };
+    }
     if (pts.length === 2 && !isClosed) {
       return { ...base, type: 'line', p1: pts[0], p2: pts[1] };
     }
@@ -1751,6 +1768,23 @@ function pointInLoopsEvenOdd(p: Point2D, loops: readonly Point2D[][]): boolean {
     if (l.length >= 3 && pointInPolygon(p, l)) inside = !inside;
   }
   return inside;
+}
+
+// Match the stroke recognizer before adaptive tessellation loses the circle's phase.
+// Use the opposite endpoints for the radius: a cubic quarter bows slightly outward.
+function fillBoundary(path: VectorSubPath, tolerance: number): Point2D[] {
+  const segs = path.segments;
+  if (segs.length === 4 && segs.every(s => s.kind === 'cubic') && tryFitCircleFromCubics(segs)) {
+    const [a, b, c] = segs.map(s => s.p0);
+    const x = (a.x + c.x) / 2, y = (a.y + c.y) / 2;
+    const dx = a.x - x, dy = a.y - y;
+    const step = Math.sign(dx * (b.y - y) - dy * (b.x - x)) * Math.PI / 96;
+    return Array.from({ length: 192 }, (_, i) => ({
+      x: x + dx * Math.cos(i * step) - dy * Math.sin(i * step),
+      y: y + dy * Math.cos(i * step) + dx * Math.sin(i * step),
+    }));
+  }
+  return subPathToSampledPoints(path, tolerance);
 }
 
 function subPathToSampledPoints(path: VectorSubPath, toleranceMm: number): Point2D[] {
@@ -2392,7 +2426,7 @@ function totalLoopVertices(loops: readonly Point2D[][]): number {
 }
 
 /** Clip an open polyline against even-odd clip loops, returning surviving open chains strictly inside. */
-function clipOpenPolylineToLoops(pts: readonly Point2D[], clipLoops: readonly Point2D[][]): Point2D[][] {
+export function clipOpenPolylineToLoops(pts: readonly Point2D[], clipLoops: readonly Point2D[][]): Point2D[][] {
   const chains: Point2D[][] = [];
   let activeChain: Point2D[] | null = null;
   const loopBoxes = clipLoops.map((l) => ptsBBox(l));
@@ -2454,7 +2488,18 @@ function clipOpenPolylineToLoops(pts: readonly Point2D[], clipLoops: readonly Po
 
 // ---------- CONTENT STREAM INTERPRETER ----------
 
+/** Convert painted contours to the even-odd loops used by CAD hatches. */
+export function paintedLoops(raw: Point2D[][], rule: 'nonzero' | 'evenodd', clip?: Point2D[][] | null): Point2D[][] | null {
+  // Bound quadratic intersections. Never close an incomplete contour.
+  if (raw.length > 256 || totalLoopVertices(raw) > MAX_CLIP_VERTICES) return null;
+  raw = raw.filter(loop => loop.length >= 3);
+  const loops = raw.length === 1 && raw[0].length <= 4 && Math.abs(polygonSignedArea(raw[0])) > 1e-9 &&
+    (raw[0].length === 3 || isAxisAlignedRectLoop(raw)) ? raw : normalizeClipLoops(raw, rule);
+  return clip && loops.length ? booleanLoops2D(loops, clip, 'intersect') : loops;
+}
+
 interface GraphicsState {
+  patternFill?: boolean;
   ctm: Matrix2D;
   strokeColor: string;
   fillColor: string;
@@ -2553,6 +2598,9 @@ function isWriterAccentOverlay(paths: VectorSubPath[], ctm: Matrix2D, overlay: W
 }
 
 class ContentInterpreter {
+  readonly fills = fillCounts();
+  private readonly outlinesOnly: boolean;
+  artboard: SimpleBBox | null = null;
   readonly entities: CadEntity[] = [];
   readonly rawTexts: string[] = [];
   /** Plain text pieces whose glyph widths are known, to be joined into words and lines after the import. */
@@ -2574,6 +2622,7 @@ class ContentInterpreter {
     private file: PdfFile,
     options?: PdfImportOptions,
   ) {
+    this.outlinesOnly = options?.outlinesOnly ?? false;
     const cat = file.ocgCatalog();
     this.ocgByDict = cat.byDict;
     for (const info of cat.ordered) {
@@ -2605,6 +2654,14 @@ class ContentInterpreter {
           this.dividerSegments.push({ page: this.page, p1: vs[i], p2: vs[(i + 1) % vs.length] });
         }
       }
+    }
+    // Keep white components unless the next paint is text inside a white box.
+    const last = this.entities[this.entities.length - 1];
+    if (ent.type === 'text' && last?.type === 'hatch' && last.color === '#ffffff' &&
+        isAxisAlignedRectLoop(last.loops) && pointInPolygon(ent.position, last.loops[0])) {
+      this.entities.pop();
+      this.fills.backgrounds++;
+      this.fills.imported--;
     }
     this.entities.push(ent);
   }
@@ -2699,6 +2756,37 @@ class ContentInterpreter {
     layerOverride: string | null,
     fillRule: 'nonzero' | 'evenodd' = 'nonzero',
   ): void {
+    if (fill && !this.outlinesOnly) {
+      if (gs.fillAlpha <= 1e-3) this.fills.skipped++;
+      else if (gs.patternFill) this.fills.gradients++;
+      else if (gs.clipPolygons?.length !== 0) {
+        const raw: Point2D[][] = [];
+        let count = 0;
+        for (const path of paths) {
+          const points = fillBoundary(path, Math.min(0.005, this.curveToleranceMm));
+          if (points.length < 3) continue;
+          count += points.length;
+          if (count >= MAX_CLIP_VERTICES || raw.length >= 256) break;
+          raw.push(points);
+        }
+        const loops = count >= MAX_CLIP_VERTICES || raw.length >= 256 ? null : paintedLoops(raw, fillRule, gs.clipPolygons);
+        if (!loops) this.fills.skipped++;
+        else if (loops.length) {
+          if (!stroke && gs.fillColor === '#ffffff' && isTrivialArtboardClip(loops, this.artboard)) {
+            this.fills.backgrounds++;
+          } else {
+            const layer = layerOverride ?? this.defaultGeometryLayer;
+            if (layerOverride) this.recordLayerColor(layer, gs.fillColor);
+            this.pushEntity({ ...this.baseProps(layer, gs.fillColor), ...solid(loops, gs.fillColor, gs.fillAlpha, 0.0004),
+              ...(stroke && gs.strokeAlpha > 1e-3 ? { importedWithStroke: true } : {}) });
+            this.fills.imported++;
+          }
+        }
+      }
+      // Only B/B*/b/b* also stroke. f never draws a line, and B never
+      // strokes the implicit closing edge or the boundary of the clip.
+      fill = false;
+    }
     const effStroke = stroke && gs.strokeAlpha > 1e-3;
     // White fill-only (or Illustrator's default white fill + colored stroke) is background/opaque fill, not cut area
     const effFill = fill && gs.fillAlpha > 1e-3 && gs.fillColor !== '#ffffff';
@@ -2719,6 +2807,7 @@ class ContentInterpreter {
 
     const makeBase = (): BaseEntityStyle => ({
       ...this.baseProps(targetLayer, color),
+      ...(effStroke && gs.strokeAlpha < 1 ? { transparency: Math.min(0.9, 1 - gs.strokeAlpha) } : {}),
       linetype: effStroke ? linetypeFromDash(gs.dash) : ('CONTINUOUS' as LinetypeName),
       lineweight: widthMm > 0 ? widthMm : -1,
     });
@@ -2728,7 +2817,7 @@ class ContentInterpreter {
     const filledHandled = new Set<number>();
     const filledVerifiedInside = new Set<number>();
     const strokeFallbackIndices = new Set<number>();
-    const pathHasArea = paths.map((p) => subPathHasNonDegenerateArea(p, fillRule));
+    const pathHasArea = effFill ? paths.map((p) => subPathHasNonDegenerateArea(p, fillRule)) : [];
     if (clipPolys && clipPolys.length > 0 && clipBB && effFill) {
       const rawLoops: Point2D[][] = [];
       const filledPathIndices: number[] = [];
@@ -3056,6 +3145,7 @@ class ContentInterpreter {
     const settleSpan = (span: ActualSpan, strokes: 'letters' | 'geometry') => {
       if (span.strokes !== 'unknown') return;
       span.strokes = strokes;
+      if (strokes === 'letters') this.fills.glyphs += span.held.filter(h => h.fill).length;
       if (strokes === 'geometry') for (const h of span.held) this.paint(h.paths, h.gs, h.stroke, h.fill, h.close, h.layer, h.fillRule);
       span.held = [];
     };
@@ -3136,6 +3226,7 @@ class ContentInterpreter {
       // The drawn letters and accents of a span whose text was imported from its /ActualText are not geometry.
       const span = pendingClip === null ? actualSpan() : null;
       if (span && span.strokes !== 'geometry') {
+        if (span.strokes === 'letters' && fill) this.fills.glyphs++;
         if (span.strokes === 'unknown' && (stroke || fill)) span.held.push({ paths, gs: { ...gs }, stroke, fill, close, layer: activeLayer(), fillRule });
         paths = [];
         current = null;
@@ -3151,7 +3242,7 @@ class ContentInterpreter {
         }
         // Real Illustrator clipping masks are either inside a `q ... Q` graphics group (`stack.length > 0`),
         // inside a Form XObject (`depth > 0`), or non-rectangular shapes; top-level rectangular `re W n` are page/bleed boxes.
-        const isScopedMask = stack.length > 0 || depth > 0 || (nextLoops.length > 0 && !isAxisAlignedRectLoop(nextLoops));
+        const isScopedMask = !this.outlinesOnly || stack.length > 0 || depth > 0 || (nextLoops.length > 0 && !isAxisAlignedRectLoop(nextLoops));
         if (isScopedMask) {
           if (nextLoops.length === 0) {
             // Explicitly applied degenerate clip with zero filled area (e.g. single line or zero-width rect) -> empty clip!
@@ -3545,7 +3636,11 @@ class ContentInterpreter {
         case 'CS':
           gs.strokeColorSpace = resolvePdfColorSpace(this.file, resources, operands[0]);
           break;
+        case 'sh':
+          this.fills.gradients++;
+          break;
         case 'cs':
+          gs.patternFill = operands[0] instanceof PdfName && operands[0].name === 'Pattern';
           gs.fillColorSpace = resolvePdfColorSpace(this.file, resources, operands[0]);
           break;
         case 'RG':
@@ -3561,11 +3656,13 @@ class ContentInterpreter {
         case 'rg':
         case 'g':
         case 'k':
+          gs.patternFill = false;
           gs.fillColorSpace = null;
           gs.fillColor = componentsToHex(v) ?? gs.fillColor;
           break;
         case 'sc':
         case 'scn':
+          if (operands.some(o => o instanceof PdfName)) gs.patternFill = true;
           gs.fillColor = resolveColorWithSpace(v, gs.fillColorSpace) ?? gs.fillColor;
           break;
 
@@ -3748,6 +3845,15 @@ export async function importPdfToCadDocument(
   fileName = 'Imported.pdf',
   options?: PdfImportOptions,
 ): Promise<PdfImportResult> {
+  return readPdfDrawing(pdfData, fileName, options);
+}
+
+async function readPdfDrawing(
+  pdfData: ArrayBuffer | Uint8Array,
+  fileName: string,
+  options?: PdfImportOptions,
+  scalePages?: Map<number, ScalePage>,
+): Promise<PdfImportResult> {
   const { file, pages } = await loadPdfForImport(pdfData);
 
   const defaultGeomLayer = options?.defaultGeometryLayer ?? GEOMETRY_LAYER;
@@ -3769,6 +3875,7 @@ export async function importPdfToCadDocument(
     const page = pages[pageIndex];
     interpreter.page = pageIndex;
     const { ctm, width, height } = pageTransform(file, page, offsetX);
+    scalePages?.set(pageIndex, { width, height, runs: [] });
     const contents = page.get('Contents');
     const refs = file.arrayOf(contents) ?? (contents !== undefined ? [contents] : []);
     const chunks: string[] = [];
@@ -3778,6 +3885,7 @@ export async function importPdfToCadDocument(
       else console.warn('PDFIMPORT: skipped an unreadable page content stream.');
     }
     const artboardBBox: SimpleBBox = { minX: offsetX, minY: 0, maxX: offsetX + width, maxY: height };
+    interpreter.artboard = artboardBBox;
     // Content arrays form one logical stream
     await interpreter.run(chunks.join('\n'), file.dictOf(page.get('Resources')), initialState(ctm), 0, artboardBBox);
     offsetX += width * 1.1;
@@ -3785,6 +3893,9 @@ export async function importPdfToCadDocument(
 
   // Letters and pieces that a writer placed one by one become words and lines again.
   const joined = joinPdfTextRuns(interpreter.textRuns, interpreter.dividerSegments);
+  if (scalePages) {
+    for (const run of interpreter.textRuns) if (!joined.removed.has(run.entity)) scalePages.get(run.page)!.runs.push(run);
+  }
   const joinedEntities = joined.removed.size > 0 ? interpreter.entities.filter((e) => !joined.removed.has(e)) : interpreter.entities;
   // The scale and the drawing's units are applied last, to finished objects (pdf-import-side-01).
   const factor = scale / PDF_UNIT_MM[targetUnits];
@@ -3848,6 +3959,7 @@ export async function importPdfToCadDocument(
   const textCount = entities.filter((e) => e.type === 'text').length;
   return {
     doc,
+    fills: interpreter.fills,
     pageCount: pages.length,
     vectorCount: entities.length - textCount,
     textCount,
@@ -3904,65 +4016,177 @@ export async function inspectPdfForImport(pdfData: ArrayBuffer | Uint8Array): Pr
   };
 }
 
-/** Common drawing scales 1:N. Any other ratio (1:7, 1:10000, a clock time) is never taken as the drawing scale. */
-export const COMMON_DRAWING_SCALES = [1, 2, 2.5, 5, 10, 20, 25, 50, 75, 100, 200, 250, 500, 1000] as const;
-
 export interface PdfScaleGuess {
-  /**
-   * found: one common scale, stated so that it is clearly the drawing scale. none: no scale. several: different
-   * scales on the page. uncertain: a ratio inside other text. Only 'found' suggests it; the rest suggest 1:1.
-   */
+  /** Only a single, explicitly labelled drawing scale can be accepted without a manual choice. */
   status: 'found' | 'none' | 'several' | 'uncertain';
   suggestion: number;
-  /** The different common scales seen, in the order they stand. */
   found: number[];
 }
 
-const SCALE_RATIO_RE = /(?<![\d:.,])1\s*:\s*(\d+(?:[.,]\d+)?)(?![\d:.,]*\d)/g;
-/** The word for "scale" in the 13 languages and the usual short forms (M 1:50, Mst., Esc.). */
-const SCALE_WORD_BEFORE_RE =
-  /(?:scale|målestok|maalestok|mål|massstab|maßstab|masstab|maszstab|mst|échelle|echelle|éch|ech|escala|esc|scala|skala|skal|schaal|ölçek|olcek|比例|\bm)\s*[.:=]?\s*$/iu;
-/** A clock time: "kl. 1:50", "at 1:50", "1:50 pm", "1:50 Uhr". */
-const CLOCK_BEFORE_RE = /(?:\bkl|\bklo|\bklokken|\bat|\bum|\bà|\btime|\btid|\bhora|\bore|\bsaat)\.?\s*$/iu;
-const CLOCK_AFTER_RE = /^\s*(?:[ap]\.?\s?m\b\.?|uhr\b|h\b|o'clock\b|timer?\b)/iu;
-/** What may follow the scale on its own line: a paper size or a bracket ("1:50 @ A3", "1:50 (A1)"). */
-const SCALE_TAIL_RE = /^[\s()[\]@,;/–-]*(?:(?:iso\s*)?[ab][0-5]\b)?[\s()[\]]*$/iu;
+// 1:N, or a fractional inch on paper for one foot on the drawing. Exclude times and chained ratios.
+const SCALE_RATIO_RE = /(?<![\d.,])(?<!\d:)(?:1\s*:\s*(\d{1,3}(?:[ .,]\d{3})+|\d+(?:[.,]\d+)?)(?![\d:.,]*\d)|(\d+)\s*\/\s*(\d+)\s*["″]\s*=\s*1\s*['′]\s*-?\s*0\s*["″])/gu;
+// NFKC maps non-breaking spaces to spaces. Only whole groups of three are thousands.
+function scaleDenominator(value: string): number {
+  return /^\d{1,3}(?:[ .,]\d{3})+$/.test(value) ? Number(value.replace(/[ .,]/g, '')) : Number(value.replace(',', '.'));
+}
 
-/**
- * pdf-import-side-01: the drawing scale stated in a page's texts. Only a common scale counts, never a clock time.
- * Several different scales, or a ratio inside other text, give 1:1 with that status, so the window says so.
- */
-export function detectDrawingScale(lines: readonly string[]): PdfScaleGuess {
-  const found: number[] = [];
-  let sure = false;
-  for (const line of lines) {
+type PageSize = PdfImportInspection['pages'][number];
+type ScalePage = PageSize & { runs: PdfTextRun[] };
+const SCALE_PAPERS: Record<string, PageSize> = {
+  A0: PAPER_SIZES_MM.A0, A1: PAPER_SIZES_MM.A1, A2: PAPER_SIZES_MM.A2, A3: PAPER_SIZES_MM.A3, A4: PAPER_SIZES_MM.A4,
+  LETTER: PAPER_SIZES_MM.Letter, LEGAL: { width: 215.9, height: 355.6 }, TABLOID: PAPER_SIZES_MM['ANSI B'],
+  ARCHA: { width: 228.6, height: 304.8 }, ARCHB: { width: 304.8, height: 457.2 }, ARCHC: { width: 457.2, height: 609.6 },
+  ARCHD: PAPER_SIZES_MM.ArchD, ARCHE: { width: 914.4, height: 1219.2 },
+};
+const PAPER_AFTER_RE = /^\s*(?:@\s*)?(?:\(\s*)?(A\d+|Letter|Legal|Tabloid|Arch[\s-]*[A-E])\b(?:\s*\))?/i;
+
+function matchesPaper(page: PageSize, paper: PageSize): boolean {
+  // Allow for rounding to whole PDF points and small differences in plotter presets.
+  return Math.abs(Math.min(page.width, page.height) - paper.width) <= 2 &&
+    Math.abs(Math.max(page.width, page.height) - paper.height) <= 2;
+}
+
+const SCALE_WORD_BEFORE_RE =
+  /(?:(?<![\p{L}\d])(?:scale|målestokk?|maalestokk?|mål|massstab|maßstab|masstab|maszstab|mst|échelle|echelle|éch|ech|escala|esc|scala|skala|skal|schaal|ölçek|olcek|m)|比例尺?)\s*\.?\s*[:=]?\s*$/iu;
+const CLOCK_BEFORE_RE = /(?:\bkl|\bklo|\bklokken|\bat|\bum|\bà|\btime|\btid|\bhora|\bore|\bsaat)\.?\s*$/iu;
+const CLOCK_AFTER_RE = /^\s*(?:[ap]\.?\s?m\b\.?|uhr\b|h(?!\p{L})|o'clock\b|timer?\b)/iu;
+// These labels explain a ratio, but do not describe the sheet. Unrecognised labels can never establish a scale.
+const GRADE_RE =
+  /(?<!\p{L})(?:fall|slope|grade|gradient|rise|ramp[ae]?|incline|fald|hældning|stigning|gefälle|gefaelle|steigung|neigung|pendiente|inclinación|pente|inclinaison|montée|pendenza|inclinazione|helling|afschot|stijging|helning|spadek|nachylenie|wzniesienie|inclinação|declive|aclive|lutning|eğim|yokuş)(?!\p{L})|坡度|斜坡|坡道|倾斜|升高|坡比|坡降/iu;
+const LOCAL_RATIO_RE =
+  /(?<!\p{L})(?:details?|detalje?|détail|detalle|dettaglio|detalhe|detal|detay|mix|mixture|mortar|mørtel|mörtel|mortier|mortero|malta|mortel|zaprawa|argamassa|bruk|harç)(?!\p{L})|详图|细节|砂浆|配合比/iu;
+
+function scaleGuess(values: Set<number>, labelled: boolean): PdfScaleGuess {
+  const found = [...values];
+  const status = found.length === 0 ? 'none' : found.length > 1 ? 'several' : labelled ? 'found' : 'uncertain';
+  return { status, suggestion: status === 'found' ? found[0] : 1, found };
+}
+
+/** A named scale wins over other ratios. A paper-specific list must resolve to one scale on this sheet. */
+export function detectDrawingScale(lines: readonly string[], page?: PageSize): PdfScaleGuess {
+  const labelled = new Set<number>();
+  const unlabelled = new Set<number>();
+  const matching = new Set<number>();
+  let hasUnqualifiedScale = false;
+  let hasScaleLabel = false;
+  // Remove a separate print percentage before reading digit groups:
+  // "1:2 500 100%" means 1:2500, and "1:50 100 %" means 1:50.
+  const text = lines.map((s) => s.replaceAll('″', '"').normalize('NFKC')
+    .replace(/(?<=\d)\s+\d+(?:[.,]\d+)?\s*%/gu, ' ').trim());
+  for (const [i, line] of text.entries()) {
+    let end = 0;
+    let inScaleList = false;
     for (const m of line.matchAll(SCALE_RATIO_RE)) {
-      const n = Number(m[1].replace(',', '.'));
-      if (!(COMMON_DRAWING_SCALES as readonly number[]).includes(n)) continue;
-      const before = line.slice(0, m.index);
-      const after = line.slice(m.index + m[0].length);
-      if (CLOCK_BEFORE_RE.test(before) || CLOCK_AFTER_RE.test(after)) continue;
-      if (!found.includes(n)) found.push(n);
-      if (SCALE_WORD_BEFORE_RE.test(before) || SCALE_TAIL_RE.test(after)) sure = true;
+      const before = line.slice(end, m.index);
+      end = m.index + m[0].length;
+      const after = line.slice(end, end + 96);
+      const n = m[1] ? scaleDenominator(m[1]) : 12 * Number(m[3]) / Number(m[2]);
+      if (!(n > 0 && n <= 1e6) || CLOCK_BEFORE_RE.test(before) || CLOCK_AFTER_RE.test(after)) continue;
+
+      const label = before.match(SCALE_WORD_BEFORE_RE);
+      const previous = text[i - 1] ?? '';
+      const next = text[i + 1] ?? '';
+      const splitLabel = !before && previous.match(SCALE_WORD_BEFORE_RE)?.index === 0;
+      const suffix = after.match(PAPER_AFTER_RE);
+      if (suffix) end += suffix[0].length; // The suffix belongs to this ratio, not the next list separator.
+      const continuation = inScaleList && /^(?:[,;/|&–-]|and|or)?$/i.test(before.trim());
+      inScaleList = false;
+      if (label || splitLabel || continuation) {
+        const prefix = label ? before.slice(0, label.index) : '';
+        if (LOCAL_RATIO_RE.test(prefix) || GRADE_RE.test(prefix)) continue;
+        const caption = splitLabel ? text[i - 2] : previous;
+        if (!prefix && caption && LOCAL_RATIO_RE.test(caption) && !/1\s*:/.test(caption)) continue;
+        // A separate caption can belong to the next value instead (SCALE / 1:40 / FALL / 1:50).
+        const following = after.trim() || (/1\s*:/.test(next) || /^1\s*:/.test(text[i + 2] ?? '') ? '' : next);
+        const nextRatio = suffix && /1\s*:/.test(following);
+        if ((splitLabel || continuation) && !nextRatio && (GRADE_RE.test(following) || LOCAL_RATIO_RE.test(following))) continue;
+        if (label || splitLabel) hasScaleLabel = true;
+      } else {
+        const left = before || (/1\s*:/.test(previous) ? '' : previous);
+        const right = after || (/1\s*:/.test(next) ? '' : next);
+        const context = left + ' ' + right;
+        if (GRADE_RE.test(context) || LOCAL_RATIO_RE.test(context)) continue;
+        if (!suffix || !page) {
+          unlabelled.add(n);
+          continue;
+        }
+      }
+      labelled.add(n);
+      inScaleList = true;
+      if (!suffix) hasUnqualifiedScale = true;
+      else {
+        const paper = SCALE_PAPERS[suffix[1].toUpperCase().replace(/[\s-]/g, '')];
+        if (page && paper && matchesPaper(page, paper)) matching.add(n);
+      }
     }
   }
-  if (found.length === 0) return { status: 'none', suggestion: 1, found };
-  if (found.length > 1) return { status: 'several', suggestion: 1, found };
-  return sure ? { status: 'found', suggestion: found[0], found } : { status: 'uncertain', suggestion: 1, found };
+  // A single bare ratio still needs confirmation. A list can identify the scale by paper alone.
+  if (matching.size === 1 && !hasUnqualifiedScale && (hasScaleLabel || labelled.size > 1)) return scaleGuess(matching, true);
+  if (!labelled.size) return scaleGuess(unlabelled, false);
+  return scaleGuess(labelled, hasUnqualifiedScale || !page);
 }
 
 /**
- * The scale stated on the chosen page(s), and how much they hold (0 vectors and 0 texts: nothing to import).
- * Reads the pages at paper size, as the import itself does.
+ * Some title blocks paint all captions first, then all values. Pair a detached scale
+ * caption only with a nearby value below or to its right, in the caption's own axes.
+ * Limit the search to neighbouring fields even on sheets containing thousands of texts.
  */
+function pageScale(page: ScalePage): PdfScaleGuess {
+  const { runs } = page;
+  const lines = runs.map((r) => r.entity.text.trim());
+  for (const [i, label] of runs.entries()) {
+    if (lines[i].match(SCALE_WORD_BEFORE_RE)?.index !== 0) continue;
+    const caption = lines[i];
+    lines[i] = ''; // Do not pair distant fields merely because the stream puts them together.
+    const cos = Math.cos(label.rotation);
+    const sin = Math.sin(label.rotation);
+    let best = Infinity;
+    let value = -1;
+    for (let j = Math.max(0, i - 16); j <= Math.min(runs.length - 1, i + 16); j++) {
+      if (!/^1\s*[:：]/.test(lines[j])) continue;
+      const run = runs[j];
+      if (Math.cos(run.rotation - label.rotation) < 0.99) continue;
+      const dx = run.entity.position.x - label.entity.position.x;
+      const dy = run.entity.position.y - label.entity.position.y;
+      const size = Math.max(label.size, run.size);
+      const along = (dx * cos + dy * sin) / size;
+      const below = (dx * sin - dy * cos) / size;
+      if (along < -1 || along > 6 || below < -0.5 || below > 3) continue;
+      const distance = Math.hypot(along, below);
+      if (distance < best) {
+        best = distance;
+        value = j;
+      }
+    }
+    if (value < 0) continue;
+    const selected = runs[value];
+    // A neighbouring slope or detail caption may be closer than the scale field.
+    const competing = runs.slice(Math.max(0, value - 16), value + 17).some((r) => {
+      const t = r.entity.text;
+      if (/1\s*[:：]/.test(t) || !(GRADE_RE.test(t) || LOCAL_RATIO_RE.test(t))) return false;
+      const dx = r.entity.position.x - selected.entity.position.x;
+      const dy = r.entity.position.y - selected.entity.position.y;
+      return Math.hypot(dx, dy) <= best * Math.max(label.size, selected.size);
+    });
+    if (!competing && !GRADE_RE.test(lines[value]) && !LOCAL_RATIO_RE.test(lines[value])) {
+      lines[value] = caption + ' ' + lines[value];
+    }
+  }
+  return detectDrawingScale(lines, page);
+}
+
+/** Keep title blocks and ambiguous ratios on their own pages, even when importing all pages together. */
 export async function detectPdfPageScale(
   pdfData: ArrayBuffer | Uint8Array,
   pageOrPages: number | number[],
 ): Promise<PdfScaleGuess & { vectorCount: number; textCount: number }> {
   const pages = Array.isArray(pageOrPages) ? pageOrPages : [pageOrPages];
-  const res = await importPdfToCadDocument(pdfData, 'scale.pdf', { pages });
-  const lines = res.doc.entities.flatMap((e) => (e.type === 'text' || e.type === 'mtext' ? [e.text] : []));
-  return { ...detectDrawingScale(lines), vectorCount: res.vectorCount, textCount: res.textCount };
+  const byPage = new Map<number, ScalePage>();
+  const res = await readPdfDrawing(pdfData, 'scale.pdf', { pages }, byPage);
+  const guesses = [...byPage.values()].map(pageScale);
+  const values = new Set(guesses.flatMap((g) => g.found));
+  const certain = guesses.every((g) => g.status === 'found');
+  return { ...scaleGuess(values, certain), vectorCount: res.vectorCount, textCount: res.textCount };
 }
 
 /**
@@ -4030,7 +4254,7 @@ export async function parsePdfPagesForUnderlay(
         chunks.push(bytesToLatin1(data));
       }
     }
-    const interpreter = new ContentInterpreter(file);
+    const interpreter = new ContentInterpreter(file, { outlinesOnly: true });
     await interpreter.run(chunks.join('\n'), file.dictOf(page.get('Resources')), initialState(ctm), 0, {
       minX: 0,
       minY: 0,

@@ -1,3 +1,4 @@
+import { wblockRules } from './wblockRules';
 import {
   angleBetweenPoints,
   bboxExpand,
@@ -24,6 +25,7 @@ import {
   Layer,
   TextEntity,
   XrefEntity,
+  LinetypeDefinition,
 } from './types';
 import { isEntityVisible } from './colors';
 import { remapFilletMemoryIds } from './filletMemory';
@@ -37,6 +39,7 @@ import {
   entityBBox,
   insertAttributeSlots,
   makeBaseProps,
+  resolveDimStyle,
   resolveInsertEntities,
   ResolveInsertOptions,
   stretchParamAxis,
@@ -61,8 +64,11 @@ import {
   withOwnXrefLinetypes,
   xrefHasOwnLayers,
 } from './xrefLayers';
-import { clipboardLinetypesOf, collectLinetypeKeys, planPasteLinetypes } from './linetypePatterns';
+import { clipboardLinetypesOf, collectLinetypeKeys, planPasteLinetypes, scaleLinetypeDefinition } from './linetypePatterns';
 import { entityLinetypeFactor } from './linetypeScale';
+import { clipboardUnitsOf, planPasteUnits } from './pasteUnits';
+import type { PlacedXref } from './xrefExchange';
+import { fitInsertedDimension, snapshotDimension } from './dimensionUnits';
 export { resolveBlockAttributeTexts } from './entityOps';
 
 // ============================================================================
@@ -889,6 +895,9 @@ export function saveBlockEditorSession(
   editedBlocks?: Readonly<Record<string, BlockDefinition>>,
   editingFields?: ReadonlyMap<string, BlockAttributeDef>,
 ): CadDocument {
+  // The block format cannot store a view definition. Do not persist orphan members,
+  // even when an autosave or script bypasses the interactive command gate.
+  if (editedEntities.some(e => e.isoLinkId)) return doc;
   const existing = doc.blocks[blockName];
   const oldEntries = attributeDefKeys(existing?.attDefs);
   const oldKeyByDef = new Map<BlockAttributeDef, string>();
@@ -1314,6 +1323,11 @@ export function createWBlockDocument(
   }
 
   outDoc.entities = shiftedEntities;
+  if (target.kind === 'selection') {
+    const rules = wblockRules(doc, target.entityIds, target.basePoint);
+    outDoc.constraints = rules.constraints;
+    outDoc.parameters = rules.parameters;
+  }
   outDoc.layers = finalLayers;
   outDoc.currentLayer = usedLayerNames.has(doc.currentLayer) ? doc.currentLayer : '0';
   outDoc.blocks = referencedBlocks;
@@ -1387,6 +1401,10 @@ function collectSnapshotEntities(
     } else if (e.visible !== false) {
       // Hidden by its layer: kept, the Xref's layer table hides it. Hidden itself (or in a hidden INSERT): left out.
       const copy = cloneEntity(e, true);
+      // A reference can be repeated, scaled, rotated and bound. Its original sheet coordinates
+      // and toolpath links have no meaning in the host drawing.
+      delete copy.nestCopy;
+      delete copy.camKerf;
       // The resolved block's scale is transient. Preserve it before the snapshot loses the insert hierarchy.
       if (keepBlockScale) copy.ltscale = entityLinetypeFactor(e, refDoc.settings);
       out.push(copy);
@@ -1398,7 +1416,16 @@ function collectSnapshotEntities(
 function snapshotRefDocument(refDoc: CadDocument, host: CadDocument): { entities: CadEntity[]; layers: Layer[] } {
   const nested: Layer[] = [];
   const keepBlockScale = refDoc.settings.units !== host.settings.units && refDoc.settings.linetypeUnits === 'drawing';
+  const factor = planPasteUnits(clipboardUnitsOf(refDoc.settings), host.settings, undefined, 'XATTACH').factor;
   const entities = collectSnapshotEntities(refDoc.entities, refDoc, nested, keepBlockScale);
+  if (factor !== 1) {
+    for (let i = 0; i < entities.length; i++) {
+      const e = entities[i];
+      if (e.type !== 'dimension') continue;
+      const dim = snapshotDimension(e, resolveDimStyle(e, refDoc));
+      entities[i] = fitInsertedDimension(dim, refDoc.settings.units, host);
+    }
+  }
   return { entities, layers: usedLayerTable(entities, refDoc.layers, nested) };
 }
 
@@ -1408,12 +1435,12 @@ function xrefFileKey(fileName: string): string {
 }
 
 /** xref-lag-i-laglisten-01: an Xref of the drawing that shows this file (the first insertion), if any. */
-export function existingXrefForFile(doc: CadDocument, fileName: string): XrefEntity | undefined {
+export function existingXrefForFile(doc: CadDocument, fileName: string, matches?: (x: PlacedXref) => boolean): XrefEntity | undefined {
   const key = xrefFileKey(fileName);
   if (!key) return undefined;
   let hit: XrefEntity | undefined;
   forEachXref(doc, (x) => {
-    if (!hit && (xrefFileKey(x.fileName) === key || (x.relativePath && xrefFileKey(x.relativePath) === key))) hit = x;
+    if (!hit && (xrefFileKey(x.fileName) === key || (x.relativePath && xrefFileKey(x.relativePath) === key)) && (!matches || matches(x))) hit = x;
   });
   return hit;
 }
@@ -1452,25 +1479,28 @@ export function createXrefFromDocument(
   scale = 1,
   rotation = 0,
 ): XrefEntity {
-  // xref-lag-i-laglisten-01: the same file again is another insertion of the same Xref ("Using existing definition").
-  const same = existingXrefForFile(hostDoc, fileName);
-  if (same) return xrefInsertionOf(hostDoc, same, position, scale, rotation);
+  return prepareXref(hostDoc, refDoc, fileName, position, scale, rotation, false).xref;
+}
+
+function prepareXref(hostDoc: CadDocument, refDoc: CadDocument, fileName: string, position: Point2D, scale: number, rotation: number, fit: boolean) {
+  // A browser supplies only the basename. A second file (or revision) must never
+  // borrow the first one's snapshot and multiply it by the second one's scale.
   const rawName = extractXrefBaseName(fileName, refDoc.name);
-  const existingNames = new Set(
-    hostDoc.entities
-      .filter((e): e is XrefEntity => e.type === 'xref')
-      .map((e) => e.name),
-  );
-  let name = rawName;
+  const existingNames = new Set<string>();
+  forEachXref(hostDoc, x => existingNames.add(tableNameKey(x.name)));
+  const sourceUnit = clipboardUnitsOf(refDoc.settings).declared ? refDoc.settings.units : undefined;
+  const base = sourceUnit && existingXrefForFile(hostDoc, fileName) ? `${rawName}_${sourceUnit}` : rawName;
+  let name = base;
   let suffix = 1;
-  while (existingNames.has(name)) {
-    name = `${rawName}_${suffix++}`;
+  while (existingNames.has(tableNameKey(name))) {
+    name = `${base}_${suffix++}`;
   }
 
-  return {
+  const attached: PlacedXref = {
     ...makeBaseProps(hostDoc),
     id: createId('xref'),
     type: 'xref',
+    ...(sourceUnit ? { sourceUnit } : {}),
     name,
     fileName,
     position: { x: position.x, y: position.y },
@@ -1481,6 +1511,19 @@ export function createXrefFromDocument(
     loaded: true,
     ...snapshotRefDocument(refDoc, hostDoc),
   };
+  const same = existingXrefForFile(hostDoc, fileName, (previous) => {
+    if (previous.sourceUnit !== sourceUnit || previous.entities.length !== attached.entities.length) return false;
+    const candidate = fit ? fitXrefLinetypes(hostDoc, refDoc, { ...attached, name: previous.name }, scale) : undefined;
+    // A changed file pattern can have the same qualified name but different lengths.
+    if (candidate?.patterns && Object.entries(candidate.patterns).some(([k, v]) =>
+      !sameBlockContent(v, hostDoc.settings.linetypePatterns?.[k]))) return false;
+    if (candidate?.definitions && Object.entries(candidate.definitions).some(([k, v]) =>
+      !sameBlockContent(v, hostDoc.settings.linetypeDefinitions?.[k]))) return false;
+    const incoming = candidate?.xref ?? attached;
+    return sameBlockContent(previous.layers, incoming.layers) && sameBlockContent(previous.entities, incoming.entities);
+  });
+  if (same) return { xref: xrefInsertionOf(hostDoc, same, position, scale, rotation), note: false };
+  return fit ? fitXrefLinetypes(hostDoc, refDoc, attached, scale) : { xref: attached, note: false };
 }
 
 /**
@@ -1494,10 +1537,11 @@ export function createXrefWithLinetypes(
   fileName: string,
   position: Point2D,
   scale = 1,
-): { xref: XrefEntity; patterns?: Record<string, number[]>; note: boolean } {
-  const attached = createXrefFromDocument(hostDoc, refDoc, fileName, position, scale);
-  // Another insertion of an attached file keeps the definition and linetypes it already has in the host.
-  if (attached.name === existingXrefForFile(hostDoc, fileName)?.name) return { xref: attached, note: false };
+): { xref: XrefEntity; patterns?: Record<string, number[]>; definitions?: Record<string, LinetypeDefinition>; note: boolean } {
+  return prepareXref(hostDoc, refDoc, fileName, position, scale, 0, true);
+}
+
+function fitXrefLinetypes(hostDoc: CadDocument, refDoc: CadDocument, attached: XrefEntity, scale: number) {
   const plan = planPasteLinetypes(
     clipboardLinetypesOf(refDoc.settings), hostDoc.settings, scale, collectLinetypeKeys(attached.entities, attached.layers ?? refDoc.layers),
   );
@@ -1509,9 +1553,19 @@ export function createXrefWithLinetypes(
   const scaled = f !== 1 && Number.isFinite(f) && f > 0
     ? { ...attached, entities: attached.entities.map((e) => ({ ...e, ltscale: (e.ltscale > 0 ? e.ltscale : 1) * f })) }
     : attached;
-  const own = withOwnXrefLinetypes(scaled, plan.conflicts);
+  const srcDefs = refDoc.settings.linetypeUnits === 'drawing' ? refDoc.settings.linetypeDefinitions : undefined;
+  const scaledDefs = srcDefs && Number.isFinite(scale) && scale > 0 && scale !== 1
+    ? Object.fromEntries(Object.entries(srcDefs).map(([k, d]) => [k, scaleLinetypeDefinition(d, scale)]))
+    : srcDefs;
+  const own = withOwnXrefLinetypes(scaled, plan.conflicts, scaledDefs);
   const patterns = plan.patterns || Object.keys(own.patterns).length ? { ...plan.patterns, ...own.patterns } : undefined;
-  return { xref: own.xref, ...(patterns ? { patterns } : {}), note: plan.note === 'rule' || (plan.note === 'conflict' && !plan.conflicts) };
+  const definitions = plan.definitions || Object.keys(own.definitions).length ? { ...plan.definitions, ...own.definitions } : undefined;
+  return {
+    xref: own.xref,
+    ...(patterns ? { patterns } : {}),
+    ...(definitions ? { definitions } : {}),
+    note: plan.note === 'rule' || (plan.note === 'conflict' && !plan.conflicts),
+  };
 }
 
 /** `XCLIP`: Apply or clear a world-space polygonal clipping boundary on an `XrefEntity`. */
@@ -1560,10 +1614,13 @@ export function bindXrefIntoDocument(
 
   // Linetypes: Bind gives the Xref's own patterns their `X$0$NAME`; Insert keeps the name and the host's pattern wins.
   const table = doc.settings.linetypePatterns;
+  const defs = doc.settings.linetypeDefinitions;
   let patterns: Record<string, number[]> | undefined;
+  let definitions: Record<string, LinetypeDefinition> | undefined;
   const ownPrefix = `${xref.name.toUpperCase()}${BOUND_XREF_SEPARATOR}`;
   const mapLinetype = <T extends { linetype: string; linetypeName?: string }>(o: T): T => {
-    if (!table || o.linetype === 'BYLAYER' || o.linetype === 'BYBLOCK' || o.linetype === 'CONTINUOUS') return o;
+    // A file linetype drawn as CONTINUOUS (text or shapes, linjetyper-bevares-01) has its name too.
+    if (!table || o.linetype === 'BYLAYER' || o.linetype === 'BYBLOCK' || (o.linetype === 'CONTINUOUS' && !o.linetypeName)) return o;
     const key = o.linetypeName ?? o.linetype;
     if (!Object.prototype.hasOwnProperty.call(table, key)) return o;
     let to = key;
@@ -1571,6 +1628,10 @@ export function bindXrefIntoDocument(
     else if (key.toUpperCase().startsWith(ownPrefix)) to = key.slice(ownPrefix.length);
     if (to === key) return o;
     if (!Object.prototype.hasOwnProperty.call(patterns ?? table, to)) (patterns ??= { ...table })[to] = [...table[key]];
+    if (defs && Object.prototype.hasOwnProperty.call(defs, key) && !Object.prototype.hasOwnProperty.call(definitions ?? defs, to)) {
+      const { name: _spelling, ...rest } = defs[key];
+      if (Object.keys(rest).length > 0) (definitions ??= { ...defs })[to] = rest;
+    }
     const { linetypeName: _old, ...rest } = o;
     return (to === o.linetype ? rest : { ...rest, linetypeName: to }) as T;
   };
@@ -1674,7 +1735,9 @@ export function bindXrefIntoDocument(
     entities: nextEntities,
     layers: mergedLayers,
     blocks: reused ? doc.blocks : { ...doc.blocks, [blockName]: blockDef },
-    ...(patterns ? { settings: { ...doc.settings, linetypePatterns: patterns } } : {}),
+    ...(patterns || definitions
+      ? { settings: { ...doc.settings, ...(patterns ? { linetypePatterns: patterns } : {}), ...(definitions ? { linetypeDefinitions: definitions } : {}) } }
+      : {}),
     modifiedAt: new Date().toISOString(),
   };
 
@@ -1900,6 +1963,11 @@ export function reloadXrefEntity(
   const ids = new Set(xrefInsertionIds(doc, xrefId));
   if (ids.size === 0) return doc;
   const fresh = snapshotRefDocument(freshRefDoc, doc);
+  // Reload replaces the raw snapshot. Apply the same unit and global dash conversion as
+  // attach, independently of any extra scale the user gave an individual insertion.
+  const source = clipboardUnitsOf(freshRefDoc.settings);
+  const factor = planPasteUnits(source, doc.settings, undefined, 'XATTACH').factor;
+  let definition: ReturnType<typeof fitXrefLinetypes> | undefined;
   const freshLayerSpelling = new Map<string, string>();
   for (const l of fresh.layers) {
     if (!isHostSharedLayer(l.name)) freshLayerSpelling.set(tableNameKey(l.name), l.name);
@@ -1912,7 +1980,7 @@ export function reloadXrefEntity(
   }
   let targetXrefName: string | undefined;
   const oldQualified = new Set<string>();
-  const next = mapXrefs(doc, (e) => {
+  const next = mapXrefs(doc, (e: PlacedXref) => {
     if (!ids.has(e.id)) return e;
     targetXrefName ??= e.name;
     for (const ch of e.entities) {
@@ -1921,7 +1989,7 @@ export function reloadXrefEntity(
     for (const l of e.layers ?? []) {
       if (!isHostSharedLayer(l.name)) oldQualified.add(tableNameKey(nestedXrefLayerName(e.name, l.name)));
     }
-    const { layerOverrides: oldOv, ...rest } = cloneEntity(e);
+    const { layerOverrides: oldOv, sourceUnit, linetypeUnitFactor: _oldFactor, ...rest } = cloneEntity(e);
     let nextOv: typeof oldOv;
     if (e.visRetain !== false && oldOv) {
       const cleaned: NonNullable<typeof oldOv> = {};
@@ -1931,12 +1999,24 @@ export function reloadXrefEntity(
       }
       if (Object.keys(cleaned).length > 0) nextOv = cleaned;
     }
+    // A replacement may itself have switched units. Keep the user's extra X/Y factors.
+    const oldFactor = sourceUnit && source.declared
+      ? planPasteUnits({ units: sourceUnit, declared: true }, doc.settings, undefined, 'XATTACH').factor
+      : factor;
+    const ratio = Number.isFinite(oldFactor) && oldFactor > 0 ? factor / oldFactor : 1;
+    definition ??= fitXrefLinetypes(doc, freshRefDoc, { ...rest, ...fresh }, factor);
+    const { entities, layers, linetypeUnitFactor } = definition.xref;
     return {
       ...rest,
       ...(nextOv ? { layerOverrides: nextOv } : {}),
+      ...(linetypeUnitFactor !== undefined ? { linetypeUnitFactor } : {}),
+      ...(source.declared ? { sourceUnit: source.units } : {}),
+      scaleX: e.scaleX * ratio,
+      scaleY: e.scaleY * ratio,
       loaded: true,
-      ...fresh,
-    } as XrefEntity;
+      entities,
+      layers,
+    };
   });
   if (!targetXrefName) return { ...next, modifiedAt: new Date().toISOString() };
 
@@ -1970,8 +2050,15 @@ export function reloadXrefEntity(
     },
     { includeEntities: false },
   );
+  const patterns = definition?.patterns;
+  const definitions = definition?.definitions;
   return {
     ...synced,
+    ...(patterns || definitions ? { settings: {
+      ...synced.settings,
+      ...(patterns ? { linetypePatterns: { ...synced.settings.linetypePatterns, ...patterns } } : {}),
+      ...(definitions ? { linetypeDefinitions: { ...synced.settings.linetypeDefinitions, ...definitions } } : {}),
+    } } : {}),
     modifiedAt: new Date().toISOString(),
   };
 }

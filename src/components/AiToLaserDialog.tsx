@@ -1,10 +1,12 @@
+import { isoCutNotice } from '@core/isoLinkText';
 import { usePanelState } from './panelUndo';
 import { clearLaserHealPrefs, laserHealPrefsToJson, loadLaserHealPrefs, saveLaserHealPrefs } from '../libs/laser/laserHealPrefs';
 /**
  * AILASER — "AI → Laser Studio": transform complex Adobe Illustrator (.ai), SVG, PDF, or
- * active Desk2D drawings into 100% laser-cut-ready multi-layer DXF/SVG files (CUT / SCORE /
- * ENGRAVE) without losing detail. Built on the shared BatchFileStudio (single file or batch).
+ * active Desk2D drawings into multi-layer DXF/SVG files (CUT / SCORE / ENGRAVE).
+ * Review the proposed changes before applying or exporting. Built on the shared BatchFileStudio (single file or batch).
  */
+import { useFillPrompt } from './FillChoice';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AppLanguage, CadDocument } from '@core/index';
 import {
@@ -40,6 +42,9 @@ import {
   type AiLaserChangeKind,
 } from '../libs/laser/aiToLaser';
 import { useUiI18n } from './UiLanguageContext';
+import { LayerRoleButtons } from './LaserLayerRoleButtons';
+import { LC_STUDIO, lcText } from '../libs/laser/laserCleanText';
+import type { LaserLayerChoice } from '../libs/laser/laserCleanup';
 import { CommitNumberInput } from './NumberInput';
 import { trFmt } from '@core/i18n';
 import { aiLaserApplySummary, plural } from './aiLaserSummary';
@@ -90,6 +95,11 @@ interface AiLaserItemResult {
   check: CutPathCheck;
   /** CNC / CAM kerf toolpaths cut instead of their outlines (ailaser-kerfbaner): Apply replaces both. */
   kerf?: { consumedIds: string[]; used: number };
+}
+
+// A successful deletion has no export geometry. Only a drawing row has originals to remove.
+function removesOnlyDust(res: AiLaserResult): boolean {
+  return res.allEntities.length === 0 && res.stats.dustRemoved > 0 && res.stats.dustRemoved === res.stats.inputEntities;
 }
 
 interface DrawingSourceData {
@@ -226,7 +236,16 @@ function ChangeGlyph({ kind }: { kind: AiLaserChangeKind | 'unchanged' }): React
   return (
     <svg className="ailaser-chg-glyph" viewBox="0 0 22 12" width={22} height={12} aria-hidden="true">
       <g fill="none">
-        <path className={kind === 'unchanged' ? 'ailaser-chg-unchanged' : `ailaser-chg-path k-${kind}`} d="M1 6H12" />
+        {kind === 'unchanged' ? (
+          // Unchanged paths keep their role colour: cut, score and engrave.
+          <>
+            <path className="ailaser-chg-unchanged" data-role="cut" stroke={ROLE_COLORS.cut} d="M1 6H7" />
+            <path className="ailaser-chg-unchanged" data-role="score" stroke={ROLE_COLORS.score} d="M8 6H14" />
+            <path className="ailaser-chg-unchanged" data-role="engrave" stroke={ROLE_COLORS.engrave} d="M15 6H21" />
+          </>
+        ) : (
+          <path className={`ailaser-chg-path k-${kind}`} d="M1 6H12" />
+        )}
         {kind !== 'unchanged' && kind !== 'smoothed' && <g transform="translate(0,12) scale(1,-1)">{changeMarker(kind, 17, 6, 3.6, 'g', false)}</g>}
       </g>
     </svg>
@@ -526,6 +545,12 @@ const AiLaserPreviewSvg = React.memo(function AiLaserPreviewSvg({
 });
 
 const LAYER_FIELD_PREFIX = 'layer:';
+/** .ai, SVG, PDF and EPS artwork: a default layer name (`Layer 1`) is no real name there (ailaser-ukendt-lag-01). */
+const ARTWORK_FILE_RE = /\.(ai|svgz?|pdf|eps)$/i;
+/** Layers whose name says nothing and that still wait for Cut, Engrave or Leave out (ailaser-ukendt-lag-01). */
+const unknownLayerNames = (r: AiLaserResult | undefined | null): string[] => (r ? r.layers.filter((l) => l.unknown).map((l) => l.name) : []);
+/** Laser Clean's choice for an unknown layer → the layer role Laser Studio keeps for it. */
+const CHOICE_ROLE: Record<LaserLayerChoice | 'remove', AiLaserLayerOverride> = { cut: 'cut', engrave: 'engrave', remove: 'ignore' };
 const RULE_SKIP_HIDDEN = 'ignoreHiddenLayers';
 const RULE_MERGE_OVERLAPS = 'mergeOverlaps';
 const RULE_BRIDGE_ISLANDS = 'bridgeIslands';
@@ -743,13 +768,20 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
     }
     zoomToChange(res, c, api, fit);
   };
+  const { askFill, fillDialog } = useFillPrompt(true);
   const parsedCache = useRef(new Map<string, { doc: CadDocument; warnings: string[] }>());
 
   const patchOptions = (patch: Partial<AiLaserOptions>) => setOptions((prev) => ({ ...prev, ...patch }));
+  /** Cut / Engrave / Leave out for an unknown layer: for every file in the list, like Laser Clean (one Ctrl+Z undoes it). */
+  const chooseUnknownLayer = useCallback((name: string, choice: LaserLayerChoice | 'remove') => {
+    setOptions((prev) => ({ ...prev, layerRoles: { ...prev.layerRoles, [name]: CHOICE_ROLE[choice] } }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const selectPreset = (id: AiLaserPresetId) => {
     const preset = getAiLaserPreset(id);
     // The sheet thickness belongs to the material, not to the preset: keep it.
-    setOptions((prev) => ({ ...preset, sheetThicknessMm: prev.sheetThicknessMm }));
+    // ... and so do the layer choices: they belong to the drawing (an unknown layer chosen once stays chosen).
+    setOptions((prev) => ({ ...preset, sheetThicknessMm: prev.sheetThicknessMm, layerRoles: prev.layerRoles }));
     setPlan((p) => syncLaserHealPlanToOptions(p, preset));
   };
   /** Back to the recommended settings (one Ctrl+Z step); the sheet thickness stays with the material. */
@@ -764,6 +796,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   const initialSources = useMemo<BatchSource[]>(() => {
     if (doc.entities.length === 0) return [];
     const scope = selectedIds.size > 0 ? [...selectedIds].filter((id) => doc.entities.some((e) => e.id === id)) : null;
+    if (scope?.length === 0) return []; // A stale selection must never expand to the whole drawing.
     const label =
       scope && scope.length > 0
         ? trFmt("Selection ({v0}) — {v1}", { v0: scope.length, v1: doc.name }, uiLang)
@@ -829,7 +862,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
         parsed = { doc: data.doc, warnings: [] };
       } else {
         const file = item.source.file as File;
-        const res = await parseExternalCadFileForNesting(file, 'mm');
+        const res = await parseExternalCadFileForNesting(file, 'mm', { askFill });
         parsed = !res.ok
           ? { error: readerUnitsMessage(res.error, uiLangRef.current) }
           : res.doc.entities.length === 0
@@ -853,6 +886,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       ...cur,
       layerRoles: extractLayerOverrides(cur.layerRoles, item.fields),
       engraveTextLayers: engraveTextLayersFrom(item.fields),
+      artworkLayerNames: ARTWORK_FILE_RE.test(item.source.kind === 'custom' ? (item.source.data as DrawingSourceData).doc.name ?? '' : (item.source.file as File).name),
       ignoreHiddenLayers: typeof ov[RULE_SKIP_HIDDEN] === 'boolean' ? ov[RULE_SKIP_HIDDEN] : cur.ignoreHiddenLayers,
       // The file exception governs the whole "double cuts and overlaps" rule, like the plan tick (council R2).
       removeDuplicates: healOn && typeof ov[RULE_MERGE_OVERLAPS] === 'boolean' ? ov[RULE_MERGE_OVERLAPS] : cur.removeDuplicates,
@@ -914,6 +948,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               ...applyLaserHealPlan(optionsRef.current, curPlan, true),
               layerRoles: effectiveOpts.layerRoles,
               engraveTextLayers: effectiveOpts.engraveTextLayers,
+              artworkLayerNames: effectiveOpts.artworkLayerNames,
               ignoreHiddenLayers: effectiveOpts.ignoreHiddenLayers,
             },
             scopeIds,
@@ -1140,6 +1175,24 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
             </ul>
           </details>
 
+          {/* ailaser-ukendt-lag-01: Laser Clean's warning and one-click choice for every layer whose name says nothing.
+              The choice holds for every file in the list, the saved files and Apply to Drawing. */}
+          {r.layers.filter((l) => l.unknown).map((l) => (
+            <div key={l.name} className="laser-plan-unknown" data-testid="laser-plan-unknown" data-layer={l.name}>
+              <span>
+                ⚠{' '}
+                {lcText(l.effectiveRole === 'engrave' ? LC_STUDIO.planUnknownEngraved : l.effectiveRole === 'score' ? LC_STUDIO.planUnknownScored : LC_STUDIO.planUnknown, uiLang, { name: l.name })}
+              </span>{' '}
+              <LayerRoleButtons
+                name={l.name}
+                layerKey={l.name}
+                // Nothing is chosen yet (User Test R2: a lit »Cut« looked like a choice already made).
+                role={null}
+                choose={chooseUnknownLayer}
+              />
+            </div>
+          ))}
+
           <div className="laser-legend" aria-label={tr("Legend")}>
             <button
               type="button"
@@ -1147,7 +1200,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               aria-pressed={showChanges}
               data-testid="ailaser-show-changes"
               title={
-                tr("Grey = unchanged. Colour, dash pattern and symbol show what changed in the After view.")
+                tr("Unchanged paths keep their colour: red is cut, blue is scored, green is engraved. Thick lines, dash patterns and symbols show what changed in the After view.")
               }
               onClick={() => {
                 if (showChanges) setFocus(null);
@@ -1236,7 +1289,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
             >
               <span
                 className="laser-legend-item"
-                title={tr("Grey only means “not changed”: the path keeps its role and is still cut, scored or engraved. Turn off “Show changes” to see the roles in colour.")}
+                title={tr("Unchanged paths keep their colour: red is cut, blue is scored, green is engraved. Thick lines, dash patterns and symbols show what changed in the After view.")}
               >
                 <ChangeGlyph kind="unchanged" /> {tr("Unchanged (keeps its role)")}
               </span>
@@ -1467,7 +1520,11 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
         status = tr("This file could not be analysed — see the error in the list.");
       } else if (drawingChanged) {
         statusKind = 'err';
-        status = tr("The drawing has changed since the studio read it (another file was applied, or it was edited). Close the studio and open Illustrator → Laser again to prepare the drawing as it is now.");
+        status = tr("The drawing has changed since the studio read it (another file was applied, or it was edited). Close the studio and open Laser Studio again to prepare the drawing as it is now.");
+      } else if (res && removesOnlyDust(res)) {
+        status = item.source.kind === 'custom'
+          ? trFmt("Dust strokes to remove: {v0}. Nothing will remain to cut or save.", { v0: res.stats.dustRemoved }, uiLang)
+          : trFmt("Dust strokes filtered out: {v0}. There is nothing to insert or save. The original file is unchanged.", { v0: res.stats.dustRemoved }, uiLang);
       } else if (res && res.allEntities.length === 0) {
         statusKind = 'err';
         status = tr("Nothing to cut here: this file or selection has no lines, curves or shapes (text is not cut). Select geometry in the drawing, or add another file.");
@@ -1683,7 +1740,9 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               disabled={applyDisabled}
               title={
                 applyDisabled
-                  ? tr("Nothing to apply for this file right now.")
+                  ? unknownLayerNames(res).length > 0
+                    ? lcText(LC_STUDIO.unknownBlocker, uiLang, { names: unknownLayerNames(res).join(', ') })
+                    : tr("Nothing to apply for this file right now.")
                   : tr("Apply the plan to the drawing (one Undo step) and show the result")
               }
               onClick={() => api?.apply?.()}
@@ -1715,8 +1774,8 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   const operation = useMemo<BatchOperation<AiLaserItemResult>>(
     () => ({
       id: 'ai-to-laser',
-      title: tr("Illustrator → Laser Studio (.ai files to laser cut)"),
-      subtitle: tr("Convert complex .ai, .svg, or .pdf files into 100% laser-ready CUT / SCORE / ENGRAVE files without losing detail."),
+      title: tr("Laser Studio"),
+      subtitle: tr("Prepare DXF, DWG, .ai, SVG or PDF files as laser-ready CUT / SCORE / ENGRAVE files without losing detail."),
       saveHint: heal ? tr("Save writes the ticked files as new laser files. Your drawing is not changed.") : undefined,
       emptyContent: heal ? ({ addSources }) => (
         <div className="ailaser-start" data-testid="ailaser-start">
@@ -1756,7 +1815,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
         </div>
       ) : undefined,
       renderListTools: suggestDrawing && drawingSource
-        ? (items, { addSources }) =>
+        ? (items, _selected, { addSources }) =>
             items.length > 0 && !items.some((it) => it.source.kind === 'custom') ? (
               <div className="ailaser-list-tools">
                 <button type="button" className="mini-btn" data-testid="ailaser-add-drawing" onClick={() => addSources([drawingSource])}>
@@ -1770,6 +1829,12 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
           {tr("Drop one or more Adobe Illustrator")} <b>.ai</b> {tr("files (or")} <b>.svg / .pdf / .dxf</b>{tr(") here — or click")} <b>{tr("+ Add Files…")}</b> {tr("for automatic cleanup, island bridging, micro-gap closing, smooth arc fitting, and 1-click DXF/SVG export.")}
         </>
       ),
+      // A file with an unknown layer name is not saved until the user has chosen (User Test R1: "cut for now" was easy
+      // to miss and the file was written anyway). The choice buttons sit next to the warning, so this is no dead end.
+      saveBlocker: (item) => {
+        const names = unknownLayerNames(item.result?.res);
+        return names.length > 0 ? lcText(LC_STUDIO.unknownBlocker, uiLang, { names: names.join(', ') }) : null;
+      },
       accept: '.ai,.svg,.pdf,.dxf,.dwg',
       acceptLabel: '.AI · .SVG · .PDF · .DXF · .DWG',
       outputExt: options.outputFormat === 'svg' ? '.svg' : '.dxf',
@@ -1892,7 +1957,9 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
         // With Laser-Heal (Preview) the plan's button is the one commit action (UX test R1: two buttons did the same).
         footerButton: !heal,
         canApply: (item) =>
-          Boolean(item.result && item.result.res.allEntities.length > 0) &&
+          Boolean(item.result && (item.result.res.allEntities.length > 0 ||
+            (heal && item.source.kind === 'custom' && removesOnlyDust(item.result.res)))) &&
+          unknownLayerNames(item.result?.res).length === 0 &&
           (item.source.kind !== 'custom' || (item.source.data as DrawingSourceData).doc.entities === docRef.current.entities),
         apply: (item, ctx) => {
           if (!item.result) return;
@@ -2214,9 +2281,10 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   );
 
   return (
-    <BatchFileStudio<AiLaserItemResult>
+    <>{fillDialog}<BatchFileStudio<AiLaserItemResult>
       operation={operation}
       onSelectionChange={onSelectionChange}
+      sourceNotice={doc.isoLinks?.length ? isoCutNotice(uiLang) : undefined}
       initialSources={studioSources}
       uiLang={uiLang}
       onClose={onClose}
@@ -2228,6 +2296,6 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       onRedo={props.onRedo}
       drawingToken={props.doc.entities}
       notice={props.notice}
-    />
+    /></>
   );
 }

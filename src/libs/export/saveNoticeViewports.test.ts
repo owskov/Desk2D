@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { copyWarning } from './saveNotice';
+import { copyWarning, dwgLossQuestion, dwgLossQuestionFiles, productionLossNote } from './saveNotice';
+import { describeLayoutViewportReport } from '../dwg/r2000Writer';
 
 // toast-over-gembanner-01 (User Test S2): the DWG note about sheet viewports was only in the command history; the
 // notice said "See the command history". It is now said in the notice, with the sentence of the DWG question.
@@ -8,6 +9,19 @@ const kept3dropped1 = '3 layout viewport(s) are kept for reopening in Desk2D but
 const copy = (notices: string[], fileName = 'plan.dwg') => ({ fileName, notices, pendingBlock: false });
 
 describe('DWG save notice names sheet viewports (S2)', () => {
+  it('names production data and viewport limits together and separately without a generic warning', () => {
+    const limit = describeLayoutViewportReport({ kept: 2, trimmed: 2, dropped: 0 });
+    const single = dwgLossQuestion([productionLossNote, limit], 'en');
+    const batch = dwgLossQuestionFiles([copy([productionLossNote], 'parts.dwg'), copy([limit], 'views.dwg')], 'en');
+    for (const question of [single, batch]) {
+      expect(question?.message).toContain('Some sheet, material or toolpath data');
+      expect(question?.message).toContain('Some Desk2D settings were too large to save for 2 viewports.');
+      expect(question?.message).not.toMatch(/other Desk2D data|Some Desk2D data, such as parameters|kept only for Desk2D/);
+    }
+    expect(batch?.message).toContain('parts.dwg');
+    expect(batch?.message).toContain('views.dwg');
+  });
+
   it('says the viewport sentence in the notice, not only "see the command history"', () => {
     const en = copyWarning([copy([kept1])], 'en');
     expect(en).toContain('1 viewport on the sheets is kept only for Desk2D. Other CAD programs show the sheet without it.');

@@ -137,8 +137,9 @@ export function intersectSegmentCircle(
   );
 }
 
-function arcAngleTol(radius: number): number {
-  return Math.min(1e-5, Math.max(1e-11, 1e-5 / Math.max(1, radius)));
+/** Convert a drawing distance to radians, keeping the small-radius cap and numerical floor. */
+export function arcAngleTol(radius: number, distance = 1e-5): number {
+  return Math.max(1e-11, distance / Math.max(1, radius));
 }
 
 export function intersectSegmentArc(

@@ -1,6 +1,6 @@
 import { trUi, UI_TRANSLATIONS, formatUi, appLanguageTag, hasUiKey, type AppLanguage } from './i18n';
 import { catalogPrompt } from './commandPromptText';
-import { SVG_SKIPPED_LABELS, svgImportedTemplate, SVG_SUMMARY_NOT_IMPORTED, SVG_SUMMARY_TEXTS } from '../export/svgImportLabels';
+import { SOLID_SUMMARY, SVG_SKIPPED_LABELS, svgImportedTemplate, SVG_SUMMARY_NOT_IMPORTED, SVG_SUMMARY_TEXTS } from '../export/svgImportLabels';
 
 // oversaet-rest-app-01: the history lines the app writes itself (App.tsx: save and export, share for review,
 // redline import, purge, blocks, paste, PDF/xref import, autosave …), the PREEXPORTAUDIT dialog lines and the
@@ -19,6 +19,7 @@ type Template = readonly [RegExp, string | ((m: RegExpExecArray) => string), rea
 
 /** Fixed lines, translated as a whole. */
 const LINES: ReadonlySet<string> = new Set([
+  'Check manual dimension text. It was left unchanged.',
   'This message will not be shown again on this device.',
   'Your choice could not be saved. The message is hidden until the next start.',
   // F5: share for review and import the reviewer's notes. "Nothing is uploaded" is a privacy promise.
@@ -80,7 +81,6 @@ const LINES: ReadonlySet<string> = new Set([
   "XATTACH: Dashed lines follow this drawing's own linetype lengths, so they can look different from the attached drawing.",
   'WIREREPORT: Click where the wire list table goes (top-left corner) · Esc = cancel.',
   'Opened Bug Report & Feature Request dialog.',
-  'Opened Desk2D Software Update dialog and checked for updates.',
   // Connect AI Agent exists only in builds with MCP; the browser build must not carry its text (verify-release-frontend clean).
   ...((typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true) ? ['Opened Connect AI Agent. Check connection options for this edition.'] : []),
   'Autosave warning: the open drawings together are too large for a recovery copy on this device (it could not be restored), so the recovery copy was not updated and any earlier one is older — please save manually (SAVE / Ctrl+S, e.g. as DXF).',
@@ -194,6 +194,9 @@ const TEMPLATES: readonly Template[] = [
     'IMPORTREDLINES: Could not read {file}. Choose the .json file saved from the review page.', ['file']],
   [/^PREEXPORTAUDIT: (.+) Ctrl\+Z to undo\.$/s, 'PREEXPORTAUDIT: {summary} Ctrl+Z to undo.', ['summary']],
   // F6.
+  [/^Smart Dimension: (\d+) dimensions?\. Check references and other features\. Ctrl\+Z undoes\.$/,
+    (m) => `Smart Dimension: ${one(m[1], '1 dimension', '{count} dimensions')}. Check references and other features. Ctrl+Z undoes.`,
+    ['count']],
   [/^Smart Dimension: (\d+) dimensions?, (\d+) centre lines?\. Check references and other features\. Ctrl\+Z undoes\.$/,
     (m) => `Smart Dimension: ${one(m[1], '1 dimension', '{count} dimensions')}, ${one(m[2], '1 centre line', '{lines} centre lines')}. Check references and other features. Ctrl+Z undoes.`,
     ['count', 'lines']],
@@ -235,10 +238,10 @@ const TEMPLATES: readonly Template[] = [
   [/^SYMBOLS: Click on the canvas to place (".*") \(live preview & OSNAP · R rotate 90° · F flip · Esc\/Enter done\)\.$/s,
     'SYMBOLS: Click on the canvas to place {name} (live preview & OSNAP · R rotate 90° · F flip · Esc/Enter done).', ['name']],
   [/^Settings: Default new drawing file type set to (\.[a-z0-9]+ \([A-Z0-9]+\))\.$/, 'Settings: Default new drawing file type set to {format}.', ['format']],
-  [/^Paper Space is active \((".*")\): IMAGEATTACH targets Model Space geometry\. Switch to Model Space \(click "Model" or type MSPACE\) first\.$/s,
-    'Paper Space is active ({layout}): IMAGEATTACH targets Model Space geometry. Switch to Model Space (click "Model" or type MSPACE) first.', ['layout']],
-  [/^Paper Space is active \((".*")\): (".*") targets Model Space geometry\. Switch to Model Space \(click "Model" or type MSPACE\) first\.$/s,
-    'Paper Space is active ({layout}): {cmd} targets Model Space geometry. Switch to Model Space (click "Model" or type MSPACE) first.', ['layout', 'cmd']],
+  [/^Paper Space is active \((".*")\): IMAGEATTACH targets Model Space geometry\. Switch to Model Space \(click "Model"\) first\.$/s,
+    'Paper Space is active ({layout}): IMAGEATTACH targets Model Space geometry. Switch to Model Space (click "Model") first.', ['layout']],
+  [/^Paper Space is active \((".*")\): (".*") targets Model Space geometry\. Switch to Model Space \(click "Model"\) first\.$/s,
+    'Paper Space is active ({layout}): {cmd} targets Model Space geometry. Switch to Model Space (click "Model") first.', ['layout', 'cmd']],
   [/^IMAGEATTACH error: Could not decode image (".*")\.$/s, 'IMAGEATTACH error: Could not decode image {file}.', ['file']],
   [/^RENAMEDWG: Renamed drawing to (".*")\.$/s, 'RENAMEDWG: Renamed drawing to {name}.', ['name']],
   [/^DUPLICATETAB: The copy excludes the unsaved edit of block (".*")\. Save the block \(BSAVE\), then duplicate again\.$/s,
@@ -483,12 +486,14 @@ function uiText(key: string, lang: AppLanguage, values: Record<string, string> =
   return formatUi(trUi(key, lang), values);
 }
 
-const SVG_LABELS: ReadonlySet<string> = new Set(SVG_SKIPPED_LABELS.map(([, label]) => label));
+const SVG_LABELS: ReadonlySet<string> = new Set(['Fills (outline kept)', ...SVG_SKIPPED_LABELS.map(([, label]) => label)]);
 
 /** svg-import-kurver-01: the SVG import summary lines (svgImportSummary), with the import notice's own keys. */
 function svgSummaryLine(line: string, lang: AppLanguage): string | null {
   const mark = new Intl.NumberFormat(appLanguageTag(lang)).formatToParts(1.5).find((p) => p.type === 'decimal')?.value ?? '.';
-  let m = /^SVG imported: (\d+) objects?, (\d+(?:\.\d+)?) × (\d+(?:\.\d+)?) mm\.$/.exec(line);
+  let m = /^Solid fills imported: (\d+)\.$/.exec(line);
+  if (m) return uiText(SOLID_SUMMARY, lang, { count: m[1] });
+  m = /^SVG imported: (\d+) objects?, (\d+(?:\.\d+)?) × (\d+(?:\.\d+)?) mm\.$/.exec(line);
   if (m) return uiText(svgImportedTemplate(Number(m[1])), lang, { count: m[1], width: m[2].replace('.', mark), height: m[3].replace('.', mark) });
   m = /^Texts as single-line text \(font not kept\): (\d+)\.$/.exec(line);
   if (m) return uiText(SVG_SUMMARY_TEXTS, lang, { count: m[1] });

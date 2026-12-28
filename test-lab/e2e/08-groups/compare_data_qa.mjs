@@ -149,10 +149,10 @@ export default {
         const dlP = page.waitForEvent('download', { timeout: 5000 });
         await panel.locator('button', { hasText: /^Export CSV$/ }).click();
         const csv = await readDownload(await dlP);
-        // Same separator as Excel on this computer expects (';' where decimals use a comma).
-        const cs = await page.evaluate(() => ((1.5).toLocaleString().includes(',') ? ';' : ','));
+        // The app language's separator, as the other lists (sammenlign-panel-01): ',' in English, ';' where decimals use a comma.
+        const cs = ',';
         const row = (...cells) => cells.join(cs);
-        assert(csv.replace(/^﻿/, '').startsWith(row('Status', 'Type')) && csv.includes(row('MOVED', 'Block', 'PLANTE')) && csv.includes(row('ADDED', 'Block', 'TAVLE')) && csv.includes(row('REMOVED', 'Block', 'SKAB')) && csv.includes(row('CHANGED', 'Text', 'MEETING ROOM rev B')) && csv.includes('text MEETING ROOM rev A → MEETING ROOM rev B'), `Compare CSV content wrong: ${csv.slice(0, 300)}`);
+        assert(csv.replace(/^﻿/, '').startsWith(row('Status', 'Type')) && csv.includes(row('MOVED', 'Block', 'PLANTE')) && csv.includes(row('ADDED', 'Block', 'TAVLE')) && csv.includes(row('REMOVED', 'Block', 'SKAB')) && csv.includes(row('CHANGED', 'Text', 'MEETING ROOM rev B')) && csv.includes('Text: MEETING ROOM rev A → MEETING ROOM rev B'), `Compare CSV content wrong: ${csv.slice(0, 300)}`);
         // Copy added objects: confirmation is bound to the list (a filter change resets it), duplicates/zero-length skipped.
         const copyAdded = panel.locator('button', { hasText: /^Copy 6 added objects from “#\d+ MeetingRoom_revB” into “#\d+ MeetingRoom_revA” \(this drawing\)/ });
         const confirmImport = panel.getByRole('alertdialog', { name: 'Confirm import' });
@@ -528,6 +528,7 @@ export default {
         assert(lines[0] === ['Item', 'Block', 'Qty', 'VARENR', 'BESKRIVELSE'].join(sep), `CSV header wrong: ${lines[0]}`);
         assert(lines.includes(['3', 'STOL', '11', 'ST-100', 'Conference chair'].join(sep)), `CSV rows wrong: ${lines.join(' | ')}`);
         assert(/_parts_list\.csv$/.test(dl.suggestedFilename()), 'CSV file name');
+        await page.locator('.bom-options select').selectOption('block');
         await page.locator('[data-testid="bom-place-table"]').click();
         await noModal();
         const ink = await placeAtCorner(0, 4000, '03-dataextraction-table');
@@ -535,6 +536,21 @@ export default {
         const table = (await getActiveDoc(page)).entities.filter((e) => e.type === 'table').pop();
         assert(table && Math.abs(table.position.x) < 1e-6 && Math.abs(table.position.y - 4000) < 1e-6, `Parts list not snapped to (0, 4000): ${JSON.stringify(table?.position)}`);
         assert(table.cells[0].join('|') === 'Item|Block|Qty|VARENR|BESKRIVELSE', 'Placed table columns wrong');
+        await page.keyboard.press('Escape');
+        const chair = await worldToPagePoint(page, 1850, 1200);
+        await page.mouse.click(chair.x, chair.y);
+        await submitCli(page, 'ATTEDIT');
+        const part = page.locator('.modal-card [data-testid="attr-value-VARENR"]');
+        await part.fill('ST-200');
+        await part.press('Enter');
+        await waitRaf(page);
+        await page.keyboard.press('Escape');
+        const currentTable = async () => (await getActiveDoc(page)).entities.find(e => e.id === table.id);
+        const variants = (await currentTable()).cells.filter(row => row[1] === 'STOL');
+        assert(variants.length === 2 && variants.some(r => r[2] === '10' && r[3] === 'ST-100') &&
+          variants.some(r => r[2] === '1' && r[3] === 'ST-200'), 'Placed table did not follow ATTEDIT');
+        await undo();
+        assert(JSON.stringify((await currentTable()).cells) === JSON.stringify(table.cells), 'One Undo must also restore the placed parts list');
         await undo();
         assert(!(await getActiveDoc(page)).entities.some((e) => e.type === 'table'), 'Undo did not remove the parts list table');
         return 'Grouped rows with Qty + attribute columns, stacked-copy warning, CSV content, table snapped to (0, 4000) with ghost, undo';
@@ -689,15 +705,17 @@ export default {
           const viewer = await viewerContext.newPage();
           await viewer.goto(pathToFileURL(path.join(tmpDir, dl.suggestedFilename())).href);
           assert(await viewer.locator('#wrap svg').isVisible(), 'Offline review page did not render the drawing');
+          // The page speaks the language of the app that saved it (English here), not the reviewer's Danish browser.
+          assert(await viewer.locator('html').getAttribute('lang') === 'en', 'Review page is not in the app language');
           assert(await viewer.locator('#wrap svg [stroke="#f43f5e" i]').count() > 0, 'Visible review layer is missing from the offline drawing');
-          await viewer.getByRole('textbox', { name: 'Dit navn' }).fill('Test Client');
+          await viewer.getByRole('textbox', { name: 'Your name' }).fill('Test Client');
           const point = (x, y) => viewer.locator('#wrap svg').evaluate((svg, { x, y }) => {
             const p = new DOMPoint(x, -y).matrixTransform(svg.getScreenCTM());
             return { x: p.x, y: p.y };
           }, { x, y });
           const start = await point(2500, 3300);
           const end = await point(3600, 3300);
-          await viewer.getByRole('button', { name: 'Tegn', exact: true }).click();
+          await viewer.getByRole('button', { name: 'Draw', exact: true }).click();
           await viewer.keyboard.press('Control+a');
           assert(await viewer.evaluate(() => getSelection()?.toString()),
             'The review page had no selection before the drag regression check');
@@ -710,9 +728,9 @@ export default {
           assert(!(await viewer.evaluate(() => getSelection()?.toString())),
             'Drawing a review stroke also selected text in the exported drawing');
           const note = await point(3100, 3150);
-          await viewer.getByRole('button', { name: 'Tilføj note' }).click();
+          await viewer.getByRole('button', { name: 'Add note' }).click();
           await viewer.mouse.click(note.x, note.y);
-          const noteInput = viewer.getByPlaceholder('Skriv din note');
+          const noteInput = viewer.getByPlaceholder('Write your note');
           assert(await noteInput.evaluate(el => document.activeElement === el),
             'Placing a note did not keep focus in the note field');
           await viewer.keyboard.type('Kladde');
@@ -721,14 +739,14 @@ export default {
           assert(await noteInput.evaluate(el => el.selectionStart === 0 && el.selectionEnd === el.value.length),
             'Ctrl+A did not select the draft note');
           await viewer.keyboard.type('Flyt bordet');
-          await viewer.getByRole('button', { name: 'Tilføj', exact: true }).click();
+          await viewer.getByRole('button', { name: 'Add', exact: true }).click();
           const hasInk = await viewer.locator('#overlay').evaluate((canvas) => {
             const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
             return data.some((value, i) => i % 4 === 3 && value > 100);
           });
           assert(hasInk, 'Review page did not render the client stroke and note');
           const markupDlP = viewer.waitForEvent('download');
-          await viewer.getByRole('button', { name: 'Gem mine kommentarer' }).click();
+          await viewer.getByRole('button', { name: 'Save my comments' }).click();
           const markupDl = await markupDlP;
           assert(/_redlines_Test_Client_.*\.json$/.test(markupDl.suggestedFilename()), 'Saved name should identify drawing, reviewer and time');
           exportedMarkup = JSON.parse(await readDownload(markupDl));
@@ -737,7 +755,7 @@ export default {
             'The saved file is missing the reviewer, note or stroke');
           markupFile = path.join(tmpDir, markupDl.suggestedFilename());
           await capture('07-shareviewer', viewer);
-          await viewer.getByRole('button', { name: 'Flyt / zoom', exact: true }).click();
+          await viewer.getByRole('button', { name: 'Move / zoom', exact: true }).click();
           const beforePan = await viewer.locator('#wrap').evaluate(el => el.style.transform);
           await viewer.mouse.move(start.x, start.y);
           await viewer.mouse.down();
@@ -1183,12 +1201,13 @@ export default {
           assert(Number(await panel.getByTestId(`compare-list-count-${key}`).innerText()) === value, `List count for ${key} is not ${value}`);
         }
         const changedGroup = panel.getByTestId('compare-list-changed');
-        assert(/Radius 1 · Length 1 · Text 2 · Layer 1/.test(await changedGroup.innerText()), 'The changed list does not count each kind');
+        assert(/Diameter \/ radius 1 · Length 1 · Text 2 · Layer 1/.test(await changedGroup.innerText()), 'The changed list does not count each kind');
         // Colour is not the only cue: each group and legend line has its own sign.
         const glyphs = await panel.locator('.compare-legend .compare-glyph, .compare-change-group-head .compare-glyph').allInnerTexts();
         assert(['−', '+', '→', 'Δ'].every((glyph) => glyphs.filter((g) => g.trim() === glyph).length >= 2), `Legend and list signs are missing: ${glyphs.join(' ')}`);
         // Click the changed radius: zoom to it, select it, and mark it.
-        const radiusRow = changedGroup.getByRole('button', { name: /4 → 4\.5/ });
+        // sammenlign-panel-01: a circle by its diameter, in the drawing's unit.
+        const radiusRow = changedGroup.getByRole('button', { name: /Ø8 → Ø9 mm/ });
         await radiusRow.click();
         await waitRaf(page);
         const doc = await getActiveDoc(page);

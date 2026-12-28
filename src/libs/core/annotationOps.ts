@@ -1,7 +1,7 @@
 import { add, dist, dot, EPS, midpoint, scale, sub } from '@geom/index';
 import type { Point2D } from '@geom/index';
 import { computeDimensionGeometry, getEntityGrips, makeBaseProps, newLinearDimensionAxis } from './entityOps';
-import { createDefaultTextStyles } from './types';
+import { createDefaultTextStyles, defaultTextHeightForUnits } from './types';
 import type { CadDocument, CadEntity, DimensionEntity, DimStyle, GdtSymbol, TextStyle, ToleranceEntity } from './types';
 import { COMMAND_CATALOG } from './commands';
 import { isEntityLocked } from './colors';
@@ -389,6 +389,8 @@ export function setDimScaleOverride(
 }
 
 export interface TextStyleFormValues {
+  bold?: boolean;
+  italic?: boolean;
   fontFamily: TextStyle['fontFamily'];
   widthFactor: number;
   obliqueDeg: number;
@@ -422,7 +424,7 @@ export function textStyleFormValues(ts: TextStyle): TextStyleFormValues {
 
 /**
  * Build the next TextStyle from the selected/existing style, applying only fields changed by the user.
- * Hidden fields (sourceFont, height, bold, italic, handle, annotative) stay intact.
+ * Hidden fields (sourceFont, height, handle, annotative) stay intact.
  */
 export function buildEditedTextStyle(
   doc: Pick<CadDocument, 'textStyles'>,
@@ -440,8 +442,8 @@ export function buildEditedTextStyle(
       height: 0,
       widthFactor: values.widthFactor,
       obliqueDeg: values.obliqueDeg,
-      bold: false,
-      italic: false,
+      bold: values.bold ?? false,
+      italic: values.italic ?? false,
       ...(values.strokeFont !== 'none' ? { strokeFont: values.strokeFont } : {}),
     };
   }
@@ -450,6 +452,8 @@ export function buildEditedTextStyle(
   if (!existingTarget && sourceStyle && targetName.toLowerCase() !== sourceStyle.name.toLowerCase()) {
     delete next.handle;
   }
+  if (values.bold !== undefined && values.bold !== !!sourceStyle?.bold) next.bold = values.bold;
+  if (values.italic !== undefined && values.italic !== !!sourceStyle?.italic) next.italic = values.italic;
   if (values.fontFamily !== loaded.fontFamily) next.fontFamily = values.fontFamily;
   if (values.widthFactor !== loaded.widthFactor && Number.isFinite(values.widthFactor) && values.widthFactor > 0) {
     next.widthFactor = values.widthFactor;
@@ -475,8 +479,15 @@ export function upsertDimStyle(doc: CadDocument, style: DimStyle, setCurrent = f
     ...doc,
     dimStyles: styles,
     dimStyle: nextCurrent ? saved : doc.dimStyle,
-    ...(syncAnnoScale ? { settings: { ...doc.settings, annotativeScale: nextScale } } : {}),
+    ...(syncAnnoScale ? { settings: { ...scaledTextSettings(doc, nextScale), annotativeScale: nextScale } } : {}),
   };
+}
+
+/** Always derive the next suggestion from the unit baseline, never from a previous suggestion. */
+export function scaledTextSettings(doc: CadDocument, factor: number) {
+  const textHeight = Number((defaultTextHeightForUnits(doc.settings.units) * factor).toPrecision(12));
+  return textHeight > 0 && Number.isFinite(textHeight) && textHeight !== doc.settings.textHeight
+    ? { ...doc.settings, textHeight } : doc.settings;
 }
 
 /** A new current style applies to new dimensions. Keep legacy dimensions on their previous style. */
@@ -556,15 +567,9 @@ export function applyAnnotationScale(doc: CadDocument, nextScale: number): CadDo
     Number.isFinite(rawTextH) && rawTextH > 0 && prevScale > 0 && Math.abs(nextScale - prevScale) > 1e-9
       ? Math.max(1e-6, Math.min(1e9, Number((rawTextH * (nextScale / prevScale)).toPrecision(6))))
       : rawTextH;
-  const withSettings: CadDocument = {
-    ...doc,
-    settings: {
-      ...doc.settings,
-      annotativeScale: nextScale,
-      textHeight: nextTextHeight,
-    },
-  };
-  return upsertDimStyle(withSettings, { ...withSettings.dimStyle, scale: nextScale }, true);
+  // CANNOSCALE preserves the template's paper height, including nonstandard defaults.
+  const scaled = upsertDimStyle(doc, { ...doc.dimStyle, scale: nextScale }, true);
+  return { ...scaled, settings: { ...scaled.settings, annotativeScale: nextScale, textHeight: nextTextHeight } };
 }
 
 export function getAnnotativeScaleFactor(doc: CadDocument, entity: CadEntity): number {

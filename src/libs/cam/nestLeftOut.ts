@@ -80,10 +80,10 @@ export function partLocator(parts: readonly ExtractedNestPart[]): (c: Point2D) =
  * does not hold: not part of an outline or hole, and not a marking that travels with the part (all of these are in
  * the part's `sourceEntityIds`). Objects on hidden layers and earlier nest copies are not counted. Reads the drawing only.
  */
-export function marksOnParts(doc: CadDocument, parts: readonly ExtractedNestPart[]): Map<string, PartMarks> {
+export function marksOnParts(doc: CadDocument, parts: readonly ExtractedNestPart[], omittedKerfIds?: ReadonlySet<string>): Map<string, PartMarks> {
   const out = new Map<string, PartMarks>();
   if (parts.length === 0) return out;
-  const used = new Set<string>();
+  const used = new Set(omittedKerfIds);
   for (const p of parts) {
     for (const id of p.sourceEntityIds) used.add(id);
     for (const h of p.holes) for (const id of h.sourceEntityIds) used.add(id);
@@ -105,6 +105,7 @@ export function marksOnParts(doc: CadDocument, parts: readonly ExtractedNestPart
       m.byLayer.push(row);
     }
     row[kind]++;
+    if (e.type === 'circle') row.circles = (row.circles ?? 0) + 1;
     out.set(best.id, m);
   }
   return out;
@@ -120,6 +121,7 @@ export function addLeftOutLayers(into: NestLeftOutLayer[], rows: readonly NestLe
     }
     row.texts += r.texts * times;
     row.lines += r.lines * times;
+    if (r.circles) row.circles = (row.circles ?? 0) + r.circles * times;
     row.other += (r.other ?? 0) * times;
   }
   return into;
@@ -139,4 +141,14 @@ export function addLeftOut(a: NestLeftOut, b: Partial<NestLeftOut> | undefined):
 /** A layer's own name in a composite nest drawing (`__nfl:<source>:NAME` → `NAME`). */
 export function nestLayerName(raw: string): string {
   return raw.replace(/^__nfl:(?:hid:)?[^:]+:/, '');
+}
+
+/**
+ * A Desk2D sheet frame as a DXF or DWG file keeps it after the nest tags are gone: a dashed, closed rectangle on
+ * DEFPOINTS (nest-genaabn-antal-01). Reopened nests are recognised by it, never by guessing from the parts.
+ */
+export function isNestSheetFrameTrace(ent: CadEntity): boolean {
+  if (ent.type !== 'polyline' || !ent.closed || ent.vertices.length !== 4) return false;
+  if (nestLayerName(ent.layer).toUpperCase() !== 'DEFPOINTS' || String(ent.linetype ?? '').toUpperCase() !== 'DASHED') return false;
+  return !ent.vertices.some((v) => v.bulge);
 }

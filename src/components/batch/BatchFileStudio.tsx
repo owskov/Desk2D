@@ -5,6 +5,7 @@
  *
  * API documentation: `src/components/batch/README.md`. Pure model: `src/libs/batch/batchModel.ts`.
  */
+import { useStudioWindow } from '../StudioWindow';
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ContextFeedbackButton } from '../ContextFeedback';
 import {
@@ -67,7 +68,11 @@ export interface BatchColumn<R> {
    * otherwise `value(item)` (e.g. the template result). Typing stores `fields[id]` and re-processes the
    * item; the ↺ button clears the per-file value again. ↑/↓ move between rows like the note column.
    */
-  editable?: { placeholder?: string; ariaLabel?: string; maxLength?: number };
+  editable?: {
+    placeholder?: string; ariaLabel?: string; maxLength?: number;
+    readOnly?: (item: BatchItem<R>) => boolean;
+    paste?: (item: BatchItem<R>, text: string) => Record<string, string | undefined> | undefined;
+  };
 }
 
 /** Callbacks handed to `renderPreview` / `renderDetails` so an operation can edit one item (e.g. drag to place). */
@@ -213,7 +218,7 @@ export interface BatchOperation<R> {
    */
   renderSidePanel?: (item: BatchItem<R> | null, api: BatchItemApi | null) => React.ReactNode;
   /** Optional batch-wide inspection controls above the file list. */
-  renderListTools?: (items: readonly BatchItem<R>[], ctx: { addSources: (sources: BatchSource[]) => void }) => React.ReactNode;
+  renderListTools?: (items: readonly BatchItem<R>[], selected: BatchItem<R> | null, ctx: { addSources: (sources: BatchSource[]) => void }) => React.ReactNode;
   /**
    * Replaces the general "No files yet" text of the empty list (laser-heal-ux-01: what to do first, and a
    * suggestion for the open drawing). The add buttons stay below it.
@@ -259,9 +264,9 @@ export interface BatchOperation<R> {
     canApply: (item: BatchItem<R>) => boolean;
     /**
      * `ctx.itemCount` = rows in the studio. Return `false` when nothing was applied (e.g. a live re-check
-     * failed): the studio then neither closes nor marks the row as applied.
+     * failed), or a localized explanation to also show in the studio. Both leave the row available.
      */
-    apply: (item: BatchItem<R>, ctx: { itemCount: number }) => void | boolean;
+    apply: (item: BatchItem<R>, ctx: { itemCount: number }) => void | boolean | string;
     /** Default true: Apply is one-shot per result. `false` for operations whose row re-checks the live drawing. */
     oneShot?: boolean;
     /** Default false: when true, Apply is also available for uploaded file rows (e.g. importing cleaned .ai directly into the active drawing). */
@@ -282,6 +287,7 @@ export interface BatchOperation<R> {
 }
 
 export interface BatchFileStudioProps<R> {
+  sourceNotice?: string;
   operation: BatchOperation<R>;
   initialSources?: readonly BatchSource[];
   /** UI language for the studio's own texts (default: the app's UI language). */
@@ -440,6 +446,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   const operationRef = useRef(operation);
   operationRef.current = operation;
   // Studios that do not pass uiLang (Engrave) still follow the UI language.
+  const studio = useStudioWindow(operation.id);
   const lang = props.uiLang ?? contextLang;
   const titleId = useId();
   const STATUS_LABEL = statusLabels(lang);
@@ -1389,7 +1396,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       canSave: op.canSave,
       formatError: shown,
       noOutputReason: batchText(BATCH_SAVE_TEXT.noOutput, lang),
-    }).map((s) => `${s.fileName} (${s.reason})`);
+    }).map((s) => `${s.fileName} (${s.reason.replace(/[.。]$/u, '')})`);
     const revs = new Map(saveable.map((it) => [it.id, revRef.current.get(it.id) ?? 0]));
     const names = uniquifyBatchFileNames(saveable.map((it) => buildBatchOutputFileName(batchItemOutputName(it), naming)));
     const files: BatchSaveFile[] = [];
@@ -1790,6 +1797,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           t.isContentEditable);
       if (textLike) return;
       if (e.key === 'f' || e.key === 'F') {
+        if (e.repeat || e.isComposing) return;
         if (!previewExpanded && !canZoomSelected) return;
         e.preventDefault();
         setPreviewExpanded((v) => !v);
@@ -1982,7 +1990,12 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     }
     if (!canApplySelected) return;
     const tokenBefore = props.drawingToken;
-    if (applyAction.apply(selected, { itemCount: items.length }) === false) return;
+    const result = applyAction.apply(selected, { itemCount: items.length });
+    if (typeof result === 'string') {
+      setBanner({ kind: 'error', text: result });
+      return;
+    }
+    if (result === false) return;
     if (tokenBefore !== undefined) applyTokensRef.current.set(selected.id, { before: tokenBefore, after: undefined });
     lastAppliedRef.current = selected.id;
     // One-shot: the row's result was computed from the drawing BEFORE Apply — applying it again (or
@@ -2167,6 +2180,9 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
             {it.error ? <span className="bfs-err-text">{shown(it.error)}</span> : it.warnings.length > 0 ? `⚠ ${it.warnings.length}` : ''}
           </td>
           {operation.columns.map((c) => {
+            if (c.editable?.readOnly?.(it)) {
+              return <td key={c.id} data-col={c.id}>{c.render?.(it)}</td>;
+            }
             if (c.editable) {
               const own = it.fields?.[c.id];
               return (
@@ -2179,6 +2195,13 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                     aria-label={`${c.editable.ariaLabel ?? c.header} for ${it.fileName}`}
                     placeholder={c.editable.placeholder ?? ''}
                     maxLength={c.editable.maxLength}
+                    onPaste={c.editable.paste && ((e) => {
+                      const patch = c.editable?.paste?.(it, e.clipboardData.getData('text/plain'));
+                      if (patch) {
+                        e.preventDefault();
+                        rowActionsRef.current.setFields(it.id, patch);
+                      }
+                    })}
                     value={own ?? String(c.value(it) ?? '')}
                     title={own ?? String(c.value(it) ?? '')}
                     onFocus={() => rowActionsRef.current.pick(it.id)}
@@ -2334,7 +2357,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           </div>
         )}
 
-        <div className="modal-header bfs-header">
+        <div className="modal-header bfs-header" onDoubleClick={studio.onDoubleClick}>
           <div className="bfs-title">
             <h3 id={titleId} style={{ margin: 0 }}>{operation.title}</h3>
             <span className="bfs-subtitle" data-testid="bfs-summary">
@@ -2349,6 +2372,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
             </span>
           </div>
           <ContextFeedbackButton toolId={`batch:${operation.id}`} toolLabel={operation.title} />
+          {studio.button}
           <button
             type="button"
             className="mini-btn"
@@ -2360,6 +2384,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           </button>
         </div>
 
+        {props.sourceNotice && <div role="status" className="file-action-notice warning">{props.sourceNotice}</div>}
         <div className="bfs-toolbar">
           <button type="button" className="mini-btn accent" data-testid="bfs-add-files" onClick={() => fileInputRef.current?.click()}>
             {__tr("+ Add Files…")}
@@ -2410,7 +2435,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
 
         <div className="bfs-body">
           <div className="bfs-list-pane">
-            {operation.renderListTools?.(items, { addSources })}
+            {operation.renderListTools?.(items, visible.length ? selected : null, { addSources })}
             {items.length === 0 ? (
               <div className="bfs-empty" data-testid="bfs-empty">
                 {operation.emptyContent ? (

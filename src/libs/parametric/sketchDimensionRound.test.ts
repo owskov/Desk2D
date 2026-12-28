@@ -296,16 +296,46 @@ describe('SKETCHDIM command, phase 2', () => {
     expect(handleCommandPoint(pick, { x: 50, y: 5 }, doc, 0.5).nextState?.sketchDim?.radial).toBe('radius');
   });
 
-  it('angle: click a line, click a second line, the mouse picks the quadrant, then type the angle', () => {
+  it('keeps the length ghost and places that length even directly on an adjacent edge', () => {
+    const doc = docWith(P('L', [[0, 0], [50, 0], [50, 30]]));
+    const pick = startCommand('SKETCHDIM', doc, new Set(['L'])).nextState!;
+    const place = handleCommandPoint(pick, { x: 25, y: 0 }, doc, 1).nextState!;
+    for (const x of [49.5, 50]) {
+      const cursor = { x, y: 15 };
+      expect(computeCommandPreview(place, cursor, doc, 8).entities[0]).toMatchObject({ dimType: 'aligned' });
+      const value = handleCommandPoint(place, cursor, doc, 1).nextState!;
+      expect(value).toMatchObject({ mode: 'VALUE', numbers: [50] });
+      expect(sketchDimValueBoxInfo(value, doc)?.labelKey).toBe('sdBoxLength');
+    }
+  });
+
+  it.each(['SKETCHDIM', 'DCDIAMETER', 'DCRADIUS'])('%s picks the centre or rim, not the whole disc', (cmd) => {
+    const doc = docWith(C('c', [0, 0], 10));
+    const pick = startCommand(cmd, doc, new Set()).nextState!;
+    for (const x of [0, 0.4, 10]) {
+      const place = handleCommandPoint(pick, { x, y: 0 }, doc, 0.5).nextState!;
+      expect(place.entityIds).toEqual(['c']);
+      if (cmd === 'SKETCHDIM') {
+        expect(place.sketchDim?.radial).toBe('diameter');
+        expect(computeCommandPreview(pick, { x, y: 0 }, doc, 16).rubberBands.length).toBeGreaterThan(0);
+      } else expect(place.numbers).toEqual([cmd === 'DCRADIUS' ? 10 : 20]);
+    }
+    expect(handleCommandPoint(pick, { x: 5, y: 0 }, doc, 0.5).nextState?.step).toBe(0);
+  });
+
+  it('angle: click a line, choose Angle, click a second line, the mouse picks the quadrant, then type the angle', () => {
     const doc = twoLines();
     const pick = startCommand('SKETCHDIM', doc, new Set()).nextState!;
     const edgePlace = handleCommandPoint(pick, { x: 25, y: 0 }, doc, 0.5).nextState!;
     expect(edgePlace.sketchDim?.edge?.entityId).toBe('a');
-    // Hovering the second line shows it in amber instead of a length ghost.
-    const hover = computeCommandPreview(edgePlace, { x: 15, y: 20 }, doc, 2);
+    const second = handleCommandInput(edgePlace, 'ANGLE', doc, null, 2).nextState!;
+    expect(second.mode).toBe('PICK_ANGLE');
+    expect(handleCommandPoint(second, { x: 25, y: 0 }, doc, 0.5).nextState).toBe(second);
+    expect(handleCommandInput(second, 'ALIGNED', doc, null, 2).nextState?.mode).toBe('PLACE');
+    const hover = computeCommandPreview(second, { x: 15, y: 20 }, doc, 2);
     expect(hover.entities).toHaveLength(0);
     expect(hover.rubberBands.some((b) => b.color === '#f59e0b')).toBe(true);
-    const anglePlace = handleCommandPoint(edgePlace, { x: 15, y: 20 }, doc, 0.5).nextState!;
+    const anglePlace = handleCommandPoint(second, { x: 15, y: 20 }, doc, 0.5).nextState!;
     expect(anglePlace).toMatchObject({ step: 1, mode: 'PLACE', sketchDim: { edge: { entityId: 'a' }, edge2: { entityId: 'b' } } });
     expect(computeCommandPreview(anglePlace, { x: -20, y: 10 }, doc, 2).entities[0]).toMatchObject({ type: 'dimension', dimType: 'angular' });
     const value = handleCommandPoint(anglePlace, { x: 20, y: 10 }, doc, 0.5).nextState!;
@@ -321,8 +351,10 @@ describe('SKETCHDIM command, phase 2', () => {
     const parPlace = handleCommandPoint(startCommand('SKETCHDIM', par, new Set()).nextState!, { x: 25, y: 0 }, par, 0.5).nextState!;
     const parValue = handleCommandPoint(parPlace, { x: 25, y: 5 }, par, 0.5);
     expect(parValue.nextState).toMatchObject({ step: 2, mode: 'VALUE' });
-    // …and says so instead of silently turning into a length (User Test R2 suggestion 3).
-    expect(parValue.logs?.join(' ')).toMatch(/Parallel lines have no angle/);
+    const parPick = handleCommandInput(parPlace, 'ANGLE', par, null, 2).nextState!;
+    const rejected = handleCommandPoint(parPick, { x: 25, y: 5 }, par, 0.5);
+    expect(rejected.nextState).toBe(parPick);
+    expect(rejected.logs?.join(' ')).toMatch(/parallel/);
     expect(handleCommandPoint(parPlace, { x: 25, y: 12 }, par, 0.5).logs ?? []).toEqual([]);
   });
 

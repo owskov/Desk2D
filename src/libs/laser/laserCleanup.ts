@@ -12,6 +12,8 @@
  *
  * Every rule can be switched on/off individually, stored in a profile, and overridden per file.
  */
+import { editConflict, transferJoinedEdges } from '../../engine/contourTransfer';
+import { withoutSurfaceMarks } from '@core/cutAnnotations';
 import {
   aciToHex,
   createBlankDocument,
@@ -24,9 +26,11 @@ import {
   getCachedSplinePoints,
   getLayer,
   hexToClosestAci,
+  isDrawingNoteLayer,
   layerColorAci,
   MAX_BLOCK_RECURSION_DEPTH,
   resolveEntityLinetype,
+  recordReplacementSources,
   type ArcEntity,
   type CadDocument,
   type CadEntity,
@@ -47,6 +51,7 @@ import { polylineIsClosedLoop, type Point2D, type PolylineVertex } from '@geom/i
 import { resolveLaserLeftovers } from './laserLeftovers';
 
 export { hasCutWord, tokenizeCadName };
+import { followIsoDuplicates } from '@core/isoSourceCleanup';
 import { classifyCadName, isBendNoteText, isEngraveLayerName, isStrongTitleBlockName, layerRoleByName, WORD_SETS, type NameCategory } from './layerRoles';
 export { classifyCadName, isStrongTitleBlockName };
 
@@ -399,6 +404,11 @@ export interface LaserCleanupResult {
   joinedSources: CadEntity[];
   /** New entities created by joining/normalising (added to the drawing on apply). */
   joinedCreated: CadEntity[];
+  /** Original model-space IDs per contour, preserved across preview and Apply. */
+  joinedOrigins?: ReadonlyMap<string, readonly string[]>;
+  /** Top-level duplicate -> survivor, before optional contour joining. */
+  duplicateOrigins?: ReadonlyMap<string, string>;
+  joinPaths?: import('../core/entityOps').JoinPaths;
   /** Objects in `kept` that are still to check after Apply: open contours, and overlaps (cut twice). */
   leftovers: { open: CadEntity[]; overlapping: CadEntity[] };
   /** Kept source object → id of the top-level drawing object it came from (block children too). */
@@ -645,6 +655,13 @@ function entityToSvgPath(e: CadEntity, doc: CadDocument, depth = 0): string {
     case 'text':
     case 'mtext': {
       const [p, q] = entityPoints(e);
+      if (e.rotation || (e.type === 'text' && e.align !== 'left')) {
+        const w = q.x - p.x, h = q.y - p.y;
+        const x = e.type !== 'text' ? 0 : e.align === 'center' ? -w/2 : e.align === 'right' ? -w : 0;
+        const cos = Math.cos(e.rotation || 0), sin = Math.sin(e.rotation || 0);
+        const point = (u: number, v: number) => `${fmt(p.x + u*cos - v*sin)} ${fmt(p.y + u*sin + v*cos)}`;
+        return `M${point(x,0)}L${point(x+w,0)}L${point(x+w,h)}L${point(x,h)}Z`;
+      }
       return `M${fmt(p.x)} ${fmt(p.y)}H${fmt(q.x)}V${fmt(q.y)}H${fmt(p.x)}Z`;
     }
     case 'hatch':
@@ -855,7 +872,7 @@ function flattenEntities(doc: CadDocument, scope: ReadonlySet<string> | null, ou
   };
 
   for (const e of doc.entities) {
-    if (scope && !scope.has(e.id)) continue;
+    if (e.isoLinkId || (scope && !scope.has(e.id))) continue;
     if (e.visible === false) continue;
     if (e.type === 'insert') {
       pushInsert(e, e.id, isOnHiddenLayer(e, doc));
@@ -981,6 +998,8 @@ function nameCatToRule(cat: NameCategory): LaserRuleId {
 /** Type- and name-based classification (pass 1). */
 function classifyByTypeAndName(item: FlatItem, ctx: ClassifyCtx): LaserCategory | null {
   const e = item.e;
+  // Drawing notes are never machining geometry, even with Keep * or a batch layer override.
+  if (isDrawingNoteLayer(e.layer) || item.insLayers?.some(isDrawingNoteLayer)) return 'construction';
   const { rules } = ctx;
   switch (e.type) {
     case 'text':
@@ -1414,7 +1433,7 @@ function exactEps(units: CadUnit): number {
 }
 
 /** Geometry heuristics on the remaining (cut-candidate) items — pass 2. */
-function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx, notes: string[], warnings: string[]): void {
+function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx, notes: string[], warnings: string[], duplicateOrigins?: Map<string, string>): void {
   const { rules } = ctx;
   const tol = Math.max(ctx.tol, 1e-9);
   const eps = exactEps(ctx.units);
@@ -1450,6 +1469,10 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
   //    that survives is the most "real" one: keep layer first, then solid, then dashed — never by
   //    file order (a hidden line listed first must not replace the solid outline edge).
   if (rules.duplicates) {
+    const duplicate = (it: FlatItem, kept: FlatItem) => {
+      it.cat = 'duplicates';
+      if (duplicateOrigins && !it.exploded && !kept.exploded) duplicateOrigins.set(it.sourceId, kept.sourceId);
+    };
     const roleKey = (it: FlatItem): string => {
       const eng = engraveByName(it);
       if (eng) return `E:${eng.layer.toLowerCase()}`;
@@ -1471,7 +1494,7 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
       if (g.length < 2) continue;
       let best = g[0];
       for (const it of g) if (rank(it) < rank(best)) best = it;
-      for (const it of g) if (it !== best) it.cat = 'duplicates';
+      for (const it of g) if (it !== best) duplicate(it, best);
     }
 
     // Near-duplicates within tolerance across rounding boundaries (e.g. 0.00002 mm line pair or 0.0006 mm
@@ -1491,7 +1514,7 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
         const my = (l.p1.y + l.p2.y) * 0.5;
         const cx = Math.floor(mx / cell);
         const cy = Math.floor(my / cell);
-        let isDup = false;
+        let survivor: FlatItem | undefined;
         outerLine: for (let dx = -1; dx <= 1; dx++) {
           for (let dy = -1; dy <= 1; dy++) {
             const bucket = lineGrid.get(`${cx + dx},${cy + dy}`);
@@ -1501,14 +1524,14 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
               const sameDir = dist(l.p1, prev.p1) <= dupTol && dist(l.p2, prev.p2) <= dupTol;
               const revDir = dist(l.p1, prev.p2) <= dupTol && dist(l.p2, prev.p1) <= dupTol;
               if (sameDir || revDir) {
-                isDup = true;
+                survivor = prev.it;
                 break outerLine;
               }
             }
           }
         }
-        if (isDup) {
-          it.cat = 'duplicates';
+        if (survivor) {
+          duplicate(it, survivor);
         } else {
           const k = `${cx},${cy}`;
           const arr = lineGrid.get(k);
@@ -1552,7 +1575,7 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
         const cx = Math.floor(c.x / cell);
         const cy = Math.floor(c.y / cell);
         const cr = Math.floor(r / cell);
-        let isDup = false;
+        let survivor: FlatItem | undefined;
         outerCirc: for (let dx = -1; dx <= 1; dx++) {
           for (let dy = -1; dy <= 1; dy++) {
             for (let dr = -1; dr <= 1; dr++) {
@@ -1562,14 +1585,14 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
                 if (prev.role !== role || prev.full !== full) continue;
                 if (dist(c, prev.c) + Math.abs(r - prev.r) > dupTol) continue;
                 if (full) {
-                  isDup = true;
+                  survivor = prev.it;
                   break outerCirc;
                 }
                 // Partial arcs must match CCW start→end AND midpoint (two complementary 180° semicircles share endpoints!).
                 if (a && b && mid && prev.a && prev.b && prev.mid) {
                   const endsMatch = dist(a, prev.a) <= dupTol && dist(b, prev.b) <= dupTol && dist(mid, prev.mid) <= dupTol;
                   if (endsMatch && Math.abs(sweep - prev.sweep) <= Math.max(1e-3, (2 * dupTol) / Math.max(r, 1e-6))) {
-                    isDup = true;
+                    survivor = prev.it;
                     break outerCirc;
                   }
                 }
@@ -1577,8 +1600,8 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
             }
           }
         }
-        if (isDup) {
-          it.cat = 'duplicates';
+        if (survivor) {
+          duplicate(it, survivor);
         } else {
           const k = `${cx},${cy},${cr}`;
           const arr = circGrid.get(k);
@@ -1873,6 +1896,7 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
     const cskWord = /\b(csk|c['’]?sink|countersinks?|countersunk|undersænk\w*|undersaenk\w*|forsænk\w*|forsaenk\w*|senkung|senk|försänk\w*)\b|⌵|(?:Ø|ø|%%c)\s*\d+(?:[.,]\d+)?\s*[x×]\s*(?:82|90|100|120)\s*°/i;
     let unsure = 0;
     for (const f of found) {
+      if (f.outer.e.type === 'circle' && f.outer.e.cutFromFill) continue;
       setGeo(f.outer, 'countersink');
       const oc = f.outer.e as CircleEntity;
       // The callout must belong to THIS hole (nearest hole centre), not to a countersink next door.
@@ -2083,6 +2107,7 @@ interface JoinOutcome {
   junctionPaths: number;
   /** Input entities replaced in `entities` (merged into a chain or normalised to closed). */
   consumed: CadEntity[];
+  paths: import('../core/entityOps').JoinPaths;
   /** Entities created here (joined / normalised polylines). */
   created: CadEntity[];
   /** Output entities (in `entities`) that make up the open contours. */
@@ -2155,10 +2180,14 @@ function openEndpoints(e: CadEntity): Point2D[] {
  * Open ellipses/splines take part in the graph (a loop through them counts as closed) but are never
  * merged. With `doJoin` off nothing is merged or rewritten: exact loops are only COUNTED as closed.
  */
-function joinContours(entities: CadEntity[], tol: number, doJoin: boolean, eps = 1e-9): JoinOutcome {
+function joinContours(
+  entities: CadEntity[], tol: number, doJoin: boolean, eps = 1e-9,
+  onJoin?: (result: CadEntity, sources: CadEntity[]) => void,
+): JoinOutcome {
   const out: CadEntity[] = [];
   const pieces: Piece[] = [];
   const consumed: CadEntity[] = [];
+  const paths: JoinOutcome['paths'] = new Map();
   const created: CadEntity[] = [];
   const exact = Math.max(eps, 1e-12);
   let closed = 0;
@@ -2183,7 +2212,9 @@ function joinContours(entities: CadEntity[], tol: number, doJoin: boolean, eps =
           const norm = { ...e, id: createId(), vertices: v.slice(0, -1), closed: true } as PolylineEntity;
           out.push(norm);
           consumed.push(e);
+          paths.set(norm.id, [{ id: e.id, first: 0, forward: true }]);
           created.push(norm);
+          onJoin?.(norm, [e]);
         } else out.push(e); // counted as closed, written untouched
         continue;
       }
@@ -2336,7 +2367,9 @@ function joinContours(entities: CadEntity[], tol: number, doJoin: boolean, eps =
     const bridges: Array<[Point2D, Point2D]> = [];
     let bridged = 0;
     let chainNanoJoins = 0;
+    const spans: import('../core/entityOps').JoinSpan[] = [];
     for (let i = 0; i < chain.length; i++) {
+      spans.push({ id: chain[i].p.src.id, first: verts.length, forward: !chain[i].rev });
       verts.push(...pieceVertices(chain[i].p, chain[i].rev));
       const next = i + 1 < chain.length ? chain[i + 1] : isClosed ? chain[0] : null;
       const e = endOf(chain[i]);
@@ -2400,8 +2433,10 @@ function joinContours(entities: CadEntity[], tol: number, doJoin: boolean, eps =
       vertices: verts,
       closed: isClosed,
     } as PolylineEntity;
+    paths.set(joinedPoly.id, spans);
     out.push(joinedPoly);
     created.push(joinedPoly);
+    onJoin?.(joinedPoly, chain.map(c => c.p.src));
   };
 
   /** Walk from piece `idx` (reversed or not) until a node of degree ≠ 2 or back at `startNode`. */
@@ -2434,7 +2469,7 @@ function joinContours(entities: CadEntity[], tol: number, doJoin: boolean, eps =
     const { chain, endNode } = walk(i, false, startNode);
     emit(chain, startNode, endNode, endNode === startNode);
   }
-  return { entities: out, closed, open, openEnds, joinedSegments: doJoin ? joinedSegments : 0, maxGap, nanoJoins: doJoin ? nanoJoins : 0, junctionPaths, consumed, created, openEntities };
+  return { entities: out, closed, open, openEnds, joinedSegments: doJoin ? joinedSegments : 0, maxGap, nanoJoins: doJoin ? nanoJoins : 0, junctionPaths, consumed, created, openEntities, paths };
 }
 
 /**
@@ -2819,7 +2854,7 @@ export function cleanDocumentForLaser(
   const notes: string[] = [];
   const flat: FlatItem[] = [];
   const unresolved = new Set<string>();
-  flattenEntities(doc, options.scopeIds ?? null, flat, unresolved);
+  flattenEntities(withoutSurfaceMarks(doc), options.scopeIds ?? null, flat, unresolved);
   const layerChoices = options.layerChoices;
   if (layerChoices?.size) {
     for (const it of flat) {
@@ -2844,7 +2879,8 @@ export function cleanDocumentForLaser(
   protectHoleCircles(flat, ctx, notes);
   // Pass 2: geometry heuristics on what is left.
   const geoWarnings: string[] = [];
-  classifyByGeometry(flat, flat, ctx, notes, geoWarnings);
+  const duplicateOrigins = doc.isoLinks?.length ? new Map<string, string>() : undefined;
+  classifyByGeometry(flat, flat, ctx, notes, geoWarnings, duplicateOrigins);
 
   const counts = emptyLaserCounts();
   const keptRaw: CadEntity[] = [];
@@ -2980,7 +3016,11 @@ export function cleanDocumentForLaser(
   }
   const trimmedCount = leftovers.replaced.size;
   const cutSources = leftovers.entities;
-  const joined = joinContours(cutSources, ctx.tol, profile.joinContours, exactEps(units));
+  const joinedOrigins = doc.isoLinks?.length ? new Map<string, readonly string[]>() : undefined;
+  const joined = joinContours(cutSources, ctx.tol, profile.joinContours, exactEps(units),
+    joinedOrigins ? (piece, sources) => {
+      joinedOrigins.set(piece.id, [...new Set(sources.map(e => keptSourceIds.get(e) ?? e.id))]);
+    } : undefined);
   // Objects cut back are replaced in the drawing by their pieces, as joined objects are by their polylines.
   const joinedInDrawing = [...joined.consumed.filter((e) => !leftovers.pieceSource.has(e)), ...leftovers.replaced.keys()];
   const outputSet = new Set(joined.entities);
@@ -3095,6 +3135,12 @@ export function cleanDocumentForLaser(
     if (profile.removeLayers.trim() && matchesLayerPatterns(name, profile.removeLayers)) return true;
     return layerRoleByName(name).byName || isStrongTitleBlockName(name);
   }, layerChoices);
+  // A layer cut only because nothing in its name said otherwise is said on the file itself, so the file is marked to
+  // check and can be found in a batch of 100 — until the user chooses its role (core-laserrens-01).
+  const unknownCut = layerPlan.filter((l) => l.cut > 0 && !l.byName).map((l) => l.name);
+  if (unknownCut.length > 0) {
+    warnings.push(`${unknownCut.length} layer(s) with an unknown name cut for now: ${unknownCut.join(', ')} — check in Before/After and choose Cut, Engrave or Leave out at the layer.`);
+  }
   const engraveText = { removed: 0, kept: 0 };
   for (const it of flat) {
     if (!TEXT_TYPES.has(it.e.type) || noteSet.has(it) || !engraveByName(it)) continue;
@@ -3150,6 +3196,9 @@ export function cleanDocumentForLaser(
     partialInserts,
     joinedSources: joinedInDrawing,
     joinedCreated: createdInDrawing,
+    ...(joinedOrigins ? { joinedOrigins } : {}),
+    ...(duplicateOrigins?.size ? { duplicateOrigins } : {}),
+    joinPaths: joined.paths,
     leftovers: { open: joined.openEntities, overlapping: overlapScan.entities },
     keptSourceIds,
     bendLines,
@@ -3337,8 +3386,9 @@ export function writeLaserDxfR12(
   linetypes?: LaserLinetypeSource,
 ): { text: string; approximated: number } {
   const ltSettings = linetypeSettings(linetypes, units);
-  // Every linetype the mark layers and their objects use, under the name the file had (DASHED, HIDDEN2 …).
-  const ltName = (lt: string, name?: string) => (lt === 'CONTINUOUS' ? 'CONTINUOUS' : exchangeLinetypeName(ltSettings, lt, name).replace(/[^A-Za-z0-9_$-]/g, '_').slice(0, 31));
+  // Every linetype the mark layers and their objects use, under the name the file had (DASHED, HIDDEN2 …). R12 has
+  // no linetypes with text or shapes, so one of those is written as before.
+  const ltName = (lt: string, name?: string) => (lt === 'CONTINUOUS' ? 'CONTINUOUS' : exchangeLinetypeName(ltSettings, lt, name, { complex: false }).replace(/[^A-Za-z0-9_$-]/g, '_').slice(0, 31));
   const usedLinetypes = new Map<string, number[]>();
   for (const m of marks) {
     for (const lt of [{ linetype: m.linetype, linetypeName: m.linetypeName }, ...m.entityLinetypes]) {
@@ -3635,6 +3685,11 @@ export function laserCleanupConfigKey(
  * block children that partly kept references are exploded into, so the caller knows them in advance.
  */
 export function applyLaserCleanupToDocument(doc: CadDocument, result: LaserCleanupResult, childIds?: ReadonlyMap<CadEntity, string>): CadDocument {
+  const next = prepareLaserApply(doc, result, childIds);
+  return typeof next === 'string' ? doc : next;
+}
+
+export function prepareLaserApply(doc: CadDocument, result: LaserCleanupResult, childIds?: ReadonlyMap<CadEntity, string>): CadDocument | string {
   const removed = new Set(result.removedTopLevelIds);
   const consumed = new Set(result.joinedSources);
   const consumedIds = new Set(result.joinedSources.map((e) => e.id));
@@ -3659,7 +3714,11 @@ export function applyLaserCleanupToDocument(doc: CadDocument, result: LaserClean
     if (removed.has(e.id)) continue;
     const partial = result.partialInserts[e.id];
     if (partial) {
-      for (const c of partial) if (!consumed.has(c)) entities.push(onBendLayer({ ...c, id: childIds?.get(c) ?? createId() } as CadEntity, bendLayer.get(c)));
+      for (const c of partial) if (!consumed.has(c)) {
+        const child = onBendLayer({ ...c, id: childIds?.get(c) ?? createId() } as CadEntity, bendLayer.get(c));
+        if (doc.isoLinks?.length) recordReplacementSources(child, [e.id]);
+        entities.push(child);
+      }
       continue;
     }
     // Merged into a joined polyline (same as the "After" preview) — the polyline is added below.
@@ -3679,8 +3738,31 @@ export function applyLaserCleanupToDocument(doc: CadDocument, result: LaserClean
   // Only objects that joining created are new — untouched blocks stay block references. They keep
   // the id the result gave them, so applying the same result twice adds nothing the second time.
   const present = new Set(doc.entities.map((e) => e.id));
-  for (const k of result.joinedCreated) if (!present.has(k.id)) entities.push({ ...k } as CadEntity);
-  return layers === doc.layers ? { ...doc, entities } : { ...doc, layers, entities };
+  for (const k of result.joinedCreated) if (!present.has(k.id)) {
+    const piece = { ...k } as CadEntity;
+    const ids = result.joinedOrigins?.get(k.id);
+    if (ids) recordReplacementSources(piece, ids);
+    entities.push(piece);
+  }
+  const next = layers === doc.layers ? { ...doc, entities } : { ...doc, layers, entities };
+  // Resolve exact and near-duplicate passes in order. The survivor may itself
+  // be consumed by a join, whose source ids are followed at commit time.
+  const duplicates = result.duplicateOrigins;
+  if (duplicates?.size && doc.isoLinks?.length) {
+    next.isoLinks = followIsoDuplicates(doc.isoLinks, duplicates);
+  }
+  const lost = new Set([...consumedIds, ...result.removedTopLevelIds, ...Object.keys(result.partialInserts)]);
+  if (!lost.size) return next;
+  const paths = result.joinPaths ?? new Map();
+  for (const spans of paths.values()) for (const span of spans) lost.delete(span.id);
+  if (doc.constraints?.some(c => c.kind === 'fix' && c.entityIds.some(id => lost.has(id)))) return editConflict.lock;
+  if (doc.entities.some(e => consumedIds.has(e.id) && lost.has(e.id) &&
+      (e.groupId || e.url || e.cutListMeta || (e.type === 'polyline' && e.width)))) return editConflict.data;
+  if (doc.constraints?.some(c => c.entityIds.some(id => lost.has(id))) || entities.some(e =>
+    (e.type === 'dimension' && [e.assocRef1, e.assocRef2, e.assocRef3].some(r => r && lost.has(r.entityId))) ||
+    ((e.type === 'hatch' || e.type === 'gradient') && (e.associativeIds?.some(id => id && lost.has(id)) ||
+      e.associativeLoopGroups?.some(g => g?.some(id => lost.has(id))))))) return editConflict.binding;
+  return paths.size ? transferJoinedEdges(doc, next, result.joinedCreated, paths, undefined, result.joinedOrigins) : next;
 }
 
 /**

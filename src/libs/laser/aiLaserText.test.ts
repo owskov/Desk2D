@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { parseDxf } from '@dxf/index';
-import { createBlankDocument, createId, entityBBox, type CadDocument, type CadEntity } from '@core/index';
+import { commitIsoLink, previewIsoLink, createBlankDocument, createId, entityBBox, type CadDocument, type CadEntity } from '@core/index';
 import { layoutStrokeTextSegments } from '@core/v4StrokeFonts';
 import { getAiLaserPreset, prepareAiForLaser, writeAiLaserOutput, type AiLaserLayerOverride } from './aiToLaser';
 import { prepareAiForLaserAsync } from './aiLaserAsync';
@@ -51,6 +51,19 @@ const plate = (dxf: string, name: string) => parseDxf(dxf, name);
 
 describe('T1 · plate with text on SKYLT (K1)', () => {
   const n = strokes('PL-07', 'PUMPE', 'RUM 2');
+
+  it('ignores illustrated text before converting engraving strokes, including a view-only selection', () => {
+    const plateDoc = plate(makeTextPlaqueDxf(), 'pl07.dxf');
+    const prep = previewIsoLink(plateDoc, plateDoc.entities.map(e => e.id), 'iso-top');
+    const { doc, memberIds } = commitIsoLink(plateDoc, prep.link, { x: 250, y: 0 });
+    const r = run(doc, { SKYLT: 'engrave' });
+    expect(r.stats.engraveCount).toBe(n);
+    expect(r.text?.engravedTexts).toBe(2);
+    expect(aiLaserLeftOutCount(r)).toBe(0);
+    expect(run(doc, { SKYLT: 'engrave' }, {}, new Set(memberIds)).stats.engraveCount).toBe(0);
+    const preserved = applyAiLaserKeepingLeftOut(doc, run(doc, { SKYLT: 'ignore' }));
+    expect(preserved.entities.filter(e => e.isoLinkId)).toHaveLength(memberIds.length);
+  });
 
   it('SKYLT = ENGRAVE: both texts become engraving strokes, never CUT, and nothing is left out', () => {
     const doc = plate(makeTextPlaqueDxf(), 'pl07.dxf');

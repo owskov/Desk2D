@@ -47,6 +47,8 @@ import {
   TextStyle,
   upsertDimStyle,
   withScriptCommaReading,
+  syncIsoLinks,
+  layerMakeCurrent,
 } from '@core/index';
 import {
   computeSolveScope,
@@ -979,6 +981,7 @@ export function finalizeScriptDocMutation(prevDoc: CadDocument, rawNextDoc: CadD
   }
   if (!isTraceActive) {
     nextDoc = repairDimensionVertexRefs(prevDoc, nextDoc);
+    nextDoc = syncIsoLinks(prevDoc, nextDoc).doc;
     nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc), prevDoc);
     nextDoc = syncScriptTableFormulas(nextDoc);
   }
@@ -1458,6 +1461,7 @@ function runLispCommand(args: LispValue[], ctx: RuntimeCtx): LispValue {
       (ctx.activeCmd.mode === 'SELECT' ||
         ctx.activeCmd.name === 'ERASE' ||
         ctx.activeCmd.name === 'EXPLODE' ||
+        (ctx.activeCmd.name === 'BREAK' && !ctx.activeCmd.entityIds?.length) ||
         isObjectPickStep(ctx.activeCmd));
     if (isSelectTargetStep) {
       const entityIdSet = new Set(ctx.doc.entities.map((e) => e.id));
@@ -3582,7 +3586,8 @@ function createBuiltins(): Map<string, LispBuiltin> {
         if (!found) throw new LispError(`setvar: layer "${ln}" does not exist.`);
         pushScriptUndoEntry(ctx, ctx.doc);
         ctx.mutationSeq++;
-        ctx.doc = { ...ctx.doc, currentLayer: found.name };
+        // Same as -LAYER Set: the current layer is never frozen, or new objects would be invisible.
+        ctx.doc = layerMakeCurrent(ctx.doc, found.name);
         return found.name;
       }
       case 'ORTHOMODE': { const n = requireInt(0, 1); patchSettings({ ortho: n !== 0, ...(n !== 0 ? { polar: false } : {}) }); return n; }

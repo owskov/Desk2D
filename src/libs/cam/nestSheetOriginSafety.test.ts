@@ -150,6 +150,46 @@ function packedCutIds(doc: CadDocument): string[] {
 }
 
 describe('Nest sheet origin across unit changes, transforms without frame, and export safety net', () => {
+  it('keeps the NC zero at the exported corner even when a stale box would still contain the part', () => {
+    const { doc, res } = makeNestedDoc('mm', { origin: pt(2, 3), allowedRotationsDeg: [0] });
+    for (const includeFrames of [false, true]) {
+      const { exportDoc } = buildSheetLocalExportDocument(doc, res, 0, { includeFrames })!;
+      const reopened = parseDxf(writeDxf(exportDoc));
+      const ids = packedCutIds(reopened);
+      expect(ids).toHaveLength(1);
+      const [sheet] = splitCutByNestSheet(reopened, ids).sheets;
+      expect(sheet.origin).toEqual(pt(0, 0));
+      expect(sheet.size).toEqual({ w: 300, h: 250 });
+      const nc = exportDocumentToGcode(sheetLocalCutDoc(reopened, ids, sheet.origin), ids, { cutDepth: 3 });
+      expect(readGcodeBounds(nc.gcode).box).toEqual({ minX: 5, minY: 5, maxX: 165, maxY: 85 });
+    }
+  });
+
+  it('shifts each DXF sheet box by the same offset as its parts, preserving drawing coordinates and the source', () => {
+    const { doc, res } = makeNestedDoc('mm', {
+      sheetWidth: 180, sheetHeight: 100, sheetGap: 20, allowedRotationsDeg: [0],
+    }, 3);
+    expect(res.sheetsUsed).toBe(3);
+    const original = structuredClone(res.addedEntities);
+    for (const filter of [1, [1, 2], 'all'] as const) {
+      const first = filter === 'all' ? 0 : 1;
+      for (const useDrawingCoords of [false, true]) {
+        const { exportDoc } = buildSheetLocalExportDocument(doc, res, filter, { useDrawingCoords })!;
+        const reopened = parseDxf(writeDxf(exportDoc));
+        const parts = reopened.entities.filter(e => e.nestCopy?.role === 'part');
+        expect(parts).toHaveLength(filter === 'all' ? 3 : filter === 1 ? 1 : 2);
+        for (const part of parts) {
+          const sheet = part.nestCopy!.sheet!;
+          const x = useDrawingCoords ? 508 + sheet * 200 : (sheet - first) * 200;
+          const y = useDrawingCoords ? 254 : 0;
+          expect(part.nestCopy!.sheetBox).toEqual({ x, y, w: 180, h: 100 });
+          expect(part).toMatchObject({ type: 'polyline', vertices: expect.arrayContaining([expect.objectContaining(pt(x + 5, y + 5))]) });
+        }
+      }
+    }
+    expect(res.addedEntities).toEqual(original);
+  });
+
   it('repro b39-nestUnits: copying a mm nested part without frame into an inch drawing keeps G20 & DXF at X0.1969 Y0.1969 (not -487.803)', () => {
     const { doc: mmDoc } = makeNestedDoc('mm');
     const mmPart = mmDoc.entities.find((e) => e.nestCopy?.role === 'part')!;

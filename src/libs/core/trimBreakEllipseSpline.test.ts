@@ -108,7 +108,7 @@ describe('Point 1: TRIM on ellipse and ellipse arc', () => {
     const res = handleCommandPoint(st, { x: 50, y: 0 }, doc, 3);
     expect(res.docPatch).toBeDefined();
     expect(res.pushUndo).toBe(true);
-    expect(res.logs).toEqual(['TRIM: Trimmed object.']);
+    expect(res.logs).toEqual(['TRIM: Opened closed curve.']);
 
     const next = res.docPatch!(doc);
     const trimmed = next.entities.find((e) => e.id === 'el1') as EllipseEntity;
@@ -400,7 +400,7 @@ describe('Point 2: BREAK on ellipse and spline (open and closed)', () => {
     const r1 = handleCommandPoint(st0, { x: 50, y: 0 }, doc, 3);
     const r2 = handleCommandPoint(r1.nextState!, { x: 50, y: 0 }, doc, 3);
     expect(r2.docPatch).toBeUndefined();
-    expect(r2.logs).toEqual(['BREAK: A closed circle or ellipse needs two different break points.']);
+    expect(r2.logs).toEqual(['BREAK: Pick two different points farther apart on the closed curve.']);
   });
 
   it('breaks open and closed splines via BREAK command (both two-point gap and single-point split)', () => {
@@ -531,7 +531,8 @@ describe('Point 2: BREAK on ellipse and spline (open and closed)', () => {
     await Promise.all(langs.map((l) => loadAppLanguage(l)));
     for (const msg of [
       'BREAK: Select a line, polyline, circle, arc, ellipse, or spline.',
-      'BREAK: A closed circle or ellipse needs two different break points.',
+      'BREAK: Pick two different points farther apart on the closed curve.',
+      'BREAK: Object unchanged. Pick two different points or split between the endpoints.',
     ]) {
       for (const lang of langs) {
         expect(commandHistoryLine(msg, lang), `${lang}: ${msg}`).not.toBe(msg);

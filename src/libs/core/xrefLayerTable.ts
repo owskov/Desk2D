@@ -41,6 +41,28 @@ export interface XrefLayerGroup {
   layers: XrefLayerRow[];
 }
 
+/** Browsers normally expose only a basename. Never guess which group or which selected file to use. */
+export function planXrefReloads<T extends { name: string }>(groups: readonly XrefLayerGroup[], files: readonly T[]) {
+  const key = (n: string) => tableNameKey(n.replace(/\\/g, '/').split('/').pop() ?? n);
+  const matches: { group: XrefLayerGroup; file: T }[] = [];
+  const ambiguous: string[] = [];
+  const unknown: string[] = [];
+  const byName = new Map<string, T[]>();
+  for (const file of files) {
+    const name = key(file.name);
+    const list = byName.get(name);
+    if (list) list.push(file);
+    else byName.set(name, [file]);
+  }
+  for (const [name, selected] of byName) {
+    const targets = groups.filter(g => key(g.fileName) === name);
+    if (!targets.length) unknown.push(selected[0].name);
+    else if (targets.length !== 1 || selected.length !== 1) ambiguous.push(...targets.map(g => g.name));
+    else matches.push({ group: targets[0], file: selected[0] });
+  }
+  return { matches, ambiguous, unknown };
+}
+
 /** The host's settings that may be changed on an Xref layer. */
 export type XrefLayerPatch = Partial<Pick<Layer, 'color' | 'linetype' | 'lineweight' | 'transparency' | 'visible' | 'frozen'>>;
 

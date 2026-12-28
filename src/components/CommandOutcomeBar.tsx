@@ -2,11 +2,11 @@ import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'reac
 import type { Point2D } from '@geom/index';
 import type { AppLanguage, CadEntity } from '@core/index';
 import { useUiI18n } from './UiLanguageContext';
-import { trFmt } from '@core/i18n';
+import { trFmt, trUi } from '@core/i18n';
 import { commandOutcomeDetail } from '@core/commandDisplay';
 import { roomTagSummary } from '@core/roomTagMessages';
 import { commandOutcomeText } from '@core/commandOutcomeText';
-import { computeOutcomeBarBottom, outcomeAutoDismissDelayMs } from '@core/commandOutcomePolicy';
+import { computeOutcomeBarBottom, outcomeAutoDismissDelayMs, outcomeBarCoversPoint } from '@core/commandOutcomePolicy';
 import { MOUSE_FOCUS_ATTR } from '../libs/ui/mouseFocus';
 
 export interface CommandOutcomeAction {
@@ -22,6 +22,8 @@ export interface CommandOutcomeBanner {
   id: number;
   cmd: string;
   summary: string;
+  /** Optional dynamic translator so an open outcome summary follows live UI language switches. */
+  summaryForLang?: (lang: AppLanguage) => string;
   tone: 'success' | 'info' | 'warn';
   scopeLabel?: string;
   zero?: boolean;
@@ -41,8 +43,18 @@ export interface CommandOutcomeBanner {
   details?: readonly string[];
   /** Optional extra action button (e.g. "Run on whole drawing"). */
   extraAction?: CommandOutcomeAction;
+  /** Optional list of extra action buttons (e.g. up to 3 CLI suggestions or SMARTDIM follow-ups). */
+  extraActions?: readonly CommandOutcomeAction[];
+  /** Hide the monospace command-name pill when the summary already speaks for itself (e.g. unknown CLI command). */
+  hideCmdBadge?: boolean;
   /** A still-visible dimension layer notice is refreshed when the next dimension is placed. */
   dimLayerNotice?: boolean;
+  /** Objects "Show" selects again after zooming, so the person can keep working on them (stregtype-indgang-01). */
+  selectOnShow?: readonly string[];
+  /** DIST / AREA: Copy puts exactly this text (the number as shown) on the clipboard. */
+  copyText?: string;
+  /** World points the bar must not cover (the points just measured). */
+  avoidPoints?: readonly Point2D[];
   /** Persistent warnings stay visible until dismissed; normal results auto-hide after 8 s. */
   persistent?: boolean;
 }
@@ -54,6 +66,8 @@ interface CommandOutcomeBarProps {
   onZoom?: () => void;
   onUndo?: () => void;
   onDismiss: () => void;
+  /** Camera of the drawing on screen, to keep the bar clear of `avoidPoints`. */
+  camera?: { x: number; y: number; zoom: number };
 }
 
 /** A summary that is also a history line ("LASERCLEAN: …") would show the command name twice. */
@@ -79,6 +93,7 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
   onZoom,
   onUndo,
   onDismiss,
+  camera,
 }) => {
   const { tr, lang: contextLang } = useUiI18n();
   // The summary comes from the command engine in English. Show it in the UI language.
@@ -90,15 +105,19 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
   const [hovered, setHovered] = useState(false);
   const [keyboardFocused, setKeyboardFocused] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
-  const [placement, setPlacement] = useState<{ bottom: number; maxDetailsHeight: number }>({
+  const [placement, setPlacement] = useState<{ bottom: number; maxDetailsHeight: number; atTop?: boolean }>({
     bottom: 12,
     maxDetailsHeight: 96,
   });
+  const [copied, setCopied] = useState(false);
+  const cameraRef = useRef(camera);
+  cameraRef.current = camera;
 
   useEffect(() => {
     setShowDetails(false);
     setHovered(false);
     setKeyboardFocused(false);
+    setCopied(false);
   }, [outcome?.id]);
 
   // mtext-lagfarve-01 (K6): the text follows a language switch. A button that cannot (no `labelForLang`) would keep
@@ -155,14 +174,29 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
           notices.push(r);
         }
       }
-      const next = computeOutcomeBarBottom({
+      const fit = computeOutcomeBarBottom({
         viewport: vp,
         barLeft: barRect.left,
         barRight: barRect.right,
         notices,
       });
+      // A measured point under the bar: show the bar at the top of the drawing instead.
+      const cam = cameraRef.current;
+      const points = outcome.avoidPoints && cam
+        ? outcome.avoidPoints.map((p) => ({
+            x: vp.left + vp.width / 2 + (p.x - cam.x) * cam.zoom,
+            y: vp.top + vp.height / 2 - (p.y - cam.y) * cam.zoom,
+          }))
+        : [];
+      const atTop = points.length > 0 && outcomeBarCoversPoint({
+        viewport: vp,
+        bar: { left: barRect.left, right: barRect.right, height: barRect.height },
+        bottom: fit.bottom,
+        points,
+      });
+      const next: { bottom: number; maxDetailsHeight: number; atTop?: boolean } = atTop ? { ...fit, atTop: true } : fit;
       setPlacement((prev) =>
-        prev.bottom === next.bottom && prev.maxDetailsHeight === next.maxDetailsHeight ? prev : next,
+        prev.bottom === next.bottom && prev.maxDetailsHeight === next.maxDetailsHeight && !!prev.atTop === !!next.atTop ? prev : next,
       );
     };
     const schedule = () => {
@@ -216,13 +250,17 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
   }
 
   const icon = outcome.tone === 'warn' ? '⚠' : outcome.zero ? '○' : '✓';
+  const allExtraActions: CommandOutcomeAction[] = [
+    ...(outcome.extraAction ? [outcome.extraAction] : []),
+    ...(outcome.extraActions ?? []),
+  ];
 
   return (
     <div
       ref={barRef}
-      className={`command-outcome-bar tone-${outcome.tone}${outcome.zero ? ' is-zero' : ''}${placement.bottom > 12 ? ' has-bottom-clearance' : ''}`}
+      className={`command-outcome-bar tone-${outcome.tone}${outcome.zero ? ' is-zero' : ''}${placement.bottom > 12 ? ' has-bottom-clearance' : ''}${placement.atTop ? ' at-top' : ''}`}
       style={{
-        bottom: `${placement.bottom}px`,
+        ...(placement.atTop ? { top: '12px', bottom: 'auto' } : { bottom: `${placement.bottom}px` }),
         ['--outcome-details-max-h' as string]: `${placement.maxDetailsHeight}px`,
       }}
       role={outcome.tone === 'warn' ? 'alert' : 'status'}
@@ -253,12 +291,12 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
         <span className="command-outcome-icon" aria-hidden="true">
           {icon}
         </span>
-        <span className="command-outcome-cmd">{outcome.cmd}</span>
+        {!outcome.hideCmdBadge && outcome.cmd && <span className="command-outcome-cmd">{outcome.cmd}</span>}
         {outcome.scopeLabel && <span className="command-outcome-scope">{tr(outcome.scopeLabel)}</span>}
         <span className="command-outcome-summary">
-          {withoutRepeatedWarnSign(withoutCmdPrefix(outcome.cmd === 'ROOMTAG' ? roomTagSummary(outcome.summary, lang) : commandOutcomeText(outcome.cmd, outcome.summary, lang), outcome.cmd), outcome.tone)}
+          {withoutRepeatedWarnSign(withoutCmdPrefix(outcome.summaryForLang ? outcome.summaryForLang(lang) : outcome.cmd === 'ROOMTAG' ? roomTagSummary(outcome.summary, lang) : commandOutcomeText(outcome.cmd, outcome.summary, lang), outcome.cmd), outcome.tone)}
         </span>
-        <div className="command-outcome-actions">
+        <div className="command-outcome-actions" role="group" aria-label={trUi("Actions", lang)}>
           {outcome.details && outcome.details.length > 0 && (
             <button
               type="button"
@@ -289,16 +327,33 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
               {tr("Show")}
             </button>
           )}
-          {outcome.extraAction && (
+          {outcome.copyText !== undefined && (
             <button
               type="button"
-              className={`mini-btn outcome-btn${outcome.extraAction.tone === 'primary' ? ' primary-btn' : ''}`}
-              onClick={outcome.extraAction.onClick}
-              data-testid={outcome.extraAction.testId ?? 'outcome-extra-btn'}
+              className="mini-btn outcome-btn"
+              // No focus on a click: Enter and Space keep repeating the measuring command.
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                const text = outcome.copyText ?? '';
+                void navigator.clipboard?.writeText(text).then(() => setCopied(true), () => setCopied(false));
+              }}
+              data-testid="outcome-copy-btn"
+              data-copy-text={outcome.copyText}
             >
-              {outcome.extraAction.labelForLang ? outcome.extraAction.labelForLang(lang) : outcome.extraAction.label}
+              {copied ? `${tr('Copied')} ✓` : trFmt('Copy {value}', { value: outcome.copyText }, lang)}
             </button>
           )}
+          {allExtraActions.map((act, idx) => (
+            <button
+              key={act.testId ?? `${act.label}-${idx}`}
+              type="button"
+              className={`mini-btn outcome-btn${act.tone === 'primary' ? ' primary-btn' : ''}`}
+              onClick={act.onClick}
+              data-testid={act.testId ?? (idx === 0 ? 'outcome-extra-btn' : `outcome-extra-btn-${idx}`)}
+            >
+              {act.labelForLang ? act.labelForLang(lang) : act.label}
+            </button>
+          ))}
           {!outcome.zero && outcome.undoDepth !== undefined && onUndo && (
             canUndoTop ? (
               <button

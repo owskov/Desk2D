@@ -41,6 +41,11 @@ interface Ids { rect: string; line: string; arc: string }
 const P = (x: number, y: number): Act => ['p', x, y];
 const I = (t: string): Act => ['i', t];
 
+function startIsoEllipse(doc: CadDocument) {
+  doc.settings.isometricSnap = true;
+  return startCommand('ELLIPSE', doc, new Set()).nextState!;
+}
+
 const rows: Row[] = [
   // Factor, angle, width and count steps. The field takes the bare number.
   { prompt: 'SCALE Specify scale factor or [Copy/Reference]:', kind: 'factor', start: 'SCALE', select: 'rect', flow: [P(0, 0)] },
@@ -54,21 +59,29 @@ const rows: Row[] = [
   { prompt: 'SLOT: Enter slot width:', kind: 'width', start: 'SLOT', flow: [P(0, 0), I('W')] },
   { prompt: 'SPIRAL: Number of turns <*>:', kind: 'count', start: 'SPIRAL', flow: [P(0, 0), I('T')] },
   // Sizes measured from the base point. The bare number and a point that far away give the same result.
-  { prompt: 'SCALE (Reference) Enter reference length:', kind: 'length', start: 'SCALE', select: 'rect', flow: [P(0, 0), I('R')] },
-  { prompt: 'SCALE (Ref=*) Enter new length:', kind: 'length', start: 'SCALE', select: 'rect', flow: [P(0, 0), I('R'), I('10')] },
+  { prompt: 'SCALE (Reference) Pick first reference point or enter reference length:', kind: 'none', start: 'SCALE', select: 'rect', flow: [P(0, 0), I('R')] },
+  { prompt: 'SCALE (Reference) Pick second reference point or enter reference length:', kind: 'length', start: 'SCALE', select: 'rect', flow: [P(0, 0), I('R'), P(0, 0)] },
+  { prompt: 'SCALE (Ref=*) Enter new length, click from base point, or [Points]:', kind: 'length', start: 'SCALE', select: 'rect', flow: [P(0, 0), I('R'), I('10')] },
   { prompt: 'CIRCLE Specify radius or [Diameter]:', kind: 'length', start: 'CIRCLE', flow: [P(0, 0)] },
   { prompt: 'CIRCLE Specify diameter of circle:', kind: 'length', start: 'CIRCLE', flow: [P(0, 0), I('D')] },
   { prompt: 'CIRCLE (2P) Specify second endpoint of diameter:', kind: 'length', start: 'CIRCLE', flow: [I('2P'), P(0, 0)] },
   { prompt: 'POLYGON (* sides, *', kind: 'length', start: 'POLYGON', flow: [I('6'), P(0, 0)] },
   { prompt: 'RECTANG Specify length (width X):', kind: 'length', start: 'RECTANG', flow: [P(0, 0), I('D')] },
   { prompt: 'RECTANG (Width=*) Specify height (Y):', kind: 'length', start: 'RECTANG', flow: [P(0, 0), I('D'), I('10')] },
+  { prompt: 'ELLIPSE (ISO) Specify radius or [Diameter]:', kind: 'length', start: startIsoEllipse, flow: [I('I'), P(0, 0)] },
+  { prompt: 'ELLIPSE (ISO) Specify diameter of circle:', kind: 'length', start: startIsoEllipse, flow: [I('I'), P(0, 0), I('D')] },
   { prompt: 'ELLIPSE Specify distance to other axis:', kind: 'length', start: 'ELLIPSE', flow: [P(0, 0), P(10, 0)] },
   // Rectangular box steps: the two fields are Width and Height (rektangel-dyn-felter-01).
   { prompt: 'RECTANG Specify opposite corner or [Dimensions/Rotation]:', kind: 'rect', start: 'RECTANG', flow: [P(0, 0)] },
   // Point steps: a typed number is a distance along the cursor direction, as before.
   { prompt: 'POLYGON (* sides, Edge) Specify second endpoint of edge:', kind: 'point', start: 'POLYGON', flow: [I('6'), I('E'), P(0, 0)] },
+  { prompt: 'MEASUREGEOM (Angle) Specify first angle endpoint:', kind: 'point', start: 'MEASUREGEOM', flow: [I('A'), I('V'), P(0, 0)] },
+  { prompt: 'MEASUREGEOM (Angle) Specify second angle endpoint:', kind: 'point', start: 'MEASUREGEOM', flow: [I('A'), I('V'), P(0, 0), P(10, 0)] },
   { prompt: 'CALIBRATE (measured *): Enter true target distance:', kind: 'none', untested: 'v4 CALIBRATE is shadowed: startCommand runs the power-edit CALIBRATE first.' },
   // Steps without a base point have no field at the cursor. The number is typed on the command line.
+  { prompt: 'MEASUREGEOM (Distance) Specify first point or [Distance/Radius/Angle/ARea/Quick/eXit]:', kind: 'none', start: 'MEASUREGEOM', flow: [I('D')] },
+  { prompt: 'MEASUREGEOM (Angle) Specify angle vertex or [Distance/Radius/Angle/ARea/Quick/eXit]:', kind: 'none', start: 'MEASUREGEOM', flow: [I('A'), I('V')] },
+  { prompt: 'MEASUREGEOM (Area) Specify first corner point or [Object/Distance/Radius/Angle/ARea/Quick/eXit]:', kind: 'none', start: 'MEASUREGEOM', flow: [I('AR')] },
   { prompt: 'UCS Specify new origin point or [World/Previous/Origin/Z/Angle]:', kind: 'none', start: 'UCS' },
   { prompt: 'UCS Specify rotation angle about Z axis <*>:', kind: 'none', start: 'UCS', flow: [I('Z')] },
   { prompt: 'UCS Enter Z-axis rotation angle in degrees:', kind: 'none', start: 'UCS', flow: [I('A')] },
@@ -90,7 +103,9 @@ const rows: Row[] = [
   { prompt: 'TEXT Enter text height:', kind: 'none', start: 'TEXT', flow: [I('H')] },
   { prompt: 'TEXT Specify height <*>:', kind: 'length', start: 'TEXT', flow: [P(0, 0)] },
   { prompt: 'TEXT Specify rotation angle of text <*>:', kind: 'angle', start: 'TEXT', flow: [P(0, 0), I('')] },
-  { prompt: 'DIMANGULAR Specify angle vertex point:', kind: 'none', start: 'DIMANGULAR' },
+  { prompt: 'WORKSHEET: Specify text height <*>:', kind: 'none', start: 'WORKSHEET', flow: [I('HEIGHT')] },
+  { prompt: 'DIMANGULAR Select arc, line, or specify vertex [Vertex]:', kind: 'none', start: 'DIMANGULAR' },
+  { prompt: 'DIMANGULAR Specify angle vertex point:', kind: 'none', start: 'DIMANGULAR', flow: [I('V')] },
   { prompt: 'CIRCLE (TTR) Enter radius and press Enter:', kind: 'none', start: 'CIRCLE', flow: [I('TTR'), P(0, 25), P(0, 0)] },
   { prompt: 'DIMARC Specify arc length dimension location:', kind: 'point', start: 'DIMARC', flow: [P(70, 0)] },
   { prompt: 'PLACEBLOCK: Enter rotation angle in degrees <*>:', kind: 'none', start: (d) => placeBlock(d), flow: [I('A')] },
@@ -223,8 +238,10 @@ describe('a number typed at the cursor gives what the command line gives', () =>
     // Reference: the new length over the reference length, as the click applies it.
     const ref = reach(rows.find((r) => r.prompt.startsWith('SCALE (Ref='))!);
     expect(width(computeCommandPreview(ref.state, { x: 30, y: 0 }, ref.doc))).toBeCloseTo(20 * 3, 9);
-    const refPick = reach(rows.find((r) => r.prompt.startsWith('SCALE (Reference)'))!);
+    const refPick = reach(rows.find((r) => r.prompt.startsWith('SCALE (Reference) Pick first'))!);
     expect(computeCommandPreview(refPick.state, { x: 30, y: 0 }, refPick.doc).entities).toEqual([]);
+    const refSecond = reach(rows.find((r) => r.prompt.startsWith('SCALE (Reference) Pick second'))!);
+    expect(computeCommandPreview(refSecond.state, { x: 30, y: 0 }, refSecond.doc).entities).toEqual([]);
   });
 
   it('Enter on an empty field: SCALE applies the shown factor like a click; width and count keep the default like Enter', () => {

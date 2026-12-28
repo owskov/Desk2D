@@ -90,6 +90,32 @@ function getDefaultStorage(): PreferenceStorageLike | null {
   return null;
 }
 
+const PURE_2D_IMPORTS_KEY = 'desk2d_pure_2d_imports_v1';
+// In a restricted browser keep the explicit choice for this session, including Turn Off.
+let sessionPure2D: boolean | undefined;
+
+export function readPure2DImports(storage?: PreferenceStorageLike | null): boolean {
+  if (storage === undefined && sessionPure2D !== undefined) return sessionPure2D;
+  try {
+    return (storage === undefined ? getDefaultStorage() : storage)?.getItem(PURE_2D_IMPORTS_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function writePure2DImports(enabled: boolean, storage?: PreferenceStorageLike | null): boolean {
+  const store = storage === undefined ? getDefaultStorage() : storage;
+  try {
+    if (store) {
+      store.setItem(PURE_2D_IMPORTS_KEY, enabled ? '1' : '0');
+      if (storage === undefined) sessionPure2D = undefined;
+      return true;
+    }
+  } catch { /* restricted storage */ }
+  if (storage === undefined) sessionPure2D = enabled;
+  return false;
+}
+
 export function normalizeDefaultDrawingFormat(value: unknown): DefaultDrawingFormat {
   if (typeof value === 'string') {
     const clean = value.trim().toLowerCase().replace(/^\./, '');

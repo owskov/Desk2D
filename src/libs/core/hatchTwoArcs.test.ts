@@ -251,11 +251,16 @@ describe('the fill on paper and in files (PDF, SVG, DXF, DWG, .f2d)', () => {
   it('DWG: saved and opened again, the pattern lines stop at the hole, as with a CIRCLE hole', async () => {
     const { serializeDrawingDwg } = await import('../export/drawingDwg');
     const { parseDwg } = await import('@dwg/reader');
-    const lines = async (doc: CadDocument) => (await parseDwg(serializeDrawingDwg(doc).bytes, 'two-arc-hole.dwg')).doc.entities
-      .filter((e): e is CadEntity & { type: 'line'; p1: Point2D; p2: Point2D } => e.type === 'line');
+    const { generateHatchSegments } = await import('@geom/index');
+    const lines = async (doc: CadDocument) => {
+      const back = (await parseDwg(serializeDrawingDwg(doc).bytes, 'two-arc-hole.dwg')).doc;
+      const h = hatchOf(back) as HatchEntity;
+      expect(h.pattern).toBe((hatchOf(doc) as HatchEntity).pattern);
+      return generateHatchSegments(h.loops, h.pattern, h.angle, h.scale);
+    };
     const arcs = await lines(filled());
     const circle = await lines(filledCircle());
-    // R2000 DWG writes the pattern as lines (known); none may cross the hole.
+    // Rebuild the strokes from the native HATCH. None may cross the hole.
     expect(arcs.length).toBeGreaterThan(20);
     expect(arcs.length).toBe(circle.length);
     expect(arcs.filter((l) => inHole({ x: (l.p1.x + l.p2.x) / 2, y: (l.p1.y + l.p2.y) / 2 }))).toEqual([]);

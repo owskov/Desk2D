@@ -158,6 +158,7 @@ export default {
           assert(doc.entities.length === 2, `Collapsed square must not create entities, got ${doc.entities.length}`);
           logs = (await summary()).lastLogs || [];
           assert(logs.some((l) => /no room/i.test(l)), `Expected no-room log, got ${JSON.stringify(logs)}`);
+          assert(/no room/i.test(await page.locator('.command-outcome-bar.tone-warn').innerText()), 'No-room warning must be visible above the command line');
 
           await page.keyboard.press('Escape');
           await waitRaf(page);

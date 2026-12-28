@@ -60,7 +60,7 @@ describe('DWG save of dimensions', () => {
     const doc = drawing(base => [
       { ...base, id: 'd2', type: 'dimension', dimType: 'arcLength', p1: { x: 0, y: 0 }, p2: { x: 30, y: 0 }, p3: { x: 0, y: 30 }, textPos: { x: 35, y: 35 } },
       { ...base, id: 'd3', type: 'dimension', dimType: 'arcLength', p1: { x: 0, y: 0 }, p2: { x: 40, y: 0 }, p3: { x: 0, y: 40 }, textPos: { x: 45, y: 45 } },
-      { ...base, id: 'h', type: 'hatch', pattern: 'ANSI31', angle: 0, scale: 1,
+      { ...base, id: 'h', type: 'hatch', pattern: 'SOLID', angle: 0, scale: 1,
         loops: [[{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }]] },
     ] as CadEntity[]);
     const en = copyWarning([copy(doc)], 'en');
@@ -113,7 +113,7 @@ describe('DWG save of dimensions', () => {
 describe('the way on after a lowered DWG save', () => {
   it('offers .f2d and DXF when DXF keeps every object, and DXF really keeps the hatch editable', () => {
     const doc = createBlankDocument();
-    doc.entities = [{ ...makeBaseProps(doc), id: 'h', type: 'hatch', pattern: 'ANSI31', angle: 0, scale: 1,
+    doc.entities = [{ ...makeBaseProps(doc), id: 'h', type: 'hatch', pattern: 'SOLID', angle: 0, scale: 1,
       loops: [[{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }]] } as CadEntity];
     const { notices } = serializeDrawingDwg(doc);
     expect(hasLoweredObjects(notices)).toBe(true);

@@ -684,7 +684,7 @@
       "corpusRole": "regression-bug",
       "defectId": "REG-09",
       "fixedInVersion": "1.0.0-beta.37",
-      "expectedExactEntities": 10,
+      "expectedExactEntities": 11,
       "license": "Synthetic (Desk2D test lab, GPL-3.0-or-later)",
       "sourceRepo": "public-sample",
       "sourceUrl": null,

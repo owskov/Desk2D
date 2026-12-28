@@ -250,6 +250,7 @@ describe('komma-forvalg-tal-01: single-number steps never misread a comma-pair a
         return { doc, state: { name: 'FINDBLOCKS', step: 0, mode: 'TOL', entityIds: [doc.entities[0].id], numbers: [0.001, 0.001], prompt: 'FINDBLOCKS: Enter tolerance:', options: [], points: [] } };
       }, input: '0,5' },
       { name: 'CANNOSCALE', build: () => walkToState(createBlankDocument(), 'CANNOSCALE', []), input: '2,5' },
+      { name: 'SIMPLIFYCURVES tolerance', build: () => walkToState(docWithRect(), 'SIMPLIFYCURVES', [], true), input: '0,5' },
     { name: 'DIMSCALE', build: () => walkToState(createBlankDocument(), 'DIMSCALE', []), input: '2,5' },
       { name: 'DCHORIZ value', build: () => walkToState(docWithLine(), 'DCHORIZ', [], true), input: '80,5' },
       { name: 'SKETCHDIM value', build: () => walkToState(docWithLine(), 'SKETCHDIM', [{ pt: { x: 50, y: 0 } }, { pt: { x: 50, y: 20 } }]), input: '80,5' },
@@ -271,6 +272,14 @@ describe('komma-forvalg-tal-01: single-number steps never misread a comma-pair a
     }
   });
 
+  it.each(['2,5:1', '1:2,5', '2,5/1'])('CANNOSCALE honours the comma setting in %s', (input) => {
+    const { state, doc } = walkToState(createBlankDocument(), 'CANNOSCALE', []);
+    expect(runTyped(state, doc, input, 'separator').result.docPatch).toBeUndefined();
+    const decimal = runTyped(state, doc, input, 'decimal').result;
+    expect(decimal.docPatch).toBeDefined();
+    expect(decimal.logs?.[0]).toContain(input.startsWith('1:') ? '1:2.5' : '2.5:1');
+  });
+
   it('point-capable number steps (CIRCLE, ELLIPSE, POLYGON, SCALE, ROTATE, ARC, SPIRAL) still accept real points in separator mode', () => {
     const cases: Array<{ name: string; build: () => { doc: CadDocument; state: ActiveCommandState } }> = [
       { name: 'CIRCLE radius', build: () => walkToState(createBlankDocument(), 'CIRCLE', [{ pt: { x: 100, y: 100 } }]) },
@@ -278,7 +287,14 @@ describe('komma-forvalg-tal-01: single-number steps never misread a comma-pair a
       { name: 'ELLIPSE other axis', build: () => walkToState(createBlankDocument(), 'ELLIPSE', [{ pt: { x: 100, y: 100 } }, { pt: { x: 150, y: 100 } }]) },
       { name: 'POLYGON radius', build: () => walkToState(createBlankDocument(), 'POLYGON', [{ text: '6' }, { pt: { x: 100, y: 100 } }]) },
       { name: 'SCALE factor', build: () => walkToState(docWithLine(), 'SCALE', [{ pt: { x: 100, y: 100 } }], true) },
+      { name: 'DIMEDIT angle', build: () => {
+        const doc = createBlankDocument();
+        doc.entities.push({ ...makeBaseProps(doc), type: 'dimension', dimType: 'aligned',
+          p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 }, textPos: { x: 50, y: 25 } });
+        return walkToState(doc, 'DIMEDIT', [], true);
+      } },
       { name: 'SCALE REF_BASE', build: () => walkToState(docWithLine(), 'SCALE', [{ pt: { x: 100, y: 100 } }, { text: 'R' }], true) },
+      { name: 'SCALE REF_SECOND', build: () => walkToState(docWithLine(), 'SCALE', [{ pt: { x: 100, y: 100 } }, { text: 'R' }, { pt: { x: 0, y: 0 } }], true) },
       { name: 'SCALE REF_NEW', build: () => walkToState(docWithLine(), 'SCALE', [{ pt: { x: 100, y: 100 } }, { text: 'R' }, { text: '50' }], true) },
       { name: 'ROTATE angle', build: () => walkToState(docWithLine(), 'ROTATE', [{ pt: { x: 100, y: 100 } }], true) },
       { name: 'ROTATE REF_NEW', build: () => walkToState(docWithLine(), 'ROTATE', [{ pt: { x: 100, y: 100 } }, { text: 'R' }, { text: '30' }], true) },
@@ -324,9 +340,9 @@ describe('komma-forvalg-tal-01: single-number steps never misread a comma-pair a
     // Every command that produces a prompt matching promptExpectsNumber must be explicitly accounted for here.
     const COVERED_COMMANDS = new Set([
       'RECTANG', 'OFFSET', 'CIRCLE', 'FILLET', 'FILLETRAD', 'CHAMFER', 'SCALE', 'ROTATE', 'ELLIPSE', 'POLYGON',
-      'ARC', '-ARRAY', 'LENGTHEN', 'TEXT', 'ARCTEXT', 'DIMLINEAR', 'SKETCHDIM', 'DONUT', 'MLINE', 'UCS', 'XLINE',
+      'ARC', '-ARRAY', 'LENGTHEN', 'TEXT', 'ARCTEXT', 'DIMLINEAR', 'DIMEDIT', 'SKETCHDIM', 'DONUT', 'MLINE', 'UCS', 'XLINE',
       'DIVIDE', 'MEASURE', 'PEDIT', 'PLACEBLOCK', 'XATTACH', 'SPIRAL', 'CETRANSPARENCY', 'SKETCH', 'SYMOFFSET',
-      'SLOT', 'SLOTEQUAL', 'HPGAPTOL', 'CALIBRATE', 'ISOPROJECT', 'DOGBONE', 'KERFCOMP', 'FINDBLOCKS', 'CANNOSCALE', 'DIMSCALE',
+      'SLOT', 'SLOTEQUAL', 'HPGAPTOL', 'CALIBRATE', 'ISOPROJECT', 'DOGBONE', 'KERFCOMP', 'FINDBLOCKS', 'CANNOSCALE', 'DIMSCALE', 'SIMPLIFYCURVES',
       'DCHORIZ', 'DCVERT', 'DCALIGNED', 'DCDISTANCE', 'DCRADIUS', 'DCDIAMETER', 'DCANGLE',
       'HATCH',
     ]);

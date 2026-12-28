@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "583125948cb58c6dec2f3a46ea1a35b05c75307141879485d9b117be92de2150",
-    "featureRegistry.ts": "04f178d6e82f6be8eb7f794aef80131012af52801bdebc75d15113c10c43516b"
+    "commands.ts": "775eb996e4107a4a88f1023c3cf6275c7ff8cf11ae179ecbd974c5d1de3cb109",
+    "featureRegistry.ts": "b245862ed3f4e7ccfc19c21c2dc43fdb649594d3d9f97b54a3abbd7753688220"
   },
   "cleanGroups": [
     {
@@ -20,11 +20,16 @@
       "previewCommands": []
     },
     {
-      "id": "nesting_remnant",
+      "id": "sheet_unfold",
       "graduated": false,
       "previewCommands": [
-        "NESTREMNANT"
+        "UNFOLD"
       ]
+    },
+    {
+      "id": "nesting_remnant",
+      "graduated": true,
+      "previewCommands": []
     },
     {
       "id": "cam_nesting",
@@ -119,10 +124,8 @@
     },
     {
       "id": "dxf_laser_cleanup",
-      "graduated": false,
-      "previewCommands": [
-        "LASERCLEAN"
-      ]
+      "graduated": true,
+      "previewCommands": []
     },
     {
       "id": "ai_laser_studio",
@@ -131,9 +134,14 @@
     },
     {
       "id": "academy_mode",
+      "graduated": true,
+      "previewCommands": []
+    },
+    {
+      "id": "quick_band",
       "graduated": false,
       "previewCommands": [
-        "ACADEMY"
+        "QUICKBAR"
       ]
     },
     {
@@ -150,10 +158,8 @@
     },
     {
       "id": "laser_box_maker",
-      "graduated": false,
-      "previewCommands": [
-        "FINGERBOX"
-      ]
+      "graduated": true,
+      "previewCommands": []
     },
     {
       "id": "laser_heal",
@@ -161,32 +167,39 @@
       "previewCommands": [
         "LASERHEAL"
       ]
+    },
+    {
+      "id": "linked_iso_views",
+      "graduated": false,
+      "previewCommands": [
+        "ISOLINK"
+      ]
     }
   ],
-  "generatedAt": "2026-12-26T14:44:12.396Z",
+  "generatedAt": "2026-12-27T21:29:02.371Z",
   "totals": {
-    "declared": 308,
-    "v1Active": 305,
-    "v2Active": 308,
+    "declared": 315,
+    "v1Active": 312,
+    "v2Active": 315,
     "families": 11,
     "byFamily": {
       "draw": 29,
-      "modify": 47,
-      "annotate": 37,
-      "blocks": 24,
+      "modify": 48,
+      "annotate": 38,
+      "blocks": 26,
       "inquiry": 15,
-      "view": 23,
+      "view": 24,
       "settings": 33,
-      "layers": 16,
+      "layers": 17,
       "file": 34,
       "parametric": 25,
-      "express": 25
+      "express": 26
     },
     "byMaturity": {
       "L0": 3,
-      "L1": 247,
+      "L1": 253,
       "L2": 33,
-      "L3": 25
+      "L3": 26
     }
   },
   "commands": [
@@ -1598,6 +1611,34 @@
         "cli_coords",
         "raw_pick",
         "osnap_pick"
+      ],
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "DIMEDIT",
+      "aliases": [
+        "DED",
+        "DIMOBLIQUE"
+      ],
+      "label": "Oblique",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
       ],
       "oracleFamily": "annotate",
       "maturity": {
@@ -5484,6 +5525,34 @@
       }
     },
     {
+      "canonicalName": "LINETYPE",
+      "aliases": [
+        "LT",
+        "LTYPE"
+      ],
+      "label": "Linetype",
+      "category": "layers",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "layers",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
       "canonicalName": "CETRANSPARENCY",
       "aliases": [
         "TRANSP"
@@ -5869,6 +5938,56 @@
       }
     },
     {
+      "canonicalName": "SCALEBAR",
+      "aliases": [],
+      "label": "Scale bar",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "NORTHARROW",
+      "aliases": [],
+      "label": "North arrow",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
       "canonicalName": "TOOLPALETTES",
       "aliases": [
         "TP",
@@ -6155,6 +6274,33 @@
         "LEARNINGMODE"
       ],
       "label": "Academy Mode",
+      "category": "view",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "view",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "QUICKBAR",
+      "aliases": [
+        "QUICKBAND"
+      ],
+      "label": "Quick Bar",
       "category": "view",
       "v1Active": true,
       "v2Active": true,
@@ -7849,7 +7995,7 @@
         "AIIN",
         "ILLUSTRATOR"
       ],
-      "label": "Import Illustrator (.ai)",
+      "label": "Illustrator Import (.ai)",
       "category": "file",
       "v1Active": true,
       "v2Active": true,
@@ -7879,7 +8025,7 @@
         "LASERAI",
         "AI2LASER"
       ],
-      "label": "Illustrator → Laser Studio",
+      "label": "Laser Studio",
       "category": "express",
       "v1Active": true,
       "v2Active": true,
@@ -7932,7 +8078,7 @@
         "CAL2P",
         "POWERSCALE"
       ],
-      "label": "PowerScale",
+      "label": "Calibrate Scale",
       "category": "modify",
       "v1Active": true,
       "v2Active": true,
@@ -8120,8 +8266,41 @@
       }
     },
     {
+      "canonicalName": "UNFOLD",
+      "aliases": [
+        "UDFOLD",
+        "PLADEUDFOLDNING",
+        "AFVIKLING",
+        "BUKKETILLÆG",
+        "FLATPATTERN"
+      ],
+      "label": "Unfold sheet",
+      "category": "express",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli",
+        "dialog"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L3",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": true
+      }
+    },
+    {
       "canonicalName": "FINGERBOX",
       "aliases": [
+        "BOX",
         "BOXGEN",
         "LASERBOX"
       ],
@@ -8641,6 +8820,34 @@
       }
     },
     {
+      "canonicalName": "ISOLINK",
+      "aliases": [
+        "LINKEDISO",
+        "ISOVIEWLINK"
+      ],
+      "label": "Linked Iso View",
+      "category": "modify",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "modify",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
       "canonicalName": "ISOPROJECT",
       "aliases": [
         "ISOPROJ",
@@ -8702,7 +8909,7 @@
         "ISOFASTENER",
         "TOOLBOX"
       ],
-      "label": "ISO / DIN Parts & Gears",
+      "label": "Standard parts, gears and steel sections",
       "category": "blocks",
       "v1Active": true,
       "v2Active": true,

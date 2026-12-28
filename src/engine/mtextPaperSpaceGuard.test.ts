@@ -99,7 +99,7 @@ describe('Fix A: Paper Space MTEXT guard, LIST on sheet, and FR/i18n Model butto
   });
 
   it('Paper Space rejection message matches the localized Model tab button name in every language (incl. French "Objet")', () => {
-    const enLine = 'Paper Space is active ("Layout1"): "TEXT" targets Model Space geometry. Switch to Model Space (click "Model" or type MSPACE) first.';
+    const enLine = 'Paper Space is active ("Layout1"): "TEXT" targets Model Space geometry. Switch to Model Space (click "Model") first.';
     const frShown = commandHistoryLine(enLine, 'fr');
     expect(frShown).toContain('Objet');
     expect(frShown).not.toContain('Modèle');
