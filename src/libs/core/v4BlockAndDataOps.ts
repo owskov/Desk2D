@@ -19,6 +19,7 @@ import {
 import { tableNameKey } from './tableNames';
 import { scaleBaseUnitMeta, scaleEntityForUnits } from './pasteUnits';
 import { switchDimensionOverrides, switchDimStyle } from './dimensionUnits';
+import { scaleLinetypeDefinition } from './linetypePatterns';
 import { estimateTextWidth, leaderPointsLeft, leaderTextOrigin, TEXT_ASCENT, TEXT_DESCENT } from './textMetrics';
 import { computeTableLayout } from './tableLayout';
 import { applyLayerSymbologyOverride } from './xrefLayers';
@@ -116,7 +117,33 @@ export function resolveDimensionCollisions(
     return { doc, adjustedCount: 0, unresolvedCount: 0, unresolvedIds: [] };
   }
 
-  const placed: Array<{ x: number; y: number; w: number; h: number }> = [];
+  interface PlacedLabelBox {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    ux: number;
+    uy: number;
+    rw: number;
+    rh: number;
+  }
+  const boxesOverlap = (a: PlacedLabelBox, b: PlacedLabelBox): boolean => {
+    if (Math.abs(a.x - b.x) >= (a.w + b.w) * 0.5 || Math.abs(a.y - b.y) >= (a.h + b.h) * 0.5) return false;
+    // Axis-aligned labels already resolved by AABB check above.
+    if ((Math.abs(a.uy) < 1e-6 || Math.abs(a.ux) < 1e-6) && (Math.abs(b.uy) < 1e-6 || Math.abs(b.ux) < 1e-6)) return true;
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const ahw = a.rw * 0.5;
+    const ahh = a.rh * 0.5;
+    const bhw = b.rw * 0.5;
+    const bhh = b.rh * 0.5;
+    if (Math.abs(dx * a.ux + dy * a.uy) >= ahw + bhw * Math.abs(b.ux * a.ux + b.uy * a.uy) + bhh * Math.abs(-b.uy * a.ux + b.ux * a.uy)) return false;
+    if (Math.abs(dx * -a.uy + dy * a.ux) >= ahh + bhw * Math.abs(b.ux * -a.uy + b.uy * a.ux) + bhh * Math.abs(b.uy * a.uy + b.ux * a.ux)) return false;
+    if (Math.abs(dx * b.ux + dy * b.uy) >= bhw + ahw * Math.abs(a.ux * b.ux + a.uy * b.uy) + ahh * Math.abs(-a.uy * b.ux + a.ux * b.uy)) return false;
+    if (Math.abs(dx * -b.uy + dy * b.ux) >= bhh + ahw * Math.abs(a.ux * -b.uy + a.uy * b.ux) + ahh * Math.abs(a.uy * b.uy + a.ux * b.ux)) return false;
+    return true;
+  };
+  const placed: PlacedLabelBox[] = [];
   const placedLines: Array<{ geometry: ReturnType<typeof computeDimensionGeometry>; direction: Point2D; dim: DimensionEntity }> = [];
   const updates = new Map<string, Point2D>();
   const unresolvedIds: string[] = [];
@@ -154,14 +181,16 @@ export function resolveDimensionCollisions(
     const step = minSpacing !== undefined && minSpacing > 0 ? minSpacing : th * 2.2;
     // Collisions are checked where the text is DRAWN (the renderer centres it on the dimension line, which
     // is not always textPos), with the size of the label actually shown. Moving still steps textPos.
-    const drawnBox = (x: number, y: number) => {
-      const g = computeDimensionGeometry({ ...d, textPos: pt(x, y) }, doc);
+    const drawnBox = (x: number, y: number): PlacedLabelBox => {
+      const g = computeDimensionGeometry(x === d.textPos.x && y === d.textPos.y ? d : { ...d, textPos: pt(x, y) }, doc);
       const c = computeDimensionTextPos(g, th);
       // Shown capitals are the text height; the box keeps the same margin around them as before (×1.75).
       const tw = th * Math.max(3.5, Math.max(3, g.label.length) * 0.9);
       const tH = th * 1.75;
-      const cs = Math.abs(Math.cos(g.textAngle)), sn = Math.abs(Math.sin(g.textAngle));
-      return { x: c.x, y: c.y, w: tw * cs + tH * sn, h: tw * sn + tH * cs };
+      const ux = Math.cos(g.textAngle);
+      const uy = Math.sin(g.textAngle);
+      const cs = Math.abs(ux), sn = Math.abs(uy);
+      return { x: c.x, y: c.y, w: tw * cs + tH * sn, h: tw * sn + tH * cs, ux, uy, rw: tw, rh: tH };
     };
 
     let tx = d.textPos.x;
@@ -180,8 +209,8 @@ export function resolveDimensionCollisions(
       return fixedBoxes.some((o) => lb.maxX > o.minX && lb.minX < o.maxX && lb.maxY > o.minY && lb.minY < o.maxY) ||
         fixedSegments.some(([p, q]) => segmentTouchesBox(p, q, lb));
     };
-    const collidesAt = (b: { x: number; y: number; w: number; h: number }) =>
-      hitsFixed(b) || placed.some((p) => Math.abs(b.x - p.x) < (b.w + p.w) * 0.5 && Math.abs(b.y - p.y) < (b.h + p.h) * 0.5);
+    const collidesAt = (b: PlacedLabelBox) =>
+      hitsFixed(b) || placed.some((p) => boxesOverlap(b, p));
     // A moved dimension line or arc must not run through a text either (the label alone is not enough).
     const lineHitsFixed = (g: ReturnType<typeof computeDimensionGeometry>) => {
       if (!g.arc) return fixedBoxes.some((o) => segmentTouchesBox(g.dimLineStart, g.dimLineEnd, o));
@@ -261,7 +290,7 @@ export function resolveDimensionCollisions(
       const hits = (line: ReturnType<typeof computeDimensionGeometry>, ext: ReturnType<typeof computeDimensionGeometry>) =>
         extensions(ext).some(([a, b]) => {
           const hit = intersectSegments(line.dimLineStart, line.dimLineEnd, a, b);
-          return hit && hit.t1 > 1e-6 && hit.t1 < 1 - 1e-6 && hit.t2 > 1e-6 && hit.t2 < 1 - 1e-6;
+          return hit && hit.t1 > 1e-3 && hit.t1 < 1 - 1e-3 && hit.t2 > 1e-3 && hit.t2 < 1 - 1e-3;
         });
       return hits(g, p.geometry) || hits(p.geometry, g);
     });
@@ -1282,6 +1311,11 @@ export function switchDocumentUnits(
         ...(rescaleGeometry && doc.settings.linetypeUnits === 'drawing' && doc.settings.linetypePatterns
           ? { linetypePatterns: Object.fromEntries(Object.entries(doc.settings.linetypePatterns)
               .map(([name, pattern]) => [name, pattern.map(scalePrecise)])) }
+          : {}),
+        // linjetyper-bevares-01: the lengths of a linetype with text or shapes too.
+        ...(rescaleGeometry && doc.settings.linetypeUnits === 'drawing' && doc.settings.linetypeDefinitions
+          ? { linetypeDefinitions: Object.fromEntries(Object.entries(doc.settings.linetypeDefinitions)
+              .map(([name, def]) => [name, scaleLinetypeDefinition(def, scalePrecise(1))])) }
           : {}),
         precision: isImp || targetUnit === 'm' ? 3 : 2,
         gridSpacing: scaleNum(doc.settings.gridSpacing),

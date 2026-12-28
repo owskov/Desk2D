@@ -67,9 +67,16 @@ export class PanelUndo {
     this.refresh?.();
   }
 
+  /** Draft steps recorded so far: a button that undoes "the last step" can check that nothing came after it. */
+  get recordedSteps() {
+    return this.recorded;
+  }
+  private recorded = 0;
+
   record(change: Restore, replay?: Restore) {
     // All fields updated by one interaction (e.g. X, Y, and their displayed strings) form one step.
     if (!this.batch) {
+      this.recorded += 1;
       this.clearFuture();
       const step = { changes: [], replay: [], top: this.top };
       this.batch = step;

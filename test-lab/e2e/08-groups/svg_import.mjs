@@ -39,6 +39,7 @@ function extents(entities) {
   const add = (x, y) => { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); };
   for (const e of entities) {
     if (e.type === 'circle') { add(e.center.x - e.radius, e.center.y - e.radius); add(e.center.x + e.radius, e.center.y + e.radius); }
+    else if (e.type === 'hatch') for (const loop of e.loops) for (const p of loop) add(p.x, p.y);
     else if (e.type === 'polyline') for (const v of e.vertices) add(v.x, v.y);
     else if (e.type === 'line') { add(e.p1.x, e.p1.y); add(e.p2.x, e.p2.y); }
   }
@@ -116,16 +117,16 @@ export default {
         assert(await page.locator('.modal-card').count() === 0, 'No modal may cover the result');
         const ents = (await doc()).entities;
         const types = ents.map((e) => e.type).sort().join(',');
-        assert(types === 'circle,polyline,polyline', `Unexpected object types ${types}`);
+        assert(types === 'circle,hatch,polyline', `Unexpected object types ${types}`);
         const curved = ents.filter((e) => e.type === 'polyline');
         assert(curved.every((e) => e.closed && e.vertices.some((v) => Math.abs(v.bulge ?? 0) > 1e-9)),
-          'Drop and rounded rectangle must be closed contours with arcs');
+          'Rounded rectangle must be a closed contour with arcs');
         const ext = extents(ents);
         assert(Math.abs(ext.width - 120) < 0.02, `Imported width must be 120 mm, got ${ext.width}`);
         await notice.waitFor({ state: 'visible', timeout: 4000 });
         const said = await notice.innerText();
-        assert(/Not imported:.*Fills \(outline kept\): 1.*Images: 1/s.test(said), `The notice must count what was left out, got "${said}"`);
-        return `"${sized.split('\n')[0]}" before placing; 3 objects (closed bulged drop + rounded rectangle, circle) ${ext.width.toFixed(3)} mm wide, selected; notice "${said.split('\n').slice(0, 2).join(' / ')}"`;
+        assert(/Solid fills imported: 1.*Not imported:.*Images: 1/s.test(said), `The notice must count what was left out, got "${said}"`);
+        return `"${sized.split('\n')[0]}" before placing; 3 objects (solid drop + rounded rectangle, circle) ${ext.width.toFixed(3)} mm wide, selected; notice "${said.split('\n').slice(0, 2).join(' / ')}"`;
       });
 
       await recordStep('SVG import undo', 'Ctrl+Z', 'One Undo removes the whole import', async () => {
@@ -226,6 +227,7 @@ export default {
         const tabsBefore = (await summary()).tabCount;
         await page.setInputFiles('[data-testid="file-open-input"]', platePath);
         await dialog.waitFor({ state: 'visible', timeout: 5000 });
+        assert(await dialog.getByRole('radio').count() === 0, 'Stroke-only files need no fill choice');
         const text = await dialog.innerText();
         assert(/states its own size/i.test(text), `A sized file must say it uses its own size, got "${text}"`);
         assert(await page.getByTestId('svg-import-dpi').count() === 0, 'No dpi choice for a file with its own size');
@@ -327,6 +329,26 @@ export default {
         await closeNotice();
         return 'Both messages counted two unreadable lengths';
       });
+      await recordStep('Filled parts', 'Import a filled plate with a hole, choose both, repeat and cancel',
+        'One hatch and two cutting contours, with the last drawing choice retained', async () => {
+          const file = path.join(tmp, 'Filled.svg');
+          fs.writeFileSync(file, '<svg width="40mm" height="30mm" viewBox="0 0 40 30"><path fill-rule="evenodd" d="M0 0H40V30H0Z M25 15A5 5 0 1 0 15 15A5 5 0 1 0 25 15Z"/></svg>');
+          const before = await ids();
+          await startSvgImport(file);
+          assert(await dialog.locator('input[value="fills"]').isChecked(), 'Default drawing import should retain fills');
+          await dialog.getByRole('radio', { name: 'Both', exact: true }).check();
+          await page.getByTestId('svg-import-ok').click();
+          await waitRaf(page, 3);
+          const parts = await added(before);
+          assert(parts.length === 3 && parts.some(e => e.type === 'hatch' && e.loops.length === 2)
+            && parts.some(e => e.type === 'circle') && parts.some(e => e.type === 'polyline' && e.closed), 'One of each, no duplicate stroke');
+          await startSvgImport(file);
+          assert(await dialog.locator('input[value="both"]').isChecked(), 'Remember the confirmed mode');
+          await page.keyboard.press('Escape');
+          await dialog.waitFor({ state: 'hidden' });
+          assert((await added(before)).length === 3, 'Cancel must not append more geometry');
+          return 'One filled plate, one closed outline and a circular hole';
+        });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
         `Console/page errors: ${JSON.stringify([...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors]).slice(0, 400)}`);

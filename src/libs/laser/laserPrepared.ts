@@ -7,7 +7,7 @@
 import { layerColorAci, type CadDocument } from '@core/index';
 
 /** The name of the Ribbon button that opens Laser Studio (AILASER), as the Ribbon shows it. */
-export const LASER_STUDIO_LABEL = 'Illustrator → Laser';
+export const LASER_STUDIO_LABEL = 'Laser Studio';
 
 /** The layers Laser Studio writes and their pens (CUT red, SCORE blue, ENGRAVE green). */
 export const LASER_PREPARED_LAYERS: Readonly<Record<string, number>> = Object.freeze({ CUT: 1, SCORE: 5, ENGRAVE: 3 });

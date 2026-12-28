@@ -166,11 +166,19 @@ export function suggestCommaHintExamples(typed: string): { number: string; semic
       dotCoord: '10.5,20',
     };
   }
-  // Simple coordinate like "@10,5" or "100,100"
+  // Simple coordinate like "@10,5", "100,100", "14 1/2,-1", or "6-3/4,-3"
   if (/^[@#]?[-+]?\d*\.?\d+,[-+]?\d*\.?\d+$/.test(s)) {
     return {
       number: '12.5',
       semicolon: s.replace(',', ';'),
+      dotCoord: '10.5,20',
+    };
+  }
+  const commaParts = s.split(',');
+  if (commaParts.length === 2 && commaParts.every((p) => /^[@#]?[-+\d./()\s]+$/.test(p.trim()) && /\d/.test(p))) {
+    return {
+      number: '12.5',
+      semicolon: `${commaParts[0].trim()};${commaParts[1].trim()}`,
       dotCoord: '10.5,20',
     };
   }

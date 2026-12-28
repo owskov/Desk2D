@@ -1197,23 +1197,89 @@ export function generateCustomPatSegments(
   if (diag < 1e-9) return [];
 
   const totalLoopPts = loops.reduce((acc, l) => acc + l.length, 0);
-  for (const def of pattern.lines.slice(0, PAT_MAX_LINES)) {
-    if (out.length >= maxSegments || workOps >= maxWorkOps) return out;
-    const dy = Math.abs(def.deltaY * sc);
-    if (!Number.isFinite(dy) || dy < PAT_MIN_DELTA_Y) continue;
+  const activeDefs = pattern.lines.slice(0, PAT_MAX_LINES);
+  const maxLines = Math.min(1500, Math.max(1, maxSegments));
+  const maxPeriods = Math.max(400, maxLines);
+
+  // Precompute uniform thinning factor across all .PAT families so dense custom patterns stay proportional and complete.
+  let thinFactor = 1;
+  let solidAt1 = 0;
+  let dashedAt1 = 0;
+  const familyInfo: Array<{
+    def: (typeof activeDefs)[number];
+    rad: number;
+    rotLoops: Point2D[][];
+    rMinY: number;
+    rMaxY: number;
+    rMinX: number;
+    rMaxX: number;
+    originRot: Point2D;
+    baseDy: number;
+    basePeriod: number;
+  }> = [];
+
+  for (const def of activeDefs) {
+    const baseDy = Math.abs(def.deltaY * sc);
+    if (!Number.isFinite(baseDy) || baseDy < PAT_MIN_DELTA_Y) continue;
     workOps += totalLoopPts * 2;
     if (workOps > maxWorkOps) return out;
     const rad = ((def.angleDeg + extraAngleDeg) * Math.PI) / 180;
     const rotLoops = loops.map((loop) => loop.map((p) => rotatePoint(p, center, -rad)));
-    let rMinY = Infinity, rMaxY = -Infinity;
+    let rMinY = Infinity, rMaxY = -Infinity, rMinX = Infinity, rMaxX = -Infinity;
     for (const loop of rotLoops) {
       for (const p of loop) {
         if (p.y < rMinY) rMinY = p.y;
         if (p.y > rMaxY) rMaxY = p.y;
+        if (p.x < rMinX) rMinX = p.x;
+        if (p.x > rMaxX) rMaxX = p.x;
       }
     }
-
     const originRot = rotatePoint(pt(def.originX * sc, def.originY * sc), center, -rad);
+    const rawStart = Math.floor((rMinY - originRot.y) / baseDy);
+    const rawEnd = Math.ceil((rMaxY - originRot.y) / baseDy);
+    if (
+      !Number.isFinite(rawStart) ||
+      !Number.isFinite(rawEnd) ||
+      Math.abs(rawStart) > 1e9 ||
+      Math.abs(rawEnd) > 1e9
+    ) {
+      continue;
+    }
+    const spanY = rMaxY - rMinY;
+    const spanX = rMaxX - rMinX;
+    const linesAt1 = spanY / baseDy;
+    const mLines = linesAt1 / maxLines;
+    if (mLines > thinFactor) thinFactor = mLines;
+    const dashesSlice = def.dashes.slice(0, PAT_MAX_DASHES);
+    const basePeriod = dashesSlice.reduce((acc, d) => acc + Math.abs(d * sc), 0);
+    if (basePeriod <= 1e-6) {
+      solidAt1 += linesAt1;
+    } else {
+      const mSpan = spanX / (basePeriod * maxPeriods);
+      if (mSpan > thinFactor) thinFactor = mSpan;
+      const drawCount = Math.max(1, dashesSlice.filter((d) => d >= 0).length);
+      dashedAt1 += ((spanX * spanY) / (baseDy * basePeriod)) * drawCount;
+    }
+    familyInfo.push({ def, rad, rotLoops, rMinY, rMaxY, rMinX, rMaxX, originRot, baseDy, basePeriod });
+  }
+
+  if (solidAt1 + dashedAt1 > maxSegments) {
+    let mBudget = 1;
+    if (dashedAt1 <= 0) {
+      mBudget = solidAt1 / maxSegments;
+    } else {
+      const disc = solidAt1 * solidAt1 + 4 * dashedAt1 * maxSegments;
+      const u = (-solidAt1 + Math.sqrt(disc)) / (2 * dashedAt1);
+      if (u > 0) mBudget = 1 / u;
+    }
+    if (mBudget > thinFactor) thinFactor = mBudget;
+  }
+  const m = thinFactor > 1 + 1e-6 ? thinFactor : 1;
+
+  for (const fi of familyInfo) {
+    if (out.length >= maxSegments || workOps >= maxWorkOps) return out;
+    const { def, rad, rotLoops, rMinY, rMaxY, originRot, baseDy } = fi;
+    const dy = baseDy * m;
     const startIdx = Math.floor((rMinY - originRot.y) / dy);
     const endIdx = Math.ceil((rMaxY - originRot.y) / dy);
     if (
@@ -1226,25 +1292,20 @@ export function generateCustomPatSegments(
     }
     const span = endIdx - startIdx + 1;
     if (span <= 0) continue;
-    const maxLines = 1500;
-    const stepIdx = Math.max(1, Math.ceil(span / maxLines));
-    const totalIters = Math.min(maxLines, Math.ceil(span / stepIdx));
-    const scaledDashes = def.dashes.slice(0, PAT_MAX_DASHES).map((d) => d * sc);
+    const scaledDashes = def.dashes.slice(0, PAT_MAX_DASHES).map((d) => d * sc * m);
     const dashPeriod = scaledDashes.reduce((acc, d) => acc + Math.abs(d), 0);
 
-    for (let iter = 0; iter < totalIters; iter++) {
+    for (let idx = startIdx; idx <= endIdx; idx++) {
       if (out.length >= maxSegments || ++workOps > maxWorkOps) return out;
-      const idx = startIdx + iter * stepIdx;
-      if (idx > endIdx) break;
       const y = originRot.y + idx * dy;
       const xs: number[] = [];
       for (const loop of rotLoops) {
-        const m = loop.length;
-        workOps += m;
+        const ml = loop.length;
+        workOps += ml;
         if (workOps > maxWorkOps) return out;
-        for (let i = 0; i < m; i++) {
+        for (let i = 0; i < ml; i++) {
           const a = loop[i];
-          const b = loop[(i + 1) % m];
+          const b = loop[(i + 1) % ml];
           if ((a.y <= y && b.y > y) || (b.y <= y && a.y > y)) {
             const t = (y - a.y) / (b.y - a.y);
             xs.push(a.x + t * (b.x - a.x));
@@ -1263,11 +1324,12 @@ export function generateCustomPatSegments(
             rotatePoint(pt(x1, y), center, rad),
           ]);
         } else {
-          const xShift = originRot.x + idx * def.deltaX * sc;
+          const xShift = originRot.x + idx * def.deltaX * sc * m;
           if (!Number.isFinite(xShift) || Math.abs(xShift) > 1e12) continue;
           let cursor = xShift + Math.floor((x0 - xShift) / dashPeriod) * dashPeriod;
-          let safety = 0;
-          while (cursor < x1 && safety++ < 2000 && out.length < maxSegments && workOps < maxWorkOps) {
+          const maxIter = Math.ceil((x1 - x0) / dashPeriod) + 4;
+          let iter = 0;
+          while (cursor < x1 && iter++ < maxIter && out.length < maxSegments && workOps < maxWorkOps) {
             const prevCursor = cursor;
             for (const dVal of scaledDashes) {
               if (out.length >= maxSegments || ++workOps > maxWorkOps) return out;

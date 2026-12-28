@@ -113,17 +113,20 @@ describe('modify commands after User Test R4', () => {
     }
   });
 
-  it('SCALE Reference: a click measures the reference length instead of finishing the command', () => {
+  it('SCALE Reference: two clicks measure the reference length (including starting on the base point)', () => {
     const { doc, line } = setup();
     let s = handleCommandPoint(startCommand('SCALE', doc, new Set([line.id])).nextState!, { x: 0, y: 0 }, doc, 0).nextState!;
     s = handleCommandInput(s, 'R', doc, null, 0).nextState!;
-    const same = handleCommandPoint(s, { x: 0, y: 0 }, doc, 0);
-    expect(same.nextState).toBe(s);
-    expect(same.logs).toEqual(['SCALE: Pick a point away from the base point.']);
-    const ref = handleCommandPoint(s, { x: 100, y: 0 }, doc, 0);
+    const p1 = handleCommandPoint(s, { x: 0, y: 0 }, doc, 0);
+    expect(p1.docPatch).toBeUndefined();
+    expect(p1.nextState?.mode).toBe('REF_SECOND');
+    const same = handleCommandPoint(p1.nextState!, { x: 0, y: 0 }, doc, 0);
+    expect(same.nextState).toBe(p1.nextState);
+    expect(same.logs).toEqual(['SCALE: Pick two different points.']);
+    const ref = handleCommandPoint(p1.nextState!, { x: 100, y: 0 }, doc, 0);
     expect(ref.docPatch).toBeUndefined();
     expect(ref.nextState?.mode).toBe('REF_NEW');
-    expect(commandPrompt(ref.nextState!, 'da')).toBe('SCALE (Ref=100) Angiv ny længde:');
+    expect(commandPrompt(ref.nextState!, 'da')).toBe('SCALE (Ref=100) Skriv ny længde, klik fra basispunkt, eller [Punkter (P)]:');
     const done = handleCommandPoint(ref.nextState!, { x: 200, y: 0 }, doc, 0);
     expect(done.logs).toEqual(['SCALE: Scaled 1 object(s) by 2.000x.']);
     expect(handleCommandInput(ref.nextState!, '50', doc, null, 0).logs).toEqual(['SCALE: Scaled 1 object(s) by 0.5000x.']);

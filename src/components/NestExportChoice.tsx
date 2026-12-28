@@ -34,6 +34,7 @@ export function NestExportChoice({
         {text.whole}
       </label>
       {sheetsOnly && <div className="prop-hint">{text.detail}</div>}
+      {!sheetsOnly && text.wholeNote && <div className="prop-hint" data-testid={`${name}-whole-note`}>{text.wholeNote}</div>}
     </div>
   );
 }

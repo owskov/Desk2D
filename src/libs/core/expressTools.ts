@@ -1,5 +1,5 @@
 ﻿import { matBlockTransform, pointInPolygon, type Point2D } from '@geom/index';
-import { createId, explodeEntity, transformEntityByMatrix } from './entityOps';
+import { arctextGlyphs, createId, explodeEntity, transformEntityByMatrix } from './entityOps';
 import { stripFilletMemory } from './filletMemory';
 import { auditAndRecoverDocument } from './analysisOps';
 import { hasRichMTextCodes, parseRichMText } from './richMtext';
@@ -216,6 +216,41 @@ export function explodeTextToPolylines(entity: TextEntity | MTextEntity, doc?: P
     }
   });
   return out;
+}
+
+/** Text objects that Text to Lines (TXTEXP) and the SVG file for a cutter turn into engraving strokes. */
+export type EngravableText = TextEntity | MTextEntity | ArcTextEntity;
+
+export function isEngravableText(e: CadEntity): e is EngravableText {
+  return e.type === 'text' || e.type === 'mtext' || e.type === 'arctext';
+}
+
+/**
+ * Engraving strokes for one text object as shown, `shownText` being its shown text (fields resolved by the caller).
+ * Arc text gets one centred letter per place on the arc, turned like the letter, the way the DXF file writes it.
+ * No strokes, and the reason, when a character has no stroke letter, MTEXT holds a stacked fraction or it is blank.
+ */
+export function textToEngravingStrokes(
+  entity: EngravableText,
+  shownText: string,
+  doc?: Pick<CadDocument, 'textStyles'>,
+): { strokes: PolylineEntity[]; missing: string[]; stacked: boolean } {
+  if (entity.type === 'arctext') {
+    const missing = missingStrokeGlyphs(shownText);
+    if (missing.length > 0) return { strokes: [], missing, stacked: false };
+    const strokes = arctextGlyphs(entity, shownText).flatMap((g) => explodeTextToPolylines({
+      id: entity.id, type: 'text', layer: entity.layer, color: entity.color, linetype: entity.linetype,
+      lineweight: entity.lineweight, ltscale: entity.ltscale, text: g.char, position: g.pos, height: entity.height,
+      rotation: g.rotation, align: 'center',
+    }, doc));
+    return { strokes, missing: [], stacked: false };
+  }
+  const shown = { ...entity, text: shownText };
+  const { lines, stackedFractions } = shownEngravingLines(shown);
+  if (stackedFractions) return { strokes: [], missing: [], stacked: true };
+  const missing = missingStrokeGlyphs(lines.map((l) => l.spans.map((s) => s.text).join('')).join('\n'));
+  if (missing.length > 0) return { strokes: [], missing, stacked: false };
+  return { strokes: explodeTextToPolylines(shown, doc), missing: [], stacked: false };
 }
 
 export function burstBlockInsert(insert: InsertEntity, doc: CadDocument): CadEntity[] { const block=doc.blocks[insert.blockName]; if(!block) return []; return explodeEntity(insert,doc) ?? []; }

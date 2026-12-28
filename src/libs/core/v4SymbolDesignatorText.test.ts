@@ -42,7 +42,8 @@ describe('symbol designator text (symbol-k1-tekst-01)', () => {
   it('ELEC-RELAY-COIL has no fixed "K1" text; only the TAG attribute carries the designator', () => {
     const coil = sym('ELEC-RELAY-COIL');
     expect(texts(coil.block.entities)).toEqual([]);
-    expect(coil.block.attDefs?.map((a) => [a.tag, a.defaultValue])).toEqual([['TAG', 'K?']]);
+    // el-numre-01: plus the terminal numbers A1/A2 at the pins
+    expect(coil.block.attDefs?.map((a) => [a.tag, a.defaultValue])).toEqual([['TAG', 'K?'], ['TERMINAL1', 'A1'], ['TERMINAL2', 'A2']]);
     // the coil body and both pins are unchanged
     expect(coil.block.entities.map((e) => e.type)).toEqual(['polyline', 'line', 'line']);
     expect(coil.block.connectionPins?.map((p) => p.id)).toEqual(['A1', 'A2']);
@@ -66,22 +67,26 @@ describe('symbol designator text (symbol-k1-tekst-01)', () => {
     doc = stamp(doc, coil.block, 3);
     doc = stamp(doc, contact.block, 2, -60);
     const inserts = doc.entities.filter((e): e is InsertEntity => e.type === 'insert');
-    expect(inserts.map((i) => i.attributes?.TAG)).toEqual(['K1', 'K2', 'K3', 'K4', 'K5']);
+    // el-numre-01: a relay contact belongs to the coil placed last, so both contacts are K3, not K4 and K5
+    expect(inserts.map((i) => i.attributes?.TAG)).toEqual(['K1', 'K2', 'K3', 'K3', 'K3']);
 
     // canvas: what each coil insert resolves to (geometry + attribute texts)
     for (const [i, ins] of inserts.slice(0, 3).entries()) {
-      expect(texts(resolveInsertEntities(ins, doc))).toEqual([`K${i + 1}`]);
+      expect(texts(resolveInsertEntities(ins, doc))).toEqual([`K${i + 1}`, 'A1', 'A2']);
     }
 
     const svg = exportDocumentToSvg(doc, { theme: 'light', background: true });
-    for (const k of ['K1', 'K2', 'K3']) expect(count(svg, `>${k}<`)).toBe(1);
+    for (const k of ['K1', 'K2']) expect(count(svg, `>${k}<`)).toBe(1);
+    expect(count(svg, '>K3<')).toBe(3);
 
     const pdf = new TextDecoder('latin1').decode(exportDocumentToPdf(doc, doc.layouts[0]));
-    for (const k of ['K1', 'K2', 'K3']) expect(count(pdf, `(${k}) Tj`)).toBe(1);
+    for (const k of ['K1', 'K2']) expect(count(pdf, `(${k}) Tj`)).toBe(1);
+    expect(count(pdf, '(K3) Tj')).toBe(3);
 
     const dxf = writeDxf(doc);
     const lines = dxf.split(/\r?\n/).map((l) => l.trim());
-    for (const k of ['K1', 'K2', 'K3']) expect(lines.filter((l) => l === k)).toHaveLength(1);
+    for (const k of ['K1', 'K2']) expect(lines.filter((l) => l === k)).toHaveLength(1);
+    expect(lines.filter((l) => l === 'K3')).toHaveLength(3);
     // and the DXF reads back with the same designators, still without a fixed "K1" in the block
     const back = parseDxf(dxf);
     const coilBlock = Object.values(back.blocks).find((b) => b.name.startsWith('ELEC-RELAY-COIL'));

@@ -79,6 +79,7 @@ import {
   Layer,
   LayoutConfig,
   LinetypeName,
+  LinetypeDefinition,
   PaperViewport,
   attributeKey,
   TextEntity,
@@ -86,10 +87,12 @@ import {
   translateEntity,
   ucsFromFileAxes,
 } from '@core/index';
-import { cleanLinetypePattern } from '@core/linetypePatterns';
+import { cleanLinetypePattern, fileLinetypeNameOf } from '@core/linetypePatterns';
+import { settleFileLinetypes } from '@core/fileLinetypes';
 import { DESK2D_COLOR_APPID, DESK2D_DWG_APPID, XREF_LAYER_SEPARATOR } from './r2000Writer';
 import { parseXrefFileMeta, restoreXrefsFromBlocks, type XrefFileMeta } from '@core/xrefExchange';
 import { noteProductionData, restoreProductionData } from '@cam/productionExchange';
+import { restoreWblockData } from './wblockConstraints';
 import { parseArrayXdata, restoreArraysFromFile, type ArrayFileTag } from '@core/arrayExchange';
 import { paperEntitiesToMm, paperUnitMm } from '../dxf/paperUnits';
 import { carryGuessedSheetPaper, noteGuessedSheetPaper, paperFromMediaName } from '../dxf/sheetPaper';
@@ -101,7 +104,7 @@ import { applyFileClipFilters, fileClipFilters, hasBlockClipReadNote, type FileS
 import { imageFromFileRecord, PENDING_IMAGE_DEF, resolveImageFiles } from '@core/imageExchange';
 import { applyFileDimensionAssociations, type FileDimAssoc, type FileDimAssocRef } from '@core/dimensionAssociation';
 import { fileDimLayer } from '@core/dimLayerFile';
-import { normalizeViewportTwistRad, viewportDcsToWcsCenter } from '@core/paperSheet';
+import { cleanViewportBorderFields, normalizeViewportTwistRad, viewportDcsToWcsCenter } from '@core/paperSheet';
 import {
   adjustMTextAnchorToTopLeft,
   cleanAutoCadMText,
@@ -164,11 +167,7 @@ function mapLinetype(raw?: string, onLayer = false): LinetypeName {
 const mapDwgLinetype = (raw?: string): LinetypeName => mapDxfLinetype(raw?.trim());
 
 /** The file's own linetype name beside the built-in one (linjetype-skala-03), when they differ. */
-function dwgLinetypeName(raw: string | undefined, mapped: LinetypeName): { linetypeName?: string } {
-  if (!raw || mapped === 'BYLAYER' || (mapped as string) === 'BYBLOCK' || mapped === 'CONTINUOUS') return {};
-  const u = raw.trim().toUpperCase();
-  return u && u !== mapped ? { linetypeName: u } : {};
-}
+const dwgLinetypeName = fileLinetypeNameOf;
 
 /**
  * An object's linetype name from its DWG linetype flags (R2000 and later: 0 ByLayer, 1 ByBlock, 2 Continuous,
@@ -235,6 +234,28 @@ function dwgLinetypePatterns(db: DwgDatabase): Record<string, number[]> | undefi
     if (!name || !Array.isArray(t.pattern)) continue;
     const p = cleanLinetypePattern(t.pattern.map((e) => Number(e?.elementLength)));
     if (p) (out ??= {})[name] = p;
+  }
+  return out;
+}
+
+/**
+ * linjetyper-bevares-01: the spelling and description of the file's linetypes, and which have text or shapes. Those
+ * are not kept: the reader does not give the text style they point to, so a save writes them as before.
+ */
+function dwgLinetypeDefinitions(db: DwgDatabase): Record<string, LinetypeDefinition> | undefined {
+  let out: Record<string, LinetypeDefinition> | undefined;
+  for (const t of (db.tables?.LTYPE?.entries ?? []) as Array<{ name?: unknown; description?: unknown; pattern?: Array<{ elementTypeFlag?: unknown }> }>) {
+    const spelled = typeof t.name === 'string' ? t.name.trim() : '';
+    const key = spelled.toUpperCase();
+    if (!key || key === 'BYLAYER' || key === 'BYBLOCK') continue;
+    const description = typeof t.description === 'string' ? t.description : '';
+    const complex = Array.isArray(t.pattern) && t.pattern.some((e) => (Number(e?.elementTypeFlag) & 6) !== 0);
+    const def: LinetypeDefinition = {
+      ...(spelled !== key ? { name: spelled } : {}),
+      ...(description ? { description } : {}),
+      ...(complex ? { complex: {} } : {}),
+    };
+    if (Object.keys(def).length > 0) (out ??= {})[key] = def;
   }
   return out;
 }
@@ -2343,7 +2364,7 @@ function extractDesk2dBlockMetaMap(libredwg: LibreDwg, dwgPtr: number): Map<stri
       if (!tio) continue;
       const name = decodeDxfSymbolName(String(ld.dwg_dynapi_entity_data?.(tio, 'name') ?? '').trim());
       // User blocks, plus layout paper blocks (*Paper_Space…) that carry Desk2D layout viewports.
-      if (!name || (name.startsWith('*') && !/^\*PAPER_SPACE\d*$/i.test(name))) continue;
+      if (!name || (name.startsWith('*') && name.toUpperCase() !== '*MODEL_SPACE' && !/^\*PAPER_SPACE\d*$/i.test(name))) continue;
       const ref = ld.dwg_dynapi_entity_data?.(tio, 'block_entity');
       const blockObj = ref ? ld.dwg_ref_get_object?.(ref) : null;
       if (!blockObj || ld.dwg_object_get_fixedtype(blockObj) !== 4) continue; // DWG_TYPE_BLOCK = 4
@@ -2406,7 +2427,7 @@ function validatedViewports(values: unknown[]): PaperViewport[] {
             (r.frozen === undefined || typeof r.frozen === 'boolean')
           );
         });
-      const { clipPolygon: _c, layerOverrides: _l, viewTwistAngle: rawTwist, ...rest } = v;
+      const { clipPolygon: _c, layerOverrides: _l, viewTwistAngle: rawTwist, ...rest } = cleanViewportBorderFields(v);
       const twistRad = num(rawTwist) ? normalizeViewportTwistRad(rawTwist) : 0;
       return {
         ...rest,
@@ -2634,6 +2655,7 @@ function convertDwgDatabase(
   dimAssocs?: ReadonlyArray<{ dimension: string; assoc: FileDimAssoc }>,
   viewportTwistMap?: ReadonlyMap<string, number>,
   fills?: ReturnType<typeof extractFillLinks>,
+  wblock?: unknown,
 ): { doc: CadDocument; droppedCount: number; droppedTypes: Record<string, number>; tablesLowered: number } {
   // Header units & drafting defaults (rebuilt from createDefaultSettings(units) so Imperial DWGs get inch defaults!)
   const hdr = db.header as any;
@@ -2678,6 +2700,7 @@ function convertDwgDatabase(
     // Patterns of a DWG are drawing units (linetypeScale.ts); PSLTSCALE 0 sizes viewport linetypes like model space.
     linetypeUnits: 'drawing',
     ...((linetypePatterns) => (linetypePatterns ? { linetypePatterns } : {}))(dwgLinetypePatterns(db)),
+    ...((linetypeDefinitions) => (linetypeDefinitions ? { linetypeDefinitions } : {}))(dwgLinetypeDefinitions(db)),
     ...(hdr?.PSLTSCALE === 0 || hdr?.PSLTSCALE === false ? { psltscale: false } : {}),
   };
   // tekst-i-drejet-ucs-01: the file's current UCS (origin and X axis), so a rotated or moved UCS survives a save.
@@ -2967,6 +2990,11 @@ function convertDwgDatabase(
         ...(twistRad !== 0 ? { viewTwistAngle: twistRad } : {}),
         locked: (flags & 16384) !== 0,
         frozenLayers: frozen,
+        // The frame's layer: on one that does not print (such as DEFPOINTS) the frame stays off paper.
+        ...(() => {
+          const ln = decodeDxfSymbolName(String(rv?.layer ?? '').trim());
+          return ln && ln !== '0' ? { layer: ln } : {};
+        })(),
       }));
     }
     return out;
@@ -3349,6 +3377,7 @@ function convertDwgDatabase(
     ]);
   }
   doc.layers = withoutUnusedStarterLayers(doc, sourceLayers);
+  settleFileLinetypes(doc, dwgReplaced);
   // maal-paa-valgt-lag-01: the file's current layer (CLAYER), as for DXF, so new objects go where the drawing left off.
   const clayer = typeof hdr?.CLAYER === 'string' ? decodeDxfSymbolName(hdr.CLAYER.trim()) : '';
   const currentHit = clayer ? doc.layers.find((l) => l.name.toLowerCase() === clayer.toLowerCase()) : undefined;
@@ -3367,7 +3396,11 @@ function convertDwgDatabase(
   // A sheet with its own title block never gets Desk2D's printed on top of it.
   applyOwnTitleBlockDefault(doc, doc.layouts);
   // maal-kobling-dxf-dwg-01: after the groups, which find their objects by the objects read.
-  if (dimAssocs?.length) applyFileDimensionAssociations(doc, dimAssocs, dwgObjectsByHandle(doc, sourceHandle));
+  if (dimAssocs?.length || wblock) {
+    const byHandle = dwgObjectsByHandle(doc, sourceHandle);
+    if (wblock) restoreWblockData(doc, wblock, byHandle);
+    if (dimAssocs?.length) applyFileDimensionAssociations(doc, dimAssocs, byHandle);
+  }
   // billede-i-dxf-01: each picture gets the file its IMAGEDEF names (relative, or only the name).
   const imageDefs = new Map<string, { file: string }>();
   for (const d of ((db.objects as { IMAGEDEF?: Array<{ handle?: unknown; fileName?: unknown }> } | undefined)?.IMAGEDEF ?? [])) {
@@ -3700,6 +3733,7 @@ export function convertLibreDwgPtrToCadDocument(
   const ordinateHorizDirMap = new Map<string, number>();
   const ordinateAxisMap = extractOrdinateAxisMap(libredwg, dwgPtr, ordinateHorizDirMap);
   const viewportTwistMap = extractViewportTwistMap(libredwg, dwgPtr);
+  const blockMeta = extractDesk2dBlockMetaMap(libredwg, dwgPtr);
   const { doc: converted, droppedCount, droppedTypes, tablesLowered, replaced } = convertCountingReplacements(
     database,
     name,
@@ -3716,8 +3750,9 @@ export function convertLibreDwgPtrToCadDocument(
     database.entities.some(e => e.type === 'WIPEOUT' || e.type === 'HATCH') ||
       database.tables.BLOCK_RECORD.entries.some(b => b.entities?.some(e => e.type === 'WIPEOUT' || e.type === 'HATCH'))
       ? extractFillLinks(libredwg, dwgPtr) : undefined,
+    blockMeta.get('*MODEL_SPACE')?.wblock,
   );
-  applyDesk2dBlockMetadata(converted, extractDesk2dBlockMetaMap(libredwg, dwgPtr));
+  applyDesk2dBlockMetadata(converted, blockMeta);
   // Desk2D's title block written for other programs: back into the sheet's fields, off the sheet.
   restoreFileTitleBlocks(converted);
   restoreDwgWireNets(converted);

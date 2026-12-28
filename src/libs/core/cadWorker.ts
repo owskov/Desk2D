@@ -1,4 +1,6 @@
 /// <reference lib="webworker" />
+import { type PdfImportOptions, importPdfToCadDocument } from '../export/pdfImporter';
+import { importSvgToCadDocument, type SvgImportOptions } from '../export/svgImporter';
 import type { CadDocument } from './types';
 import { compareDrawings } from './analysisOps';
 import { runGeometryDoctor, type GeometryDoctorOptions } from './v4ModifyOps';
@@ -9,6 +11,8 @@ import { prepareAiForLaserWithText } from '../laser/aiLaserText';
 import { checkCutPaths } from '../laser/cutPathCheck';
 
 export type CadWorkerRequest =
+  | { id: number; kind: 'pdfImport'; data: ArrayBuffer; name: string; options?: PdfImportOptions }
+  | { id: number; kind: 'svgImport'; text: string; name: string; options: SvgImportOptions }
   | { id: number; kind: 'geomDoctor'; doc: CadDocument; options?: GeometryDoctorOptions }
   | { id: number; kind: 'compare'; docA: CadDocument; docB: CadDocument; tol?: number }
   | { id: number; kind: 'nest'; doc: CadDocument; entityIds: string[]; options: NestOptions }
@@ -33,11 +37,15 @@ export type CadWorkerResponse =
 /** Within one step, at most one progress message per this many ms (a new step is always posted). */
 const PROGRESS_INTERVAL_MS = 100;
 
-self.onmessage = (ev: MessageEvent<CadWorkerRequest>) => {
+self.onmessage = async (ev: MessageEvent<CadWorkerRequest>) => {
   const msg = ev.data;
   try {
     let result: unknown;
-    if (msg.kind === 'geomDoctor') {
+    if (msg.kind === 'pdfImport') {
+      result = await importPdfToCadDocument(msg.data, msg.name, msg.options);
+    } else if (msg.kind === 'svgImport') {
+      result = importSvgToCadDocument(msg.text, msg.name, msg.options);
+    } else if (msg.kind === 'geomDoctor') {
       result = runGeometryDoctor(msg.doc, msg.options);
     } else if (msg.kind === 'compare') {
       result = compareDrawings(msg.docA, msg.docB, msg.tol);

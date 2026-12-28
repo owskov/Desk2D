@@ -532,6 +532,7 @@ describe('Point 2: BREAK on ellipse and spline (open and closed)', () => {
     for (const msg of [
       'BREAK: Select a line, polyline, circle, arc, ellipse, or spline.',
       'BREAK: Pick two different points farther apart on the closed curve.',
+      'BREAK: Object unchanged. Pick two different points or split between the endpoints.',
     ]) {
       for (const lang of langs) {
         expect(commandHistoryLine(msg, lang), `${lang}: ${msg}`).not.toBe(msg);

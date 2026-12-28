@@ -195,6 +195,10 @@ export function scriptErrorText(text: string, lang: AppLanguage = 'en'): string 
     return trFmt('Invalid input "{input}" after "{whole}": a space ends the input like Enter. Type {suggestion} without a space.', { input: m[1], whole: m[2], suggestion: m[3] }, lang, TF);
   // vinkel-broek-og-valg-01: "<45" in a script (no angle lock), the same line as in the history.
   if (/^Invalid input ".*": there is no angle lock with </s.test(text)) return historyRestLine(text, lang) ?? text;
+  // broek-mellemrum-01: feet/inch marks and invalid spaced fractions, the same lines as in the history.
+  if (/^Invalid input ".*"(?:\. Check the length|: a space only joins|: for a fraction type 14-1\/2)/s.test(text)) {
+    return historyRestLine(text, lang) ?? text;
+  }
   if ((m = /^Paper Space is active \("(.*)"\): JavaScript macros change Model Space geometry\. Switch to Model Space \(click "Model"\) and run again\.$/s.exec(text)))
     return trFmt('Paper Space is active ("{layout}"): JavaScript macros change Model Space geometry. Switch to Model Space (click "Model") and run again.', { layout: m[1] }, lang, TF);
   if ((m = /^Paper Space is active \("(.*)"\): \(command "(.*)"\) targets Model Space geometry\. Switch to Model Space \(MSPACE\) first\.$/s.exec(text)))

@@ -147,7 +147,7 @@ export default {
         for (const [drawing, name, expected] of [
           ['Unnamed', '', 'Unnamed'],
           ['Beslag', 'Forside', 'Beslag_Forside'],
-          ['Panel', 'A/B:C?D*E', 'Panel_A_B_C_D_E'],
+          ['Panel', 'A/B:C?D*E', 'Panel_A-B-CDE'],
         ]) {
           await open(drawing + '.f2d', { ...twoSheets, name: drawing, layouts: [{ ...twoSheets.layouts[0], name }] });
           await clickCmd('PUBLISH');

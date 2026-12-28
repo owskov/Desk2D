@@ -42,13 +42,13 @@
       "status": "shipped",
       "commands": ["AIIMPORT", "AILASER", "DXFOUT", "SVGOUT"],
       "en": {
-        "title": "Adobe Illustrator (.ai) import & Illustrator → Laser Studio",
-        "summary": "Included by default under Insert → AI Import (AIIMPORT) and Tools → Illustrator → Laser (AILASER): convert Adobe Illustrator (.ai), SVG or PDF artwork into laser-ready CUT / SCORE / ENGRAVE layers with micro-gap closing, overlap union, automatic stencil bridges on floating islands, smooth tangent arc fitting, full-browser before/after zoom preview with a Show changes view that highlights exactly what was fixed, and single or batch DXF/SVG export.",
+        "title": "Adobe Illustrator (.ai) import & Laser Studio",
+        "summary": "Included by default under Insert → Illustrator Import (AIIMPORT) and Tools → Laser Studio (AILASER, also under Output → Parts, Laser & Nesting): convert DXF, DWG, Adobe Illustrator (.ai), SVG or PDF files into laser-ready CUT / SCORE / ENGRAVE layers with micro-gap closing, overlap union, automatic stencil bridges on floating islands, smooth tangent arc fitting, full-browser before/after zoom preview with a Show changes view that highlights exactly what was fixed, and single or batch DXF/SVG export.",
         "audience": "Laser cutters, makers & sign shops"
       },
       "da": {
-        "title": "Adobe Illustrator (.ai)-import & Illustrator → Laser Studio",
-        "summary": "Indbygget som standard under Indsæt → AI Import (AIIMPORT) og Værktøjer → Illustrator → Laser (AILASER): konvertér Adobe Illustrator (.ai)-, SVG- eller PDF-grafik til laserklare CUT / SCORE / ENGRAVE-lag med lukning af mikro-gab, samling af overlap, automatiske stensil-broer på løse øer, glat bue-tilpasning, fuldskærms før/efter-zoom med en Vis ændringer-visning, der fremhæver præcis hvad der blev rettet, og enkelt- eller batch-eksport til DXF/SVG.",
+        "title": "Adobe Illustrator (.ai)-import & Laser Studio",
+        "summary": "Indbygget som standard under Indsæt → Illustrator-import (AIIMPORT) og Værktøjer → Laser Studio (AILASER, også under Output → Emner, laser og nesting): konvertér DXF-, DWG-, Adobe Illustrator (.ai)-, SVG- eller PDF-filer til laserklare CUT / SCORE / ENGRAVE-lag med lukning af mikro-gab, samling af overlap, automatiske stensil-broer på løse øer, glat bue-tilpasning, fuldskærms før/efter-zoom med en Vis ændringer-visning, der fremhæver præcis hvad der blev rettet, og enkelt- eller batch-eksport til DXF/SVG.",
         "audience": "Laserskæring, makers & skilte"
       }
     },

@@ -276,8 +276,11 @@ function canon(v: unknown): string {
         : k === 'subs' && Array.isArray(x)
           ? x.filter((s) => s !== 'simplified')
           :
-    k === 'id' || k === 'holdInnerIslands' || LASER_HEAL_STATS.has(k)
+    // The stencils are drawn on a layer named Art: its unknown-name warning (ailaser-ukendt-lag-01) is no bridge output.
+    k === 'id' || k === 'holdInnerIslands' || k === 'unknown' || LASER_HEAL_STATS.has(k)
       ? undefined
+      : k === 'warnings' && Array.isArray(x)
+        ? x.filter((w) => !String(w).includes('unknown layer name'))
       : typeof x === 'string'
         ? ID.test(x)
           ? '<id>'

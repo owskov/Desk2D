@@ -906,6 +906,70 @@ body {
   margin-left: 3px;
   vertical-align: middle;
 }
+/* Home › Layers & Blocks › Linetype (stregtype-indgang-01): drawn sample, name, and who the choice is for. */
+.linetype-quick-col { width: 100px; }
+.linetype-picker-btn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 23px;
+  padding: 0 12px 0 4px;
+  position: relative;
+  background: var(--bg-chrome);
+  color: var(--text-main);
+  border: 1px solid var(--border-bright);
+  border-radius: 4px;
+  font-size: 11px;
+  cursor: pointer;
+  min-width: 0;
+}
+.linetype-picker-btn::after {
+  content: '▾';
+  position: absolute;
+  right: 3px;
+  color: var(--text-muted);
+}
+.linetype-picker-btn:hover { border-color: var(--accent); }
+.linetype-picker-btn .linetype-sample { flex: none; }
+.linetype-picker-name, .linetype-picker-for {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.linetype-picker-for {
+  font-size: 10px;
+  line-height: 20px;
+  color: var(--accent);
+}
+.linetype-list {
+  width: 244px;
+  max-height: min(70vh, 380px);
+  overflow-y: auto;
+  outline: none;
+}
+.linetype-list-heading {
+  padding: 3px 6px 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.linetype-option {
+  display: grid;
+  grid-template-columns: 12px 56px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 3px;
+  font-size: 12px;
+  color: var(--text-main);
+  cursor: pointer;
+}
+.linetype-option.active { background: var(--bg-hover); outline: 1px solid var(--accent); outline-offset: -1px; }
+.linetype-option.selected .linetype-option-name { font-weight: 600; }
+.linetype-option-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.linetype-option-code { font-size: 9.5px; color: var(--text-muted); font-family: var(--font-mono, monospace); }
+.linetype-check { color: var(--accent); font-size: 11px; }
 .layer-dropdown {
   height: 23px;
   background: var(--bg-chrome);
@@ -1843,13 +1907,82 @@ body {
   color: var(--text-dim);
   font-size: 11px;
 }
+.prop-table-formula-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 4px 0 2px;
+}
+.prop-table-cell-ref {
+  flex-shrink: 0;
+  min-width: 26px;
+  text-align: center;
+  padding: 2px 4px;
+  border-radius: 3px;
+  background: var(--bg-panel-alt);
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  font: 600 10.5px var(--font-mono);
+}
+.prop-table-formula-bar input {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 5px;
+  border: 1px solid var(--border-bright);
+  border-radius: 3px;
+  background: var(--bg-chrome);
+  color: var(--text-main);
+  font: 11px var(--font-mono);
+}
+.prop-table-cell-eval {
+  flex-shrink: 0;
+  max-width: 64px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 4px;
+  border-radius: 3px;
+  background: var(--bg-panel-alt);
+  color: var(--text-dim);
+  font: 600 10.5px var(--font-mono);
+}
+.prop-table-cell-eval.is-error {
+  color: var(--danger, #f87171);
+  border: 1px solid rgba(239, 68, 68, 0.45);
+}
 .prop-table-grid {
-  max-block-size: 140px;
+  max-block-size: 176px;
   overflow: auto;
   margin: 4px 0;
   padding: 3px;
   border: 1px solid var(--border);
   border-radius: 4px;
+}
+.prop-table-grid[data-fit-cols="true"] {
+  overflow-x: hidden;
+}
+.prop-table-grid-header {
+  display: flex;
+  gap: 2px;
+  margin-bottom: 2px;
+}
+.prop-table-col-head {
+  flex: 1 0 58px;
+  min-inline-size: 58px;
+  text-align: center;
+  color: var(--text-dim);
+  font: 600 10px var(--font-mono);
+  user-select: none;
+}
+.prop-table-row-num {
+  flex: 0 0 16px;
+  width: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-dim);
+  font: 10px var(--font-mono);
+  user-select: none;
 }
 .prop-table-grid-row {
   display: flex;
@@ -1870,15 +2003,149 @@ body {
   margin-top: 2px;
 }
 .prop-table-grid-row input {
-  flex: 1;
+  flex: 1 0 58px;
   inline-size: 0;
-  min-inline-size: 78px;
+  min-inline-size: 58px;
   padding: 2px 4px;
   border: 1px solid var(--border-bright);
   border-radius: 3px;
   background: var(--bg-chrome);
   color: var(--text-main);
   font: 11px var(--font-sans);
+}
+.prop-table-grid[data-fit-cols="true"] .prop-table-col-head,
+.prop-table-grid[data-fit-cols="true"] .prop-table-grid-row input {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  padding: 2px 3px;
+}
+.prop-table-grid-row input.is-formula-error {
+  border-color: var(--danger, #ef4444);
+  background: rgba(239, 68, 68, 0.12);
+}
+.prop-table-grid-row input.is-formula-cause {
+  border-color: #f59e0b;
+  background: rgba(245, 158, 11, 0.12);
+}
+.prop-table-grid-row input.is-cell-active {
+  outline: 1.5px solid var(--accent);
+  outline-offset: -1px;
+}
+.prop-table-error-box {
+  margin: 6px 0;
+  padding: 7px 8px;
+  border: 1px solid rgba(239, 68, 68, 0.55);
+  border-left: 3px solid var(--danger, #ef4444);
+  border-radius: 4px;
+  background: rgba(239, 68, 68, 0.08);
+  color: var(--text-main);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.prop-table-error-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 3px;
+}
+.prop-table-error-title {
+  color: var(--danger, #ef4444);
+  font-size: 11.5px;
+}
+.prop-table-error-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.prop-table-error-chip {
+  padding: 1px 5px;
+  border-radius: 3px;
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  background: var(--bg-panel);
+  color: var(--text-main);
+  font: 600 10px var(--font-mono);
+  cursor: pointer;
+}
+.prop-table-error-chip.active {
+  background: var(--danger, #ef4444);
+  color: #fff;
+  border-color: var(--danger, #ef4444);
+}
+.prop-table-error-cause,
+.prop-table-error-fix {
+  margin: 2px 0;
+}
+.prop-table-error-fix {
+  color: var(--text-dim);
+}
+.prop-table-error-jump {
+  margin-top: 5px;
+}
+/* On-canvas screen-only formula error callout (never printed or exported) */
+.table-error-callout {
+  position: absolute;
+  z-index: 22;
+  width: 268px;
+  max-width: calc(100% - 16px);
+  max-height: calc(100% - 8px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(239, 68, 68, 0.65);
+  border-left: 3px solid var(--danger, #ef4444);
+  background: var(--bg-panel);
+  color: var(--text-main);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  font-size: 11.5px;
+  line-height: 1.4;
+  pointer-events: auto;
+}
+.table-error-callout.is-compact {
+  padding: 4px 8px;
+  font-size: 10.5px;
+  line-height: 1.25;
+}
+.table-error-callout.is-compact .table-error-callout-actions {
+  margin-top: 3px;
+}
+[data-theme="light"] .table-error-callout {
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.16);
+}
+[data-theme="light"] .prop-table-error-box {
+  background: rgba(220, 38, 38, 0.06);
+}
+[data-theme="light"] .prop-table-error-title,
+[data-theme="light"] .prop-table-cell-eval.is-error {
+  color: #b91c1c;
+}
+.table-error-callout-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 3px;
+}
+.table-error-callout-title {
+  font-weight: 700;
+  color: var(--danger, #ef4444);
+}
+[data-theme="light"] .table-error-callout-title {
+  color: #b91c1c;
+}
+.table-error-callout-cause {
+  margin: 0 0 2px;
+}
+.table-error-callout-fix {
+  margin: 0;
+  color: var(--text-dim);
+}
+.table-error-callout-actions {
+  margin-top: 6px;
+  display: flex;
+  gap: 6px;
 }
 .prop-hint {
   margin-top: 10px;
@@ -2379,6 +2646,27 @@ body {
   min-width: min(120px, 100%);
 }
 
+/* Let a long prompt use the vertical padding instead of pushing the controls
+   and canvas onto another row. Keep the existing wrapping for small windows
+   and for commands with their own placement or layer lists. */
+@media (min-width: 1200px) {
+  .cli-input-row-active:not(.cli-sheet-command, .cli-place-block) {
+    padding-block: 0;
+    flex-wrap: nowrap;
+  }
+  .cli-input-row-active:not(.cli-sheet-command, .cli-place-block) .cli-history-toggle {
+    margin-block: 5px;
+  }
+  .cli-input-row-active:not(.cli-sheet-command, .cli-place-block) .cli-options {
+    flex-shrink: 0;
+    max-width: 50%;
+  }
+  .cli-input-row-active:not(.cli-sheet-command, .cli-place-block) .cli-prompt {
+    font-family: var(--font-sans);
+    line-height: 14px;
+  }
+}
+
 /* Passive Ribbon -> Command Line learning hint pill (zero layout shift on prompt/input) */
 .cli-cmd-hint {
   flex-shrink: 0;
@@ -2778,6 +3066,10 @@ body {
   border-radius: 4px;
   padding: 6px 8px;
   font-size: 12px;
+}
+.modal-body textarea::placeholder {
+  color: var(--text-muted);
+  opacity: 0.72;
 }
 .alias-shortcut-filter {
   margin: 6px 0;
@@ -8912,6 +9204,10 @@ body {
 .dxf-open-dialog::backdrop { background: rgba(0, 0, 0, .55); }
 /* svg-import-kurver-02: the SVG size question stands in the middle of the window like the DXF open question. */
 .svg-import-dialog.modal-card { margin: auto; padding: 0; color: var(--text-main); overflow-wrap: anywhere; }
+.import-fill-options { display: flex; flex-wrap: wrap; gap: 4px 14px; border: 1px solid var(--border); min-width: 0; padding: 6px 10px; }
+.import-fill-options label { display: flex; align-items: center; gap: 6px; min-height: 28px; cursor: pointer; }
+.import-fill-options input[type="radio"] { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.svg-import-dialog .confirm-dialog-footer { flex-wrap: wrap; }
 .svg-import-dialog::backdrop { background: rgba(0, 0, 0, .55); }
 .svg-import-dialog .svg-import-fields { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
 .svg-import-dialog .svg-import-fields label { display: flex; flex-direction: column; gap: 4px; }
@@ -10148,6 +10444,9 @@ body {
 .file-action-notice.nothing-to-print { flex-wrap: wrap; justify-content: flex-start; }
 .file-action-notice.nothing-to-print > div { flex: 1 1 100%; min-width: 0; }
 .file-action-notice.nothing-to-print > button { flex: none; white-space: nowrap; }
+.file-action-notice.stacked { flex-direction: column; align-items: stretch; gap: 6px; }
+.file-action-notice.stacked .check-row { align-items: flex-start; }
+.file-action-notice.stacked .check-row input { margin-top: 2px; flex: none; }
 .file-action-summary {
   margin: 0 0 8px;
   font-size: 12.5px;
@@ -11264,9 +11563,15 @@ body {
   --ail-before-open: #b91c1c;
   --ail-before-crossing: #c2410c;
 }
-/* Unchanged geometry stays readable for orientation (≥ 3:1 against the canvas in both themes, WCAG 1.4.11). */
-.ailaser-dim path { stroke: var(--ail-chg-base); stroke-opacity: 0.75; stroke-width: 1px; stroke-dasharray: none; }
-.ailaser-chg-unchanged { stroke: var(--ail-chg-base); stroke-opacity: 0.85; stroke-width: 1.4px; }
+/* Unchanged geometry keeps its role colour (red cut, blue score, green engrave; ailaser-ukendt-lag-01), drawn thinner
+   than the change highlights on top of it. */
+.ailaser-dim path { stroke-width: 1px; }
+.ailaser-chg-unchanged { stroke-width: 1.6px; }
+/* Light theme: darker role colours in Laser Studio's Before/After views and the legend, so unchanged lines stay at least
+   3:1 against the white canvas (the bright dark-theme green was 1.7:1). Before and After keep the same colours. */
+[data-theme="light"] .bfs-modal[data-operation="ai-to-laser"] path[data-role="cut"] { stroke: #dc2626; }
+[data-theme="light"] .bfs-modal[data-operation="ai-to-laser"] path[data-role="score"] { stroke: #0284c7; }
+[data-theme="light"] .bfs-modal[data-operation="ai-to-laser"] path[data-role="engrave"] { stroke: #15803d; }
 .ailaser-chg-path { fill: none; stroke-width: 2.6px; stroke-linecap: round; stroke-linejoin: round; }
 .ailaser-chg-path.k-removed { stroke: var(--ail-chg-removed); stroke-dasharray: 6 4; }
 .ailaser-chg-path.k-closed { stroke: var(--ail-chg-closed); stroke-dasharray: 12 3; }
@@ -12705,6 +13010,7 @@ body {
 .bom-options { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 6px; }
 .bom-fieldset { border: 1px solid var(--border); border-radius: 4px; padding: 4px 8px 6px; margin: 0 0 6px; display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .bom-fieldset legend { font-size: 11px; color: var(--text-muted); padding: 0 4px; }
+.bom-footer { flex-wrap: wrap; align-items: center; }
 .bom-footer button { white-space: nowrap; }
 .inline-label { display: inline-flex; align-items: center; gap: 6px; margin-right: auto; font-size: 12px; }
 .warning-box { background: rgba(251, 191, 36, 0.12); border: 1px solid #f59e0b; padding: 6px 8px; border-radius: 4px; font-size: 12px; margin-bottom: 8px; }
@@ -12727,6 +13033,8 @@ body {
 .preflight-badge { min-width: 22px; text-align: center; border-radius: 10px; padding: 1px 6px; font-weight: 600; background: var(--bg-panel-alt); }
 .preflight-list li.has-issue .preflight-badge { background: #f59e0b; color: #1b1f24; }
 .preflight-text { color: var(--text-muted); font-size: 12px; margin: 3px 0 4px; }
+/* A long fix label (»Show sketch dimensions as dimensions«) wraps inside its button instead of running out of it. */
+.preflight-list li .mini-row .mini-btn { height: auto; min-height: 20px; padding: 2px 7px; line-height: 1.25; white-space: normal; }
 @media (max-width: 720px) {
   .compare-results-panel { top: auto; bottom: 12px; right: 12px; max-height: 45%; }
 }
@@ -13546,6 +13854,18 @@ div.ribbon-smart-wide {
   line-height: 1.45;
 }
 
+/* Said before the choice: the answer is kept, so the question comes only once. */
+.comma-choice-remembered {
+  margin: 0;
+  padding: 7px 10px;
+  border-left: 3px solid var(--accent);
+  border-radius: 4px;
+  background: rgba(var(--accent-rgb), 0.1);
+  color: var(--text-main);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
 .comma-choice-options {
   display: flex;
   flex-direction: column;
@@ -13592,8 +13912,43 @@ div.ribbon-smart-wide {
   line-height: 1.4;
 }
 
+/* The point notation (10,5;20) on its own line in the Decimal mark choice. */
+.comma-choice-option .comma-choice-example {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  margin-top: 2px;
+}
+
+.comma-choice-example code {
+  padding: 1px 7px;
+  border: 1px solid var(--border-bright);
+  border-radius: 4px;
+  background: var(--bg-chrome);
+  color: var(--text-main);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .comma-choice-note {
   margin: 0;
+}
+
+/* A low window: keep both choices on screen without scrolling. */
+@media (max-height: 560px) {
+  .comma-choice-body {
+    gap: 6px;
+    padding: 10px 12px;
+  }
+  .comma-choice-option {
+    padding: 6px 10px;
+  }
+  .comma-choice-remembered {
+    padding: 5px 8px;
+  }
 }
 
 .settings-comma-choice {
@@ -13831,6 +14186,31 @@ div.ribbon-smart-wide {
   flex: 1 1 180px;
   min-width: 0;
   overflow-wrap: break-word;
+}
+
+/* Plot dimension fix: what it changes on other sheets, then the button, read top to bottom. */
+.plot-precheck-chip .plot-dim-fix {
+  flex: 1 1 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.plot-precheck-chip .plot-dim-fix > span {
+  overflow-wrap: break-word;
+  max-width: 100%;
+}
+
+.plot-dim-effects-more summary {
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.plot-dim-effects-more ul {
+  margin: 2px 0;
+  padding-left: 18px;
 }
 
 .plot-precheck-chip .mini-btn {
@@ -14254,7 +14634,7 @@ div.ribbon-smart-wide {
   }
 }
 /* Fit Home (before adding scroll buttons), Output and Insert. Ribbon.tsx sets data-home-fit and --home-width
-   (measured, never below HOME_MIN_FIT = 0.8) when the groups are slightly wider than the strip. */
+   (measured, with a lower limit per tab) when the groups are slightly wider than the strip. */
 @supports (width: calc-size(max-content, size * .88)) {
   .ribbon-row[data-home-fit] {
     & .ribbon-group {

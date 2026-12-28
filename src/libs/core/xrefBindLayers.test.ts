@@ -4,6 +4,7 @@ import {
   bindXrefIntoDocument,
   createBlankDocument,
   createXrefWithLinetypes,
+  darkenLightPlotColor,
   hexToRgb,
   makeBaseProps,
   reloadXrefEntity,
@@ -103,11 +104,12 @@ describe('xbind-lagfarver-01 · an Xref keeps its own layers', () => {
     // Off and frozen Xref layers are not drawn: the cyan and blue lines stay out.
     expect(svg.toLowerCase()).not.toContain(aciToHex(4).toLowerCase());
     const pdf = new TextDecoder('latin1').decode(exportMultiLayoutPdf(d));
-    expect(pdf).toContain(pdfStroke(aciToHex(3)));
+    const plotAciStroke = (aci: number) => pdfStroke(darkenLightPlotColor(aciToHex(aci)));
+    expect(pdf).toContain(plotAciStroke(3));
     // Off, frozen and non-plotting Xref layers print nothing (cyan, blue; NP is red like the host's own A).
-    expect(pdf).not.toContain(pdfStroke(aciToHex(4)));
+    expect(pdf).not.toContain(plotAciStroke(4));
     const hostOnly = new TextDecoder('latin1').decode(exportMultiLayoutPdf({ ...d, entities: d.entities.filter((e) => e.type !== 'xref') }));
-    const count = (text: string, aci: number) => text.split(pdfStroke(aciToHex(aci))).length - 1;
+    const count = (text: string, aci: number) => text.split(plotAciStroke(aci)).length - 1;
     // Blue and red are also the host's own WALL and A: the Xref adds none of them.
     expect(count(pdf, 5)).toBe(count(hostOnly, 5));
     expect(count(pdf, 1)).toBe(count(hostOnly, 1));
