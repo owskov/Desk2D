@@ -13,6 +13,80 @@ function drawing(css: string, attrs = 'class="guide"', body = `${stroke} ${attrs
 
 describe('embedded SVG display rules', () => {
   const hide = '<style>.guide { display: none }</style>';
+  it.each([
+    [String.raw`d\69splay:inline`, 2],
+    [String.raw`\64 isplay:inline`, 2],
+    [String.raw`d\000069splay:inline`, 2],
+    [String.raw`di\splay:inline`, 2],
+    [String.raw`display:\69 nline`, 2],
+    [String.raw`display:inline !\69mportant; display:none`, 2],
+    [String.raw`display:inline; d\69 splay:n\6f ne`, 1],
+    [String.raw`--note:"d\69splay:inline"`, 1],
+    [String.raw`d\69  splay:inline`, 1],
+    [String.raw`d\69/**/splay:inline`, 1],
+  ])('reads escaped display identifiers in sheets and inline styles: %s', (declaration, count) => {
+    const css = `<style>.guide{display:none}.guide.part{${declaration}}</style>`;
+    const inline = `class="guide" style="${declaration.replaceAll('"', '&quot;')}"`;
+    for (const result of [drawing(css, 'class="part guide"'), drawing(hide, inline)]) {
+      expect(result.warnings).toEqual([]);
+      expect(result.entityCount).toBe(count);
+    }
+  });
+
+  it('resolves escaped class names without turning punctuation into combinators', () => {
+    expect(drawing(String.raw`<style>.g\75 ide{display:none}</style>`).entityCount).toBe(1);
+    const ambiguous = drawing(String.raw`<style>.guide\2e part{display:none}</style>`, 'class="guide part"');
+    expect(ambiguous.doc.entities).toEqual([]);
+    expect(ambiguous.warnings.join(' ')).toMatch(/CSS/);
+  });
+
+  it.each([
+    '<path d="M5 5H25" class="guide"/>',
+    '<line x1="5" x2="25" y1="5" y2="5" style="display:contents"/>',
+    '<path d="M5 5H25" display="contents"/>',
+    '<circle cx="10" cy="8" r="3" class="guide"/>',
+  ])('does not draw a shape with display:contents: %s', body => {
+    const result = drawing('<style>.guide{display:contents}</style>', '', body);
+    expect(result.warnings).toEqual([]);
+    expect(result.doc.entities).toMatchObject([{ type: 'line', p1: { x: 15, y: 20 }, p2: { x: 65, y: 20 } }]);
+  });
+
+  it('keeps visible children of a contents group and suppresses hidden ones', () => {
+    const body = `<g class="guide"><g>${stroke}/></g>${stroke} display="none"/></g>`;
+    const result = drawing('<style>.guide{display:contents}</style>', '', body);
+    expect(result.doc.entities).toMatchObject([
+      { type: 'line', p1: { x: 15, y: 20 } }, { type: 'line', p1: { x: 5, y: 35 } },
+    ]);
+  });
+
+  it('applies contents only if it wins the cascade', () => {
+    const css = '<style>.guide{display:contents}.part.guide{display:inline}</style>';
+    expect(drawing(css, 'class="guide part"').entityCount).toBe(2);
+    expect(drawing(css, 'class="guide" style="display:inline"').entityCount).toBe(2);
+    expect(drawing('<style>.guide{display:contents!important}</style>', 'class="guide" style="display:inline"').entityCount).toBe(1);
+  });
+
+  it.each([
+    ['g/**/path', 2], ['g /**/path', 1], ['g/**/ path', 1], ['g/**/>path', 1],
+    ['g/**//**/path', 2], ['.guide/**/keep', 2], ['g/**/.guide', 1],
+  ])('does not create a descendant combinator from comments in %s', (selector, count) => {
+    const body = `<g class="guide">${stroke} class="keep"/></g>`;
+    const rule = `${selector}{display:none}`;
+    for (const sheet of [rule, `@media screen { ${rule} }`]) {
+      expect(drawing(`<style>${sheet}</style>`, '', body).entityCount).toBe(count);
+    }
+  });
+
+  it.each(['g', 'a', 'svg'])('keeps visible children of a %s with display:contents', tag => {
+    const css = '<style>.guide{display:contents}</style>';
+    expect(drawing(css, '', `<${tag} class="guide">${stroke}/></${tag}>`).entityCount).toBe(2);
+  });
+
+  it('still draws a contents use instance', () => {
+    const body = `<defs>${stroke} id="edge"/></defs><use href="#edge" class="guide"/>`;
+    expect(drawing('<style>.guide{display:contents}</style>', '', body).entityCount).toBe(2);
+  });
+
   it('excludes a guide from import size and both saved formats', () => {
     const { doc, sizeMm } = drawing(hide);
     expect(sizeMm).toEqual({ width: 50, height: 0 });

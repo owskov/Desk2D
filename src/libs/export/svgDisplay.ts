@@ -13,9 +13,9 @@ export function* cssStatements(style: string, stylesheet = false): Generator<str
     if (c === '"' || c === "'") { quote = c; continue; }
     if (c === '/' && style[i + 1] === '*') {
       const end = style.indexOf('*/', i + 2);
-      // A comment alone does not turn path/**/.part into a descendant selector.
-      const joinsSelector = stylesheet && !closers.length && end >= 0 && /[.#]/.test(style[end + 2]);
-      prefix += style.slice(start, i) + (joinsSelector ? '' : ' ');
+      // Keep boundaries for nested selectors too. Declaration parsing
+      // separates identifiers even if a hex escape consumes one space.
+      prefix += style.slice(start, i) + (stylesheet ? '/**/' : '  ');
       start = end < 0 ? style.length : end + 2;
       i = start - 1;
       continue;
@@ -59,7 +59,7 @@ interface Compound {
 interface Rule {
   parts: Compound[];
   priority: number;
-  hidden: boolean;
+  display: string;
   order: number;
 }
 
@@ -68,19 +68,32 @@ interface Rule {
 const CLASS = 100, ID = 10_000, INLINE = 1_000_000, IMPORTANT = 100_000_000;
 const DISPLAY_VALUE = /^(none|inline|block|inline-block|list-item|contents|flex|inline-flex|grid|inline-grid|table|inline-table|flow-root|inherit|initial|unset|revert)(\s*!\s*important)?$/i;
 
+// Decode only after splitting statements. Escaped punctuation belongs to
+// the identifier and must never turn into a selector or declaration separator.
+function decodeName(text: string): string {
+  if (!text.includes('\\')) return text;
+  return text.replace(/\\(?:([a-f\d]{1,6})(?:\r\n|[ \t\r\n\f])?|([^\r\n\f]))/gi, (_, hex, char) => {
+    const code = hex ? parseInt(hex, 16) : char.charCodeAt(0);
+    if (!code || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) throw UNRESOLVED_DISPLAY;
+    const decoded = String.fromCodePoint(code);
+    if (!/^[\w-]$/.test(decoded)) throw UNRESOLVED_DISPLAY;
+    return decoded;
+  });
+}
+
 function displayDeclaration(style: string) {
-  let rule: { hidden: boolean; priority: number } | undefined;
+  let rule: { display: string; priority: number } | undefined;
   for (const decl of cssStatements(style)) {
     const colon = decl.indexOf(':');
-    if (colon < 0 || decl.slice(0, colon).trim().toLowerCase() !== 'display') continue;
-    const raw = decl.slice(colon + 1).trim();
+    if (colon < 0 || decodeName(decl.slice(0, colon).trim()).toLowerCase() !== 'display') continue;
+    const raw = decodeName(decl.slice(colon + 1).trim());
     const value = DISPLAY_VALUE.exec(raw);
     if (!value) {
       // Ignore plain invalid keywords, but never guess at computed values.
       if (/[\s(\\]/.test(raw) || /^(table-|ruby|math|revert-layer)/i.test(raw)) throw UNRESOLVED_DISPLAY;
       continue;
     }
-    if (!rule?.priority || value[2]) rule = { hidden: value[1].toLowerCase() === 'none', priority: value[2] ? IMPORTANT : 0 };
+    if (!rule?.priority || value[2]) rule = { display: value[1].toLowerCase(), priority: value[2] ? IMPORTANT : 0 };
   }
   return rule;
 }
@@ -127,13 +140,17 @@ export class DisplayRules {
   add(css: string, media = '', depth = 0) {
     if (/^print$/i.test(media)) return;
     if (depth > 8 || (media && !/^(?:all|screen)$/i.test(media))) {
-      if (/display/i.test(css)) throw UNRESOLVED_DISPLAY;
+      if (/display|\\/i.test(css)) throw UNRESOLVED_DISPLAY;
       return;
     }
     for (const block of cssStatements(css, true)) {
       const brace = block.indexOf('{');
       if (brace < 0) continue;
-      const head = block.slice(0, brace).trim();
+      const prelude = block.slice(0, brace);
+      // g/**/path is two adjacent type tokens, an invalid selector. Only
+      // actual whitespace (as in g /**/path) can mean a descendant here.
+      if (/[\w\u0080-\uFFFF*-](?:\/\*\*\/)+[\w\u0080-\uFFFF*-]/.test(prelude)) continue;
+      const head = prelude.replaceAll('/**/', '').trim();
       const body = block.slice(brace + 1, -1);
       const condition = /^@media\s+(.+)$/is.exec(head);
       if (condition && block.endsWith('}')) {
@@ -141,7 +158,7 @@ export class DisplayRules {
         continue;
       }
       if (/^@/.test(head) || !block.endsWith('}') || body.includes('{')) {
-        if (/display\s*:/i.test(block)) throw UNRESOLVED_DISPLAY;
+        if (/display\s*:|\\/i.test(block)) throw UNRESOLVED_DISPLAY;
         continue;
       }
       const display = displayDeclaration(body);
@@ -149,9 +166,9 @@ export class DisplayRules {
       if (head.length > 100_000) throw UNRESOLVED_DISPLAY;
       for (const item of head.split(',')) {
         if (this.order >= 50_000) throw UNRESOLVED_DISPLAY;
-        const { key, parts, priority } = selector(item);
+        const { key, parts, priority } = selector(decodeName(item));
         const rules = this.rules.get(key) ?? [];
-        rules.push({ parts, priority: display.priority + priority, hidden: display.hidden, order: ++this.order });
+        rules.push({ parts, priority: display.priority + priority, display: display.display, order: ++this.order });
         this.rules.set(key, rules);
       }
     }
@@ -200,10 +217,17 @@ export class DisplayRules {
       if (attrs.id) match('#' + attrs.id);
       if (attrs.class) for (const name of this.classNames(node)) match('.' + name);
     }
-    if (attrs.style && /display/i.test(attrs.style)) {
+    let display = best?.display;
+    if (attrs.style && /display|\\/i.test(attrs.style)) {
       const inline = displayDeclaration(attrs.style);
-      if (inline && (!best || inline.priority + INLINE > best.priority)) return inline.hidden;
+      if (inline && (!best || inline.priority + INLINE > best.priority)) display = inline.display;
     }
-    return best?.hidden ?? attrs.display?.trim().toLowerCase() === 'none';
+    display ??= attrs.display && decodeName(attrs.display.trim()).toLowerCase();
+    // SVG shapes have no children to draw in their place. Containers
+    // still contribute their children, including instances expanded by use.
+    if (display === 'contents') return !CONTENTS_CONTAINERS.has(node.selectorTag ?? node.tag);
+    return display === 'none';
   }
 }
+
+const CONTENTS_CONTAINERS = new Set(['svg', 'g', 'a', 'switch', 'symbol', 'use']);
