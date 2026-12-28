@@ -4,9 +4,35 @@ import { cleanDocumentForLaser, getDefaultLaserProfile } from '../laser/laserCle
 import { analyzeCamContours } from '@cam/camOps';
 import { extractNestableParts } from '@cam/nestingEngine';
 import { prepareAiForLaser } from '../laser/aiToLaser';
-import { cutOutlines, hasUnstrokedFills } from './cutOutlines';
+import { cutOutlines, hasUnstrokedFills, missingOutlines } from './cutOutlines';
+import { deserializeProject, serializeProject } from './projectIO';
 
 const svg = (body: string) => importSvgToCadDocument('<svg width="200mm" height="100mm" viewBox="0 0 200 100">' + body + '</svg>').doc;
+
+it.each([{ solidOpacity: 0 }, { transparency: 1 }, { visible: false }])(
+  'retains a legacy hidden fill without tracing it (%j)', hidden => {
+    const source = svg('<rect x="46" y="45" width="17" height="8"/>');
+    Object.assign(source.entities[0], hidden);
+    const doc = deserializeProject(serializeProject(source));
+    const fill = doc.entities[0];
+    expect(hasUnstrokedFills(doc)).toBe(false);
+    expect(missingOutlines(doc, new Set([fill.id]))).toEqual([]);
+    for (const mode of ['fills', 'both', 'outlines'] as const) {
+      const result = cutOutlines(doc, mode);
+      expect(result.entities).toEqual([fill]);
+      expect(cleanDocumentForLaser(result, getDefaultLaserProfile()).kept).toEqual([]);
+    }
+  },
+);
+
+it('traces only the partially visible neighbor of a transparent fill', () => {
+  const doc = svg('<rect width="17" height="8"/><rect x="46" width="17" height="8" opacity=".4"/>');
+  Object.assign(doc.entities[0], { solidOpacity: 0 });
+  expect(hasUnstrokedFills(doc)).toBe(true);
+  expect(missingOutlines(doc, new Set())).toMatchObject([{ type: 'polyline', closed: true,
+    vertices: [{ x: 46 }, { x: 63 }, { x: 63 }, { x: 46 }] }]);
+  expect(cutOutlines(doc, 'outlines').entities.map(e => e.type)).toEqual(['hatch', 'polyline']);
+});
 const plate = '<path fill-rule="evenodd" d="M0 0H200V100H0Z M62 50A22 22 0 1 0 18 50A22 22 0 1 0 62 50Z M182 50A22 22 0 1 0 138 50A22 22 0 1 0 182 50Z M84 26H116V74H84Z"/><circle cx="40" cy="50" r="8"/><circle cx="160" cy="50" r="8"/>';
 
 it('keeps six cut boundaries including concentric islands without changing the source', () => {

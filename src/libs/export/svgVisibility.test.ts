@@ -11,6 +11,42 @@ const read = (body: string) => importSvgToCadDocument(
 const visible = stroke('visibility="visible"');
 const expected = [{ type: 'line', p1: { x: 10, y: 20 }, p2: { x: 40, y: 20 } }];
 
+describe('SVG paint before creating cutting geometry', () => {
+  const rect = '<rect x="46" y="45" width="17" height="8" fill="black" stroke="none"/>';
+  const page = (attrs: string, body: string) =>
+    `<svg width="160mm" height="130mm" viewBox="0 0 160 130" stroke="black" fill="none" ${attrs}>${body}</svg>`;
+
+  it.each(['opacity="0"', 'style="opacity:0%"', 'style="opacity:0 !important;opacity:1"',
+    'style="display:none !important;display:inline"'])('suppresses an entire page with %s', attrs => {
+    for (const shape of [rect, rect.replace('<rect', '<rect style="fill:black"')]) {
+      for (const outlinesOnly of [false, true]) {
+        const result = importSvgToCadDocument(page(attrs, shape + visible), 'empty', { outlinesOnly });
+        expect(result.doc.entities).toEqual([]);
+        expect(result.fillCount).toBe(0);
+        expect(result.sizeMm).toEqual({ width: 0, height: 0 });
+      }
+    }
+  });
+
+  it('checks fill and stroke independently even in outline-only imports', () => {
+    const body = `<g style="opacity:0 !important">${visible}</g>
+      <g style="fill-opacity:0 !important">${rect}</g>
+      <g color="#abc0">${rect.replace('black', 'currentColor')}</g>
+      ${stroke('style="stroke-opacity:0 !important"')}
+      ${rect.replace('black', 'rgba(0,0,0,0)')}
+      <g visibility="hidden">${visible}</g>`;
+    for (const outlinesOnly of [false, true]) {
+      expect(importSvgToCadDocument(page('', body), 'mixed', { outlinesOnly }).doc.entities).toMatchObject(expected);
+    }
+  });
+
+  it('keeps partially painted children and their independent visible strokes', () => {
+    const body = `<g style="opacity:40% !important;opacity:0">${rect}</g>
+      <g fill-opacity="0">${rect.replace('stroke="none"', 'stroke="red"')}</g>`;
+    expect(read(body).doc.entities).toMatchObject([{ type: 'hatch', solidOpacity: 0.4 }, { type: 'polyline' }]);
+  });
+});
+
 describe('SVG visibility inheritance', () => {
   it.each([
     `<g visibility="hidden">${visible}</g>`,

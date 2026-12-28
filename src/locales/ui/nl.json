@@ -158,6 +158,7 @@
   "Texts as single-line text (font not kept): {count}.": "Teksten als tekst op één regel (lettertype niet behouden): {count}.",
   "The file has no physical size. 96 dpi is the standard; choose another dpi or type the height you want.": "Het bestand heeft geen fysieke grootte. 96 dpi is de standaard; kies een andere dpi of typ de hoogte die je wilt.",
   "The file has no physical size. 96 dpi is the standard; choose another dpi or type the width you want.": "Het bestand heeft geen fysieke grootte. 96 dpi is de standaard; kies een andere dpi of typ de breedte die je wilt.",
+  "Desk2D cannot tell which shapes the CSS shows. Save a copy with only the visible shapes and import it again.": "Desk2D kan niet bepalen welke vormen de CSS toont. Sla een kopie op met alleen de zichtbare vormen en importeer die opnieuw.",
   "The file has nothing Desk2D can import: no lines, curves, shapes or text.": "Het bestand bevat niets wat Desk2D kan importeren: geen lijnen, curven, vormen of tekst.",
   "The file states its own size, so it comes in at that size.": "Het bestand geeft zelf zijn grootte aan, dus het komt in die grootte binnen.",
   "The objects have no size to scale (only points or text), so they come in as they are.": "De objecten hebben geen grootte om te schalen (alleen punten of tekst), dus ze komen binnen zoals ze zijn.",
