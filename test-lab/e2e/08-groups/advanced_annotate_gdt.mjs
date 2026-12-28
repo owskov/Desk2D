@@ -1126,7 +1126,8 @@ async function runWorkflow(ctx, page) {
             assert((await messages.innerText()).includes('4 holes'), 'Lost the incorrect hole count warning');
           }
         } else {
-          for (const action of ['zoom', 'dim-layer-move', 'undo', 'dismiss']) {
+          const actions = phase === 'move' ? ['zoom', 'dismiss'] : ['zoom', 'dim-layer-move', 'undo', 'dismiss'];
+          for (const action of actions) {
             await page.getByTestId('outcome-' + action + '-btn').click({ trial: true, timeout: 2000 });
           }
         }
@@ -1164,6 +1165,10 @@ async function runWorkflow(ctx, page) {
       await existingFits('apply');
       await checkLayerNotice();
       assert((await ents('dimension')).length === 7, 'Expected one new position dimension');
+      await page.getByTestId('outcome-dim-layer-move-btn').click();
+      await existingFits('move');
+      await checkLayerNotice();
+      await page.getByTestId('outcome-dismiss-btn').click();
       return 'Editable plate dimensions, grouped diameter, preview, Escape and Undo';
     });
     await recordStep(`Automatic dimensions and GD&T builder ${viewport.width}`, 'Ribbon Annotate -> Auto Space / Dim Break / GD&T Tol', 'Menus, canvas result, Undo/Redo', async () => {

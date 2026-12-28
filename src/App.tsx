@@ -16405,7 +16405,7 @@ export const App: React.FC = () => {
               ) : null}
               <CommandOutcomeBar
                 outcome={commandOutcome}
-                dock={commandOutcome?.cmd === 'SMARTDIM' && commandOutcome.dimLayerNotice ? smartDimDock : null}
+                dock={commandOutcome?.cmd === 'SMARTDIM' ? smartDimDock : null}
                 canUndoTop={Boolean(
                   commandOutcome &&
                     commandOutcome.undoDepth !== undefined &&
