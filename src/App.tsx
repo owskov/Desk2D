@@ -52,7 +52,7 @@ import { useDxfOpenDialog } from './components/DxfOpenDialog';
 import { formatScale, readPdfPages, usePdfImportDialog } from './components/PdfImportDialog';
 import { inspectPdfForImport } from './libs/export/pdfImporter';
 import { readVectorPdf, readVectorSvg } from '@export/vectorImportWorker';
-import { cutOutlines, missingOutlines } from '@export/cutOutlines';
+import { cutOutlines, isOutlineFill, missingOutlines } from '@export/cutOutlines';
 import { OutlineOffer, useFillPrompt } from './components/FillChoice';
 import { applySvgPaint, pdfFillSummary, svgImportHasLosses, svgImportSummary, useSvgImportDialog } from './components/SvgImportDialog';
 import {
@@ -15527,7 +15527,7 @@ export const App: React.FC = () => {
     let filled = false;
     for (const e of doc.entities) {
       if (e.visible === false || (selectedIds.size && !selectedIds.has(e.id))) continue;
-      if (e.type === 'hatch' && e.pattern === 'SOLID') filled = true;
+      if (isOutlineFill(e)) filled = true;
       if (['line', 'circle', 'arc', 'polyline', 'ellipse', 'spline', 'insert'].includes(e.type)) return false;
     }
     return filled;
