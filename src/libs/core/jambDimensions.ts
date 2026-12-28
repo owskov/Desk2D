@@ -8,6 +8,27 @@ export function resolveJamb(doc: CadDocument, entity: CadEntity, ref: DimensionA
   if (block) return transformLocalBlockPoint(ref.jambPoint, block, entity, doc);
 }
 
+/** A fitted door swaps its local jambs when the hinge changes. Rebind only if the
+ * same physical anchor still exists. MOVE, MIRROR and changes to the leaf itself
+ * must keep following the original block reference. */
+export function jambAfterHingeChange(
+  doc: CadDocument, before: CadEntity | undefined, after: CadEntity | undefined,
+  ref: DimensionAssocRef, point: Point2D,
+): DimensionAssocRef {
+  if (before?.type !== 'insert' || after?.type !== 'insert' || before.blockName !== after.blockName ||
+      !!before.dynamicValues?.flipX === !!after.dynamicValues?.flipX ||
+      dist(before.position, after.position) < 1e-6 ||
+      before.scaleX !== after.scaleX || before.scaleY !== after.scaleY || before.rotation !== after.rotation ||
+      !doc.blocks[after.blockName]?.dynamicParams?.some(p => p.id === 'flip_x' && p.name === 'Flip Hinge Side')) return ref;
+  const old = resolveJamb(doc, before, ref);
+  if (!old || dist(old, point) > 1e-6) return ref;
+  let match = ref;
+  jambVisitor(doc, doc.entities, true)(after, (candidate, anchor) => {
+    if (dist(candidate, old) < 1e-6) match = anchor;
+  });
+  return match;
+}
+
 type Visit = (point: Point2D, ref: DimensionAssocRef) => void;
 
 /** Index by the insert, so a copied opening follows its own symbol even if the opening id changes.

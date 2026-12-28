@@ -374,6 +374,61 @@ describe('Floor plan placement', () => {
     expect(serializeDrawingDwg(mixed).notices.length).toBeGreaterThan(serializeDrawingDwg(measured).notices.length);
   });
 
+  it.each([false, true])('keeps each dimension on its physical jamb through a hinge change and a move (vertical %s)', vertical => {
+    const along = (x: number, y = 0) => vertical ? p(-y,x) : p(x,y);
+    const base = wall(createEmptyFloorPlanSheetMm(), along(0), along(4000));
+    let doc = handleCommandPoint(stamp(), along(1000), base, 2).docPatch!(base);
+    const door = doc.entities[1];
+    for (const x of [960,1940]) {
+      let state = startCommand('DIMLINEAR', doc, new Set()).nextState!;
+      for (const v of [along(0,-75),along(x,-75)]) state = handleCommandPoint(state,v,doc,2).nextState!;
+      doc = handleCommandPoint(state,along(x/2,-x/2),doc,2).docPatch!(doc);
+    }
+    const original = dims(doc);
+    const check = (offset: number, flipped: boolean) => {
+      const opening = (doc.entities[0] as MLineEntity).openings![0];
+      expect(opening).toMatchObject({ insertId: door.id, width: 980 });
+      expect(opening.offsetAlong).toBeCloseTo(1450 + offset);
+      original.forEach(({ id }, index) => {
+        const dim = dims(doc).find(d => d.id === id)!;
+        const point = along([960,1940][index] + offset,-75);
+        expect(dim.p2.x).toBeCloseTo(point.x);
+        expect(dim.p2.y).toBeCloseTo(point.y);
+        expect(dim.assocRef2).toEqual(original[flipped ? 1-index : index].assocRef2);
+        expect(dim.assocRef2).toMatchObject({ entityId: door.id, pointRole: 'jamb' });
+      });
+    };
+    check(0,false);
+    for (const flip of [true,false,true]) {
+      doc = flipDoor(doc,flip);
+      check(0,flip);
+    }
+    const start = startCommand('MOVE',doc,new Set([door.id])).nextState!;
+    const to = handleCommandPoint(start,p(0,0),doc,2).nextState!;
+    doc = syncAssociativeDimensions(handleCommandPoint(to,along(500),doc,2).docPatch!(doc),doc);
+    check(500,true);
+  });
+
+  it('keeps both ends of a jamb span in place when changing the hinge of a stretched door', () => {
+    const base = measuredDoor();
+    const wide = syncAssociativeDimensions(healSmartWallOpenings({ ...base, entities: base.entities.map(e =>
+      e.type === 'insert' ? applyDynamicGripAction(e, 'stretch_width', p(1550,0), base) : e) }).doc, base);
+    const after = flipDoor(wide,true);
+    expect(dims(after).map(d => [d.id,d.p1,d.p2])).toEqual(dims(wide).map(d => [d.id,d.p1,d.p2]));
+    expect(dims(flipDoor(after,false))).toEqual(dims(wide));
+  });
+
+  it('does not pin an anchor on a moving part of the block to a stationary jamb', () => {
+    const doc = measuredDoor();
+    const dim = dims(doc)[0];
+    // A block-local point inside the leaf has no corresponding jamb at its original location.
+    dim.assocRef2 = { ...dim.assocRef2!, jambPoint: p(30,0) };
+    dim.p2 = p(850,0);
+    const changed = dims(flipDoor(doc,true))[0];
+    expect(changed.assocRef2).toEqual(dim.assocRef2);
+    expect(changed.p2).toEqual(p(1150,0));
+  });
+
   it('keeps mirrored jamb anchors on the copied door', () => {
     const doc = measuredDoor();
     const st = startCommand('MIRROR', doc, new Set(doc.entities.map(e => e.id))).nextState!;

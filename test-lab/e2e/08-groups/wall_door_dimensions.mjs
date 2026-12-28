@@ -234,6 +234,11 @@ export default {
       await recordStep('Change hinge side in Properties', 'Pick the swing arc, flip, Undo, Redo, save and reopen F2D',
         'The hinge goes to the opposite jamb in one step. All four openings stay put.', async () => {
           await esc();
+          for (const x of [960, 1940]) {
+            for (const input of ['DIMLINEAR', '0,-75', x + ',-75', [x / 2, -x / 2].join(',')]) await submitCli(page, input);
+            await esc();
+          }
+          const jambs = (await dims()).slice(-2);
           const props = page.locator('[data-side-panel="props"]');
           if (!await props.isVisible()) await page.keyboard.press('Control+1');
           await props.waitFor({ state: 'visible', timeout: 5000 });
@@ -243,13 +248,23 @@ export default {
           const holes = doc => doc.entities.find(e => e.type === 'mline').openings;
           const original = JSON.stringify(holes(before));
           assert(holes(before).length === 4, 'Expected one opening per door');
-          const check = async (stage, flipped) => {
+          const check = async (stage, flipped, shift = 0) => {
             const doc = await getActiveDoc(page);
             const d = doc.entities.find(e => e.id === door.id);
-            assert(near(d.position.x, flipped ? 1900 : 1000) && near(d.position.y, 0) &&
-              !!d.dynamicValues?.flipX === flipped && JSON.stringify(holes(doc)) === original,
+            const expected = holes(before).map(o => o.insertId === door.id ? { ...o, offsetAlong: o.offsetAlong + shift } : o);
+            assert(near(d.position.x, (flipped ? 1900 : 1000) + shift) && near(d.position.y, 0) &&
+              !!d.dynamicValues?.flipX === flipped && JSON.stringify(holes(doc)) === (shift ? JSON.stringify(expected) : original),
               `${stage}: hinge ${JSON.stringify(d.position)}, opening ${JSON.stringify(holes(doc)?.find(o => o.insertId === d.id))}`);
+            for (const [i, { id }] of jambs.entries()) {
+              const dim = doc.entities.find(e => e.id === id);
+              const ref = dim?.assocRef2;
+              assert(ref?.entityId === door.id && ref.pointRole === 'jamb' &&
+                near(ref.jambPoint.x, jambs[flipped ? 1 - i : i].assocRef2.jambPoint.x) &&
+                near(dim.p1.x, 0) && near(dim.p2.x, [960, 1940][i] + shift),
+                `${stage}: dimension ${id} at ${dim?.p2.x}, reference ${JSON.stringify(ref)}`);
+            }
           };
+          await check('Before', false);
           await clickWorld(1000 + 900 / Math.sqrt(2), 900 / Math.sqrt(2));
           const flip = props.getByLabel('Flip Hinge Side', { exact: true });
           const depth = (await summary()).undoDepth;
@@ -257,6 +272,12 @@ export default {
           await waitRaf(page);
           assert((await summary()).undoDepth === depth + 1, 'One hinge edit must add one undo step');
           await check('Flip', true);
+          await flip.click();
+          await waitRaf(page);
+          await check('Flip back', false);
+          await flip.click();
+          await waitRaf(page);
+          await check('Flip again', true);
           await esc();
           await page.keyboard.press('Control+z');
           await waitRaf(page);
@@ -284,7 +305,11 @@ export default {
           await chooser.setFiles([{ name: 'reopened-hinge.f2d', mimeType: 'application/octet-stream', buffer: Buffer.from(bytes) }]);
           await page.locator('.doc-tab.active[title^="reopened-hinge"]').waitFor({ timeout: 10000 });
           await check('Reopen', true);
-          return 'Hinge 1000 → 1900 → 1000 → 1900, opening 960–1940 through F2D reopen';
+          await esc();
+          await clickWorld(1900 - 900 / Math.sqrt(2), 900 / Math.sqrt(2));
+          for (const input of ['MOVE', '0,0', '500,0']) await submitCli(page, input);
+          await check('Move after reopen', true, 500);
+          return 'Hinge 1000 → 1900 → 1000 → 1900, jambs 960/1940 through F2D reopen and 1460/2440 after MOVE';
         });
 
       assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length, 'Console/page errors');
