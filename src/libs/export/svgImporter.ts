@@ -224,7 +224,7 @@ function parseInlineStyle(styleStr: string | undefined): Record<string, string> 
     if (colon <= 0) continue;
     const k = decl.slice(0, colon).trim().toLowerCase();
     const v = decl.slice(colon + 1).trim();
-    // Paint and visibility are resolved against embedded rules at traversal time.
+    // Resolve these properties against embedded rules at traversal time.
     if (CASCADED.test(k)) continue;
     if (k === 'font-size') {
       // Relative translations use the winning size on this element or its
@@ -1416,41 +1416,41 @@ function groupOrigin(value: string, ctx: WalkCtx, dpi: number, attribute = false
   }
 }
 
-function groupTransform(attrs: Record<string, string>, ctx: WalkCtx, dpi: number, fontSize?: string): Matrix2D | undefined {
-  const style = attrs.style ?? '';
-  let selected: Matrix2D | undefined;
-  let important = false;
-  let originImportant = false;
-  const attrOrigin = attrs['transform-origin'];
-  if (fontSize && (/(?:em|ex)\b/i.test(style) || (attrOrigin && /(?:em|ex)\b/i.test(attrOrigin)))) {
+function groupStyle(node: SvgNode, base: Record<string, string>, rules: SvgStyleRules, ctx: WalkCtx, dpi: number) {
+  const { attrs } = node;
+  let fontSize: string | undefined = base['font-size'] ?? attrs['font-size'];
+  const resolveFont = (value: string) => {
+    if (!fontSize || !/(?:em|ex)\b/i.test(value)) return;
     const font = computedFontSize(fontSize, ctx.fontSize, ctx.fontSizePhysical, ctx.dpiCoupled, dpi);
     ctx = { ...ctx, fontSize: font.value, fontSizePhysical: font.physical };
-  }
-  let origin = attrOrigin ? groupOrigin(attrOrigin, ctx, dpi, true) : undefined;
-  for (const decl of cssStatements(style)) {
-    const colon = decl.indexOf(':');
-    if (colon < 0) continue;
-    const key = decl.slice(0, colon).trim().toLowerCase();
-    if (key !== 'transform' && key !== 'transform-origin') continue;
-    const value = decl.slice(colon + 1).trim();
-    const plain = value.replace(/!\s*important$/i, '').trimEnd();
-    if (key === 'transform-origin') {
-      if (originImportant && plain === value) continue;
-      const point = groupOrigin(plain, ctx, dpi);
-      if (point) {
-        origin = point;
-        originImportant = plain !== value;
-      }
-      continue;
+    fontSize = undefined;
+  };
+  let origin: Point2D | undefined;
+  let matrix: Matrix2D | undefined;
+  // Only a valid higher-priority declaration replaces the previous winner.
+  // Resolve the two properties separately before composing the group once.
+  const style = rules.resolve(node, base, (property, value) => {
+    resolveFont(value);
+    if (property === 'transform-origin') {
+      const point = groupOrigin(value, ctx, dpi);
+      if (!point) return false;
+      origin = point;
+    } else {
+      const parsed = cssGroupMatrix(value, ctx, dpi);
+      if (!parsed) return false;
+      matrix = parsed;
     }
-    if (!plain || (important && plain === value)) continue;
-    const matrix = cssGroupMatrix(plain, ctx, dpi);
-    if (matrix) {
-      selected = matrix;
-      important = plain !== value;
-    }
+    return true;
+  });
+  if (!origin && attrs['transform-origin']) {
+    resolveFont(attrs['transform-origin']);
+    origin = groupOrigin(attrs['transform-origin'], ctx, dpi, true);
   }
-  const matrix = selected ?? (attrs.transform ? parseSvgTransform(attrs.transform) : undefined);
+  if (!matrix && attrs.transform) matrix = parseSvgTransform(attrs.transform);
+  return { style, matrix: aroundOrigin(matrix, origin) };
+}
+
+function aroundOrigin(matrix?: Matrix2D, origin?: Point2D): Matrix2D | undefined {
   if (!matrix || !origin || (!origin.x && !origin.y)) return matrix;
   // Apply the pivot once to the complete local list, before the parent matrix.
   const { x, y } = origin;
@@ -1875,10 +1875,11 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
       skipped.foreignObjects++;
       return;
     }
-    const style = resolvedStyle(node);
-    const localMat = tag === 'g' && (attrs['transform-origin'] || (attrs.style && /transform/i.test(attrs.style)))
-      ? groupTransform(attrs, parent, dpi, style['font-size'] ?? attrs['font-size'])
-      : attrs.transform ? parseSvgTransform(attrs.transform) : undefined;
+    const group = tag === 'g' && (styleRules.hasTransforms || attrs['transform-origin'] || attrs.style)
+      ? groupStyle(node, attrs.style ? parseInlineStyle(attrs.style) : emptyStyle, styleRules, parent, dpi)
+      : undefined;
+    const style = group ? group.style : resolvedStyle(node);
+    const localMat = group ? group.matrix : attrs.transform ? parseSvgTransform(attrs.transform) : undefined;
     let mat = localMat ? matMultiply(parent.matrix, localMat) : parent.matrix;
     if (styleRules.hidden(node, style)) return;
     // Unlike display:none, visibility is inherited and a descendant can override it.
