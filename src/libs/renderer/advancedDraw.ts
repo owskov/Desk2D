@@ -50,6 +50,7 @@ import {
   GradientEntity,
   InsertEntity,
   isEntityVisible,
+  joggedDimensionSegments,
   layoutToleranceCell,
   parseToleranceCellTokens,
   xrefChildDoc,
@@ -905,15 +906,21 @@ export function drawDimensionExtras(
   if (entity.dimType === 'jogged' && entity.jogPoint) {
     // Broken paths and their arrowhead were drawn by the base renderer from shared geometry.
     if (breaks.length === 0 && g.jogPath && g.jogPath.length >= 2 && dist(entity.p1, entity.p2) > 1e-9) {
-      strokePath(g.jogPath);
-      // Arrowhead on the arc, pointing outward along the radial leg (the shared tick, as in PDF/SVG/DXF).
+      for (const [a, b] of joggedDimensionSegments(entity, g, doc)) {
+        strokePath([a, b]);
+      }
+      // Arrowhead / tick on the arc rim, pointing along the radial leg (the shared tick, as in PDF/SVG/DXF).
       for (const tk of computeDimensionTicks(entity, g, doc)) {
-        if (tk.kind !== 'arrow') continue;
-        const tri = tk.triangle.map(toScreen);
-        if (!tri.every(isFinitePoint)) continue;
-        ctx.beginPath();
-        traceScreen(ctx, tri, true);
-        ctx.fill();
+        if (tk.kind === 'archtick') {
+          strokePath([tk.p1, tk.p2]);
+          if (tk.ext) strokePath(tk.ext);
+        } else {
+          const poly = (tk.kind === 'dot' ? tk.loop : tk.triangle).map(toScreen);
+          if (!poly.every(isFinitePoint)) continue;
+          ctx.beginPath();
+          traceScreen(ctx, poly, true);
+          ctx.fill();
+        }
       }
     }
   } else if (wantsJog) {

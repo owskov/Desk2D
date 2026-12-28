@@ -608,8 +608,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   tiledVportsRef.current = doc.tiledVports;
   const docRef = useRef(doc);
   docRef.current = doc;
-  const keepWholeRef = useRef(keepDrawingWhole);
-  keepWholeRef.current = keepDrawingWhole;
+  const keepWholeRef = useRef<boolean | 'pan' | undefined>(keepDrawingWhole);
+  keepWholeRef.current = activeCommand?.name === 'SMARTDIM' && activeCommand.pendingEntities?.length
+    ? 'pan' : keepDrawingWhole;
 
   // Initialize & freeze secondary pane cameras once when switching tiled VPORTS mode so VP2 never shifts while drawing!
   useLayoutEffect(() => {
@@ -1242,7 +1243,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         const d = docRef.current;
         const bb = keepWholeRef.current && d.activeSpace === 'model' && (!d.tiledVports || d.tiledVports === 'single') ? documentBBox(d) : null;
         const kept = bb && isBBoxValid(bb) ? keepWholeOnShrink(bb, cur, anchored, prev, next) : null;
-        camRef.current = kept ?? anchored;
+        // A longer Smart Dimension warning can take a row from an already dimensioned plate.
+        // Keep the existing drawing in view when it fits, without changing the user's zoom.
+        camRef.current = kept && keepWholeRef.current === 'pan' && bb
+          ? (bb.maxY - bb.minY) * cur.zoom <= next.height ? { ...kept, zoom: cur.zoom } : anchored
+          : kept ?? anchored;
         onCamChangeRef.current(camRef.current);
       }
       windowWidth = window.innerWidth;

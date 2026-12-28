@@ -231,6 +231,12 @@ export interface DimStyle {
   textInside?: boolean;
   /** Draw the dimension line between the extension lines also when the arrows are outside (DIMTOFL / group 172). Missing = yes. */
   lineInside?: boolean;
+  /**
+   * First / second extension line off (DIMSE1 / DIMSE2, groups 75 / 76). Missing = drawn. Desk2D uses them for the
+   * extension arc of a radius or diameter (first arrow / second arrow) and writes them back unchanged.
+   */
+  suppressExt1?: boolean;
+  suppressExt2?: boolean;
 }
 
 /** DimStyle fields a single dimension may override (`ACAD`/`DSTYLE` XDATA). */
@@ -250,6 +256,8 @@ export type DimStyleOverrides = Partial<
     | 'fit'
     | 'textInside'
     | 'lineInside'
+    | 'suppressExt1'
+    | 'suppressExt2'
     | 'decimalSeparator'
     | 'toleranceMode'
     | 'toleranceUpper'
@@ -919,6 +927,12 @@ export interface DimensionEntity extends BaseEntity {
   dstyleUnmapped?: Array<[number, number, string]>;
   /** Draw the diameter's radial extension to its external label. */
   diameterLeader?: boolean;
+  /**
+   * Radius and diameter: the arc it measures, as counter-clockwise start and end angles in radians around `p1`.
+   * An arrow outside this arc gets a thin extension arc from the arc's nearer end (maal-hjaelpebue-01). Missing for a
+   * whole circle and for dimensions whose arc is not known (received files).
+   */
+  arcExtent?: { start: number; end: number };
   styleName?: string;
   /** Jog center / bend point for DIMJOGGED / DIMJOGLINE */
   jogPoint?: Point2D;
@@ -934,6 +948,17 @@ export interface DimensionEntity extends BaseEntity {
   assocRef1?: DimensionAssocRef;
   assocRef2?: DimensionAssocRef;
   assocRef3?: DimensionAssocRef;
+  /**
+   * Hole-count link managed by Desk2D (e.g. SMARTDIM's "2x Ø12" / "4x Ø10"): entity IDs of the holes
+   * counted by this callout. Unset on user-edited overrides and imported/legacy files so Desk2D never
+   * silently changes manual or received hole counts.
+   */
+  holeCountRefs?: string[];
+  /**
+   * Optional IDs of the part outline entities surrounding the counted holes (set when SMARTDIM ran on a
+   * complete part). Used to drop holes moved off the part and safely count new identical holes inside it.
+   */
+  holePartIds?: string[];
 }
 
 export type GdtSymbol =
