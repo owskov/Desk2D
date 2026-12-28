@@ -155,6 +155,7 @@
   "Texts as single-line text (font not kept): {count}.": "Texts as single-line text (font not kept): {count}.",
   "The file has no physical size. 96 dpi is the standard; choose another dpi or type the height you want.": "The file has no physical size. 96 dpi is the standard; choose another dpi or type the height you want.",
   "The file has no physical size. 96 dpi is the standard; choose another dpi or type the width you want.": "The file has no physical size. 96 dpi is the standard; choose another dpi or type the width you want.",
+  "Desk2D cannot tell which shapes the CSS shows. Save a copy with only the visible shapes and import it again.": "Desk2D cannot tell which shapes the CSS shows. Save a copy with only the visible shapes and import it again.",
   "The file has nothing Desk2D can import: no lines, curves, shapes or text.": "The file has nothing Desk2D can import: no lines, curves, shapes or text.",
   "The file states its own size, so it comes in at that size.": "The file states its own size, so it comes in at that size.",
   "The objects have no size to scale (only points or text), so they come in as they are.": "The objects have no size to scale (only points or text), so they come in as they are.",

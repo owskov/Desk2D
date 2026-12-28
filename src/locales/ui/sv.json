@@ -155,6 +155,7 @@
   "Texts as single-line text (font not kept): {count}.": "Texter som enradstext (teckensnittet behålls inte): {count}.",
   "The file has no physical size. 96 dpi is the standard; choose another dpi or type the height you want.": "Filen har ingen fysisk storlek. 96 dpi är standard; välj en annan dpi eller skriv in den höjd du vill ha.",
   "The file has no physical size. 96 dpi is the standard; choose another dpi or type the width you want.": "Filen har ingen fysisk storlek. 96 dpi är standard; välj en annan dpi eller skriv in den bredd du vill ha.",
+  "Desk2D cannot tell which shapes the CSS shows. Save a copy with only the visible shapes and import it again.": "Desk2D kan inte avgöra vilka figurer CSS-reglerna visar. Spara en kopia med bara de synliga figurerna och importera den igen.",
   "The file has nothing Desk2D can import: no lines, curves, shapes or text.": "Filen innehåller inget som Desk2D kan importera: inga linjer, kurvor, former eller text.",
   "The file states its own size, so it comes in at that size.": "Filen anger själv sin storlek, så den kommer in i den storleken.",
   "The objects have no size to scale (only points or text), so they come in as they are.": "Objekten har ingen storlek att skala (bara punkter eller text), så de kommer in som de är.",

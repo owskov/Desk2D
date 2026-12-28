@@ -1,3 +1,4 @@
+import { cssStatements, DisplayRules, DISPLAY_WARNING, UNRESOLVED_DISPLAY } from './svgDisplay';
 import { clipOpenPolylineToLoops, paintedLoops } from './pdfImporter';
 import { solid } from './solidImport';
 import {
@@ -218,7 +219,7 @@ function parseInlineStyle(styleStr: string | undefined): Record<string, string> 
   if (!styleStr) return out;
   let fontImportant = false;
   let visibilityImportant = false;
-  for (const decl of inlineDeclarations(styleStr)) {
+  for (const decl of cssStatements(styleStr)) {
     const colon = decl.indexOf(':');
     if (colon <= 0) continue;
     const k = decl.slice(0, colon).trim().toLowerCase();
@@ -359,6 +360,8 @@ function sanitizeColor(raw: string | undefined): string | null {
 // ---------------------------------------------------------------- element tree
 
 interface SvgNode {
+  parent?: SvgNode;
+  selectorTag?: string;
   tag: string;
   attrs: Record<string, string>;
   children: SvgNode[];
@@ -459,6 +462,8 @@ function parseSvgTree(text: string, skipped: SvgSkippedCounts, warnings: string[
   const root: SvgNode = { tag: '#root', attrs: Object.create(null) as Record<string, string>, children: [] };
   const stack: SvgNode[] = [root];
   const ids = new Map<string, SvgNode>();
+  const displayRules = new DisplayRules();
+  let inertDepth = 0;
   const n = text.length;
   let cursor = 0;
   let count = 0;
@@ -500,6 +505,7 @@ function parseSvgTree(text: string, skipped: SvgSkippedCounts, warnings: string[
       for (let i = stack.length - 1; i > 0; i--) {
         if (stack[i].tag === tag) {
           stack.length = i;
+          if (i < inertDepth) inertDepth = 0;
           break;
         }
       }
@@ -511,6 +517,7 @@ function parseSvgTree(text: string, skipped: SvgSkippedCounts, warnings: string[
     }
     const node: SvgNode = { tag, attrs: parseAttrs(spaceIdx < 0 ? '' : body.slice(spaceIdx + 1)), children: [] };
     if (unitless && (LENGTH_WITH_UNIT.test(body) || STYLE_LENGTH_WITH_UNIT.test(node.attrs.style ?? ''))) unitless = false;
+    if (stack.length > 1) node.parent = stack[stack.length - 1];
     stack[stack.length - 1].children.push(node);
     const id = node.attrs.id;
     if (id && !ids.has(id)) ids.set(id, node);
@@ -520,6 +527,11 @@ function parseSvgTree(text: string, skipped: SvgSkippedCounts, warnings: string[
       const re = new RegExp(`</(?:svg:)?${tag}\\s*>`, 'gi');
       re.lastIndex = cursor;
       const m = re.exec(text);
+      if (tag === 'style' && m && !inertDepth && (!node.attrs.type || /^text\/css$/i.test(node.attrs.type.trim()))) {
+        const raw = text.slice(cursor, m.index).trim();
+        const css = raw.startsWith('<![CDATA[') && raw.endsWith(']]>') ? raw.slice(9, -3) : decodeXmlEntities(raw);
+        displayRules.add(css, node.attrs.media?.trim());
+      }
       cursor = m ? m.index + m[0].length : n;
     } else if (tag === 'text') {
       const re = /<\/(?:svg:)?text\s*>/gi;
@@ -530,9 +542,10 @@ function parseSvgTree(text: string, skipped: SvgSkippedCounts, warnings: string[
       cursor = m ? m.index + m[0].length : n;
     } else {
       stack.push(node);
+      if (!inertDepth && (tag === 'metadata' || tag === 'foreignobject')) inertDepth = stack.length;
     }
   }
-  return { root, ids, unitless };
+  return { root, ids, unitless, displayRules };
 }
 
 // ---------------------------------------------------------------- path data
@@ -1254,11 +1267,6 @@ function unionClipRegions(regions: Point2D[][][]): Point2D[][] | null {
   return [];
 }
 
-function displayNone(attrs: SvgNode['attrs'], style: SvgNode['attrs']): boolean {
-  const display = (style.display ?? attrs.display)?.trim().toLowerCase();
-  return display === 'none' || (!!style.display && /^none\s*!\s*important$/i.test(style.display));
-}
-
 function visibilityHidden(value: string | undefined, inherited: boolean): boolean {
   switch (value?.trim().toLowerCase()) {
     case 'visible':
@@ -1356,39 +1364,6 @@ function cssGroupMatrix(value: string, ctx: WalkCtx, dpi: number): Matrix2D | un
   return matrix;
 }
 
-// A semicolon ends a declaration only at the top level. Keep strings intact
-// and separate tokens across comments so "trans/**/form" cannot become a key.
-function* inlineDeclarations(style: string): Generator<string> {
-  const closers: string[] = [];
-  let quote = '', prefix = '', start = 0;
-  for (let i = 0; i < style.length; i++) {
-    const c = style[i];
-    if (c === '\\') { i++; continue; }
-    if (quote) {
-      if (c === quote || c === '\n' || c === '\r' || c === '\f') quote = '';
-      continue;
-    }
-    if (c === '"' || c === "'") { quote = c; continue; }
-    if (c === '/' && style[i + 1] === '*') {
-      prefix += style.slice(start, i) + ' ';
-      const end = style.indexOf('*/', i + 2);
-      start = end < 0 ? style.length : end + 2;
-      i = start - 1;
-      continue;
-    }
-    if (c === '(' || c === '[' || c === '{') {
-      closers.push(c === '(' ? ')' : c === '[' ? ']' : '}');
-    } else if (c === closers[closers.length - 1]) {
-      closers.pop();
-    } else if (c === ';' && !closers.length) {
-      yield prefix + style.slice(start, i);
-      prefix = '';
-      start = i + 1;
-    }
-  }
-  yield prefix + style.slice(start);
-}
-
 // SVG groups use the current viewport as their default transform reference box.
 // A single coordinate centres the other axis. Only presentation attributes
 // accept non-zero unitless lengths.
@@ -1431,7 +1406,7 @@ function groupTransform(attrs: Record<string, string>, ctx: WalkCtx, dpi: number
     ctx = { ...ctx, fontSize: font.value, fontSizePhysical: font.physical };
   }
   let origin = attrOrigin ? groupOrigin(attrOrigin, ctx, dpi, true) : undefined;
-  for (const decl of inlineDeclarations(style)) {
+  for (const decl of cssStatements(style)) {
     const colon = decl.indexOf(':');
     if (colon < 0) continue;
     const key = decl.slice(0, colon).trim().toLowerCase();
@@ -1492,6 +1467,18 @@ export function importSvgToCadDocument(
 }
 
 function importSvgCore(svgText: string, name: string, options: SvgImportOptions): SvgImportResult {
+  try {
+    return readSvg(svgText, name, options);
+  } catch (error) {
+    if (error !== UNRESOLVED_DISPLAY) throw error;
+    return {
+      doc: createBlankDocument(name, options.targetUnits ?? 'mm'), entityCount: 0, layersCreated: [], warnings: [DISPLAY_WARNING],
+      sizeMm: { width: 0, height: 0 }, physical: false, dpi: options.dpi ?? 96, skipped: emptySkipped(), fillCount: 0, textCount: 0,
+    };
+  }
+}
+
+function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgImportResult {
   const warnings: string[] = [];
   const skipped = emptySkipped();
   const dpi = options.dpi && options.dpi > 0 ? options.dpi : 96;
@@ -1531,7 +1518,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
     return clean;
   };
 
-  const { root, ids, unitless } = parseSvgTree(svgText, skipped, warnings);
+  const { root, ids, unitless, displayRules } = parseSvgTree(svgText, skipped, warnings);
   const svgNode = findRootSvg(root);
   const svgAttrs = svgNode?.attrs ?? null;
   const vp = svgViewport(svgAttrs, dpi, options.scale !== undefined);
@@ -1867,7 +1854,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
       ? groupTransform(attrs, parent, dpi, style['font-size'] ?? attrs['font-size'])
       : attrs.transform ? parseSvgTransform(attrs.transform) : undefined;
     let mat = localMat ? matMultiply(parent.matrix, localMat) : parent.matrix;
-    if (displayNone(attrs, style)) return;
+    if (displayRules.hidden(node)) return;
     // Unlike display:none, visibility is inherited and a descendant can override it.
     // Filter hidden leaves before the fast path for solid rectangles.
     const hidden = visibilityHidden(style.visibility ?? attrs.visibility, parent.hidden);
@@ -2100,7 +2087,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
           const overrideH = attrs.height !== undefined && attrs.height !== 'auto' ? yLength(attrs.height) : undefined;
           const targetStyle = ctx.unitless && target.attrs.style ? parseInlineStyle(target.attrs.style) : emptyStyle;
           if (ctx.unitless && !hidesOverflow(target.attrs, targetStyle)) {
-            if (displayNone(target.attrs, targetStyle)) return;
+            if (displayRules.hidden(target)) return;
             // Unitless instances historically applied the referenced transform inside the viewBox.
             const box = viewBox(target.attrs);
             const w = overrideW ?? xLength(target.attrs.width);
@@ -2117,7 +2104,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
               ...paints(inner, target.attrs, targetStyle),
             });
           } else {
-            visitNode({ ...target, tag: 'svg' }, inner, { w: overrideW, h: overrideH });
+            visitNode({ ...target, tag: 'svg', selectorTag: target.tag }, inner, { w: overrideW, h: overrideH });
           }
         } else {
           visitNode(target, inner);
@@ -2385,7 +2372,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
       rootCtx.fontSize = vp.fontSize;
       const rootMat = parseSvgTransform(svgAttrs?.transform);
       const rootSw = resolveStrokeWidth(rootStyle['stroke-width'] ?? svgAttrs?.['stroke-width'], rootCtx, dpi);
-      if (!displayNone(svgNode.attrs, rootStyle)) walk(svgNode, {
+      if (!displayRules.hidden(svgNode)) walk(svgNode, {
         ...rootCtx,
         hidden: visibilityHidden(rootStyle.visibility ?? svgNode.attrs.visibility, false),
         hasDpiTransform: vp.dpiCoupled && (rootMat.e !== 0 || rootMat.f !== 0),
