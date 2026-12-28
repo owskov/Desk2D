@@ -12,6 +12,24 @@ const read = (content: string, languageMatches: Map<string, boolean>) => importS
 );
 
 describe('SVG systemLanguage outside switch', () => {
+  it('resolves display and exact opacity without reviving a switch alternative', () => {
+    const body = `<style>.guide { display:none } .guide.keep { display:inline }</style>
+      <switch>
+        ${line(5, 40, 'class="guide" systemLanguage="en"')}
+        ${line(50, 40)}
+      </switch>
+      <g systemLanguage="en">
+        ${line(10, 30, 'class="guide keep" style="opacity:calc(0.1 + 0.2 - 0.3) !important; opacity:1"')}
+        ${line(60, 40, 'class="guide keep" style="opacity:calc(1 + 1e-18 - 1) !important; opacity:0"')}
+      </g>`;
+    const { doc, warnings } = read(body, new Map([['en', true]]));
+    expect(warnings).toEqual([]);
+    expect(doc.entities).toMatchObject([segment(60, 100)]);
+    const reopened = deserializeProject(serializeProject(doc));
+    expect(parseDxf(writeDxf(reopened)).entities).toMatchObject([segment(60, 100)]);
+    expect(read(body, new Map([['en', false]])).doc.entities).toMatchObject([segment(50, 90)]);
+  });
+
   it('lets a child override inherited visibility but never a rejected language or display:none', () => {
     const show = 'visibility="visible"';
     const content = `<g visibility="hidden" systemLanguage="en">

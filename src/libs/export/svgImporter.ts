@@ -1,6 +1,7 @@
 import { cssStatements, DisplayRules, DISPLAY_WARNING, UNRESOLVED_DISPLAY } from './svgDisplay';
 import { clipOpenPolylineToLoops, paintedLoops } from './pdfImporter';
 import { solid } from './solidImport';
+import { parseOpacity, unresolvedOpacity } from './svgOpacity';
 import {
   booleanLoops2D,
   sampleArc,
@@ -219,6 +220,7 @@ function parseInlineStyle(styleStr: string | undefined): Record<string, string> 
   if (!styleStr) return out;
   let fontImportant = false;
   let visibilityImportant = false;
+  let importantPaint: Set<string> | undefined;
   for (const decl of cssStatements(styleStr)) {
     const colon = decl.indexOf(':');
     if (colon <= 0) continue;
@@ -231,6 +233,14 @@ function parseInlineStyle(styleStr: string | undefined): Record<string, string> 
       if (!/^(visible|hidden|collapse|inherit|initial|unset|revert|revert-layer)$/i.test(value)) continue;
       out[k] = value;
       visibilityImportant = important;
+    } else if (/^(opacity|fill-opacity|stroke-opacity|fill|stroke|stroke-width|color|display)$/.test(k)) {
+      const value = v.replace(/!\s*important$/i, '').trimEnd();
+      const important = value !== v;
+      if (!value || (!important && importantPaint?.has(k))) continue;
+      if (k.endsWith('opacity') && !/^(inherit|initial|unset|revert|revert-layer)$/i.test(value)
+          && parseOpacity(value) === undefined) continue;
+      if (important) (importantPaint ??= new Set()).add(k);
+      out[k] = value;
     } else if (k === 'font-size') {
       // Relative translations use the winning size on this element or its
       // ancestors. Ignore invalid overrides before applying CSS priority.
@@ -1153,8 +1163,27 @@ const namedPaint: Record<string, string> = {
 };
 function opacity(value: string | undefined, inherited: number) {
   if (value === undefined) return inherited;
-  const n = value.endsWith('%') ? Number(value.slice(0, -1)) / 100 : Number(value);
-  return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : inherited;
+  value = value.trim();
+  if (!value) return inherited;
+  if (value.toLowerCase() === 'initial') return 1;
+  const n = parseOpacity(value);
+  if (n === unresolvedOpacity) {
+    throw new Error('Cannot determine SVG opacity safely. Replace the expression with a number or percentage before importing.');
+  }
+  return n ?? inherited;
+}
+
+// Split only the three channels. A calculated alpha can contain spaces,
+// commas and division signs of its own.
+function rgbPaint(value: string) {
+  const body = value.slice(value.indexOf('(') + 1, -1).trim();
+  const parts = /^([^\s,/]+)\s*,\s*([^\s,/]+)\s*,\s*([^\s,/]+)(?:\s*,\s*([\s\S]+))?$/.exec(body)
+    ?? /^([^\s,/]+)\s+([^\s,/]+)\s+([^\s,/]+)(?:\s*\/\s*([\s\S]+))?$/.exec(body);
+  if (!parts) return;
+  const channels = parts.slice(1, 4).map(v => v.endsWith('%') ? Number(v.slice(0, -1)) * 255 / 100 : Number(v));
+  if (!channels.every(Number.isFinite)) return;
+  const alpha = parts[4] === undefined ? 1 : opacity(parts[4], NaN);
+  if (Number.isFinite(alpha)) return { channels, alpha };
 }
 
 function paintColor(raw: string, current: string): string | null {
@@ -1166,24 +1195,21 @@ function paintColor(raw: string, current: string): string | null {
   if (/^#[0-9a-f]{8}$/.test(s)) return s.slice(0, 7);
   if (/^#[0-9a-f]{4}$/.test(s)) return paintColor(s.slice(0, 4), current);
   if (/^#[0-9a-f]{3}$/.test(s)) return '#' + s.slice(1).split('').map(v => v + v).join('');
-  const rgb = /^rgba?\(([^)]+)\)$/.exec(s);
-  if (rgb) {
-    const channels = rgb[1].trim().split(/[,\s/]+/).slice(0, 3).map(v => v.endsWith('%') ? Number(v.slice(0, -1)) * 255 / 100 : Number(v));
-    if (channels.length === 3 && channels.every(Number.isFinite)) {
-      return '#' + channels.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
-    }
+  if (/^rgba?\(/.test(s) && s.endsWith(')')) {
+    const rgb = rgbPaint(s);
+    if (rgb) return '#' + rgb.channels.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
   }
   return sanitizeColor(s);
 }
 
-function paintAlpha(value: string) {
+function paintAlpha(value: string, current: string) {
   if (value.length === 7 && value[0] === '#') return 1;
+  value = value.trim();
+  if (/^currentcolor$/i.test(value)) value = current.trim();
+  if (/^transparent$/i.test(value)) return 0;
   if (/^#[0-9a-f]{8}$/i.test(value)) return parseInt(value.slice(7), 16) / 255;
   if (/^#[0-9a-f]{4}$/i.test(value)) return parseInt(value[4], 16) / 15;
-  if (/^rgba?\(/i.test(value)) {
-    const parts = value.slice(value.indexOf('(') + 1, -1).trim().split(/[,\s/]+/);
-    if (parts.length === 4) return opacity(parts[3], 1);
-  }
+  if (/^rgba?\(/i.test(value) && value.endsWith(')')) return rgbPaint(value)?.alpha ?? 1;
   return 1;
 }
 
@@ -1732,9 +1758,9 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
   // this one paint operation, never to the next element on the same layer.
   const paintShape = (ctx: WalkCtx, shapes: CadEntity[], box: Bounds, props: Props) => {
     const color = paintColor(ctx.fill, ctx.current);
-    const alpha = ctx.opacity * ctx.fillOpacity * paintAlpha(ctx.fill);
+    const alpha = ctx.opacity * ctx.fillOpacity * paintAlpha(ctx.fill, ctx.current);
     const stroke = paintColor(ctx.stroke, ctx.current);
-    const drawStroke = stroke && ctx.strokeOpacity * paintAlpha(ctx.stroke) > 0 && parseFloat(ctx.paintWidth) !== 0;
+    const drawStroke = stroke && ctx.strokeOpacity * paintAlpha(ctx.stroke, ctx.current) > 0 && parseFloat(ctx.paintWidth) !== 0;
     const clip = ctx.clip;
     const viewport = ctx.viewport;
     const strokeShape = viewport ? (e: CadEntity) => clipStroke(e, viewport) : commit;
@@ -1817,6 +1843,9 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
   // A malformed coordinate must never turn into a plausible point at the origin.
   // Stop just this element (including dependent children), leaving siblings importable.
   const walk = (node: SvgNode, ctx: WalkCtx): void => {
+    // Root and referenced viewports can enter here without visiting the
+    // container. No child can override a fully transparent composite.
+    if (!ctx.opacity) return;
     for (let i = 0; i < node.children.length; i++) {
       if (stopped) return;
       try {
@@ -1867,9 +1896,9 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
         !attrs.opacity && !attrs['fill-opacity'] && !attrs.color && isNone(attrs.stroke ?? parent.stroke) &&
         !attrs['stroke-width'] && !attrs['font-size'] && !parent.dpiCoupled && !parent.hasDpiTransform &&
         plainNumber(attrs.x ?? '0') && plainNumber(attrs.y ?? '0') && plainNumber(attrs.width) && plainNumber(attrs.height) &&
-        parent.fillOpacity > 0) {
+        parent.opacity * parent.fillOpacity > 0) {
       const color = paintColor(attrs.fill ?? parent.fill, parent.current);
-      if (color && color !== '#ffffff' && paintAlpha(attrs.fill ?? parent.fill) === 1) {
+      if (color && color !== '#ffffff' && paintAlpha(attrs.fill ?? parent.fill, parent.current) === 1) {
         const x = Number(attrs.x ?? 0), y = Number(attrs.y ?? 0);
         const w = Number(attrs.width), h = Number(attrs.height);
         if (!(w > 0 && h > 0) || mat.a * mat.d === mat.b * mat.c || !reserveBudget(4)) return;
@@ -1890,7 +1919,7 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
       skipped.glyphs++;
       return;
     }
-    const strokeAlpha = paint.opacity * paint.strokeOpacity * paintAlpha(paint.stroke);
+    const strokeAlpha = paint.opacity * paint.strokeOpacity * paintAlpha(paint.stroke, paint.current);
     const resolvedColor = paintColor(paint.stroke, paint.current) ?? paintColor(paint.fill, paint.current) ?? parent.color;
     let layer = parent.layer;
     if (tag === 'g' && !parent.clipTarget && !parent.inUse && (attrs['inkscape:label'] || attrs['data-layer'] || attrs.id)) {
@@ -1970,6 +1999,10 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
         return;
       }
     }
+    if ((options.outlinesOnly || tag === 'text') && !ctx.clipTarget &&
+        (isNone(paint.stroke) || !strokeAlpha || parseFloat(paint.paintWidth) === 0) &&
+        (tag === 'line' || isNone(paint.fill) || !paint.fillOpacity || !paintAlpha(paint.fill, paint.current)) &&
+        ['path', 'polygon', 'polyline', 'rect', 'circle', 'ellipse', 'line', 'text'].includes(tag)) return;
     if (['path', 'polygon', 'polyline', 'rect', 'circle', 'ellipse', 'line'].includes(tag)) {
       const strokeOnly = options.outlinesOnly || (!ctx.clip && !ctx.clipTarget && isNone(paint.fill) &&
         !isNone(paint.stroke) && strokeAlpha && parseFloat(paint.paintWidth) !== 0);
