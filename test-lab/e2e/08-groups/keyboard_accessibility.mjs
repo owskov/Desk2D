@@ -766,20 +766,52 @@ export default {
         await ctx.submitCli(page, 'NEST');
         await waitRaf(page);
         await page.locator('.nest-studio-modal').waitFor({ state: 'visible' });
-        await page.waitForTimeout(300);
+        // A disabled Apply is skipped by Tab while the nesting preview is still running.
+        const apply = page.locator('.nest-studio-modal button[data-testid="nest-apply-btn"]:enabled:not([aria-disabled="true"])', {
+          hasText: /^Apply 3 Part\(s\) to Drawing$/i,
+        });
+        await apply.waitFor({ state: 'visible', timeout: 6000 });
+        const readNestFocus = () => apply.evaluate(button => {
+          const active = document.activeElement;
+          return {
+            inside: Boolean(active && active.closest('.nest-studio-modal') === button.closest('.nest-studio-modal')),
+            onApply: active === button,
+            name: active?.dataset.testid || active?.tagName,
+          };
+        });
         let foundApply = false;
-        for (let i = 0; i < 45; i++) {
-          const txt = await page.evaluate(() => document.activeElement?.textContent?.trim() || '');
-          if (/Apply .*Part.*Drawing/i.test(txt)) {
+        for (let tab = 1; tab <= 45; tab++) {
+          const before = await readNestFocus();
+          assert(before.inside, `WF4: Focus outside Nesting before Tab ${tab} (${before.name})`);
+          await page.keyboard.press('Tab');
+          const after = await readNestFocus();
+          assert(after.inside, `WF4: Focus left Nesting on Tab ${tab} (${before.name} -> ${after.name})`);
+          if (after.onApply) {
             foundApply = true;
             break;
           }
-          await page.keyboard.press('Tab');
         }
-        assert(foundApply, 'WF4: Must reach Apply Parts to Drawing button via Tab');
+        assert(foundApply, 'WF4: Apply did not receive focus within 45 Tabs');
+        const originals = (await ctx.getActiveDoc(page)).entities;
+        const sourceIds = new Set(originals.map(e => e.id));
+        assert(originals.length === 3 && sourceIds.size === 3 && originals.every(e => e.id && !e.nestCopy),
+          'WF4: Expected only three originals before Enter');
+        assert((await readNestFocus()).onApply, 'WF4: Apply lost focus before Enter');
         await page.keyboard.press('Enter');
         await waitRaf(page);
         await page.locator('.nest-studio-modal').waitFor({ state: 'detached' });
+        const cliFocused = await page.evaluate(() => document.activeElement?.dataset.testid === 'cli-input');
+        assert(cliFocused, 'WF4: Applying the nest must restore focus to cli-input');
+        const nested = (await ctx.getActiveDoc(page)).entities;
+        const copies = nested.filter(e => e.nestCopy?.role === 'part');
+        assert(copies.length === 3, `WF4: Expected three part copies after Enter, got ${copies.length}`);
+        assert(new Set(copies.map(e => e.id)).size === 3 && copies.every(e => e.id && !sourceIds.has(e.id)),
+          'WF4: Part copies must have distinct new IDs');
+        for (const original of originals) {
+          assert(nested.some(e => e.id === original.id && !e.nestCopy), 'WF4: Nesting must retain each original');
+          assert(copies.some(e => e.type === original.type && e.nestCopy.sourceIds?.length === 1 &&
+            e.nestCopy.sourceIds[0] === original.id), 'WF4: Expected one matching copy per original');
+        }
 
         return `WF1-4 passed 100% keyboard-only (Ctrl+1->Override in ${tabsToOverride} Tabs, PDF=${dl.suggestedFilename()}, Nesting applied)`;
       });
