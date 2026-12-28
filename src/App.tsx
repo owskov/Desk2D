@@ -14274,7 +14274,7 @@ export const App: React.FC = () => {
       // A copy of a download is the downloaded file: Ctrl+S without changes downloads nothing again.
       if (entry.how === 'downloaded') downloadedRef.current.set(created.tabId, { name: file.name, rev: created.editRevision });
       setFileNotice(trFmt('Opened the local copy of “{name}” kept in this browser (saved {time}). The file itself was not opened.',
-        { name: file.name, time: recentTimeText(entry.copyAt ?? entry.at, uiLang, Date.now(), true) }, uiLang));
+        { name: file.name, time: recentTimeText(entry.copyAt ?? entry.at, uiLang, Date.now(), true, 'medium') }, uiLang));
     }
   }, [markDirectFile, uiLang]);
 

@@ -9106,10 +9106,9 @@ body {
   gap: 6px;
   overflow: auto;
 }
-/* dwg-farvebesked-b1: a long file notice keeps its bottom edge level with the three history lines
-   and grows upward over the drawing instead of scrolling in 54 px. With a drawing error card above
-   the history it keeps the compact height, so it never covers the card. */
-.cad-cli[data-expanded="false"][data-tools="true"]:not(:has(> .drawing-open-notice)) .cli-tools:has([data-testid="file-notice"]) {
+/* A file notice or copy comparison can grow above the history to show the full text.
+   Keep the compact height when there is a drawing error card above the history. */
+.cad-cli[data-expanded="false"][data-tools="true"]:not(:has(> .drawing-open-notice)) .cli-tools:has([data-testid="file-notice"], [data-testid="recent-newer"]) {
   top: auto;
   bottom: 0;
   height: auto;
@@ -9118,15 +9117,15 @@ body {
   z-index: 35;
   pointer-events: none;
 }
-.cad-cli[data-expanded="false"]:not(:has(> .drawing-open-notice)) .cli-tools [data-testid="file-notice"] {
+.cad-cli[data-expanded="false"]:not(:has(> .drawing-open-notice)) .cli-tools :is([data-testid="file-notice"], [data-testid="recent-newer"]) {
   height: auto;
   min-height: 54px;
   pointer-events: none;
 }
-.cad-cli[data-expanded="false"]:not(:has(> .drawing-open-notice)) .cli-tools:has([data-testid="file-notice"]) :is(button, a) {
+.cad-cli[data-expanded="false"]:not(:has(> .drawing-open-notice)) .cli-tools:has([data-testid="file-notice"], [data-testid="recent-newer"]) :is(button, a) {
   pointer-events: auto;
 }
-.cad-cli[data-expanded="false"]:not(:has(> .drawing-open-notice)) .cli-tools [data-testid="file-notice"] .sw-update-banner__text {
+.cad-cli[data-expanded="false"]:not(:has(> .drawing-open-notice)) .cli-tools :is([data-testid="file-notice"], [data-testid="recent-newer"]) .sw-update-banner__text {
   max-height: min(40vh, 240px);
 }
 .cad-cli[data-expanded="false"] .cli-tools .sw-update-banner {
