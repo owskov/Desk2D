@@ -110,11 +110,19 @@ export default {
         await page.locator('[data-testid="ribbon-new"]').click();
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 0, null, { timeout: 8000 });
       };
+      // billede-placering-01: the picture hangs on the cursor; Enter twice puts it where IMAGEATTACH used to (middle of the
+      // view, size offered). Suite 08 image_place covers the mouse.
+      const placeWithEnter = async () => {
+        await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === n, 'IMAGEATTACH', { timeout: 10000 });
+        await submitCli(page, '');
+        await submitCli(page, '');
+      };
       const attachWithRibbon = async (file) => {
         await clickRibbonTab(page, 'Insert');
         const chooser = page.waitForEvent('filechooser', { timeout: 8000 });
         await clickRibbonTool(page, /^Image$/);
         await (await chooser).setFiles(file);
+        await placeWithEnter();
       };
       const clickWorld = async (x, y) => {
         const p = await worldToPagePoint(page, x, y);
@@ -232,6 +240,7 @@ export default {
           source.remove();
           document.querySelector('.cad-app').dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }));
         });
+        await placeWithEnter();
         await waitImages(1);
         const [img] = await images();
         assert(close(img.height / img.width, PX_H / PX_W), `A dropped picture must keep ${PX_W}×${PX_H}, got ${img.width}×${img.height}`);

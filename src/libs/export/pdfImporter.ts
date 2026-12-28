@@ -1,3 +1,4 @@
+import { pdfCircleSteps } from './pdfSampling';
 import { fillCounts, sampledCircle, solid, type FillCounts } from './solidImport';
 import { CJK_PDF_FACE_EM, CJK_TEXT_RE, HELVETICA_CAP_EM, SYMBOL_CAP_EM } from '@core/textMetrics';
 import {
@@ -1464,9 +1465,16 @@ export function convertSubPathToCadEntity(
       isClosed = true;
     }
     if (pts.length < 2) return null;
-    if (recognize && isClosed && pts.length === 64) {
-      const fitted = sampledCircle(pts);
-      if (fitted) return { ...base, type: 'circle', ...fitted };
+    if (recognize && isClosed && pts.length >= 64 && pts.length <= 512 && pts.length % 4 === 0) {
+      // Older PDFs always used 64 vertices. For denser rings require the writer's
+      // count at the printed radius, allowing for rounding to 0.001 pt at a step boundary.
+      const roundingMm = 0.0004;
+      const fitted = sampledCircle(pts, roundingMm);
+      if (fitted && (pts.length === 64 ||
+        (pts.length >= pdfCircleSteps(fitted.radius - roundingMm, 1 / PT_TO_MM) &&
+         pts.length <= pdfCircleSteps(fitted.radius + roundingMm, 1 / PT_TO_MM)))) {
+        return { ...base, type: 'circle', ...fitted };
+      }
     }
     if (pts.length === 2 && !isClosed) {
       return { ...base, type: 'line', p1: pts[0], p2: pts[1] };

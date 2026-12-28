@@ -94,3 +94,4 @@ export * from './closeGuard';
 export * from './viewportSheetCheck';
 export * from './unlinkedDimensionGuard';
 export * from './tableFormulaErrors';
+export * from './holeCountSync';

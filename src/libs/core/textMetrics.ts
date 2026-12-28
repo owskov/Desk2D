@@ -100,9 +100,29 @@ export function tableTextBaseline(rowTop: number, rowHeight: number, capHeight: 
   return rowTop - (rowHeight + capHeight) / 2;
 }
 
-/** Insertion point of a leader's text: 0.4 × height after the last point, capitals centred on it (y up). */
-export function leaderTextOrigin(last: { x: number; y: number }, textHeight: number): { x: number; y: number } {
-  return { x: last.x + textHeight * 0.4, y: last.y - textHeight * 0.5 };
+/**
+ * Insertion point of a leader's text: 0.4 × height after the last point, capitals centred on it (y up). A leader whose
+ * last run points left (`pointsLeft`) has its text right-aligned 0.4 × height before the last point, so the line stops
+ * before the text, as in other CAD programs (radiusmaal-fri-luft-02 C).
+ */
+export function leaderTextOrigin(last: { x: number; y: number }, textHeight: number, pointsLeft = false): { x: number; y: number } {
+  return { x: last.x + textHeight * (pointsLeft ? -0.4 : 0.4), y: last.y - textHeight * 0.5 };
+}
+
+/**
+ * Does the leader's last run point left, seen along its text direction (`rotation`, radians)? Right-pointing and
+ * vertical leaders keep their text left-aligned after the last point; left-pointing ones right-align it before it.
+ */
+export function leaderPointsLeft(points: readonly { x: number; y: number }[], rotation = 0): boolean {
+  const last = points[points.length - 1];
+  if (!last) return false;
+  const c = Math.cos(rotation);
+  const s = Math.sin(rotation);
+  for (let i = points.length - 2; i >= 0; i--) {
+    const dx = (last.x - points[i].x) * c + (last.y - points[i].y) * s;
+    if (Math.abs(dx) > 1e-6) return dx < 0;
+  }
+  return false;
 }
 
 /** Height of an MTEXT of `lineCount` lines: from the top of the first capitals to the descenders of the last line. */
