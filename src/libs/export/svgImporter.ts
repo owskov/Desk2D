@@ -410,7 +410,7 @@ export function svgLanguageMatches(text: string): Map<string, boolean> | undefin
   return matches;
 }
 
-function switchCondition(
+function svgCondition(
   { requiredExtensions, systemLanguage }: SvgNode['attrs'], matches?: ReadonlyMap<string, boolean>,
 ): boolean | null {
   if (requiredExtensions !== undefined && !requiredExtensions.trim().split(/\s+/).every(
@@ -1735,16 +1735,18 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
     }
   };
 
-  const warnSwitch = () => {
-    const msg = 'SVG <switch> content could not be resolved and was skipped. Check the source before cutting.';
+  const warnUnresolved = (inSwitch: boolean) => {
+    const msg = inSwitch
+      ? 'SVG <switch> content could not be resolved and was skipped. Check the source before cutting.'
+      : 'SVG language could not be resolved. Affected content was skipped. Check the source before cutting.';
     if (!warnings.includes(msg)) warnings.push(msg);
   };
 
-  const condition = (node: SvgNode) => {
-    if (node.condition === undefined) node.condition = switchCondition(node.attrs, options.languageMatches);
-    if (node.condition === null) warnSwitch();
+  const condition = (node: SvgNode, inSwitch: boolean) => {
+    if (node.condition === undefined) node.condition = svgCondition(node.attrs, options.languageMatches);
+    if (node.condition === null) warnUnresolved(inSwitch);
     else if (node.attrs.systemLanguage && !options.languageMatches) {
-      const msg = 'SVG <switch> used the runtime language without a renderer. Verify the selected geometry before cutting.';
+      const msg = `SVG ${inSwitch ? '<switch>' : 'systemLanguage'} used the runtime language without a renderer. Verify the selected geometry before cutting.`;
       if (!warnings.includes(msg)) warnings.push(msg);
     }
     return node.condition;
@@ -1779,7 +1781,8 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
     const { tag, attrs } = node;
     if (NOT_DRAWN_TAGS.has(tag)) return;
     const inSwitch = tag === 'switch' || parent.switchHidden !== undefined;
-    if (inSwitch && !condition(node)) return;
+    // Outside a switch the condition gates only this subtree, never its siblings.
+    if ((inSwitch || attrs.systemLanguage !== undefined) && !condition(node, inSwitch)) return;
     if (tag === 'foreignobject') {
       skipped.foreignObjects++;
       return;
@@ -1939,7 +1942,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
         if (node.selected === undefined) {
           node.selected = null;
           for (const child of node.children) {
-            const matches = condition(child);
+            const matches = condition(child, true);
             if (matches === false) continue;
             if (matches) node.selected = child;
             break;
@@ -2114,7 +2117,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
       }
       default:
         if (inSwitch) {
-          warnSwitch();
+          warnUnresolved(true);
           return;
         }
         // Unknown containers (e.g. editor-specific groups) may still hold drawing elements.

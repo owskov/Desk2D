@@ -1,0 +1,54 @@
+import { describe, expect, it } from 'vitest';
+import { parseDxf, writeDxf } from '@dxf/index';
+import { deserializeProject, serializeProject } from './projectIO';
+import { importSvgToCadDocument } from './svgImporter';
+
+const line = (x: number, width: number, attrs = '') =>
+  `<line x1="${x}" x2="${x + width}" y1="25" y2="25" ${attrs}/>`;
+const segment = (a: number, b: number) => ({ type: 'line', p1: { x: a, y: 25 }, p2: { x: b, y: 25 } });
+const read = (content: string, languageMatches: Map<string, boolean>) => importSvgToCadDocument(
+  `<svg width="160mm" height="50mm" viewBox="0 0 160 50" stroke="black">${content}</svg>`,
+  'language', { languageMatches },
+);
+
+describe('SVG systemLanguage outside switch', () => {
+  it('filters individual elements and whole groups without suppressing matching siblings', () => {
+    const { doc, warnings } = read(
+      line(10, 50, 'systemLanguage="fi"') +
+      `<g systemLanguage="ja"><g systemLanguage="en">${line(20, 60)}</g></g>
+       <g transform="translate(5 0)" systemLanguage="en">
+         ${line(5, 15, 'systemLanguage="en"')}${line(45, 50, 'systemLanguage="fi"')}
+         <g systemLanguage="ja">${line(25, 30)}</g>
+         <g systemLanguage="en">${line(35, 40)}</g>
+       </g>` + line(90, 10, 'systemLanguage=""') + line(110, 30),
+      new Map([['fi', false], ['ja', false], ['en', true]]),
+    );
+    expect(warnings).toEqual([]);
+    const expected = [segment(10, 25), segment(40, 80), segment(110, 140)];
+    const file = serializeProject(doc);
+    expect(doc.entities).toMatchObject(expected);
+    expect(JSON.parse(file).document.entities).toMatchObject(expected);
+    expect(deserializeProject(file).entities).toMatchObject(expected);
+    expect(parseDxf(writeDxf(doc)).entities).toMatchObject(expected);
+  });
+
+  it('checks both the reference and the referenced subtree against renderer results', () => {
+    const content = `<defs><g id="part" systemLanguage="da">${line(5, 10)}${line(25, 30, 'systemLanguage="en"')}</g></defs>
+      <use href="#part" x="5"/><use href="#part" x="60" systemLanguage="en"/>
+      <switch><g systemLanguage="da">${line(70, 20)}</g>${line(95, 40)}</switch>`;
+    expect(read(content, new Map([['en', false], ['da', true]])).doc.entities)
+      .toMatchObject([segment(10, 20), segment(70, 90)]);
+    expect(read(content, new Map([['en', true], ['da', false]])).doc.entities)
+      .toMatchObject([segment(95, 135)]);
+  });
+
+  it('warns once and skips unresolved geometry without losing known siblings', () => {
+    const result = read(
+      `<g systemLanguage="fi">${line(5, 10)}</g>` + line(30, 50, 'systemLanguage="ja"') +
+      line(100, 25, 'systemLanguage="en"'), new Map([['en', true]]),
+    );
+    expect(result.doc.entities).toMatchObject([segment(100, 125)]);
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toMatch(/language/i);
+  });
+});
