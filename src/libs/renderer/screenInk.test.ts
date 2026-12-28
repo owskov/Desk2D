@@ -98,6 +98,23 @@ describe('dark Model Space shows black from imported files', () => {
     expect(strokesOf(calls)).not.toContain('#000000');
   });
 
+  it('keeps the JOIN flash beneath the open end label on a horizontal edge', () => {
+    const doc = createBlankDocument('Open profile', 'mm');
+    doc.entities = [line('edge', 'BYLAYER', 0)];
+    const { ctx, calls } = recorder();
+    renderCadOverlay(ctx, 800, 600, doc, {
+      ...view('dark'),
+      uxOverlay: {
+        markers: [{ kind: 'gap', point: { x: -50, y: 0 }, label: 'Open end' }],
+        flash: { changedIds: ['edge'], startedAt: performance.now(), durationMs: 1500 },
+      },
+    });
+    const edge = calls.findIndex(c => c.name === 'stroke' && c.stroke === '#38bdf8');
+    const label = calls.findIndex(c => c.name === 'fillText' && c.args[0] === 'Open end');
+    expect(edge).toBeGreaterThanOrEqual(0);
+    expect(label).toBeGreaterThan(edge);
+  });
+
   it('selection, hover and locked layers are still told apart', () => {
     const doc = blackDrawing();
     doc.layers.push({ ...doc.layers[0], name: 'LOCKED', locked: true });
