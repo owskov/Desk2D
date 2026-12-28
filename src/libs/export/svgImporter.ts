@@ -17,8 +17,10 @@ import {
   CadDocument,
   CadEntity,
   CadUnit,
+  clipEntitiesToPolygon,
   createBlankDocument,
   createId,
+  entityBBox,
   Layer,
 } from '@core/index';
 import {
@@ -1086,7 +1088,12 @@ function contour(e: CadEntity, reverse: boolean): Point2D[] {
   return reverse ? pts.reverse() : pts;
 }
 
+const hidesOverflow = (attrs: SvgNode['attrs'], style: SvgNode['attrs']) =>
+  (style.overflow ?? attrs.overflow)?.trim().toLowerCase() === 'hidden';
+
 interface WalkCtx extends Paint {
+  /** Intersection of explicit hidden SVG viewports in final CAD coordinates. */
+  viewport?: Point2D[];
   clip?: Point2D[][];
   clipTarget?: Point2D[][];
   /** Keep the placement conventions of older unitless drawings. */
@@ -1381,6 +1388,19 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
     doc.entities.push(e);
   };
 
+  // Use the CAD polygon clipper for viewport edges. It includes coincident
+  // strokes and preserves native lines, circles and arcs.
+  const clipStroke = (e: CadEntity, viewport: Point2D[]) => {
+    if (stopped) return;
+    for (const part of clipEntitiesToPolygon([e], viewport)) {
+      commit(part);
+      if (stopped) break;
+      const box = entityBBox(part, doc);
+      drawing.add(box.minX, box.minY);
+      drawing.add(box.maxX, box.maxY);
+    }
+  };
+
   // Collect a complete compound path before painting it. The holes belong to
   // this one paint operation, never to the next element on the same layer.
   const paintShape = (ctx: WalkCtx, shapes: CadEntity[], box: Bounds, props: Props) => {
@@ -1389,6 +1409,8 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
     const stroke = paintColor(ctx.stroke, ctx.current);
     const drawStroke = stroke && ctx.strokeOpacity * paintAlpha(ctx.stroke) > 0 && parseFloat(ctx.paintWidth) !== 0;
     const clip = ctx.clip;
+    const viewport = ctx.viewport;
+    const strokeShape = viewport ? (e: CadEntity) => clipStroke(e, viewport) : commit;
     const raw: Point2D[][] = [];
     let points = 0;
     for (const e of shapes) {
@@ -1397,8 +1419,8 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
       if (!loop.length || points > 2000 || raw.length >= 256) {
         skipped.fills++;
         if (drawStroke && !clip && !ctx.clipTarget) {
-          shapes.forEach(commit);
-          drawing.merge(box);
+          shapes.forEach(strokeShape);
+          if (!viewport) drawing.merge(box);
         }
         return;
       }
@@ -1413,7 +1435,8 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
     }
     if (isUrl(ctx.fill) && alpha > 0) skipped.gradients++;
     else if (!isNone(ctx.fill) && alpha > 0) {
-      const loops = color && !stopped && !vertexTruncated ? paintedLoops(raw, ctx.rule, clip) : null;
+      let loops = color && !stopped && !vertexTruncated ? paintedLoops(raw, ctx.rule, clip) : null;
+      if (loops?.length && viewport) loops = booleanLoops2D(loops, [viewport], 'intersect');
       if (!loops || !color) skipped.fills++;
       else if (loops.length) {
         for (const loop of loops) fillVertices += loop.length;
@@ -1424,21 +1447,21 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
         }
         commit({ ...props, transparency: undefined, id: drawStroke ? createId() : shapes[0].id, ...solid(loops, color, alpha), ...(drawStroke ? { importedWithStroke: true } : {}) });
         fillCount++;
-        if (clip) loops.forEach(extend);
+        if (clip || viewport) loops.forEach(extend);
         else drawing.merge(box);
       }
     } else if (alpha === 0 && !isNone(ctx.fill)) skipped.fills++;
     if (drawStroke) {
-      if (!clip) drawing.merge(box);
+      if (!clip && !viewport) drawing.merge(box);
       for (let i = 0; i < shapes.length; i++) {
         const e = shapes[i];
-        if (!clip) { commit(e); continue; }
+        if (!clip) { strokeShape(e); continue; }
         const closed = e.type === 'circle' || (e.type === 'ellipse' && e.startAngle === undefined) || (e.type === 'polyline' && e.closed);
         const pts = raw[i];
         if (!pts.length) continue;
         for (const chain of clipOpenPolylineToLoops(closed ? [...pts, pts[0]] : pts, clip)) {
-          extend(chain);
-          commit({ ...props, id: createId(), type: 'polyline', vertices: chain, closed: false });
+          if (!viewport) extend(chain);
+          strokeShape({ ...props, id: createId(), type: 'polyline', vertices: chain, closed: false });
         }
       }
     }
@@ -1461,7 +1484,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
   const visitNode = (
     node: SvgNode,
     parent: WalkCtx,
-    viewportOverride?: { w?: ResolvedLength; h?: ResolvedLength },
+    viewportOverride?: { w?: ResolvedLength; h?: ResolvedLength; symbol: boolean },
     next?: SvgNode,
   ): void => {
     if (stopped) return;
@@ -1484,7 +1507,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
 
     // Many plotted files consist of tens of thousands of simple paint cells.
     // Avoid constructing an intermediate stroke and re-sampling it as a fill.
-    if (tag === 'rect' && node !== pageRect && !options.outlinesOnly && !parent.clip && !parent.clipTarget &&
+    if (tag === 'rect' && node !== pageRect && !options.outlinesOnly && !parent.viewport && !parent.clip && !parent.clipTarget &&
         !attrs.style && !attrs.rx && !attrs.ry && !attrs.mask && !attrs['clip-path'] && !attrs.visibility &&
         !attrs.opacity && !attrs['fill-opacity'] && !attrs.color && isNone(attrs.stroke ?? parent.stroke) &&
         !attrs['stroke-width'] && !attrs['font-size'] && !parent.dpiCoupled && !parent.hasDpiTransform &&
@@ -1589,8 +1612,9 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
       }
     }
     if (['path', 'polygon', 'polyline', 'rect', 'circle', 'ellipse', 'line'].includes(tag)) {
-      if (options.outlinesOnly || (!ctx.clip && !ctx.clipTarget && isNone(paint.fill) && !isNone(paint.stroke) &&
-          strokeAlpha && parseFloat(paint.paintWidth) !== 0)) {
+      const strokeOnly = options.outlinesOnly || (!ctx.clip && !ctx.clipTarget && isNone(paint.fill) &&
+        !isNone(paint.stroke) && strokeAlpha && parseFloat(paint.paintWidth) !== 0);
+      if (strokeOnly && !ctx.viewport) {
         drawShape(node, mat, props, ctx, xLength, yLength);
         return;
       }
@@ -1603,7 +1627,9 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
         output = doc.entities;
         bounds = drawing;
       }
-      if (shapes.length) paintShape(ctx, shapes, box, props);
+      if (strokeOnly && ctx.viewport) {
+        for (const shape of shapes) clipStroke(shape, ctx.viewport);
+      } else if (shapes.length) paintShape(ctx, shapes, box, props);
       return;
     }
 
@@ -1622,6 +1648,14 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
         if (!ctx.unitless && (w.value <= 0 || h.value <= 0)) return;
         mat = matMultiply(mat, matTranslate(x.value, y.value));
         if (!x.physical || !y.physical) ctx.hasDpiTransform = true;
+        // The viewport is in parent units, before viewBox alignment or scaling.
+        // A visible child still inherits any clipping imposed by its ancestors.
+        if (!viewportOverride?.symbol && hidesOverflow(attrs, style)) {
+          if (!(w.value > 0 && h.value > 0) || mat.a * mat.d === mat.b * mat.c) return;
+          const frame = [pt(0, 0), pt(w.value, 0), pt(w.value, h.value), pt(0, h.value)].map(p => toCad(p, mat));
+          ctx.viewport = parent.viewport ? booleanLoops2D([parent.viewport], [frame], 'intersect')[0] : frame;
+          if (!ctx.viewport) return;
+        }
         const box = viewBox(attrs);
         const sized = !ctx.unitless || (attrs.width !== undefined && attrs.height !== undefined) || Boolean(viewportOverride?.w && viewportOverride?.h);
         if (box && sized && w.value > 0 && h.value > 0) {
@@ -1678,24 +1712,24 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
           // The instance establishes a viewport. Resolve its dimensions with the use element's own font.
           const overrideW = attrs.width !== undefined && attrs.width !== 'auto' ? xLength(attrs.width) : undefined;
           const overrideH = attrs.height !== undefined && attrs.height !== 'auto' ? yLength(attrs.height) : undefined;
-          if (ctx.unitless) {
+          const targetStyle = ctx.unitless && target.attrs.style ? parseInlineStyle(target.attrs.style) : emptyStyle;
+          if (ctx.unitless && !(target.tag === 'svg' && hidesOverflow(target.attrs, targetStyle))) {
             // Unitless instances historically applied the referenced transform inside the viewBox.
             const box = viewBox(target.attrs);
             const w = overrideW ?? xLength(target.attrs.width);
             const h = overrideH ?? yLength(target.attrs.height);
             const viewport = box && w.value > 0 && h.value > 0 ? matMultiply(m, viewBoxMatrix(target.attrs, box, w.value, h.value)) : m;
-            const paint = parseInlineStyle(target.attrs.style);
             const tMat = parseSvgTransform(target.attrs.transform);
             walk(target, {
               ...inner,
               dpiCoupled: box && w.value > 0 && h.value > 0 ? (inner.dpiCoupled && !(w.physical && h.physical)) : inner.dpiCoupled,
               hasDpiTransform: inner.hasDpiTransform || (inner.dpiCoupled && (tMat.e !== 0 || tMat.f !== 0)),
               matrix: matMultiply(viewport, tMat),
-              color: sanitizeColor(paint.stroke) ?? sanitizeColor(target.attrs.stroke) ?? inner.color,
-              ...paints(inner, target.attrs, paint),
+              color: sanitizeColor(targetStyle.stroke) ?? sanitizeColor(target.attrs.stroke) ?? inner.color,
+              ...paints(inner, target.attrs, targetStyle),
             });
           } else {
-            visitNode({ ...target, tag: 'svg', attrs: target.attrs }, inner, { w: overrideW, h: overrideH });
+            visitNode({ ...target, tag: 'svg' }, inner, { w: overrideW, h: overrideH, symbol: target.tag === 'symbol' });
           }
         } else {
           visitNode(target, inner);
@@ -1751,9 +1785,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
           const capEm = svgCapEm(line.fontFamily ?? ctx.fontFamily);
           const fontSize = Math.max(minHeight, lineFs * yScale * capEm);
           noteDpi(line.xPhysical && line.yPhysical && lineFsPhysical && !ctx.hasDpiTransform && ctx.strokeWidthPhysical);
-          textCount++;
-          bounds.add(pos.x, pos.y);
-          push({
+          const text: CadEntity = {
             ...props,
             id: createId(),
             type: 'text',
@@ -1762,7 +1794,12 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
             height: fontSize,
             rotation: rot,
             align: anchor === 'middle' ? 'center' : anchor === 'end' ? 'right' : 'left',
-          });
+          };
+          const visible = ctx.viewport ? clipEntitiesToPolygon([text], ctx.viewport)[0] : text;
+          if (visible?.type !== 'text') continue;
+          textCount++;
+          bounds.add(visible.position.x, visible.position.y);
+          push(visible);
         }
         return;
       }
