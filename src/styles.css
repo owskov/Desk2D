@@ -14860,6 +14860,23 @@ div.ribbon-smart-wide {
     }
     & > .cad-tool-btn.large svg { height: 18px; }
   }
+  /* In the paired layout, spend the available height on long translated
+     labels before giving up a whole group to horizontal scrolling. */
+  .ribbon-row[data-home-pairs]:not(:lang(en)) {
+    & .cad-ribbon-strip { padding-block: 0; }
+    & .ribbon-group-title { margin-top: 0; }
+    & .ribbon-col { gap: 0; }
+    & .ribbon-group-body .cad-tool-btn.compact {
+      height: 22px;
+      & > span {
+        white-space: normal;
+        text-wrap: balance;
+        line-height: 10px;
+        max-width: 5em;
+        min-width: min-content;
+      }
+    }
+  }
   .ribbon-row[data-home-fit] {
     & .ribbon-group {
       min-width: 0;

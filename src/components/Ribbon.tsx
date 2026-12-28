@@ -1080,12 +1080,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <ToolBtn cmd="MIRROR" label="Mirror" />
                   <ToolBtn cmd="SCALE" label="Scale" />
                 </div>
-                <div className="ribbon-col">
-                  <ToolBtn cmd="BREAK" label="Break" title="Break a line, polyline, circle, arc, ellipse, or spline between two picked points" />
-                  <ToolBtn cmd="ALIGN" label="Align" icon="ROTATE" title={trBi('Align objects using two pairs of points', 'Juster objekter med to punktpar', props.uiLang)} />
-                  <ToolBtn cmd="DIVIDE" label="Divide" icon="POINT" title="Place evenly spaced points along a curve without cutting it" />
-                </div>
-                {/* MEASURE beside DIVIDE, and UNION / SUBTRACT with the other Modify tools (K6, tegn-pline-ellipse-01). */}
+                {/* Keep the point tools in adjacent columns and BREAK immediately before TRIM. */}
                 <div className="ribbon-col">
                   <ToolBtn cmd="MEASURE" label={trUi('Measure', props.uiLang, 'ribbon')} icon="POINT" title={trUi('Place points at fixed intervals along an object', props.uiLang, 'cmdDesc')} />
                   {feat('regions_boolean_curves') && (
@@ -1094,6 +1089,11 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                       <ToolBtn cmd="SUBTRACT" label="Subtract" icon="TRIM" title="Subtract: pick the shape to cut FROM first, then the hole(s) (SUBTRACT)" />
                     </>
                   )}
+                </div>
+                <div className="ribbon-col">
+                  <ToolBtn cmd="BREAK" label="Break" title="Break a line, polyline, circle, arc, ellipse, or spline between two picked points" />
+                  <ToolBtn cmd="ALIGN" label="Align" icon="ROTATE" title={trBi('Align objects using two pairs of points', 'Juster objekter med to punktpar', props.uiLang)} />
+                  <ToolBtn cmd="DIVIDE" label="Divide" icon="POINT" title="Place evenly spaced points along a curve without cutting it" />
                 </div>
                 <div className="ribbon-col">
                   <ToolBtn cmd="TRIM" label="Trim" />
