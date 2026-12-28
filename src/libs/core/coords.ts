@@ -154,11 +154,15 @@ function parseImperialInchPart(raw: string): number | null {
   return null;
 }
 
+function normalizeLengthSymbols(text: string): string {
+  return text.replace(/′/g, "'").replace(/″/g, '"').replace(/−/g, '-');
+}
+
 /** A marked length must match as a whole. A missing inch part is only valid for feet alone. */
 export function readFeetInches(raw: string): number | null | undefined {
   const units = currentInputUnits();
   if (!isImperialUnits(units) || !/['"′″]/.test(raw)) return undefined;
-  const s = raw.trim().replace(/′/g, "'").replace(/″/g, '"').replace(/−/g, '-').replace(/(\d),(?=\d)/g, '$1.');
+  const s = normalizeLengthSymbols(raw.trim()).replace(/(\d),(?=\d)/g, '$1.');
   const match = /^([+-]?)(?:(\d+(?:\.\d+)?)')?([^'"]*)("?)$/.exec(s);
   if (!match) return null;
   const [, sign, feet, tail, quote] = match;
@@ -172,9 +176,9 @@ export function readFeetInches(raw: string): number | null | undefined {
 /** A Space after a whole length can introduce the fraction, also in a coordinate pair. */
 export function lengthSpace(text: string, units: string | null): boolean {
   if (units !== 'ft' && units !== 'in') return false;
-  const part = text.split(/[,;]/).pop()!.trimStart();
-  return /^[@#*]?[+-]?(?:\d+(?:\.\d+)?['′]\s*-?\s*)?\d+\s*$/.test(part)
-    || /^[@#*]?[+-]?\d+(?:\.\d+)?['′]\s*-?\s*$/.test(part);
+  const part = normalizeLengthSymbols(text.split(/[,;]/).pop()!.trimStart());
+  return /^[@#*]?[+-]?(?:\d+(?:\.\d+)?'\s*(?:-\s*)?)?\d+\s*(?:-\s*)?$/.test(part)
+    || /^[@#*]?[+-]?\d+(?:\.\d+)?'\s*(?:-\s*)?$/.test(part);
 }
 
 /**

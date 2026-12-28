@@ -131,6 +131,20 @@ export default {
           assert((await lines()).length === 1, 'Invalid inches created a segment');
           await capture('inch-space');
           await key('Escape');
+
+          await submitCli(page, 'LINE');
+          await typeCli('100,110');
+          const prefix = "@0,−1'-4";
+          await cli.fill(prefix);
+          await key('Space');
+          assert((await cli.inputValue()) === prefix + ' ' && (await lines()).length === 1,
+            'Space after a pasted Unicode minus must not commit a partial line');
+          await page.keyboard.type('5/16"');
+          await key('Enter');
+          const completed = await lines();
+          assert(completed.length === 2 && close(completed[1].p2.x, 100) && close(completed[1].p2.y, 93.6875),
+            'The complete negative mixed length must create exactly one downward segment');
+          await key('Escape');
         });
 
         await recordStep('Inch: cursor', 'LINE, click 100,100, type 6-3/4 (and 6 3/4) at the cursor, Enter', 'Same length as the command line', async () => {

@@ -5,7 +5,7 @@ import { loadAppLanguage, SUPPORTED_APP_LANGUAGES, trUi } from '@core/i18n';
 import { chooseLinearFormat, convertDimStyleUnits, fitDimDisplay, followLinearFormat, hasLinearOverride } from '@core/dimensionUnits';
 import { expect, it } from 'vitest';
 import { formatEntityListReport, applyUnitChange, matchUnitNotice, setCurrentDimStyle, computeDimensionGeometry, createBlankDocument, makeBaseProps, resolveDimStyle, type CadDocument, type DimensionEntity } from '@core/index';
-import { parseCadInput, parseNumberExpr, withInputUnits, withTypedCommaMode } from '@core/coords';
+import { lengthSpace, parseCadInput, parseNumberExpr, withInputUnits, withTypedCommaMode } from '@core/coords';
 import { isPartialNumberDraft, commitNumberDraft } from '../../components/numberInputModel';
 import { handleCommandInput, startCommand } from '../../engine/commandRunner';
 import { parseDwg, writeDwgR2000 } from '@dwg/index';
@@ -536,4 +536,18 @@ it('does not activate a dormant lower tolerance when pinning a local format', ()
     toleranceUpper: 0.005, toleranceLower: 0.6, tolerancePrecision: 3 });
   dim(d).styleOverrides = { unitFormat: 4 };
   expect(label(apply(d, 'DIMLUNIT', '2'))).toBe(label(d));
+});
+
+it('keeps spaces before the fraction with the same signs and primes as the length reader', () => {
+  for (const units of ['in', 'ft'] as const) withInputUnits(units, () => {
+    for (const prefix of ["−1'-4", "−1′−4", "-1′-4", "−1′", "−4", "1′-4-"]) {
+      for (const start of ['', '@', '@0,', '#0;']) {
+        expect.soft(lengthSpace(start + prefix, units), start + prefix).toBe(true);
+      }
+    }
+    const input = withTypedCommaMode('separator', () => parseCadInput("@0,−1'-4 5/16\"", { x: 0, y: 0 }));
+    expect(input.result).toMatchObject({ point: { x: 0, y: -16.3125 / (units === 'ft' ? 12 : 1) } });
+    expect(lengthSpace("@0,−1'-4 5/16\"", units)).toBe(false);
+  });
+  for (const unit of ['mm', 'cm', 'm']) expect(lengthSpace("@0,−1'-4", unit)).toBe(false);
 });
