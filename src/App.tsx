@@ -799,6 +799,7 @@ const ORIGINAL_PROTECTED = 'The original file is protected, so it is not overwri
 interface PendingDownload {
   id: number;
   notice: string;
+  wholeTab?: boolean;
   saves: DrawingSave[];
   /** The drawing each save wrote, by tab id: a confirmation still counts when later edits are undone. */
   docs: Map<string, CadDocument>;
@@ -811,6 +812,7 @@ const OPEN_FILE_EXTENSIONS = ['.dwg', '.dxf', '.pdf', '.ai', '.svg', '.dwt', '.f
 
 interface DownloadToVerify {
   tabId?: string;
+  wholeTab?: boolean;
   detail?: string;
   /** seneste-filer-web: a file of this name was downloaded before, so the browser may number this one. */
   numbered?: string;
@@ -2640,7 +2642,7 @@ export const App: React.FC = () => {
   recentEntriesRef.current = recentEntries;
   /** How a file being opened was found: its handle from the browser, or the Recent Drawings line it came from. */
   const recentOpenRef = useRef(new WeakMap<File, { handle?: FileSystemFileHandle; entry?: RecentEntry; copy?: boolean }>());
-  /** The last plain browser download of each tab (name and edit revision): Ctrl+S of the same drawing downloads nothing. */
+  /** Suppress duplicate saves only after confirmation, so "Not yet" leaves Save available for a retry. */
   const downloadedRef = useRef(new Map<string, { name: string; rev: number }>());
   /** File names already downloaded in this browser: the browser numbers the next one. */
   const downloadedNamesRef = useRef(new Set<string>());
@@ -6119,7 +6121,7 @@ export const App: React.FC = () => {
         const owner = verify.tabId ?? activeTabIdRef.current;
         if (!tabsRef.current.some(t => t.tabId === owner)) return Promise.resolve(false);
         pendingDownloads.current.set(owner, {
-          id: ++nextDownloadId.current, notice: verify.detail ? notice + ' ' + verify.detail : notice,
+          id: ++nextDownloadId.current, notice: verify.detail ? notice + ' ' + verify.detail : notice, wholeTab: verify.wholeTab,
           saves: verify.saves.map(lightDrawingSave), docs: new Map(verify.docs), writeSeq: fileWriteSeq(), progress: verify.progress,
         });
         if (owner === activeTabIdRef.current) setFileNotice(null);
@@ -6166,7 +6168,10 @@ export const App: React.FC = () => {
       if (!r || !r.lossless) return t;
       if (t.editRevision === r.snapshot.editRevision) {
         const next = applyDrawingSave(t, r);
-        if (next !== t) settled = true;
+        if (next !== t) {
+          settled = true;
+          if (pending.wholeTab) downloadedRef.current.set(t.tabId, { name: r.fileName, rev: t.editRevision });
+        }
         return next;
       }
       const doc = pending.docs.get(t.tabId);
@@ -6704,13 +6709,10 @@ export const App: React.FC = () => {
       // the old fingerprint is dropped, so a same-name file in another folder never switches to this tab.
       const contentHash = lossless && (saveRes.via === 'browser' || (intoBoundFile && confirmedName === savedName))
         ? await fileFingerprint(blobToSave) : null;
-      if (saveRes.via === 'browser') {
-        downloadedNamesRef.current.add(savedName);
-        if (wholeTab) downloadedRef.current.set(target.tabId, { name: savedName, rev: target.editRevision });
-      }
+      if (saveRes.via === 'browser') downloadedNamesRef.current.add(savedName);
       const foreignLine = interactive && saveFormat === 'dwg' ? foreignDwgLine(target) : '';
       const confirmed = saveRes.via !== 'browser' || (lossless && await checkDownload(savedName, closing, false, {
-        numbered, detail: foreignLine, tabId: target.tabId,
+        numbered, detail: foreignLine, tabId: target.tabId, wholeTab,
         saves: [{ snapshot: target, fileName: confirmedName, confirmed: true, lossless, contentHash }],
         docs: [[target.tabId, targetDoc]],
         progress: target.dirty ? (target.example ? 'exercise' : 'result') : undefined,
