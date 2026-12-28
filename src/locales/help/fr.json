@@ -44,7 +44,8 @@
         "Activez ou désactivez les aides au dessin (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) et basculez entre l'Espace objet et les présentations de l'Espace papier depuis la Barre d'état en bas."
       ],
       "tips": [
-        "Ctrl+1 affiche ou masque le panneau Propriétés ; la disposition de vos panneaux (côté, épinglé ou masquage automatique) est mémorisée sur cet ordinateur.",
+        "Ctrl+1 affiche ou masque Propriétés et déplace le focus clavier dans le panneau à l’ouverture ; votre disposition de panneaux (côté, épinglé ou masquage automatique) est mémorisée sur cet ordinateur.",
+        "Utilisez les touches fléchées, Début et Fin pour naviguer entre les onglets du ruban, les onglets de dessin ouverts et les menus Fichier ou de la barre d’état ; appuyez sur Esc pour fermer un menu et ramener le focus sur son bouton.",
         "Appuyez sur Enter ou sur la barre d'espace lorsqu'aucune commande n'est active pour répéter la dernière commande CAO.",
         "Appuyez sur Flèche haut dans la ligne de commande pour revenir une à une sur vos commandes précédentes (dans une commande, sur vos réponses précédentes, comme des points). Flèche bas revient en avant et rétablit ce que vous étiez en train de taper.",
         "Appuyez sur Esc à tout moment pour annuler la commande active ou effacer la sélection en cours.",
@@ -207,7 +208,7 @@
         "Coordonnées absolues : saisissez X,Y (par exemple 100,50) pour placer un point par rapport à l'origine (0,0).",
         "Coordonnées relatives : préfixez avec @ (par exemple @50,25) pour mesurer depuis le point précédent.",
         "Coordonnées polaires : saisissez @distance<angle en degrés dans le sens antihoraire (par exemple @120<45).",
-        "Saisie directe de distance : orientez le curseur le long d'un guide Ortho ou Polaire, saisissez une valeur unique (par exemple 250), puis appuyez sur Enter.",
+        "Saisie directe de distance : placez le curseur le long d’un guide Ortho, Polaire ou OTrack, saisissez un nombre (par exemple 60 ou 250) puis appuyez sur Entrée — y compris pour le centre de CIRCLE et le premier point des commandes de dessin.",
         "Virgule dans la ligne de commande : par défaut une virgule sépare x et y, donc 12,5 est le point x=12, y=5 (saisissez 12.5 pour un nombre). Dans les Paramètres, vous pouvez choisir Séparateur décimal (12,5) : 12,5 devient un nombre et un point se saisit 10,5;20. La première fois que vous saisissez 12,5 lorsqu'un nombre est attendu, Desk2D pose la question avec Séparateur décimal présélectionné (Entrée utilise 12,5 ; Échap conserve le texte). Lorsque Sépare x et y est choisi, une paire avec virgule est refusée avec une indication sur les étapes n'acceptant qu'un seul nombre. @ et < fonctionnent avec les deux choix ; les scripts, LISP et commandes IA lisent toujours la virgule comme x,y.",
         "Fractions dans les dessins en pouces et en pieds : 6-3/4 et 6 3/4 valent 6,75 et 3/4 vaut 0,75, y compris dans 14-1/2,-1, @6-3/4<0, @1-1/2,2-1/4 et dans les champs numériques de Propriétés et des boîtes de dialogue. Dans la ligne de commande, Espace termine la saisie comme Enter dans toutes les unités ; saisissez donc les fractions avec un tiret, par exemple 6-3/4 ou 14-1/2,-1 (une espace fonctionne aussi dans le champ près du curseur et lors d'un collage). Si vous appuyez par erreur sur Espace entre un entier et une fraction en pouces ou en pieds, Desk2D retient la fraction, laisse le texte dans la ligne et indique comment annuler et saisir avec un tiret (appuyez de nouveau sur Enter pour utiliser la fraction telle quelle). Dans les dessins en pouces et en pieds, saisissez 16\", 1', 1'4\". Dans les dessins en millimètres, 100-3/4 vaut 100 moins 3/4 (saisissez 100+3/4 pour 100,75). L'historique des commandes indique quel nombre a été utilisé.",
         "Les angles sont en degrés et se lisent de la même façon dans toutes les unités de dessin : 45-1/2 vaut 45 moins 1/2 = 44,5 (saisissez 45+1/2 pour 45,5) sur la ligne de commande, au curseur, dans @10<45-1/2 et dans les scripts, et l’historique des commandes l’indique. Les champs d’angle des Propriétés et des boîtes de dialogue n’acceptent pas 45-1/2 ; saisissez 44,5. Il n’existe pas de verrouillage d’angle avec <45 : saisissez la longueur et l’angle ensemble (@10<45).",
@@ -254,8 +255,8 @@
       ],
       "steps": [
         "Appuyez sur F3 (ou cliquez sur OSNAP dans la Barre d'état) pour activer ou désactiver l'accrochage aux objets 2D. Cliquez sur la flèche (▾) à côté d'OSNAP pour activer ou désactiver chaque mode d'accrochage (END, MID, CEN, QUA, INT, PER, TAN, EXT, PAR, INS, NOD, NEA).",
-        "Appuyez sur F8 pour ORTHO (verrouille le déplacement sur 0°/90°/180°/270°) ou sur F10 pour le repérage POLAR selon des incréments configurables (15°, 30°, 45°, 90°).",
-        "Appuyez sur F11 pour OTRACK afin de survoler des points d'accrochage existants et d'acquérir des lignes de projection d'alignement temporaires.",
+        "Appuyez sur F8 pour ORTHO (verrouille le déplacement à 0°/90°/180°/270°) ou F10 pour le repérage POLAR par pas configurables (15°, 30°, 45°, 90°). Les boutons actifs de la barre d’état ont un remplissage plein, chaque bascule écrit une courte ligne dans l’historique (y compris quand ORTHO désactive POLAR ou inversement) et les menus se ferment avec Échap, un clic extérieur ou le lancement d’une commande.",
+        "Appuyez sur F11 pour OTRACK afin de survoler des points d’accrochage et afficher des guides d’alignement ; déplacez le curseur le long du guide, saisissez une distance et appuyez sur Entrée pour placer le point exact (par exemple le centre de CIRCLE ou le départ de LINE).",
         "Appuyez sur F7 pour afficher ou masquer la grille visuelle et sur F9 pour l'accrochage à la grille.",
         "Appuyez sur F5 (ou Ctrl+E / ISOPLANE) pour activer le mode Isométrique et alterner entre les plans isométriques Dessus, Droite et Gauche.",
         "Activez ISODRAFT puis choisissez Isocercle (I) dans ELLIPSE. Choisissez le centre puis indiquez le rayon ou choisissez le diamètre (D). F5 change le plan en cours de tracé."
@@ -2006,7 +2007,7 @@
       ]
     },
     "Ctrl+1": {
-      "action": "Afficher / masquer Propriétés",
+      "action": "Afficher / masquer Propriétés (place le focus dans Propriétés à l’ouverture)",
       "context": "Panneaux",
       "keywords": [
         "propriétés",
@@ -2071,6 +2072,17 @@
         "capture",
         "sélection",
         "zone"
+      ]
+    },
+    "Arrow Keys / Home / End": {
+      "action": "Naviguer entre les onglets du ruban, les onglets de dessin et les menus ouverts",
+      "context": "Navigation",
+      "keywords": [
+        "clavier",
+        "onglets",
+        "menu",
+        "flèches",
+        "accessibilité"
       ]
     }
   },

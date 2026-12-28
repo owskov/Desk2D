@@ -207,6 +207,7 @@ import {
   findCornerFilletArcs,
   findFilletArcOtherLine,
   SnapResult,
+  TrackingGuideAnchor,
   findStretchAffectedIds,
   entityHasStretchPointInBoxes,
   stretchEntity,
@@ -1067,6 +1068,8 @@ export interface CommandPointMeta {
   skipAutoDimLength?: boolean;
   /** Dynamic Input hint: omit cursor-derived angle from Auto-Dim when user did not type angle. */
   skipAutoDimAngle?: boolean;
+  /** Active OTRACK or POLAR tracking ray for Direct Distance Entry (including first point / CIRCLE center). */
+  trackingAnchor?: TrackingGuideAnchor | null;
 }
 
 function buildArcPointMeta(
@@ -2438,10 +2441,11 @@ export function applyDraftingToggle(
     case 'ORTHO': {
       const next = resolveBool(doc.settings.ortho);
       if (next === null) return { nextState: null, logs: [`Invalid input "${rawArg}" for ORTHO (use ON or OFF).`] };
+      const turnedPolarOff = next && doc.settings.polar;
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, settings: { ...d.settings, ortho: next, polar: next ? false : d.settings.polar } }),
-        logs: [`ORTHO: ${next ? 'ON' : 'OFF'}.`],
+        logs: [turnedPolarOff ? 'ORTHO: ON (POLAR OFF).' : `ORTHO: ${next ? 'ON' : 'OFF'}.`],
       };
     }
     case 'GRID': {
@@ -2466,10 +2470,11 @@ export function applyDraftingToggle(
     case 'POLAR': {
       const next = resolveBool(doc.settings.polar);
       if (next === null) return { nextState: null, logs: [`Invalid input "${rawArg}" for POLAR (use ON or OFF).`] };
+      const turnedOrthoOff = next && doc.settings.ortho;
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, settings: { ...d.settings, polar: next, ortho: next ? false : d.settings.ortho } }),
-        logs: [`POLAR: ${next ? 'ON' : 'OFF'}.`],
+        logs: [turnedOrthoOff ? 'POLAR: ON (ORTHO OFF).' : `POLAR: ${next ? 'ON' : 'OFF'}.`],
       };
     }
     case 'OSNAP': {
@@ -4204,6 +4209,7 @@ function startCommandInner(
             { label: 'Island: Normal', keyword: 'NORMAL' },
             { label: 'Island: Outer', keyword: 'OUTER' },
             { label: 'Island: Ignore', keyword: 'IGNORE' },
+            { label: 'Pattern', keyword: 'P' },
           ],
           points: [],
         },
@@ -12798,14 +12804,31 @@ function handleCommandInputInner(
     return handleCommandPoint(state, parsed.point, doc, pickTol, typedMeta);
   }
 
-  // Direct Distance Entry! (e.g. move cursor right with Ortho on, type "150" or "-10", press Enter!)
-  if (parsed.kind === 'number' && state.basePoint && cursorWorld) {
-    const pt = directDistancePoint(parsed.value, state.basePoint, cursorWorld);
+  // Direct Distance Entry! (e.g. move cursor along an OTRACK, POLAR, or ORTHO guide, type "60" or "-10", press Enter!)
+  const trackingAnchor = inputMeta?.trackingAnchor ?? null;
+  if (
+    parsed.kind === 'number' &&
+    !isObjectPickStep(state) &&
+    commandStepCommaRole(state) !== 'number-only' &&
+    (trackingAnchor || (state.basePoint && cursorWorld))
+  ) {
+    const pt = trackingAnchor
+      ? {
+          x: trackingAnchor.origin.x + trackingAnchor.dir.x * parsed.value,
+          y: trackingAnchor.origin.y + trackingAnchor.dir.y * parsed.value,
+        }
+      : directDistancePoint(parsed.value, state.basePoint!, cursorWorld!);
     if (inspect) return inspect({ point: pt });
     const suppressed = Boolean(inputMeta?.suppressConstraints);
     const absLen = Math.abs(parsed.value);
+    const measuresSegment =
+      Boolean(state.basePoint) &&
+      (!trackingAnchor || trackingAnchor.kind === 'polar' || dist(trackingAnchor.origin, state.basePoint!) < 1e-6);
     const autoDim =
-      !suppressed && (state.name === 'LINE' || (state.name === 'PLINE' && state.mode !== 'arc')) && absLen > 1e-6
+      !suppressed &&
+      measuresSegment &&
+      (state.name === 'LINE' || (state.name === 'PLINE' && state.mode !== 'arc')) &&
+      absLen > 1e-6
         ? { length: absLen }
         : undefined;
     const filteredInputMeta = suppressed
@@ -12913,6 +12936,7 @@ const draftCommands = new Set([
  * document patch or simulate a click. In particular editing large selections stays cheap. */
 export function inspectCommandDraft(
   state: ActiveCommandState, raw: string, doc: CadDocument, cursor: Point2D | null, saved: TypedCommaMode | null,
+  trackingAnchor?: TrackingGuideAnchor | null,
 ): DraftTarget | undefined {
   const text = raw.trim();
   if (!text || !draftCommands.has(state.name) || !/\d/.test(text) || /[,;.<@#+*/-]$/.test(text) ||
@@ -12920,7 +12944,7 @@ export function inspectCommandDraft(
   const read = () => {
     let target: DraftTarget | undefined;
     if (tryHandleAngleLockInput(state, text, false)) return;
-    withInputUnits(doc.settings.units, () => handleCommandInputInner(state, text, doc, cursor, 0, undefined, undefined, value => {
+    withInputUnits(doc.settings.units, () => handleCommandInputInner(state, text, doc, cursor, 0, undefined, trackingAnchor ? { trackingAnchor } : undefined, value => {
       target = value;
       return { nextState: state };
     }), isAngleInputStep(state));

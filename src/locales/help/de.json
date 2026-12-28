@@ -44,7 +44,8 @@
         "Schalten Sie Zeichenhilfen (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) um und wechseln Sie entlang der unteren Statusleiste zwischen Modellbereich und Papierbereich-Layouts."
       ],
       "tips": [
-        "Mit Ctrl+1 blenden Sie „Eigenschaften“ ein oder aus; Ihre Panel-Anordnung (Seite, angeheftet oder automatisch ausblenden) wird auf diesem Computer gespeichert.",
+        "Ctrl+1 blendet Eigenschaften ein oder aus und setzt beim Öffnen den Tastaturfokus in das Feld; Ihr Feldlayout (Seite, angeheftet oder automatisch ausblenden) wird auf diesem Computer gespeichert.",
+        "Verwenden Sie die Pfeiltasten, Pos1 und Ende, um zwischen Menüband-Registern, geöffneten Zeichnungs-Tabs und geöffneten Datei- oder Statusleistenmenüs zu wechseln; drücken Sie Esc, um ein Menü zu schließen und den Fokus zurückzusetzen.",
         "Drücken Sie im Leerlauf Enter oder die Leertaste, um den letzten CAD-Befehl zu wiederholen.",
         "Drücken Sie in der Befehlszeile Pfeil nach oben, um Ihre früheren Befehle nacheinander zurückzuholen (innerhalb eines Befehls Ihre früheren Eingaben, z. B. Punkte). Pfeil nach unten geht wieder vor und holt zurück, was Sie gerade eingegeben hatten.",
         "Drücken Sie jederzeit Esc, um den aktiven Befehl abzubrechen oder die aktuelle Auswahl aufzuheben.",
@@ -203,7 +204,7 @@
         "Absolute Koordinaten: Geben Sie X,Y ein (z. B. 100,50), um einen Punkt bezogen auf den Ursprung (0,0) zu platzieren.",
         "Relative Koordinaten: Stellen Sie @ voran (z. B. @50,25), um vom vorherigen Punkt aus zu messen.",
         "Polarkoordinaten: Geben Sie @Abstand<Winkel in Grad gegen den Uhrzeigersinn ein (z. B. @120<45).",
-        "Direkte Abstandseingabe: Zeigen Sie mit dem Cursor entlang einer Ortho- oder Polar-Hilfslinie, geben Sie eine einzelne Zahl ein (z. B. 250) und drücken Sie Enter.",
+        "Direkte Abstandseingabe: Bewegen Sie den Cursor entlang einer Ortho-, Polar- oder OTrack-Hilfslinie, geben Sie eine einzelne Zahl ein (z. B. 60 oder 250) und drücken Sie Enter — auch für den Mittelpunkt von CIRCLE und den ersten Punkt von Zeichenbefehlen.",
         "Komma in der Befehlszeile: Standardmäßig trennt ein Komma x und y, also ist 12,5 der Punkt x=12, y=5 (geben Sie 12.5 für eine Zahl ein). In den Einstellungen können Sie stattdessen Dezimalzeichen (12,5) wählen: Dann ist 12,5 eine Zahl, und ein Punkt wird als 10,5;20 eingegeben. Wenn Sie zum ersten Mal 12,5 eingeben, wo eine Zahl erwartet wird, fragt Desk2D mit vorausgewähltem Dezimalzeichen nach (Enter übernimmt 12,5; Esc behält den Text). Ist „Trennt x und y“ gewählt, wird ein Komma-Paar bei Schritten, die nur eine Zahl annehmen, mit einem Hinweis abgelehnt. @ und < funktionieren mit beiden; Skripte, LISP und KI-Befehle lesen ein Komma immer als x,y.",
         "Brüche in Zeichnungen in Zoll und Fuß: 6-3/4 und 6 3/4 sind 6,75 und 3/4 ist 0,75, auch in 14-1/2,-1, @6-3/4<0, @1-1/2,2-1/4 und in den Zahlenfeldern der Eigenschaften und Dialoge. In der Befehlszeile beendet die Leertaste die Eingabe in jeder Einheit wie Enter; geben Sie Brüche daher mit Bindestrich ein, z. B. 6-3/4 oder 14-1/2,-1 (ein Leerzeichen funktioniert auch im Feld am Cursor und beim Einfügen). Wenn Sie in Zoll oder Fuß versehentlich ein Leerzeichen zwischen ganzer Zahl und Bruch drücken, hält Desk2D den Bruch an, lässt den Text stehen und zeigt, wie Sie rückgängig machen und mit Bindestrich schreiben (drücken Sie erneut Enter, um den Bruch wie eingegeben zu verwenden). In Zeichnungen in Zoll und Fuß verwenden Sie 16\", 1', 1'4\". In Zeichnungen in Millimetern ist 100-3/4 gleich 100 minus 3/4 (geben Sie 100+3/4 für 100,75 ein). Der Befehlsverlauf zeigt, welche Zahl verwendet wurde.",
         "Winkel sind Grad und werden in jeder Zeichnungseinheit gleich gelesen: 45-1/2 ist 45 minus 1/2 = 44,5 (geben Sie 45+1/2 für 45,5 ein) in der Befehlszeile, am Cursor, in @10<45-1/2 und in Skripten, und der Befehlsverlauf zeigt das an. Die Winkelfelder der Eigenschaften und Dialoge nehmen 45-1/2 nicht an; geben Sie 44,5 ein. Mit <45 gibt es keine Winkelsperre: Geben Sie Länge und Winkel zusammen ein (@10<45).",
@@ -247,8 +248,8 @@
       ],
       "steps": [
         "Drücken Sie F3 (oder klicken Sie auf OSNAP in der Statusleiste), um den 2D-Objektfang umzuschalten. Klicken Sie auf den Pfeil (▾) neben OSNAP, um einzelne Fangmodi zu aktivieren oder zu deaktivieren (END, MID, CEN, QUA, INT, PER, TAN, EXT, PAR, INS, NOD, NEA).",
-        "Drücken Sie F8 für ORTHO (sperrt Bewegungen auf 0°/90°/180°/270°) oder F10 für die POLAR-Spurverfolgung mit konfigurierbaren Winkelschritten (15°, 30°, 45°, 90°).",
-        "Drücken Sie F11 für OTRACK, um über vorhandene Fangpunkte zu fahren und temporäre Ausrichtungshilfslinien zu erfassen.",
+        "Drücken Sie F8 für ORTHO (beschränkt Bewegungen auf 0°/90°/180°/270°) oder F10 für die POLAR-Spur mit wählbaren Schritten (15°, 30°, 45°, 90°). Eingeschaltete Statusleisten-Schalter haben eine kräftige Füllung, jedes Umschalten schreibt eine kurze Zeile ins Protokoll (auch wenn ORTHO POLAR ausschaltet oder umgekehrt), und Menüs der Statusleiste schließen bei Esc, Klick außerhalb oder Befehlsstart.",
+        "Drücken Sie F11 für OTRACK, fahren Sie über Fangpunkte für temporäre Ausrichtungslinien, bewegen Sie den Cursor entlang der Linie, geben Sie einen Abstand ein und drücken Sie Enter — auch für einen CIRCLE-Mittelpunkt oder LINE-Startpunkt.",
         "Drücken Sie F7, um das visuelle Raster umzuschalten, und F9 für den Rasterfang.",
         "Drücken Sie F5 (oder Ctrl+E / ISOPLANE), um den isometrischen Fang umzuschalten und zwischen den Iso-Ebenen Oben, Rechts und Links zu wechseln.",
         "ISODRAFT einschalten und in ELLIPSE Isokreis (I) wählen. Mittelpunkt wählen und Radius eingeben oder Durchmesser (D) wählen. F5 wechselt beim Zeichnen die Ebene."
@@ -1994,7 +1995,7 @@
       ]
     },
     "Ctrl+1": {
-      "action": "Eigenschaften ein-/ausblenden",
+      "action": "Eigenschaften ein-/ausblenden (setzt Fokus beim Öffnen in Eigenschaften)",
       "context": "Bereiche",
       "keywords": [
         "eigenschaften",
@@ -2062,6 +2063,17 @@
         "kreuzen",
         "auswahl",
         "auswahlrahmen"
+      ]
+    },
+    "Arrow Keys / Home / End": {
+      "action": "Zwischen Menüband-Registern, Zeichnungs-Tabs und offenen Menüs navigieren",
+      "context": "Navigation",
+      "keywords": [
+        "tastatur",
+        "tabs",
+        "menü",
+        "pfeiltasten",
+        "barrierefreiheit"
       ]
     }
   },

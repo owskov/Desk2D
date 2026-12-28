@@ -2,7 +2,6 @@
  "text": {
   "da": {
    "Open": "Åbn",
-   "Modify": "Redigér",
    "Measure": "Afsæt",
    "Blocks & Symbols": "Blokke og symboler",
    "Fills & Regions": "Fyld og regioner",
@@ -59,7 +58,6 @@
    "Text & Leaders": "Tekst og henvisninger"
   },
   "de": {
-   "Modify": "Ändern",
    "Measure": "Messen",
    "Blocks & Symbols": "Blöcke & Symbole",
    "Fills & Regions": "Füllungen & Regionen",
@@ -117,7 +115,6 @@
    "Text & Leaders": "Text & Führungslinien"
   },
   "es": {
-   "Modify": "Modificar",
    "Measure": "Medir",
    "Blocks & Symbols": "Bloques y símbolos",
    "Fills & Regions": "Rellenos y regiones",
@@ -177,7 +174,6 @@
    "Text & Leaders": "Texto y directrices"
   },
   "fr": {
-   "Modify": "Modifier",
    "Measure": "Mesurer",
    "Blocks & Symbols": "Blocs et symboles",
    "Fills & Regions": "Remplissages et régions",
@@ -236,7 +232,6 @@
    "Text & Leaders": "Texte et lignes de repère"
   },
   "it": {
-   "Modify": "Modifica",
    "Measure": "Misura",
    "Blocks & Symbols": "Blocchi e simboli",
    "Fills & Regions": "Riempimenti e regioni",
@@ -419,7 +414,6 @@
    "Text & Leaders": "Tekst i linie odniesienia"
   },
   "pt": {
-   "Modify": "Modificar",
    "Measure": "Medir",
    "Blocks & Symbols": "Blocos e símbolos",
    "Fills & Regions": "Preenchimentos e regiões",
@@ -476,7 +470,6 @@
    "Text & Leaders": "Texto e linhas de chamada"
   },
   "sv": {
-   "Modify": "Ändra",
    "Measure": "Mät",
    "Blocks & Symbols": "Block och symboler",
    "Fills & Regions": "Fyllningar och regioner",
@@ -535,7 +528,6 @@
    "Text & Leaders": "Text och hänvisningslinjer"
   },
   "no": {
-   "Modify": "Endre",
    "Measure": "Mål ut",
    "Blocks & Symbols": "Blokker og symboler",
    "Fills & Regions": "Fyll og regioner",
@@ -593,7 +585,6 @@
    "Text & Leaders": "Tekst og henvisningslinjer"
   },
   "tr": {
-   "Modify": "Düzenle",
    "Measure": "Ölç",
    "Blocks & Symbols": "Bloklar ve semboller",
    "Fills & Regions": "Dolgular ve bölgeler",
@@ -654,7 +645,6 @@
    "Text & Leaders": "Metin ve kılavuz çizgiler"
   },
   "zh": {
-   "Modify": "修改",
    "Measure": "定距等分",
    "Blocks & Symbols": "块和符号",
    "Fills & Regions": "填充和面域",

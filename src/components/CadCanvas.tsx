@@ -239,6 +239,7 @@ interface CadCanvasProps {
   onCommandStroke?: (strokePts: Point2D[], pixelSize: number) => void;
   draftSink?: React.MutableRefObject<((text: string) => void) | null>;
   commandCursor?: React.RefObject<Point2D>;
+  commandTracking?: React.RefObject<CommandPointMeta['trackingAnchor']>;
   submitCommandDraft?: () => void;
   clearCommandDraft?: () => void;
   onLeaveReferenceAngle?: (value: string, backwards: boolean) => void;
@@ -291,7 +292,7 @@ interface CadCanvasProps {
     entityIds: string[],
     expression?: string,
   ) => boolean | string | void;
-  onCursorMove: (worldPt: Point2D) => void;
+  onCursorMove: (worldPt: Point2D, snapRes?: SnapResult | null) => void;
   onZoomExtents: () => void;
   onCopyClip: () => void;
   onPasteClip: () => void;
@@ -342,6 +343,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   onCommandStroke,
   draftSink,
   commandCursor,
+  commandTracking,
   submitCommandDraft,
   clearCommandDraft,
   onLeaveReferenceAngle,
@@ -802,8 +804,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (!activeCommand || activeCommand.pointModifier || !doc.settings.inferConstraints || !cursorWorld) return;
     if (held) {
       setLiveInference(null);
-      if (snap) onCursorMove(snap.point);
-      else onCursorMove(cursorWorld);
+      if (snap) onCursorMove(snap.point, snap);
+      else onCursorMove(cursorWorld, null);
       return;
     }
     const panes = computeTiledViewportRects(doc.tiledVports, size.width, size.height, doc);
@@ -843,7 +845,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       hoveredLine: validHoveredLine,
     });
     setLiveInference(inf);
-    onCursorMove(inf.point);
+    onCursorMove(inf.point, snap);
   };
 
   useEffect(() => {
@@ -1126,7 +1128,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const draft = commandDraft || fieldDraft;
   // Use one target for the cursor readout and the ghost. Paper commands resolve against the sheet view below.
   const editor = draft && activeCommand && doc.activeSpace === 'model'
-    ? inspectCommandDraft(activeCommand, draft, doc, commandCursor?.current ?? cursorWorld, commaMode ?? null) : undefined;
+    ? inspectCommandDraft(activeCommand, draft, doc, commandCursor?.current ?? cursorWorld, commaMode ?? null, commandTracking?.current) : undefined;
   const typedRotation = editor?.rotation ?? null;
   const cliAngle = commandDraft ? typedRotation : null;
   const typedReference = referenceDirection ? typedRotation : null;
@@ -2441,7 +2443,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         st.screenPts.push(sp);
         setPowerTrimTrail({ screenPts: [...st.screenPts], extendMode: st.extendMode, sketch: st.kind === 'sketch' });
       }
-      onCursorMove(lockedWp);
+      onCursorMove(lockedWp, null);
       return;
     }
 
@@ -2458,7 +2460,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           ? true
           : sp.x < startSp.x;
       setSelectionBox({ startWorld, endWorld: wp, crossing, secondPress: restart ? undefined : secondPress });
-      onCursorMove(wp);
+      onCursorMove(wp, null);
       return;
     }
 
@@ -2472,7 +2474,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     ) {
       // ZOOM window corners are raw screen picks: OSNAP must not pull both corners onto one far-away point.
       setSnap(null);
-      onCursorMove(wp);
+      onCursorMove(wp, null);
       setHoveredGrip(null);
       const draggingStretchBox =
         (activeCommand.name === 'STRETCH' && activeCommand.points.length === 1) ||
@@ -2571,7 +2573,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         setLiveInference(null);
       }
 
-      onCursorMove(effPoint);
+      onCursorMove(effPoint, res);
 
       // Acquire OTrack reference points when hovering strong OSNAP markers
       if (
@@ -2594,7 +2596,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     // Idle mode -> check constraint badges first, then grips & entity hover
     setSnap(null);
     setLiveInference(null);
-    onCursorMove(wp);
+    onCursorMove(wp, null);
     const badgeHit = findConstraintBadgeAtScreen(sp, pane);
     if (badgeHit) {
       setHoveredConstraintId(badgeHit.overflowCount ? null : badgeHit.constraint.id);

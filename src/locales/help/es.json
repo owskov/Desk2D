@@ -44,7 +44,8 @@
         "Alterna las ayudas de dibujo (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) y cambia entre Espacio modelo y presentaciones de Espacio papel desde la Barra de estado inferior."
       ],
       "tips": [
-        "Ctrl+1 muestra u oculta Propiedades; tu disposición de paneles (lado, anclado u ocultación automática) se recuerda en este equipo.",
+        "Ctrl+1 muestra u oculta Propiedades y mueve el foco del teclado al panel al abrirlo; su disposición de paneles (lado, fijado u ocultación automática) se recuerda en este equipo.",
+        "Use las teclas de flecha, Inicio y Fin para moverse entre las pestañas de la cinta, las pestañas de dibujo abiertas y los menús de Archivo o la barra de estado; pulse Esc para cerrar un menú y devolver el foco a su botón.",
         "Pulsa Enter o la barra espaciadora cuando no haya ningún comando activo para repetir el último comando CAD.",
         "Pulse Flecha arriba en la línea de comandos para recorrer sus comandos anteriores uno a uno (dentro de un comando recorre sus respuestas anteriores, como puntos). Flecha abajo avanza de nuevo y recupera lo que estaba escribiendo.",
         "Pulsa Esc en cualquier momento para cancelar el comando activo o limpiar la selección actual.",
@@ -201,7 +202,7 @@
         "Coordenadas absolutas: escribe X,Y (por ejemplo, 100,50) para situar un punto respecto al origen (0,0).",
         "Coordenadas relativas: antepón @ (por ejemplo, @50,25) para medir desde el punto anterior.",
         "Coordenadas polares: escribe @distancia<ángulo en grados en sentido antihorario (por ejemplo, @120<45).",
-        "Entrada directa de distancia: orienta el cursor a lo largo de una guía Orto o Polar, escribe un solo número (por ejemplo, 250) y pulsa Enter.",
+        "Entrada directa de distancia: apunte el cursor a lo largo de una guía de Orto, Polar u OTrack, escriba un número (por ejemplo 60 o 250) y pulse Enter — también para el centro de CIRCLE y el primer punto de los comandos de dibujo.",
         "Coma en la línea de comandos: de forma predeterminada una coma separa x e y, de modo que 12,5 es el punto x=12, y=5 (escriba 12.5 para un número). En Ajustes puede elegir Separador decimal (12,5): entonces 12,5 es un número y un punto se escribe 10,5;20. La primera vez que escriba 12,5 donde se espera un número, Desk2D pregunta con Separador decimal preseleccionado (Intro usa 12,5; Esc conserva el texto). Cuando se elige Separa x e y, un par con coma se rechaza con una sugerencia en los pasos que solo aceptan un número. @ y < funcionan con ambas opciones; los scripts, LISP y comandos de IA siempre leen la coma como x,y.",
         "Fracciones en dibujos en pulgadas y pies: 6-3/4 y 6 3/4 son 6,75 y 3/4 es 0,75, también en 14-1/2,-1, @6-3/4<0, @1-1/2,2-1/4 y en los campos numéricos de Propiedades y de los cuadros de diálogo. En la línea de comandos, el espacio termina la entrada como Enter en todas las unidades, así que escriba las fracciones con guion como 6-3/4 o 14-1/2,-1 (un espacio también funciona en el campo junto al cursor y al pegar). Si pulsa por error espacio entre un entero y una fracción en pulgadas o pies, Desk2D detiene la fracción, mantiene el texto en la línea y muestra cómo deshacer y escribirla con guion (pulse Enter de nuevo para usar la fracción tal como está). En dibujos en pulgadas y pies, escriba 16\", 1', 1'4\". En dibujos en milímetros, 100-3/4 es 100 menos 3/4 (escriba 100+3/4 para 100,75). El historial de comandos muestra qué número se usó.",
         "Los ángulos son grados y se leen igual en todas las unidades de dibujo: 45-1/2 es 45 menos 1/2 = 44,5 (escriba 45+1/2 para 45,5) en la línea de comandos, junto al cursor, en @10<45-1/2 y en los scripts, y el historial de comandos lo indica. Los campos de ángulo de Propiedades y de los cuadros de diálogo no aceptan 45-1/2; escriba 44,5. No existe bloqueo de ángulo con <45: escriba la longitud y el ángulo juntos (@10<45).",
@@ -244,8 +245,8 @@
       ],
       "steps": [
         "Pulsa F3 (o haz clic en OSNAP en la Barra de estado) para activar o desactivar las referencias a objetos 2D. Haz clic en la flecha (▾) junto a OSNAP para activar o desactivar modos individuales (END, MID, CEN, QUA, INT, PER, TAN, EXT, PAR, INS, NOD, NEA).",
-        "Pulsa F8 para ORTHO (bloquea el movimiento a 0°/90°/180°/270°) o F10 para rastreo POLAR en incrementos configurables (15°, 30°, 45°, 90°).",
-        "Pulsa F11 para OTRACK, pasa el cursor sobre puntos de referencia existentes y obtén líneas temporales de proyección y alineación.",
+        "Pulse F8 para ORTHO (bloquea el movimiento a 0°/90°/180°/270°) o F10 para rastreo POLAR en incrementos configurables (15°, 30°, 45°, 90°). Los botones activos de la barra de estado muestran un relleno sólido, cada cambio registra una línea breve (también cuando ORTHO desactiva POLAR o viceversa) y los menús se cierran con Esc, al hacer clic fuera o al iniciar un comando.",
+        "Pulse F11 para OTRACK, pase el cursor por un punto de referencia para obtener guías de alineación, desplácese por la guía, escriba una distancia y pulse Enter para situar el punto exacto (como el centro de CIRCLE o el inicio de LINE).",
         "Pulsa F7 para mostrar u ocultar la rejilla visual y F9 para el forzado a rejilla.",
         "Pulsa F5 (o Ctrl+E / ISOPLANE) para activar el forzado isométrico y alternar entre los isoplanos Superior, Derecho e Izquierdo.",
         "Activa ISODRAFT y elige Isocírculo (I) en ELLIPSE. Elige el centro e indica el radio o selecciona diámetro (D). F5 cambia el plano mientras dibujas."
@@ -1915,7 +1916,7 @@
       ]
     },
     "Ctrl+1": {
-      "action": "Mostrar / ocultar Propiedades",
+      "action": "Mostrar / ocultar Propiedades (enfoca Propiedades al abrir)",
       "context": "Paneles",
       "keywords": [
         "propiedades",
@@ -1981,6 +1982,17 @@
         "captura",
         "seleccionar",
         "cuadro"
+      ]
+    },
+    "Arrow Keys / Home / End": {
+      "action": "Navegar por pestañas de la cinta, pestañas de dibujo y menús abiertos",
+      "context": "Navegación",
+      "keywords": [
+        "teclado",
+        "pestañas",
+        "menú",
+        "flechas",
+        "accesibilidad"
       ]
     }
   },

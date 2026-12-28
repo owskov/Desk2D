@@ -44,7 +44,8 @@
         "Slå av og på tegnehjelpemidler (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) og bytt mellom Modellrom og Papirrom-layouter langs statuslinjen nederst."
       ],
       "tips": [
-        "Ctrl+1 viser eller skjuler Egenskaper; paneloppsettet ditt (side, festet eller autoskjul) huskes på denne datamaskinen.",
+        "Ctrl+1 viser eller skjuler Egenskaper og flytter tastaturfokus inn i panelet ved åpning; panellayouten din (side, festet eller auto-skjul) huskes på denne datamaskinen.",
+        "Bruk piltastene, Home og End til å navigere mellom båndfaner, åpne tegningsfaner og åpne Fil- eller statuslinjemenyer; trykk Esc for å lukke en meny og flytte fokus tilbake til knappen.",
         "Trykk Enter eller mellomromstasten når ingen kommando er aktiv for å gjenta den siste CAD-kommandoen.",
         "Trykk Pil opp på kommandolinjen for å gå tilbake gjennom de tidligere kommandoene dine én om gangen (inne i en kommando går den gjennom de tidligere svarene dine, for eksempel punkter). Pil ned går frem igjen og henter det du holdt på å skrive.",
         "Trykk Esc når som helst for å avbryte den aktive kommandoen eller fjerne gjeldende utvalg.",
@@ -203,7 +204,7 @@
         "Absolutte koordinater: skriv X,Y (for eksempel 100,50) for å plassere et punkt relativt til origo (0,0).",
         "Relative koordinater: sett @ foran (for eksempel @50,25) for å måle fra forrige punkt.",
         "Polare koordinater: skriv @avstand<vinkel i grader mot klokken (for eksempel @120<45).",
-        "Direkte avstandsinntasting: pek med markøren langs en Orto- eller Polar-hjelpelinje, skriv inn ett tall (for eksempel 250) og trykk Enter.",
+        "Direkte avstand: pek markøren langs en Orto-, Polar- eller OTrack-sporingslinje, skriv ett tall (for eksempel 60 eller 250) og trykk Enter — også for sentrum i CIRCLE og for første punkt i tegnekommandoer.",
         "Komma på kommandolinjen: som standard skiller komma x og y, så 12,5 er punktet x=12, y=5 (skriv 12.5 for et tall). I Innstillinger kan du i stedet velge Desimaltegn (12,5): da er 12,5 et tall, og et punkt skrives 10,5;20. Første gang du skriver 12,5 der ett tall forventes, spør Desk2D med Desimaltegn forhåndsvalgt (Enter bruker 12,5; Esc beholder teksten). Når Skiller x og y er valgt, avvises et komma-par med et tips på trinn som bare tar ett tall. @ og < virker med begge valg; skript, LISP og AI-kommandoer leser alltid komma som x,y.",
         "Brøker i tegninger i tommer og fot: 6-3/4 og 6 3/4 er 6,75, og 3/4 er 0,75, også i 14-1/2,-1, @6-3/4<0, @1-1/2,2-1/4 og i tallfeltene i Egenskaper og dialoger. På kommandolinjen avslutter mellomrom inndata som Enter i alle enheter, så skriv brøker med bindestrek som 6-3/4 eller 14-1/2,-1 (mellomrom virker også i feltet ved markøren og ved innliming). Trykker du ved en feil mellomrom mellom heltall og brøk i tommer eller fot, stopper Desk2D brøken, lar teksten stå og viser hvordan du angrer og skriver den med bindestrek (trykk Enter igjen for å bruke brøken slik den står). I tegninger i tommer og fot kan du skrive 16\", 1', 1'4\". I tegninger i millimeter er 100-3/4 100 minus 3/4 (skriv 100+3/4 for 100,75). Kommandohistorikken viser hvilket tall som ble brukt.",
         "Vinkler er grader og leses likt i alle tegningsenheter: 45-1/2 er 45 minus 1/2 = 44,5 (skriv 45+1/2 for 45,5) på kommandolinjen, ved markøren, i @10<45-1/2 og i skript, og kommandohistorikken sier det. Vinkelfeltene i Egenskaper og dialogbokser tar ikke 45-1/2; skriv 44,5. Det finnes ingen vinkellås med <45: skriv lengden og vinkelen sammen (@10<45).",
@@ -246,8 +247,8 @@
       ],
       "steps": [
         "Trykk F3 (eller klikk på OSNAP på statuslinjen) for å slå 2D-objektfang av og på. Klikk på pilen (▾) ved siden av OSNAP for å aktivere eller deaktivere enkeltmoduser (END, MID, CEN, QUA, INT, PER, TAN, EXT, PAR, INS, NOD, NEA).",
-        "Trykk F8 for ORTHO (låser bevegelsen til 0°/90°/180°/270°) eller F10 for POLAR-sporing med valgbare vinkeltrinn (15°, 30°, 45°, 90°).",
-        "Trykk F11 for OTRACK for å holde pekeren over eksisterende fangpunkter og hente midlertidige projeksjonslinjer.",
+        "Trykk F8 for ORTHO (låser bevegelse til 0°/90°/180°/270°) eller F10 for POLAR-sporing i valgbare trinn (15°, 30°, 45°, 90°). Påslåtte knapper i statuslinjen har tydelig fylt bakgrunn, hvert skift skriver én kort linje i loggen (også når ORTHO slår av POLAR eller omvendt), og menyene lukkes med Esc, klikk utenfor eller når en kommando starter.",
+        "Trykk F11 for OTRACK for å peke på eksisterende snappunkter og få midlertidige sporingslinjer — flytt markøren langs linjen, skriv en avstand og trykk Enter for å plassere punktet (f.eks. sentrum i CIRCLE eller startpunkt i LINE).",
         "Trykk F7 for å vise eller skjule rutenettet og F9 for rutenettfang.",
         "Trykk F5 (eller Ctrl+E / ISOPLANE) for å slå på isometrisk fang og veksle mellom Topp-, Høyre- og Venstre-isoplan.",
         "Slå på ISODRAFT og velg Isosirkel (I) i ELLIPSE. Velg sentrum og angi radius eller velg diameter (D). F5 bytter plan mens du tegner."
@@ -1949,7 +1950,7 @@
       ]
     },
     "Ctrl+1": {
-      "action": "Vis / skjul Egenskaper",
+      "action": "Vis / skjul Egenskaper (flytter fokus inn i Egenskaper ved åpning)",
       "context": "Paneler",
       "keywords": [
         "egenskaper",
@@ -2017,6 +2018,17 @@
         "velg",
         "utvalg",
         "ramme"
+      ]
+    },
+    "Arrow Keys / Home / End": {
+      "action": "Naviger mellom båndfaner, tegningsfaner og åpne menyer",
+      "context": "Navigasjon",
+      "keywords": [
+        "tastatur",
+        "faner",
+        "meny",
+        "piltaster",
+        "tilgjengelighet"
       ]
     }
   },

@@ -44,7 +44,8 @@
         "Przełączaj pomoce rysunkowe (SIATKA, SKOK, ORTO, BIEGUN, OSNAP, OTRACK, DYN, LWT, ISO) i przełączaj między obszarem modelu a układami obszaru papieru na dolnym Pasku stanu."
       ],
       "tips": [
-        "Ctrl+1 pokazuje lub ukrywa Właściwości; układ paneli (strona, przypięcie lub autoukrywanie) jest zapamiętywany na tym komputerze.",
+        "Ctrl+1 pokazuje lub ukrywa Właściwości i przenosi fokus klawiatury do panelu przy otwarciu; układ paneli (strona, przypięty lub autoukrywanie) jest zapamiętywany na tym komputerze.",
+        "Użyj klawiszy strzałek, Home i End do poruszania się między kartami wstążki, otwartymi kartami rysunków oraz otwartymi menu Plik i paska stanu; naciśnij Esc, aby zamknąć menu i przywrócić fokus na przycisk.",
         "Naciśnij Enter lub Spację w stanie bezczynności, aby powtórzyć ostatnie polecenie CAD.",
         "Naciśnij strzałkę w górę w wierszu poleceń, aby po kolei wracać do wcześniejszych poleceń (w trakcie polecenia do wcześniejszych odpowiedzi, np. punktów). Strzałka w dół idzie z powrotem i przywraca to, co właśnie wpisywano.",
         "Naciśnij Esc w dowolnym momencie, aby anulować aktywne polecenie lub wyczyścić bieżące zaznaczenie.",
@@ -203,7 +204,7 @@
         "Współrzędne bezwzględne: wpisz X,Y (na przykład 100,50), aby wstawić punkt względem początku układu (0,0).",
         "Współrzędne względne: poprzedź znakiem @ (na przykład @50,25), aby odmierzyć od poprzedniego punktu.",
         "Współrzędne biegunowe: wpisz @odległość<kąt w stopniach przeciwnie do ruchu wskazówek zegara (na przykład @120<45).",
-        "Bezpośrednie wprowadzanie odległości: skieruj kursor wzdłuż linii pomocniczej Orto lub Biegunowej, wpisz pojedynczą liczbę (na przykład 250) i naciśnij Enter.",
+        "Bezpośrednie wprowadzanie odległości: ustaw kursor wzdłuż linii prowadzącej Orto, Biegunowej lub OTrack, wpisz jedną liczbę (np. 60 lub 250) i naciśnij Enter — także dla środka CIRCLE oraz pierwszego punktu poleceń rysowania.",
         "Przecinek w wierszu poleceń: domyślnie przecinek rozdziela x i y, więc 12,5 oznacza punkt x=12, y=5 (dla liczby wpisz 12.5). W Ustawieniach możesz wybrać Separator dziesiętny (12,5): wtedy 12,5 jest liczbą, a punkt wpisuje się jako 10,5;20. Gdy pierwszy raz wpiszesz 12,5 tam, gdzie oczekiwana jest jedna liczba, Desk2D pyta z wstępnie wybraną opcją Separator dziesiętny (Enter używa 12,5; Esc zachowuje tekst). Gdy wybrane jest Rozdziela x i y, para z przecinkiem jest odrzucana ze wskazówką na krokach przyjmujących tylko jedną liczbę. @ i < działają w obu trybach; skrypty, LISP i polecenia AI zawsze czytają przecinek jako x,y.",
         "Ułamki na rysunkach w calach i stopach: 6-3/4 i 6 3/4 to 6,75, a 3/4 to 0,75, również w 14-1/2,-1, @6-3/4<0, @1-1/2,2-1/4 oraz w polach liczbowych Właściwości i okien dialogowych. W wierszu poleceń spacja kończy wprowadzanie jak Enter w każdej jednostce, więc wpisuj ułamki z łącznikiem, np. 6-3/4 lub 14-1/2,-1 (spacja działa także w polu przy kursorze i przy wklejaniu). Jeśli przypadkowo naciśniesz spację między liczbą całkowitą a ułamkiem w calach lub stopach, Desk2D zatrzyma ułamek, zostawi tekst w wierszu i pokaże, jak cofnąć i wpisać go z łącznikiem (naciśnij Enter ponownie, aby użyć ułamka bez zmian). Na rysunkach w calach i stopach wpisz 16\", 1', 1'4\". Na rysunkach w milimetrach 100-3/4 oznacza 100 minus 3/4 (wpisz 100+3/4, aby uzyskać 100,75). Historia poleceń pokazuje, jakiej liczby użyto.",
         "Kąty są w stopniach i są odczytywane tak samo w każdej jednostce rysunku: 45-1/2 to 45 minus 1/2 = 44,5 (wpisz 45+1/2, aby uzyskać 45,5) w wierszu poleceń, przy kursorze, w @10<45-1/2 i w skryptach, a historia poleceń to pokazuje. Pola kąta we Właściwościach i oknach dialogowych nie przyjmują 45-1/2; wpisz 44,5. Nie ma blokady kąta za pomocą <45: wpisz długość i kąt razem (@10<45).",
@@ -247,8 +248,8 @@
       ],
       "steps": [
         "Naciśnij F3 (lub kliknij OSNAP na Pasku stanu), aby przełączyć lokalizację względem obiektów 2D. Kliknij strzałkę (▾) obok OSNAP, aby włączyć lub wyłączyć poszczególne tryby (END, MID, CEN, QUA, INT, PER, TAN, EXT, PAR, INS, NOD, NEA).",
-        "Naciśnij F8 dla trybu ORTHO (blokuje ruch do 0°/90°/180°/270°) lub F10 dla śledzenia POLAR z konfigurowalnym przyrostem kątowym (15°, 30°, 45°, 90°).",
-        "Naciśnij F11 dla OTRACK, aby najechać na istniejące punkty charakterystyczne i uzyskać tymczasowe linie wyrównania.",
+        "Naciśnij F8 dla ORTHO (blokuje ruch do 0°/90°/180°/270°) lub F10 dla śledzenia POLAR z wybieranym krokiem (15°, 30°, 45°, 90°). Włączone przyciski na pasku stanu mają pełne wypełnienie, każde przełączenie zapisuje krótką linię w historii (także gdy ORTHO wyłącza POLAR lub odwrotnie), a menu paska stanu zamykają się po Esc, kliknięciu poza nimi lub uruchomieniu polecenia.",
+        "Naciśnij F11 dla OTRACK, wskaż punkty lokalizacji, aby uzyskać tymczasowe linie wyrównania, przesuń kursor wzdłuż linii, wpisz odległość i naciśnij Enter, aby ustawić punkt (np. środek CIRCLE lub początek LINE).",
         "Naciśnij F7, aby przełączyć widoczność siatki, oraz F9 dla skoku siatki.",
         "Naciśnij F5 (lub Ctrl+E / ISOPLANE), aby włączyć tryb izometryczny i przełączać płaszczyzny Górna, Prawa i Lewa.",
         "Włącz ISODRAFT i wybierz Izookrąg (I) w ELLIPSE. Wskaż środek i podaj promień lub wybierz średnicę (D). F5 zmienia płaszczyznę podczas rysowania."
@@ -1897,7 +1898,7 @@
       ]
     },
     "Ctrl+1": {
-      "action": "Pokaż / ukryj Właściwości",
+      "action": "Pokaż / ukryj Właściwości (przenosi fokus do Właściwości przy otwarciu)",
       "context": "Panele",
       "keywords": [
         "właściwości",
@@ -1964,6 +1965,17 @@
         "przecinające",
         "zaznacz",
         "ramka"
+      ]
+    },
+    "Arrow Keys / Home / End": {
+      "action": "Nawigacja po kartach wstążki, kartach rysunków i otwartych menu",
+      "context": "Nawigacja",
+      "keywords": [
+        "klawiatura",
+        "karty",
+        "menu",
+        "strzałki",
+        "dostępność"
       ]
     }
   },
