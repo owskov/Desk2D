@@ -1197,45 +1197,6 @@
    ]
   },
   {
-   "cmd": "BREAK",
-   "at": "ribbon",
-   "label": "Break",
-   "tab": "home",
-   "group": "Modify",
-   "icon": "BREAK",
-   "mode": "both",
-   "order": [
-    37,
-    37
-   ]
-  },
-  {
-   "cmd": "ALIGN",
-   "at": "ribbon",
-   "label": "Align",
-   "tab": "home",
-   "group": "Modify",
-   "icon": "ROTATE",
-   "mode": "both",
-   "order": [
-    38,
-    38
-   ]
-  },
-  {
-   "cmd": "DIVIDE",
-   "at": "ribbon",
-   "label": "Divide",
-   "tab": "home",
-   "group": "Modify",
-   "icon": "POINT",
-   "mode": "both",
-   "order": [
-    39,
-    39
-   ]
-  },
-  {
    "cmd": "MEASURE",
    "at": "ribbon",
    "label": "Measure",
@@ -1244,8 +1205,8 @@
    "icon": "POINT",
    "mode": "both",
    "order": [
-    40,
-    40
+    37,
+    37
    ]
   },
   {
@@ -1257,8 +1218,8 @@
    "icon": "JOIN",
    "mode": "both",
    "order": [
-    41,
-    41
+    38,
+    38
    ]
   },
   {
@@ -1268,6 +1229,45 @@
    "tab": "home",
    "group": "Modify",
    "icon": "TRIM",
+   "mode": "both",
+   "order": [
+    39,
+    39
+   ]
+  },
+  {
+   "cmd": "BREAK",
+   "at": "ribbon",
+   "label": "Break",
+   "tab": "home",
+   "group": "Modify",
+   "icon": "BREAK",
+   "mode": "both",
+   "order": [
+    40,
+    40
+   ]
+  },
+  {
+   "cmd": "ALIGN",
+   "at": "ribbon",
+   "label": "Align",
+   "tab": "home",
+   "group": "Modify",
+   "icon": "ROTATE",
+   "mode": "both",
+   "order": [
+    41,
+    41
+   ]
+  },
+  {
+   "cmd": "DIVIDE",
+   "at": "ribbon",
+   "label": "Divide",
+   "tab": "home",
+   "group": "Modify",
+   "icon": "POINT",
    "mode": "both",
    "order": [
     42,

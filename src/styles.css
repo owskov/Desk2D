@@ -14860,6 +14860,38 @@ div.ribbon-smart-wide {
     }
     & > .cad-tool-btn.large svg { height: 18px; }
   }
+  /* In the paired layout, spend the available height on long translated
+     labels before giving up a whole group to horizontal scrolling. */
+  .ribbon-row[data-home-pairs]:not(:lang(en)) {
+    & .cad-ribbon-strip { padding-block: 0; }
+    & .ribbon-group-title { margin-top: 0; }
+    & .ribbon-group-body { column-gap: 0; }
+    & .ribbon-col { gap: 0; }
+    &:lang(de) .linetype-quick-col { min-width: 100px; }
+    & .linetype-picker-for {
+      white-space: normal;
+      line-height: 11px;
+      min-height: 20px;
+    }
+    & .ribbon-group-body .cad-tool-btn.compact {
+      height: 22px;
+      & > span {
+        white-space: normal;
+        text-wrap: balance;
+        line-height: 10px;
+        max-width: 5em;
+        min-width: min-content;
+      }
+      & [data-home-word] > span::before {
+        content: "-\A";
+        white-space: pre;
+      }
+      /* Leave room for "de" on the first or second line. */
+      &:lang(pt):is([data-ribbon-cmd="DRAWORDER"], [data-ribbon-cmd="WALLOPENING"]) > span {
+        max-width: 6em;
+      }
+    }
+  }
   .ribbon-row[data-home-fit] {
     & .ribbon-group {
       min-width: 0;
