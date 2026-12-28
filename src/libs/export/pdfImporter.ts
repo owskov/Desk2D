@@ -1833,6 +1833,18 @@ function isAxisAlignedRectLoop(loops: readonly Point2D[][]): boolean {
   return true;
 }
 
+// A Bézier stays in the convex hull of its controls. A whole paint operation
+// inside the initial page rectangle needs no sampling or polygon intersection.
+function pathsInsidePage(paths: readonly VectorSubPath[], page: SimpleBBox): boolean {
+  const inside = (p: Point2D) => p.x >= page.minX && p.x <= page.maxX && p.y >= page.minY && p.y <= page.maxY;
+  for (const path of paths) {
+    for (const s of path.segments) {
+      if (!inside(s.p0) || !inside(s.p1) || (s.kind === 'cubic' && (!inside(s.p2) || !inside(s.p3)))) return false;
+    }
+  }
+  return true;
+}
+
 function isTrivialArtboardClip(loops: readonly Point2D[][], artboard: SimpleBBox | null): boolean {
   if (!artboard || !isAxisAlignedRectLoop(loops)) return false;
   const bb = ptsBBox(loops[0]);
@@ -2771,10 +2783,13 @@ class ContentInterpreter {
     layerOverride: string | null,
     fillRule: 'nonzero' | 'evenodd' = 'nonzero',
   ): void {
+    // Explicit masks get their own bbox, even when it has the same extents.
+    const clipBB = gs.clipBBox;
+    const clipPolys = clipBB && clipBB === this.artboard && pathsInsidePage(paths, clipBB) ? null : gs.clipPolygons;
     if (fill && !this.outlinesOnly) {
       if (gs.fillAlpha <= 1e-3) this.fills.skipped++;
       else if (gs.patternFill) this.fills.gradients++;
-      else if (gs.clipPolygons?.length !== 0) {
+      else if (clipPolys?.length !== 0) {
         const raw: Point2D[][] = [];
         let count = 0;
         for (const path of paths) {
@@ -2784,7 +2799,7 @@ class ContentInterpreter {
           if (count >= MAX_CLIP_VERTICES || raw.length >= 256) break;
           raw.push(points);
         }
-        const loops = count >= MAX_CLIP_VERTICES || raw.length >= 256 ? null : paintedLoops(raw, fillRule, gs.clipPolygons);
+        const loops = count >= MAX_CLIP_VERTICES || raw.length >= 256 ? null : paintedLoops(raw, fillRule, clipPolys);
         if (!loops) this.fills.skipped++;
         else if (loops.length) {
           if (!stroke && gs.fillColor === '#ffffff' && isTrivialArtboardClip(loops, this.artboard)) {
@@ -2815,8 +2830,6 @@ class ContentInterpreter {
     const targetLayer = layerOverride ?? this.defaultGeometryLayer;
     if (layerOverride) this.recordLayerColor(layerOverride, color);
 
-    const clipPolys = gs.clipPolygons;
-    const clipBB = gs.clipBBox;
     // Empty active clip (e.g. disjoint nested clipping masks): suppress all painting until Q restores state.
     if (clipPolys !== null && (clipPolys.length === 0 || !clipBB)) return;
 
@@ -3837,20 +3850,19 @@ function readPageBox(file: PdfFile, page: PdfDict) {
   const media = parseBox('MediaBox');
   const crop = parseBox('CropBox');
   if (!crop && page.get('CropBox') != null) throw new Error('Invalid PDF CropBox.');
-  if (!crop) return { box: media ?? { minX: 0, minY: 0, maxX: 612, maxY: 792 }, cropped: false };
-  if (!media) return { box: crop, cropped: true };
+  if (!crop) return media ?? { minX: 0, minY: 0, maxX: 612, maxY: 792 };
+  if (!media) return crop;
   const box = {
     minX: Math.max(media.minX, crop.minX), minY: Math.max(media.minY, crop.minY),
     maxX: Math.min(media.maxX, crop.maxX), maxY: Math.min(media.maxY, crop.maxY),
   };
   if (box.maxX <= box.minX || box.maxY <= box.minY) throw new Error('PDF CropBox does not overlap the MediaBox.');
-  const cropped = box.minX !== media.minX || box.minY !== media.minY || box.maxX !== media.maxX || box.maxY !== media.maxY;
-  return { box, cropped };
+  return box;
 }
 
 /** Page space (points * UserUnit, any CropBox/MediaBox origin, /Rotate) to CAD millimetres with lower-left at (offsetX, 0) */
 function pageTransform(file: PdfFile, page: PdfDict, offsetX: number) {
-  const { box, cropped } = readPageBox(file, page);
+  const box = readPageBox(file, page);
   const rawUserUnit = file.numberOf(page.get('UserUnit'));
   const userUnit = rawUserUnit !== undefined && Number.isFinite(rawUserUnit) && rawUserUnit > 0 ? rawUserUnit : 1;
   const scaleToMm = PT_TO_MM * userUnit;
@@ -3870,7 +3882,7 @@ function pageTransform(file: PdfFile, page: PdfDict, offsetX: number) {
   ctm = matMultiply(ctm, turns[rotate] ?? turns[0]);
   ctm = matMultiply(ctm, { a: scaleToMm, b: 0, c: 0, d: scaleToMm, e: -x0 * scaleToMm, f: -y0 * scaleToMm });
   const isRotated = rotate === 90 || rotate === 270;
-  return { ctm, width: isRotated ? h : w, height: isRotated ? w : h, cropped };
+  return { ctm, width: isRotated ? h : w, height: isRotated ? w : h };
 }
 
 export async function importPdfToCadDocument(
@@ -3907,7 +3919,7 @@ async function readPdfDrawing(
     const pageIndex = pageNumber - 1;
     const page = pages[pageIndex];
     interpreter.page = pageIndex;
-    const { ctm, width, height, cropped } = pageTransform(file, page, offsetX);
+    const { ctm, width, height } = pageTransform(file, page, offsetX);
     scalePages?.set(pageIndex, { width, height, runs: [] });
     const contents = page.get('Contents');
     const refs = file.arrayOf(contents) ?? (contents !== undefined ? [contents] : []);
@@ -3919,9 +3931,9 @@ async function readPdfDrawing(
     }
     const artboardBBox: SimpleBBox = { minX: offsetX, minY: 0, maxX: offsetX + width, maxY: height };
     interpreter.artboard = artboardBBox;
-    // The displayed page is already rotated and offset in mm. Its clip survives Q
-    // and intersects subsequent masks. Full sheets keep their native geometry.
-    const state = initialState(ctm, cropped ? artboardBBox : null);
+    // The MediaBox bounds the paper even without a smaller CropBox. Install
+    // the displayed rectangle after rotation and offset so Q restores it too.
+    const state = initialState(ctm, artboardBBox);
     await interpreter.run(chunks.join('\n'), file.dictOf(page.get('Resources')), state, 0, artboardBBox);
     offsetX += width * 1.1;
   }

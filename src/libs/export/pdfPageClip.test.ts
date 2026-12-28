@@ -6,16 +6,16 @@ import { importPdfToCadDocument, PT_TO_MM } from './pdfImporter';
 // Original synthetic PDF operators, in points. The page tree supplies the inherited boxes.
 const crop = '/CropBox [108 0 252 180]';
 const across = '36 90 m 324 90 l S';
-function page(ops: string, extra = crop) {
+function page(ops: string, extra = crop, media = '0 0 360 180', userUnit = 1) {
   return new TextEncoder().encode(`%PDF-1.6
 1 0 obj
 << /Type /Catalog /Pages 2 0 R >>
 endobj
 2 0 obj
-<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 360 180] ${extra} >>
+<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [${media}] ${extra} >>
 endobj
 3 0 obj
-<< /Type /Page /Parent 2 0 R /Resources << >> /Contents 4 0 R >>
+<< /Type /Page /Parent 2 0 R /UserUnit ${userUnit} /Resources << >> /Contents 4 0 R >>
 endobj
 4 0 obj
 << /Length ${ops.length} >>
@@ -64,6 +64,30 @@ describe('PDF page clipping through F2D and DXF', () => {
 
   it.each(['', '/CropBox [0 0 360 180]'])('preserves a full page %s', async extra => {
     await check(page(across, extra), [[36, 90, 324, 90]]);
+  });
+
+  it.each(['', '/CropBox [0 0 360 180]', '/CropBox [-36 -36 396 216]'])(
+    'clips to the physical sheet with no narrower crop %s', async extra => {
+      // Five inches across, a hidden half-inch line and a visible control of the same length.
+      await check(page('-36 90 m 396 90 l S 378 36 m 414 36 l S 36 18 m 72 18 l S', extra),
+        [[0, 90, 360, 90], [36, 18, 72, 18]]);
+    });
+
+  it.each([
+    [0, [0, 72, 288, 72]], [90, [72, 288, 72, 0]],
+    [180, [288, 144, 0, 144]], [270, [144, 0, 144, 288]],
+  ] as const)('uses the shifted MediaBox and UserUnit before rotation %i', async (angle, line) => {
+    // (-72, 36) to (72, 144), 2 pt per unit. The second line lies just above the sheet.
+    await check(page('-90 72 m 90 72 l S 0 145 m 60 145 l S', `/Rotate ${angle}`, '-72 36 72 144', 2), [[...line]]);
+  });
+
+  it('restores the paper edge after Q, preserving an edge line and excluding a nearby outside line', async () => {
+    await check(page('q 36 0 72 180 re W n -36 90 m 396 90 l S Q -36 180 m 396 180 l S 0 180.001 m 360 180.001 l S', ''),
+      [[36, 90, 108, 90], [0, 180, 360, 180]]);
+  });
+
+  it('respects a triangular mask even when its bounds equal the whole page', async () => {
+    await check(page('0 0 m 360 0 l 0 180 l h W n 36 90 m 324 90 l S', ''), [[36, 90, 180, 90]]);
   });
 
   it.each([
