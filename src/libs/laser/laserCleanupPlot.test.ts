@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseDxf, writeDxf } from '@dxf/index';
 import { buildDxf, makePlotPlateDxf } from '../../../test-lab/fixtures/synthetic-laser-dxf.mjs';
 import { cleanDocumentForLaser, getDefaultLaserProfile, writeLaserDxf } from './laserCleanup';
+import { laserLayerPlanView } from './laserLayerPlanView';
 
 describe('Laser Clean respects Plot independently of visibility', () => {
   it.each(['R12', 'R2000'] as const)('checks the actual paths after reopening %s', format => {
@@ -23,6 +24,21 @@ describe('Laser Clean respects Plot independently of visibility', () => {
     const original = parseDxf(writeDxf(doc), 'original.dxf');
     expect(original.entities.map(e => e.layer)).toEqual(['CUT', 'SCORE', 'FOLD']);
     expect(original.layers.find(l => l.name === 'SCORE')).toMatchObject({ printable: false, visible: true });
+  });
+
+  it('shows no active role while blocked and no empty-file warning for engraving alone', () => {
+    const doc = parseDxf(makePlotPlateDxf(), 'plate.dxf');
+    const profile = getDefaultLaserProfile();
+    const opts = { scopeIds: new Set([doc.entities[1].id]), layerChoices: new Map([['score', 'engrave' as const]]) };
+    const off = cleanDocumentForLaser(doc, profile, opts);
+    const on = cleanDocumentForLaser(doc, profile, { ...opts, includePlotOffKeys: new Set(['score']) });
+    expect(laserLayerPlanView([off.layerPlan], profile.output).rows).toMatchObject([{ name: 'SCORE', role: null, plotBlocked: 1 }]);
+    for (const plans of [[off.layerPlan, on.layerPlan], [on.layerPlan, off.layerPlan]]) {
+      expect(laserLayerPlanView(plans, profile.output).rows).toMatchObject([{ name: 'SCORE', role: 'engrave', engrave: 1, removed: 1 }]);
+    }
+    expect(on.engraveItems).toHaveLength(1);
+    expect(on.kept).toHaveLength(0);
+    expect(on.warnings.join(' ')).not.toContain('No cut geometry left');
   });
 
   it('requires consent in this file even with selection, a saved Keep pattern or a batch role', () => {

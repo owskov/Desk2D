@@ -2568,6 +2568,8 @@
   "laserClean::Engraved: {layers}": "Inciso: {layers}",
   "laserClean::Bend lines: {layers}": "Linee di piega: {layers}",
   "laserClean::Left out because Plot is off: {layers}": "Esclusi perché la stampa è disattivata: {layers}",
+  "laserClean::Save cleaned DXF ({format})": "Salva DXF pulito ({format})",
+  "laserClean::Plot off? Allow the layer below the preview before using Keep layers or changing its role.": "Stampa disattivata? Autorizza il layer sotto l’anteprima prima di conservarlo o cambiarne il ruolo.",
   "laserClean::Plot off. Allow in this file (cleanup rules still apply)": "Stampa disattivata. Consenti in questo file (restano valide le regole di pulizia)",
   "laserClean::Left out: {layers}": "Escluso: {layers}",
   "laserClean::{name}: unknown layer name, cut for now.": "{name}: nome layer sconosciuto, per ora viene tagliato.",

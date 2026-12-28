@@ -2568,6 +2568,8 @@
   "laserClean::Engraved: {layers}": "Gegraveerd: {layers}",
   "laserClean::Bend lines: {layers}": "Buiglijnen: {layers}",
   "laserClean::Left out because Plot is off: {layers}": "Weggelaten omdat plotten uitstaat: {layers}",
+  "laserClean::Save cleaned DXF ({format})": "Opgeschoonde DXF opslaan ({format})",
+  "laserClean::Plot off? Allow the layer below the preview before using Keep layers or changing its role.": "Plot uit? Sta de laag onder het voorbeeld toe voordat u deze behoudt of de rol wijzigt.",
   "laserClean::Plot off. Allow in this file (cleanup rules still apply)": "Plotten uit. Toestaan in dit bestand (opruimregels blijven gelden)",
   "laserClean::Left out: {layers}": "Weggelaten: {layers}",
   "laserClean::{name}: unknown layer name, cut for now.": "{name}: onbekende laagnaam, wordt voorlopig gesneden.",

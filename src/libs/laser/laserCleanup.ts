@@ -333,6 +333,8 @@ export type LaserLayerChoice = 'cut' | 'engrave';
 
 /** One source layer and what the cleanup does with its objects. */
 export interface LaserLayerPlanRow {
+  /** Number of paths on this row awaiting per-file Plot permission, including parent inserts. */
+  plotBlocked?: number;
   /** Lowercase name (the key of batch layer removals and choices). */
   key: string;
   name: string;
@@ -372,6 +374,7 @@ function laserLayerPlan(
       rows.set(key, row);
     }
     const mark = bendOf.get(it.e) ?? engraveOf.get(it.e);
+    if (it.plotBlocked) row.plotBlocked = (row.plotBlocked ?? 0) + 1;
     if (it.cat) row.removed += 1;
     else if (bendOf.has(it.e)) row.bend += 1;
     else if (engraveOf.has(it.e)) row.engrave += 1;
@@ -695,6 +698,7 @@ function entityToSvgPath(e: CadEntity, doc: CadDocument, depth = 0): string {
 // ---------------------------------------------------------------------------------------------
 
 interface FlatItem {
+  plotBlocked?: boolean;
   e: CadEntity;
   sourceId: string;
   /** Block chain names (outermost first) for name-based rules. */
@@ -2894,6 +2898,7 @@ export function cleanDocumentForLaser(
       plotOffLayers.add(layer);
       if (!options.includePlotOffKeys?.has(key)) {
         excluded.add(layer);
+        it.plotBlocked = true;
         it.cat = 'custom';
       }
     }
@@ -3075,7 +3080,7 @@ export function cleanDocumentForLaser(
   }
   if (trimmedCount > 0) notes.push(`${trimmedCount} line(s)/arc(s) partly on top of another cut were cut back — each edge is cut once.`);
   if (excluded.size) warnings.push(`Left out because Plot is off: ${[...excluded].join(', ')}`);
-  if (cutSources.length === 0 && !excluded.size) {
+  if (!cutSources.length && !engraveItems.length && !bendLines.length && !excluded.size) {
     warnings.push(
       flat.length === 0
         ? 'The file contains no drawable objects.'

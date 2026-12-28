@@ -1753,6 +1753,11 @@ export default {
         await waitAllProcessed(1);
         const score = studio.getByTestId('laser-plot-off').getByRole('checkbox', { name: 'SCORE' });
         assert(await score.isVisible() && !(await score.isChecked()), 'SCORE must start visibly excluded');
+        const scoreRow = studio.locator('[data-testid="laser-plan-row"][data-layer="SCORE"]');
+        await studio.getByTestId('laser-plan-change').locator('summary').click();
+        assert((await scoreRow.innerText()).includes('Plot off') && !(await scoreRow.locator('button').count()), 'No misleading role while blocked');
+        assert((await studio.getByTestId('laser-plan-plot').innerText()).includes('Keep layers'), 'Explain Keep layers while blocked');
+        await studio.getByTestId('laser-plan-change').locator('summary').click();
         assert((await studio.getByTestId('bfs-warnings').innerText()).includes('Left out because Plot is off: SCORE'), 'reason for omission');
         await studio.getByTestId('bfs-include-report').uncheck();
         await studio.getByTestId('laser-format').selectOption('R12');
@@ -1769,6 +1774,19 @@ export default {
         const doc = await ctx.getActiveDoc(page);
         check.deepEqual(doc.entities.map(e => e.layer), ['CUT', 'SCORE', 'FOLD']);
         check.equal(doc.layers.find(l => l.name === 'SCORE').printable, false);
+        await openStudioViaRibbon();
+        await waitAllProcessed(1);
+        await studio.getByTestId('laser-format').selectOption('R2000');
+        await score.check();
+        await waitAllProcessed(1);
+        await studio.getByTestId('bfs-apply-drawing').click();
+        await studio.waitFor({ state: 'detached', timeout: 5000 });
+        const [copy] = await Promise.all([page.waitForEvent('download'), page.getByTestId('outcome-laser-compact-btn').click()]);
+        const bytes = fs.readFileSync(await copy.path());
+        assert(bytes.includes('AC1015'), 'Result bar respects R2000');
+        const reopened = await reopenLaserDxf(ctx, page, copy.suggestedFilename(), bytes);
+        checkGeometryAgainstSource(reopened.entities, [outline(160, 100), laserLine('SCORE', 12, 12, 148, 88)], 'Result bar copy');
+        check.equal(reopened.layers.find(l => l.name === 'SCORE').printable, true);
         return 'SCORE present only after opt-in, absent again after opt-out. Original and Plot unchanged.';
       });
 

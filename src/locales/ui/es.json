@@ -2568,6 +2568,8 @@
   "laserClean::Engraved: {layers}": "Se graba: {layers}",
   "laserClean::Bend lines: {layers}": "Líneas de doblez: {layers}",
   "laserClean::Left out because Plot is off: {layers}": "Se omiten porque el trazado está desactivado: {layers}",
+  "laserClean::Save cleaned DXF ({format})": "Guardar DXF limpio ({format})",
+  "laserClean::Plot off? Allow the layer below the preview before using Keep layers or changing its role.": "¿Trazado desactivado? Permita la capa debajo de la vista previa antes de conservarla o cambiar su función.",
   "laserClean::Plot off. Allow in this file (cleanup rules still apply)": "Trazado desactivado. Permitir en este archivo (se siguen aplicando las reglas de limpieza)",
   "laserClean::Left out: {layers}": "Se omite: {layers}",
   "laserClean::{name}: unknown layer name, cut for now.": "{name}: nombre de capa desconocido; por ahora se corta.",

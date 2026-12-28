@@ -2568,6 +2568,8 @@
   "laserClean::Engraved: {layers}": "Graveras: {layers}",
   "laserClean::Bend lines: {layers}": "Bockningslinjer: {layers}",
   "laserClean::Left out because Plot is off: {layers}": "Utelämnade eftersom plottning är avstängd: {layers}",
+  "laserClean::Save cleaned DXF ({format})": "Spara rensad DXF ({format})",
+  "laserClean::Plot off? Allow the layer below the preview before using Keep layers or changing its role.": "Är plottning avstängd? Tillåt lagret under förhandsvisningen innan du behåller det eller ändrar dess roll.",
   "laserClean::Plot off. Allow in this file (cleanup rules still apply)": "Plottning avstängd. Tillåt i den här filen (rensningsreglerna gäller fortfarande)",
   "laserClean::Left out: {layers}": "Utelämnas: {layers}",
   "laserClean::{name}: unknown layer name, cut for now.": "{name}: okänt lagernamn, skärs tills vidare.",

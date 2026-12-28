@@ -1955,6 +1955,8 @@
   "laserClean::Engraved: {layers}": "Graveres: {layers}",
   "laserClean::Bend lines: {layers}": "Bukkelinjer: {layers}",
   "laserClean::Left out because Plot is off: {layers}": "Udeladt, fordi Plot er slået fra: {layers}",
+  "laserClean::Save cleaned DXF ({format})": "Gem renset DXF ({format})",
+  "laserClean::Plot off? Allow the layer below the preview before using Keep layers or changing its role.": "Er Plot slået fra? Tillad laget under forhåndsvisningen, før du bruger Behold lag eller skifter lagets rolle.",
   "laserClean::Plot off. Allow in this file (cleanup rules still apply)": "Plot slået fra. Tillad i denne fil (rensereglerne gælder stadig)",
   "laserClean::Left out: {layers}": "Udelades: {layers}",
   "laserClean::{name}: unknown layer name, cut for now.": "{name}: ukendt lagnavn, skæres indtil videre.",

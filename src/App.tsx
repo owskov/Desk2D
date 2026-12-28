@@ -18603,6 +18603,7 @@ export const App: React.FC = () => {
                   // result bar with Show (zoom + mark) — the studio has closed, so its warning is gone.
                   const present = new Set((finalDoc ?? doc).entities.map((e) => e.id));
                   const leftIds = leftovers.ids.filter((id) => present.has(id));
+                  const copy = leftovers.cleanedCopy;
                   setSelectedIds(new Set(leftIds));
                   appendLogs([logMsg]);
                   handleZoomExtents();
@@ -18615,7 +18616,12 @@ export const App: React.FC = () => {
                       changedIds: leftIds.length > 0 ? leftIds : undefined,
                       gapPoints: leftovers.openEnds.length > 0 ? leftovers.openEnds : undefined,
                       persistent: leftIds.length > 0,
-                      extraAction: {
+                      extraAction: copy === null ? undefined : copy ? {
+                        label: lcText(LC_STUDIO.saveCleaned, uiLang, { format: copy.format }),
+                        labelForLang: lang => lcText(LC_STUDIO.saveCleaned, lang, { format: copy.format }),
+                        testId: 'outcome-laser-compact-btn', tone: 'primary',
+                        onClick: copy.download,
+                      } : {
                         label: lcText(LC_STUDIO.laserCopy, uiLang),
                         labelForLang: lang => lcText(LC_STUDIO.laserCopy, lang),
                         testId: 'outcome-laser-compact-btn', tone: 'primary',
