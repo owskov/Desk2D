@@ -48,6 +48,14 @@ describe('SVG opacity calculations before generating outlines', () => {
       .toMatchObject({ type: 'hatch', solidOpacity: expect.closeTo(.4) });
   });
 
+  it('keeps visible RGB paints with calculated alpha and omits only the zero-alpha paint', () => {
+    const body = '<rect width="17" height="8" fill="rgba(0,0,0,calc(80% / 2))"/>' +
+      '<line x2="30" stroke="rgb(0 0 0 / calc(1 - 1))"/>' +
+      '<line x2="40" stroke="rgb(0 0 0 / calc(100%))"/>';
+    expect(importSvgToCadDocument(`<svg>${body}</svg>`, 'color').doc.entities)
+      .toMatchObject([{ type: 'hatch', solidOpacity: .4 }, { type: 'line' }]);
+  });
+
   it.each(['var(--alpha)', 'calc(1 / 0)', 'calc(sin(0deg))', 'calc('.repeat(80) + '1' + ')'.repeat(80)])(
     'stops the entire import when the winning opacity cannot be resolved (%s)', value => {
       expect(() => read(`style="opacity:0;opacity:${value}"`)).toThrow(/opacity/i);

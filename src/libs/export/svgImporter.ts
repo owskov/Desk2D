@@ -1091,6 +1091,19 @@ function opacity(value: string | undefined, inherited: number) {
   return n ?? inherited;
 }
 
+// Split only the three channels. A calculated alpha can contain spaces,
+// commas and division signs of its own.
+function rgbPaint(value: string) {
+  const body = value.slice(value.indexOf('(') + 1, -1).trim();
+  const parts = /^([^\s,/]+)\s*,\s*([^\s,/]+)\s*,\s*([^\s,/]+)(?:\s*,\s*(.+))?$/.exec(body)
+    ?? /^([^\s,/]+)\s+([^\s,/]+)\s+([^\s,/]+)(?:\s*\/\s*(.+))?$/.exec(body);
+  if (!parts) return;
+  const channels = parts.slice(1, 4).map(v => v.endsWith('%') ? Number(v.slice(0, -1)) * 255 / 100 : Number(v));
+  if (!channels.every(Number.isFinite)) return;
+  const alpha = parts[4] === undefined ? 1 : opacity(parts[4], NaN);
+  if (Number.isFinite(alpha)) return { channels, alpha };
+}
+
 function paintColor(raw: string, current: string): string | null {
   if (raw === 'none') return null;
   if (raw.length === 7 && /^#[0-9a-f]{6}$/.test(raw)) return raw;
@@ -1100,12 +1113,9 @@ function paintColor(raw: string, current: string): string | null {
   if (/^#[0-9a-f]{8}$/.test(s)) return s.slice(0, 7);
   if (/^#[0-9a-f]{4}$/.test(s)) return paintColor(s.slice(0, 4), current);
   if (/^#[0-9a-f]{3}$/.test(s)) return '#' + s.slice(1).split('').map(v => v + v).join('');
-  const rgb = /^rgba?\(([^)]+)\)$/.exec(s);
-  if (rgb) {
-    const channels = rgb[1].trim().split(/[,\s/]+/).slice(0, 3).map(v => v.endsWith('%') ? Number(v.slice(0, -1)) * 255 / 100 : Number(v));
-    if (channels.length === 3 && channels.every(Number.isFinite)) {
-      return '#' + channels.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
-    }
+  if (/^rgba?\(/.test(s) && s.endsWith(')')) {
+    const rgb = rgbPaint(s);
+    if (rgb) return '#' + rgb.channels.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
   }
   return sanitizeColor(s);
 }
@@ -1117,10 +1127,7 @@ function paintAlpha(value: string, current: string) {
   if (/^transparent$/i.test(value)) return 0;
   if (/^#[0-9a-f]{8}$/i.test(value)) return parseInt(value.slice(7), 16) / 255;
   if (/^#[0-9a-f]{4}$/i.test(value)) return parseInt(value[4], 16) / 15;
-  if (/^rgba?\(/i.test(value)) {
-    const parts = value.slice(value.indexOf('(') + 1, -1).trim().split(/[,\s/]+/);
-    if (parts.length === 4) return opacity(parts[3], 1);
-  }
+  if (/^rgba?\(/i.test(value) && value.endsWith(')')) return rgbPaint(value)?.alpha ?? 1;
   return 1;
 }
 
