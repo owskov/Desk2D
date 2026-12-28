@@ -1,4 +1,5 @@
 import { CUT_LIST_LAYER } from '@core/cutLayerNames';
+import { withoutSurfaceMarks } from '@core/cutAnnotations';
 import { withoutPdfUnderlays } from '@core/pdfUnderlayExchange';
 import { withoutIsoIllustrations } from '@core/cutGeometry';
 import { withoutImages } from '@core/imageExchange';
@@ -2583,7 +2584,7 @@ export function analyzeSplitParts(
   // A PDF underlay or a picture is never a part (underlag-i-dxf-01, billede-i-dxf-01), also inside an XREF or block.
   // Exclude illustrations before proximity clustering. Filtering only closed contours
   // would still let nearby view strokes change the part's bounds and DXF.
-  const doc = withoutIsoIllustrations(withoutImages(withoutPdfUnderlays(sourceDoc)));
+  const doc = withoutSurfaceMarks(withoutIsoIllustrations(withoutImages(withoutPdfUnderlays(sourceDoc))));
   const scopeIds = options?.entityIds && options.entityIds.length > 0 ? new Set(options.entityIds) : null;
   const overrides = options?.overrides ?? {};
   // A user merge says "these parts are one" — it must not re-decide which labels belong to which part. Texts keep
@@ -5174,6 +5175,7 @@ export function buildSplitPartDocument(
   resolved: ResolvedSplitPartForExport,
   profile: SplitCustomerProfile,
 ): CadDocument {
+  sourceDoc = withoutSurfaceMarks(sourceDoc);
   const blank = createBlankDocument(resolved.partName, sourceDoc.settings.units);
   const { part } = resolved;
   const targetLayer = profile.targetTextLayer.trim() || 'ETCH';

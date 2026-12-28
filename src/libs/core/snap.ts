@@ -30,7 +30,6 @@ import {
   polygonCentroid,
   projectPointOnLine,
   RAD2DEG,
-  rotatePoint,
   samplePolyline,
   tangentPointsFromPointToCircle,
 } from '@geom/index';
@@ -46,16 +45,16 @@ import {
   entityToPrimitives,
   getCachedSplinePoints,
   getDocumentSceneIndex,
-  getPdfUnderlayFrameCorners,
   getPdfUnderlayWorldEntities,
   isLargeDocumentForIndex,
   mayContainConstructionLine,
   nearUnboundedEntry,
   transformEntityByMatrix,
+  underlayVisibleOutline,
 } from './entityOps';
 import { resolveDynamicInsertEntities } from './blockOps';
 import { CompiledInsert, getCachedPolylinePieces } from './spatialIndex';
-import { getCachedRegionSnapData, isAngleOnRegionEllipse, regionToPrimitives } from './regionSnap';
+import { getCachedPolylineTessellatedCurves, getCachedRegionSnapData, isAngleOnRegionEllipse, regionToPrimitives } from './regionSnap';
 import { applyIsometricConstraint, resolveExtendedSnap } from './precisionOps';
 
 export type SnapKind =
@@ -139,11 +138,11 @@ const INTERSECTABLE_SNAP_TYPES = new Set<CadEntity['type']>([
 ]);
 
 function polylineHasArc(e: Extract<CadEntity, { type: 'polyline' }>): boolean {
-  return e.vertices.some((v) => v.bulge !== undefined && Math.abs(v.bulge) > 1e-6);
+  return e.vertices.some((v) => v.bulge !== undefined && Math.abs(v.bulge) > 1e-6) || getCachedPolylineTessellatedCurves(e).length > 0;
 }
 
 function regionHasCurvedCenter(e: Extract<CadEntity, { type: 'region' }>): boolean {
-  return Boolean(e.curves && e.curves.length > 0 && getCachedRegionSnapData(e).hasCurvedCenter);
+  return getCachedRegionSnapData(e).hasCurvedCenter;
 }
 
 function blockHasCurvedCenter(
@@ -192,9 +191,9 @@ function collectRegionCentersOnly(
   out: SnapCandidate[],
   entityId?: string,
 ): void {
-  if (!entity.curves || entity.curves.length === 0) return;
   const data = getCachedRegionSnapData(entity);
   const curves = data.curves;
+  if (curves.length === 0) return;
   const cx = cursor.x;
   const cy = cursor.y;
   const ap2 = aperture * aperture;
@@ -241,6 +240,12 @@ function collectPolylineCentersOnly(
     if (pc.kind !== 'arc') continue;
     const d = dist(cursor, pc.arc.center);
     if (d <= aperture) out.push({ point: pc.arc.center, kind: 'center', priority: 3, dist: d });
+  }
+  const tess = getCachedPolylineTessellatedCurves(entity);
+  for (let i = 0; i < tess.length; i++) {
+    const c = tess[i];
+    const d = dist(cursor, c.center);
+    if (d <= aperture) out.push({ point: c.center, kind: 'center', priority: 3, dist: d });
   }
 }
 
@@ -309,7 +314,13 @@ function collectCompositeCentersFast(
         const d = dist(cursor, c);
         if (d <= aperture) out.push({ point: c, kind: 'center', priority: 3, dist: d });
       }
-    } else if (ch.type === 'region' && ch.curves && ch.curves.length > 0) {
+      const tess = getCachedPolylineTessellatedCurves(ch);
+      for (let ti = 0; ti < tess.length; ti++) {
+        const c = matApply(m, tess[ti].center);
+        const d = dist(cursor, c);
+        if (d <= aperture) out.push({ point: c, kind: 'center', priority: 3, dist: d });
+      }
+    } else if (ch.type === 'region') {
       const curves = getCachedRegionSnapData(ch).curves;
       for (let ci = 0; ci < curves.length; ci++) {
         const c = matApply(m, curves[ci].center);
@@ -347,7 +358,12 @@ function collectCompiledInsertCenters(
         const d = dist(cursor, pc.arc.center);
         if (d <= aperture) out.push({ point: pc.arc.center, kind: 'center', priority: 3, dist: d });
       }
-    } else if (lf.type === 'region' && lf.curves && lf.curves.length > 0) {
+      const tess = getCachedPolylineTessellatedCurves(lf);
+      for (let ti = 0; ti < tess.length; ti++) {
+        const d = dist(cursor, tess[ti].center);
+        if (d <= aperture) out.push({ point: tess[ti].center, kind: 'center', priority: 3, dist: d });
+      }
+    } else if (lf.type === 'region') {
       collectRegionCentersOnly(lf, cursor, modes, aperture, out);
     }
   }
@@ -935,6 +951,37 @@ function collectEntitySnapCandidates(
           push(cp, 'nearest', 9, vIdx);
         }
       }
+      if (m.center || m.quadrant) {
+        const tess = getCachedPolylineTessellatedCurves(entity);
+        const allowRim = m.center && centerOnly(m);
+        for (let i = 0; i < tess.length; i++) {
+          const c = tess[i];
+          if (m.center) {
+            const dCenter = dist(cursor, c.center);
+            const dRim = c.kind === 'arc' ? closestPointOnArc(cursor, c).dist : Math.abs(dCenter - c.radius);
+            const direct = dCenter <= aperture && (dCenter <= dRim || allowRim);
+            const indirect = allowRim && dRim <= aperture * 0.8;
+            if (direct || indirect) {
+              out.push({
+                point: { x: c.center.x, y: c.center.y },
+                kind: 'center',
+                priority: 3,
+                dist: indirect ? Math.min(dCenter, dRim) : dCenter,
+                entityId: topId,
+              });
+            }
+          }
+          if (m.quadrant) {
+            for (let q = 0; q < 4; q++) {
+              const ang = q * (Math.PI * 0.5);
+              if (c.kind === 'arc' && !isAngleOnArc(ang, c.startAngle, c.endAngle, c.clockwise)) continue;
+              const qp = { x: c.center.x + c.radius * Math.cos(ang), y: c.center.y + c.radius * Math.sin(ang) };
+              const dq = dist(cursor, qp);
+              if (dq <= aperture) out.push({ point: qp, kind: 'quadrant', priority: 3, dist: dq, entityId: topId });
+            }
+          }
+        }
+      }
       if (m.geometricCenter && entity.closed && entity.vertices.length >= 3) {
         push(polygonCentroid(samplePolyline(entity.vertices, true)), 'geometricCenter', 5);
       }
@@ -1199,22 +1246,14 @@ function collectEntitySnapCandidates(
       break;
     }
     case 'image': {
-      if (m.endpoint) {
-        const corners = [
-          entity.position,
-          { x: entity.position.x + entity.width, y: entity.position.y },
-          { x: entity.position.x + entity.width, y: entity.position.y + entity.height },
-          { x: entity.position.x, y: entity.position.y + entity.height },
-        ].map((p) => rotatePoint(p, entity.position, entity.rotation));
-        for (const c of corners) push(c, 'endpoint', 2);
-      }
+      // The corners of the visible part (billede-placering-01): a clipped picture's old corners are empty space.
+      if (m.endpoint) for (const c of underlayVisibleOutline(entity)) push(c, 'endpoint', 2);
       break;
     }
     case 'pdfunderlay': {
       if (!entity.snapEnabled) break;
       if (m.endpoint) {
-        const corners = getPdfUnderlayFrameCorners(entity);
-        for (const c of corners) push(c, 'endpoint', 1);
+        for (const c of underlayVisibleOutline(entity)) push(c, 'endpoint', 1);
       }
       if (m.node) push(entity.position, 'node', 2);
       if (depth < 3) {

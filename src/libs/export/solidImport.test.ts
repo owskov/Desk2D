@@ -79,7 +79,7 @@ it('keeps a filled plate with a hole in editable files and on re-export', async 
   }
 });
 
-it('recovers the 64-point PDF circle but not a slightly oval contour', async () => {
+it('recovers the adaptively sampled PDF circle but not a slightly oval contour', async () => {
   const doc = createBlankDocument('Plate', 'mm');
   doc.entities = [
     { ...makeBaseProps(doc), type: 'circle', center: { x: 40, y: 30 }, radius: 20 },
@@ -89,6 +89,27 @@ it('recovers the 64-point PDF circle but not a slightly oval contour', async () 
   const circles = back.doc.entities.filter(e => e.type === 'circle');
   expect(circles).toHaveLength(1);
   expect(circles[0].radius).toBeCloseTo(20, 3);
+});
+
+it('keeps legacy circles and rejects regular polygons with an unrelated sample count', async () => {
+  const ring = (count: number) => Array.from({ length: count }, (_, i) => {
+    const angle = 2 * Math.PI * i / count;
+    return `${(100 + 50 * Math.cos(angle)).toFixed(3)} ${(100 + 50 * Math.sin(angle)).toFixed(3)} ${i ? 'l' : 'm'}`;
+  }).join(' ') + ' h S';
+  const legacy = await pdf(pdfFile(ring(64)));
+  expect(legacy.doc.entities[0].type).toBe('circle');
+  const polygon = await pdf(pdfFile(ring(96)));
+  expect(polygon.doc.entities[0]).toMatchObject({ type: 'polyline', closed: true });
+});
+
+it('preserves the sampled contour when PDF circle recognition is disabled', async () => {
+  const doc = createBlankDocument('Plate', 'mm');
+  doc.entities = [{ ...makeBaseProps(doc), type: 'circle', center: { x: 40, y: 30 }, radius: 20 }];
+  const bytes = exportDocumentToPdf(doc, { ...doc.layouts[0], scale: 1, showTitleBlock: false });
+  const result = await pdf(bytes, 'plate.pdf', { recognizeArcsAndCircles: false });
+  const outline = result.doc.entities.find(e => e.type === 'polyline');
+  expect(outline?.closed).toBe(true);
+  expect(outline?.vertices).toHaveLength(100);
 });
 
 it('adds zero cuts to either laser workflow', async () => {

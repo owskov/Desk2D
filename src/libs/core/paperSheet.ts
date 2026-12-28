@@ -360,6 +360,56 @@ export function viewAt(views: readonly PaperViewport[], point: Point2D) {
   return null;
 }
 
+/** DEFPOINTS (as in other CAD programs) or a layer set not to print: a viewport frame on it never prints. */
+export function isNonPrintingLayerName(doc: Pick<CadDocument, 'layers'>, name: string | undefined): boolean {
+  if (!name) return false;
+  if (name.toUpperCase() === 'DEFPOINTS') return true;
+  const key = name.toLowerCase();
+  return doc.layers.some((l) => l.name.toLowerCase() === key && l.printable === false);
+}
+
+/**
+ * Does the frame of `vp` print in PDF and print? A frame on DEFPOINTS or on a layer set not to print never does.
+ * Otherwise its Print border choice; a viewport without one (older sheets, received DXF/DWG) keeps its frame.
+ * What the viewport shows prints either way.
+ */
+export function viewportPrintsBorder(doc: Pick<CadDocument, 'layers'>, vp: Pick<PaperViewport, 'layer' | 'plotBorder'>): boolean {
+  if (isNonPrintingLayerName(doc, vp.layer)) return false;
+  return vp.plotBorder !== false;
+}
+
+/**
+ * The layer a DXF or DWG file gets for the viewport: its own layer while the frame prints, otherwise its own
+ * non-printing layer or DEFPOINTS, so other programs leave the frame out of print too.
+ */
+export function viewportFileLayer(doc: Pick<CadDocument, 'layers'>, vp: Pick<PaperViewport, 'layer' | 'plotBorder'>): string {
+  const own = vp.layer && (vp.layer.toUpperCase() === 'DEFPOINTS' || doc.layers.some((l) => l.name.toLowerCase() === vp.layer!.toLowerCase()))
+    ? vp.layer : undefined;
+  if (viewportPrintsBorder(doc, vp)) return own ?? '0';
+  return own && isNonPrintingLayerName(doc, own) ? own : 'DEFPOINTS';
+}
+
+/** The drawing with a DEFPOINTS layer (not printing) when a viewport frame needs one in a DXF or DWG file. */
+export function withViewportBorderLayer<T extends Pick<CadDocument, 'layers' | 'layouts'>>(doc: T): T {
+  if (doc.layers.some((l) => l.name.toUpperCase() === 'DEFPOINTS')) return doc;
+  const needs = (doc.layouts ?? []).some((l) => (l.viewports ?? []).some((vp) => viewportFileLayer(doc, vp) === 'DEFPOINTS'));
+  if (!needs) return doc;
+  return {
+    ...doc,
+    layers: [...doc.layers, { name: 'DEFPOINTS', color: '#ffffff', linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, frozen: false, locked: false, printable: false }],
+  };
+}
+
+/** A viewport read from file data with its frame fields kept only when well-formed (layer text, Print border yes/no). */
+export function cleanViewportBorderFields<T extends PaperViewport>(vp: T): T {
+  const { layer, plotBorder, ...rest } = vp;
+  return {
+    ...rest,
+    ...(typeof layer === 'string' && layer.trim() ? { layer } : {}),
+    ...(typeof plotBorder === 'boolean' ? { plotBorder } : {}),
+  } as T;
+}
+
 /** Build a new MVIEW viewport for a picked sheet rectangle, centred on the current model view. */
 export function createViewportFromRect(
   rect: { x: number; y: number; width: number; height: number },
@@ -376,6 +426,8 @@ export function createViewportFromRect(
     scale: Number.isFinite(scale) && scale >= 0 ? scale : 0,
     locked: false,
     frozenLayers: [],
+    // A clean sheet without boxes around each view (skitsemaal-eksport-01): tick Print border to get the frame.
+    plotBorder: false,
   };
 }
 
