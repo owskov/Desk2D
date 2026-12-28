@@ -12,6 +12,7 @@ import { editConflict, referencedEdges, transferJoinedEdges } from './contourTra
 import { prepareSplitTransfer, splitWarnings } from '@core/splitTransfer';
 import { resolveSplitPair } from '@parametric/splitPair';
 import { isMutantActive } from '@core/testHooks';
+import { isBoundaryOptionInput } from './curveEditOptions';
 import { ellipseAfterAxes, ellipseArcAngle, ellipseArcEntity, ellipseAxisPoint, ellipseChoiceInput, ellipseFirstStep, ellipseOf, ellipsePolarOfPoint } from './ellipseSteps';
 import { hasOwnNonUndoUKeyword, isFreeTextUndoStep, isRepeatingUndoCommand, STEP_UNDO_CMDS } from './commandUndoGuard';
 import { LIST_REPORT_HEADER, overkillScope, overkillSummary, purgeRemovedText } from '@core/commandDisplay';
@@ -1860,32 +1861,6 @@ function tryHandleUxPointPickInput(state: ActiveCommandState, rawInput: string, 
       historyLine('{cmd}: Click the point on the drawing, or type x,y, @dx,dy from the point in the fields, or distance<angle. Esc cancels.', { cmd }),
     ],
   };
-}
-
-const TRIM_BOUNDARY_KEYWORDS = new Set([
-  'B', 'BOUNDARY',
-  // Localized boundary/edge words across all supported UI languages
-  'GRÆNSE', 'SKÆREKANT', 'AFGRÆNSNING', 'VÆLG GRÆNSE', 'VÆLG SKÆREKANT',
-  'BEGRENZUNG', 'UMGRENZUNG', 'SCHNITTKANTE', 'GRENZE', 'KANTE',
-  'LÍMITE', 'LIMITE', 'CONTORNO', 'BORDE',
-  'FRONTIÈRE', 'FRONTIERE', 'ARÊTE', 'ARETE',
-  'BORDO',
-  'GRENS', 'OMTREK', 'SNIJLIJN',
-  'GRENSE', 'SKJÆREKANT', 'AVGRENSNING',
-  'GRANICA', 'OBWIEDNIA', 'KRAWĘDŹ', 'KRAWEDZ',
-  'ARESTA',
-  'GRÄNS', 'GRANS', 'SKÄRKANT', 'SKARKANT', 'KONTUR',
-  'SINIR', 'SINIR SEÇ', 'KESME',
-  '边界', '选择边界', '剪切边',
-]);
-
-function isBoundaryOptionInput(raw: string): boolean {
-  const key = raw.trim().toLocaleUpperCase('en-US');
-  if (!key) return false;
-  if (TRIM_BOUNDARY_KEYWORDS.has(key)) return true;
-  // Turkish dotted/dotless İ/I normalization ("Sınır" -> "SINIR")
-  const folded = key.replace(/İ/g, 'I').replace(/I\u0307/g, 'I');
-  return TRIM_BOUNDARY_KEYWORDS.has(folded);
 }
 
 export function curveEditPreview(doc: CadDocument, state: ActiveCommandState, id: string) {

@@ -7,7 +7,7 @@
 export default {
   id: 'trim_extend_feedback',
   title: 'TRIM & EXTEND miss/refusal notices, EXTEND Boundary (button & keyboard/i18n), x,y/x;y prompt, PowerTrim outcome & LAYER hint',
-  commands: ['TRIM', 'EXTEND', 'LAYER', '-LAYER'],
+  commands: ['TRIM', 'EXTEND', 'FILLET', 'LAYER', '-LAYER'],
   async run(ctx) {
     const { assert, recordStep, getActiveDoc, worldToPagePoint, waitRaf, submitCli, clickRibbonTab } = ctx;
     const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 760 }, enablePreview: false });
@@ -184,7 +184,20 @@ export default {
         await submitCli(page, '65,0;0');
         const splitAfter = (await getActiveDoc(page)).entities.filter((e) => e.type === 'line' && Math.abs(e.p1.y) < 1e-3 && Math.abs(e.p2.y) < 1e-3);
         assert(splitAfter.length === 2, 'Typed 65,0;0 in decimal mode must trim the line');
+        const cutDepth = (await summary()).undoDepth;
+        await submitCli(page, 'FILLET');
+        assert((await summary()).activeCommand?.name === 'FILLET', 'FILLET must start directly after the cut');
+        await clickWorld(20, 0);
+        await submitCli(page, 'EXTEND');
+        assert((await summary()).activeCommand?.name === 'EXTEND', 'A first fillet pick must not block EXTEND');
+        await submitCli(page, 'TRIM');
+        assert((await summary()).activeCommand?.name === 'TRIM', 'TRIM must start directly from EXTEND');
         await key('Escape');
+        assert((await summary()).undoDepth === cutDepth, 'Switching tools must not commit a partial fillet');
+        const retained = (await getActiveDoc(page)).entities.filter(e => splitAfter.some(piece => piece.id === e.id));
+        assert(JSON.stringify(retained) === JSON.stringify(splitAfter), 'Switching must preserve both pieces of the cut');
+        await key('Control+z');
+        assert((await summary()).undoDepth === cutDepth - 1, 'Only the cut should need undoing');
 
         // Restore separator mode
         await submitCli(page, 'OPTIONS');

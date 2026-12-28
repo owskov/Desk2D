@@ -98,6 +98,56 @@ describe('dark Model Space shows black from imported files', () => {
     expect(strokesOf(calls)).not.toContain('#000000');
   });
 
+  it.each([
+    [4, 4, 0, 'Gap 4 mm'],
+    [10, 4, 0, 'Open end'],
+    [10, 7, 1, 'Open end'],
+    [10, 7, 0, 'Offenes Ende'],
+    [4, 4, 0, 'Near panel'],
+  ] as const)('keeps JOIN labels clear of both rings (gap %i, zoom %i, active %i)', (gap, zoom, activeIndex, label) => {
+    const doc = createBlankDocument('Horizontal opening', 'mm');
+    doc.camera = { x: 0, y: 0, zoom };
+    const { ctx, calls } = recorder();
+    renderCadOverlay(ctx, 800, 600, doc, {
+      ...view('dark'),
+      uxOverlay: {
+        gapFor: { command: 'JOIN', tabId: 'test' },
+        activeIndex,
+        markers: [0, gap].map(x => ({
+          kind: 'gap', point: { x: label === 'Near panel' ? x - 95 : x, y: 0 }, label: gap === 4 && x ? undefined : label,
+        })),
+      },
+    });
+    const dots = calls.filter(c => c.name === 'arc');
+    const boxes = calls.filter(c => c.name === 'strokeRect');
+    expect(dots).toHaveLength(2);
+    expect(boxes).toHaveLength(gap === 4 ? 1 : 2);
+    for (const box of boxes) {
+      const [x, y, w, h] = box.args as number[];
+      for (const dot of dots) {
+        const [cx, cy, r] = dot.args as number[];
+        expect(Math.max(x - cx, cx - x - w, y - cy, cy - y - h)).toBeGreaterThan(r + 2);
+      }
+    }
+  });
+
+  it('keeps the JOIN flash beneath the open end label on a horizontal edge', () => {
+    const doc = createBlankDocument('Open profile', 'mm');
+    doc.entities = [line('edge', 'BYLAYER', 0)];
+    const { ctx, calls } = recorder();
+    renderCadOverlay(ctx, 800, 600, doc, {
+      ...view('dark'),
+      uxOverlay: {
+        markers: [{ kind: 'gap', point: { x: -50, y: 0 }, label: 'Open end' }],
+        flash: { changedIds: ['edge'], startedAt: performance.now(), durationMs: 1500 },
+      },
+    });
+    const edge = calls.findIndex(c => c.name === 'stroke' && c.stroke === '#38bdf8');
+    const label = calls.findIndex(c => c.name === 'fillText' && c.args[0] === 'Open end');
+    expect(edge).toBeGreaterThanOrEqual(0);
+    expect(label).toBeGreaterThan(edge);
+  });
+
   it('selection, hover and locked layers are still told apart', () => {
     const doc = blackDrawing();
     doc.layers.push({ ...doc.layers[0], name: 'LOCKED', locked: true });
