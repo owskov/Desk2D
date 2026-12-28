@@ -4122,7 +4122,7 @@ const SCALE_PAPERS: Record<string, PageSize> = {
   ARCHA: { width: 228.6, height: 304.8 }, ARCHB: { width: 304.8, height: 457.2 }, ARCHC: { width: 457.2, height: 609.6 },
   ARCHD: PAPER_SIZES_MM.ArchD, ARCHE: { width: 914.4, height: 1219.2 },
 };
-const PAPER_AFTER_RE = /^\s*(?:@\s*)?(?:\(\s*)?(A\d+|Letter|Legal|Tabloid|Arch[\s-]*[A-E])\b(?:\s*\))?/i;
+const PAPER_AFTER_RE = /^\s*(?:(?:@|on\b|at\b)\s*)?(?:\(\s*)?(A\d+|Letter|Legal|Tabloid|Arch[\s-]*[A-E])\b(?:\s*\))?/i;
 
 function matchesPaper(page: PageSize, paper: PageSize): boolean {
   // Allow for rounding to whole PDF points and small differences in plotter presets.
