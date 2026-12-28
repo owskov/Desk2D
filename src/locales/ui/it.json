@@ -12287,6 +12287,7 @@
   "angle of one object to the X axis": "angolo di un oggetto rispetto all'asse X",
   "its object is missing": "manca il suo oggetto",
   "no single dimension can show it": "nessuna quota singola può mostrarlo",
+  "Print sheet border": "Stampa bordo del foglio",
   "Print border": "Stampa cornice",
   "Viewport {v0}: print border": "Finestra di layout {v0}: stampa cornice",
   "Show the frame around this view in PDF and print. Turn it off for a clean sheet without a box around the drawing.": "Mostra la cornice di questa vista nel PDF e in stampa. Disattivala per un foglio pulito senza riquadro intorno al disegno.",

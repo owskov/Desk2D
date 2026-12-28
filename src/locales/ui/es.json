@@ -12287,6 +12287,7 @@
   "angle of one object to the X axis": "ángulo de un objeto respecto al eje X",
   "its object is missing": "falta su objeto",
   "no single dimension can show it": "ninguna cota sola puede mostrarlo",
+  "Print sheet border": "Imprimir borde de la hoja",
   "Print border": "Imprimir marco",
   "Viewport {v0}: print border": "Ventana gráfica {v0}: imprimir marco",
   "Show the frame around this view in PDF and print. Turn it off for a clean sheet without a box around the drawing.": "Muestra el marco de esta vista en el PDF y al imprimir. Desactívelo si quiere una hoja limpia sin recuadro alrededor del dibujo.",

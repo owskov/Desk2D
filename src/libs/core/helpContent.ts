@@ -588,6 +588,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Every export shows what it wrote (files, sizes, DWG version) — nothing downloads silently.',
       'Open a .dwt or .f2dt with Open to start a new drawing from the template.',
       'Print border next to each viewport in Sheets decides whether the frame around the view is in the PDF and the print. New viewports start with it off. Sheets saved earlier and received DXF or DWG files keep their frame, unless it is on a layer that does not print, such as DEFPOINTS. What the viewport shows always prints, and on screen the frame stays visible so you can still pick it.',
+      'In Page Setup or Plot, clear Print sheet border to omit the outer frame without changing the title block, margins or scale.',
     ],
     relatedCommands: ['LAYOUT', 'MVIEW', 'VPLAYER', 'PAGESETUP', 'PLOTSTYLE', 'PUBLISH', 'SHEETSET', 'ETRANSMIT', 'TEMPLATE', 'SAVEGIT', 'DWGOUTMODERN', 'LAYERSTATE'],
   },

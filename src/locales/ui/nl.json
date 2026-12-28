@@ -12287,6 +12287,7 @@
   "angle of one object to the X axis": "hoek van één object met de X-as",
   "its object is missing": "het object ontbreekt",
   "no single dimension can show it": "geen enkele maat kan het tonen",
+  "Print sheet border": "Bladrand afdrukken",
   "Print border": "Kader afdrukken",
   "Viewport {v0}: print border": "Viewport {v0}: kader afdrukken",
   "Show the frame around this view in PDF and print. Turn it off for a clean sheet without a box around the drawing.": "Toont het kader om deze weergave in pdf en afdruk. Zet het uit voor een schoon blad zonder kader om de tekening.",

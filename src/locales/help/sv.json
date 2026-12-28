@@ -820,7 +820,8 @@
       "tips": [
         "Varje export visar exakt vad som skrevs (filer, storlekar, DWG-version) — ingenting laddas ned i tysthet.",
         "Öppna en .dwt eller .f2dt med Öppna för att starta en ny ritning från mallen.",
-        "Skriv ut ram vid varje vyfönster i Blad avgör om ramen runt vyn kommer med i PDF:en och utskriften. Nya vyfönster börjar med den avstängd. Ark sparade tidigare och mottagna DXF- eller DWG-filer behåller ramen, om den inte ligger på ett lager som inte skrivs ut, till exempel DEFPOINTS. Det vyfönstret visar skrivs alltid ut, och på skärmen syns ramen fortfarande så att du kan välja den."
+        "Skriv ut ram vid varje vyfönster i Blad avgör om ramen runt vyn kommer med i PDF:en och utskriften. Nya vyfönster börjar med den avstängd. Ark sparade tidigare och mottagna DXF- eller DWG-filer behåller ramen, om den inte ligger på ett lager som inte skrivs ut, till exempel DEFPOINTS. Det vyfönstret visar skrivs alltid ut, och på skärmen syns ramen fortfarande så att du kan välja den.",
+        "Avmarkera Skriv ut arkram i sidinställningarna eller vid plottning. Den yttre ramen försvinner utan att ritningshuvudet, marginalerna eller skalan ändras."
       ]
     },
     "scripting-automation": {

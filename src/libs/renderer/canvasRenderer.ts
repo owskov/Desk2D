@@ -164,7 +164,7 @@ import {
   computePaperSheetTransform,
   computeViewportModelTransform,
   fitPlotViewport,
-  sheetHasOwnTitleArea,
+  sheetPrintsBorder,
   titleBlockTexts,
   titleBlockColumns,
   viewportModelCullBounds,
@@ -4866,7 +4866,7 @@ export function renderPaperSpaceLayout(
   ctx.save();
   ctx.strokeStyle = '#1e293b';
   ctx.lineWidth = 1.4;
-  if (!isFullPage && (layout.showTitleBlock || !sheetHasOwnTitleArea(doc, layout))) {
+  if (sheetPrintsBorder(doc, layout)) {
     ctx.strokeRect(sx + margin, sy + margin, sheetW - margin * 2, sheetH - margin * 2);
   }
 

@@ -788,7 +788,8 @@
       "tips": [
         "Każdy eksport pokazuje, co zapisał (pliki, rozmiary, wersję DWG) — nic nie pobiera się po cichu.",
         "Otwórz plik .dwt lub .f2dt poleceniem Otwórz, aby rozpocząć nowy rysunek na podstawie szablonu.",
-        "Drukuj ramkę przy każdej rzutni w Arkuszach decyduje, czy ramka wokół widoku trafia do PDF i na wydruk. Nowe rzutnie zaczynają z wyłączoną ramką. Arkusze zapisane wcześniej i otrzymane pliki DXF lub DWG zachowują ramkę, chyba że leży na warstwie, która się nie drukuje, np. DEFPOINTS. Zawartość rzutni drukuje się zawsze, a na ekranie ramka nadal jest widoczna, więc można ją zaznaczyć."
+        "Drukuj ramkę przy każdej rzutni w Arkuszach decyduje, czy ramka wokół widoku trafia do PDF i na wydruk. Nowe rzutnie zaczynają z wyłączoną ramką. Arkusze zapisane wcześniej i otrzymane pliki DXF lub DWG zachowują ramkę, chyba że leży na warstwie, która się nie drukuje, np. DEFPOINTS. Zawartość rzutni drukuje się zawsze, a na ekranie ramka nadal jest widoczna, więc można ją zaznaczyć.",
+        "Usuń zaznaczenie opcji Drukuj ramkę arkusza w ustawieniach strony lub wydruku, aby pominąć zewnętrzną ramkę bez zmiany tabelki rysunkowej, marginesów ani skali."
       ]
     },
     "scripting-automation": {

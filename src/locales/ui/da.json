@@ -12346,6 +12346,7 @@
   "angle of one object to the X axis": "et objekts vinkel til X-aksen",
   "its object is missing": "dets objekt mangler",
   "no single dimension can show it": "intet enkelt mål kan vise det",
+  "Print sheet border": "Udskriv arkets kant",
   "Print border": "Udskriv ramme",
   "Viewport {v0}: print border": "Visningsvindue {v0}: udskriv ramme",
   "Show the frame around this view in PDF and print. Turn it off for a clean sheet without a box around the drawing.": "Vis rammen om visningen i PDF og udskrift. Slå den fra for et rent ark uden kasse om tegningen.",

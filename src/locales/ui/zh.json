@@ -12355,6 +12355,7 @@
   "angle of one object to the X axis": "单个对象与 X 轴的角度",
   "its object is missing": "其对象缺失",
   "no single dimension can show it": "无法用单个标注显示",
+  "Print sheet border": "打印图纸边框",
   "Print border": "打印边框",
   "Viewport {v0}: print border": "视口 {v0}：打印边框",
   "Show the frame around this view in PDF and print. Turn it off for a clean sheet without a box around the drawing.": "在 PDF 和打印中显示此视图的边框。关闭后图纸干净，图形周围没有方框。",

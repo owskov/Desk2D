@@ -845,7 +845,8 @@
       "tips": [
         "Elke export toont exact wat er is weggeschreven (bestanden, groottes, DWG-versie) — niets wordt stilzwijgend gedownload.",
         "Open een .dwt of .f2dt via Openen om een nieuwe tekening vanaf dat sjabloon te starten.",
-        "Kader afdrukken naast elke viewport in Bladen bepaalt of het kader om de weergave in de PDF en de afdruk staat. Nieuwe viewports beginnen zonder kader. Eerder opgeslagen bladen en ontvangen DXF- of DWG-bestanden houden hun kader, tenzij het op een laag ligt die niet wordt afgedrukt, zoals DEFPOINTS. Wat de viewport toont, wordt altijd afgedrukt, en op het scherm blijft het kader zichtbaar zodat u het nog kunt kiezen."
+        "Kader afdrukken naast elke viewport in Bladen bepaalt of het kader om de weergave in de PDF en de afdruk staat. Nieuwe viewports beginnen zonder kader. Eerder opgeslagen bladen en ontvangen DXF- of DWG-bestanden houden hun kader, tenzij het op een laag ligt die niet wordt afgedrukt, zoals DEFPOINTS. Wat de viewport toont, wordt altijd afgedrukt, en op het scherm blijft het kader zichtbaar zodat u het nog kunt kiezen.",
+        "Schakel Bladrand afdrukken uit bij de pagina-instelling of bij het plotten. Het buitenkader verdwijnt en het titelblok, de marges en de schaal blijven gelijk."
       ]
     },
     "scripting-automation": {

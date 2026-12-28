@@ -20,7 +20,7 @@ import type { LayoutConfig, PlotAreaChoice } from './types';
 
 /** The page choices the PDF dialog keeps across openings (excludes `tiledPrint`, which is one-file only). */
 export const PLOT_CHOICE_FIELDS = [
-  'name', 'paperSize', 'orientation', 'scale', 'monochrome', 'plotStyleName', 'autoDarkenLightColors', 'pageMargin', 'showTitleBlock', 'title', 'autoTitle',
+  'name', 'paperSize', 'orientation', 'scale', 'monochrome', 'plotStyleName', 'autoDarkenLightColors', 'pageMargin', 'showTitleBlock', 'showSheetBorder', 'title', 'autoTitle',
   'drawingNumber', 'author', 'revision', 'material', 'includeLayers', 'pdfA', 'tileOverlapMm', 'tileCropMarks', 'tileScale',
 ] as const satisfies readonly (keyof LayoutConfig)[];
 /** Fields compared on the sheet itself to detect external changes (includes `tiledPrint` so the sheet wins). */
@@ -173,9 +173,12 @@ export class PlotChoiceMemory {
   setModelOutput(tab: PlotTabRef, sheet: LayoutConfig): void {
     const e = this.entry(tab);
     e.modelOutput = pickPlotChoiceFields(sheet);
-    // Publishing can change the title-block choice without going through PLOT.
+    // Publishing can change the title block and border without going through PLOT.
     const draft = e.sheets.get(sheet.id);
-    if (draft) draft.choices = { ...draft.choices, fields: { ...draft.choices.fields, showTitleBlock: sheet.showTitleBlock } };
+    if (draft) {
+      const { showTitleBlock, showSheetBorder } = sheet;
+      draft.choices = { ...draft.choices, fields: { ...draft.choices.fields, showTitleBlock, showSheetBorder } };
+    }
   }
 
   /** Back to the sheet's own settings for this drawing (the dialog's "Use the defaults"). */

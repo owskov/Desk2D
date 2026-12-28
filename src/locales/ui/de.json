@@ -12287,6 +12287,7 @@
   "angle of one object to the X axis": "Winkel eines Objekts zur X-Achse",
   "its object is missing": "sein Objekt fehlt",
   "no single dimension can show it": "keine einzelne Bemaßung kann es zeigen",
+  "Print sheet border": "Blattrahmen drucken",
   "Print border": "Rahmen drucken",
   "Viewport {v0}: print border": "Ansichtsfenster {v0}: Rahmen drucken",
   "Show the frame around this view in PDF and print. Turn it off for a clean sheet without a box around the drawing.": "Zeigt den Rahmen um diese Ansicht im PDF und im Druck. Schalten Sie ihn aus, wenn Sie ein sauberes Blatt ohne Kasten um die Zeichnung möchten.",

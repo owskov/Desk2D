@@ -133,7 +133,7 @@ import {
   resolveModelSelectionArea,
   type PlotSourceId,
 } from '@core/index';
-import { resizedSheetName, clearDemoTitleFields, defaultPublishLayouts, isPristineDefaultLayout, paperLayoutsForPublishing, resolveSheetTitle, typedSheetTitle, viewportScalesSummary } from '@core/paperSheet';
+import { sheetPrintsBorder, resizedSheetName, clearDemoTitleFields, defaultPublishLayouts, isPristineDefaultLayout, paperLayoutsForPublishing, resolveSheetTitle, typedSheetTitle, viewportScalesSummary } from '@core/paperSheet';
 import { isStoredUserSheetTitle } from '@core/titleBlockFile';
 import { drawingScaleOptions, formatDrawingScale } from '@core/drawingScale';
 
@@ -1170,6 +1170,7 @@ const PlotModal: React.FC<{
         tileScale: base.tileScale ?? 1,
         autoDarkenLightColors: base.autoDarkenLightColors ?? true,
       };
+      if (!doc.layouts.length) c.showSheetBorder = memory?.modelOutput()?.showSheetBorder;
       if (tbDef) {
         const chosen = doc.layouts.length ? undefined : memory?.modelOutput()?.showTitleBlock;
         if (chosen !== undefined) c.showTitleBlock = chosen;
@@ -2422,6 +2423,16 @@ const PlotModal: React.FC<{
               {tr("Include Engineering Title Block")}
             </label>
             <OwnTitleBlockHint finding={ownTitle} on={cfg.showTitleBlock} testId="plot-own-title-block" />
+            <label className="check-inline">
+              <input
+                type="checkbox"
+                data-testid="plot-sheet-border"
+                disabled={cfg.tiledPrint || cfg.pageMargin === 'full'}
+                checked={!cfg.tiledPrint && sheetPrintsBorder(plotDoc, effectiveCfg)}
+                onChange={(e) => setCfg({ ...cfg, showSheetBorder: e.target.checked })}
+              />
+              {tr("Print sheet border")}
+            </label>
             <label className="check-inline">
               <input type="checkbox" checked={Boolean(cfg.includeLayers)} onChange={(e) => updateOutputChoice({ includeLayers: e.target.checked })} />
               {tr("Include Toggleable CAD Layers (PDF OCG)")}
