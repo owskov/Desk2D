@@ -5,6 +5,9 @@ export interface ConfirmDialogRequest {
   title: string;
   message: string;
   detail?: string;
+  options?: React.ReactNode;
+  confirmDisabled?: boolean;
+  secondaryDisabled?: boolean;
   checkbox?: { label: string; onChange: (checked: boolean) => void };
   confirmLabel: string;
   confirmTone?: 'danger' | 'primary';
@@ -36,6 +39,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ request, onDismiss
 
   useEffect(() => {
     if (!request) return;
+    if (request.options && dialogRef.current?.contains(document.activeElement)) return;
     const focusCancel = request.defaultFocus === 'cancel' || (!request.defaultFocus && request.confirmTone === 'danger');
     const target = focusCancel ? cancelBtnRef.current : confirmBtnRef.current;
     target?.focus();
@@ -133,6 +137,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ request, onDismiss
             {request.message}
           </p>
           {request.detail && <p className="confirm-dialog-detail">{request.detail}</p>}
+          {request.options}
           {request.checkbox && (
             <label>
               <input type="checkbox" onChange={event => request.checkbox?.onChange(event.target.checked)} />
@@ -155,6 +160,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ request, onDismiss
               type="button"
               className="mini-btn confirm-dialog-secondary"
               data-testid="confirm-dialog-secondary"
+              disabled={request.secondaryDisabled}
               onClick={handleSecondary}
             >
               {request.secondaryLabel}
@@ -170,6 +176,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ request, onDismiss
             type="button"
             className={`mini-btn ${request.confirmTone === 'danger' ? 'danger-btn' : 'primary-btn'}`}
             data-testid="confirm-dialog-confirm"
+            disabled={request.confirmDisabled}
             onClick={handleConfirm}
           >
             {request.confirmLabel}

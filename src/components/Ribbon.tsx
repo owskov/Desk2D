@@ -2066,7 +2066,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     shares this column: a column of its own made Output too wide at 1280 px in German with other systems' fonts. */}
                 <div className="ribbon-col">
                     <ToolBtn cmd="LASERFILE" hintCmd={null} label={tr("Laser file (DXF)")} icon="SAVE" onClick={props.onExportLaserDxf}
-                      title={tr("Save the part as a DXF file for a laser cutter. You choose whether dimensions and sheets come along.")} />
+                      title={tr("Choose layers for the laser DXF. Select an outline first to save just that part.")} />
                     {feat('nesting_remnant') && (
                       <ToolBtn cmd="NESTREMNANT" label={tr("Nest on Remnant")} icon="NEST" title={tr("Nest parts inside a leftover plate: pick its closed outline on the canvas (NESTREMNANT)")} />
                     )}
