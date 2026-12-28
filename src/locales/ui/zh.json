@@ -12719,7 +12719,7 @@
   "DONUT: Outside diameter must be greater than 0.": "DONUT：外径必须大于 0。",
   "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT：外径不能小于内径（{value}）。",
   "Sheet index →": "图纸目录 →",
-  "Sheet number (1/5)": "图纸编号 (1/5)",
+  "Sheet number ({number}/{total})": "图纸编号 ({number}/{total})",
   "Place sheet index in": "图纸目录放置位置",
   "Place a copy on the sheet at 1:1. Replace it after changing the set.": "在图纸上按 1:1 放置副本。更改图纸集后请替换副本。",
   "Place index on {sheet} →": "将目录放在 {sheet} 上 →",

@@ -653,7 +653,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
               'Hver tegning har sit eget sæt. Vend tilbage til tegningens fane for at fortsætte.')}
           </div>
         )}
-        <div className="modal-body" style={{ maxHeight: '64vh', overflowY: 'auto' }}>
+        <div className="modal-body" style={{ maxHeight: tab === 'sheetset' ? '72vh' : '64vh', overflowY: 'auto' }}>
           {tab === 'trace' && (
             <div className="grid-2">
               {imageEntities.length === 0 ? (
@@ -807,7 +807,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
           )}
 
           {tab === 'sheetset' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <div className="grid-2">
                 <label className={onPaper ? undefined : 'span-2'}>
                   {tss('Place sheet index in', 'Placér tegningslisten i')}
@@ -857,7 +857,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                   autoNumberSheetSet(next, e.target.value, next.numberingStart, next.numberingPad);
                   setSheetSet(next);
                 }} /></label>
-                <label>
+                <label className="btn-secondary sheet-file-button">
                   {tss('Add more drawings (.f2d / .dxf)', 'Tilføj flere tegninger (.f2d / .dxf)')}
                   <input
                     type="file"
@@ -869,7 +869,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                     }}
                   />
                 </label>
-                <label>
+                <label className="btn-secondary sheet-file-button">
                   {tss('Open a saved sheet set (.f2dst)', 'Åbn et gemt tegningssæt (.f2dst)')}
                   <input
                     type="file"

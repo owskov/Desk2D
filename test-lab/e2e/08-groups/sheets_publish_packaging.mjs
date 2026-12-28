@@ -360,6 +360,11 @@ export default {
 
       await recordStep('Sheets opens Sheet Set with the selected paper destination', 'Output › Sheets › Sheet index', 'Paper placement and Undo', async () => {
         await clickCmd('Output', 'LAYOUT');
+        await page.getByTestId('sheets-section-page').click();
+        const drawing = await getActiveDoc(page);
+        const index = drawing.layouts.findIndex(l => l.id === drawing.activeSpace);
+        const label = await page.getByTestId('sheets-fraction').locator('..').innerText();
+        assert(label.includes(`(${index + 1}/${drawing.layouts.length})`), 'Page Setup must show the selected sheet position');
         await page.getByTestId('sheets-index').click();
         const dest = await page.getByTestId('index-destination').inputValue();
         const before = await getActiveDoc(page);

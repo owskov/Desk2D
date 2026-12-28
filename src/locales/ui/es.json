@@ -12651,7 +12651,7 @@
   "DONUT: Outside diameter must be greater than 0.": "DONUT: El diámetro exterior debe ser mayor que 0.",
   "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: El diámetro exterior debe ser al menos igual al diámetro interior ({value}).",
   "Sheet index →": "Índice de planos →",
-  "Sheet number (1/5)": "Número de plano (1/5)",
+  "Sheet number ({number}/{total})": "Número de plano ({number}/{total})",
   "Place sheet index in": "Colocar el índice en",
   "Place a copy on the sheet at 1:1. Replace it after changing the set.": "Coloque una copia a escala 1:1 en el plano. Sustitúyala si cambia el conjunto.",
   "Place index on {sheet} →": "Colocar índice en {sheet} →",

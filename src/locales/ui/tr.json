@@ -12718,7 +12718,7 @@
   "DONUT: Outside diameter must be greater than 0.": "DONUT: Dış çap 0’dan büyük olmalıdır.",
   "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Dış çap en az iç çap ({value}) kadar olmalıdır.",
   "Sheet index →": "Pafta listesi →",
-  "Sheet number (1/5)": "Pafta numarası (1/5)",
+  "Sheet number ({number}/{total})": "Pafta numarası ({number}/{total})",
   "Place sheet index in": "Pafta listesinin konumu",
   "Place a copy on the sheet at 1:1. Replace it after changing the set.": "Paftaya 1:1 ölçeğinde bir kopya yerleştirin. Seti değiştirirseniz kopyayı yenileyin.",
   "Place index on {sheet} →": "Listeyi {sheet} üzerine yerleştir →",

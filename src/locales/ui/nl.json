@@ -12651,7 +12651,7 @@
   "DONUT: Outside diameter must be greater than 0.": "DONUT: De buitendiameter moet groter zijn dan 0.",
   "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: De buitendiameter moet minstens gelijk zijn aan de binnendiameter ({value}).",
   "Sheet index →": "Tekeningenlijst →",
-  "Sheet number (1/5)": "Bladnummer (1/5)",
+  "Sheet number ({number}/{total})": "Bladnummer ({number}/{total})",
   "Place sheet index in": "Tekeningenlijst plaatsen in",
   "Place a copy on the sheet at 1:1. Replace it after changing the set.": "Plaats een kopie op schaal 1:1 op het blad. Vervang de kopie als de set wijzigt.",
   "Place index on {sheet} →": "Lijst op {sheet} plaatsen →",

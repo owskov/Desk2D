@@ -73,6 +73,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
   const langWrapRef = useRef<HTMLDivElement | null>(null);
   const osnapWrapRef = useRef<HTMLDivElement | null>(null);
   const tabsRef = useRef<HTMLDivElement | null>(null);
+  const [tabsOverflow, setTabsOverflow] = useState(false);
   const [menu, setMenu] = useState<{ id: string; tab: HTMLElement } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const menuIndex = menu ? doc.layouts.findIndex(l => l.id === menu.id) : -1;
@@ -133,7 +134,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
     const ring = 4;
     const box = strip.getBoundingClientRect();
     const left = Math.max(box.left + ring, (model?.getBoundingClientRect().right ?? box.left) + 3 + ring);
-    const right = box.right - ring - (strip.lastElementChild?.getBoundingClientRect().width ?? 0) - 3;
+    const right = box.right - ring;
     const r = tab.getBoundingClientRect();
     if (r.left < left) strip.scrollLeft -= left - r.left;
     else if (r.right > right) strip.scrollLeft += r.right - right;
@@ -148,8 +149,16 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
   };
   useEffect(() => {
     keepTabInView();
-    window.addEventListener('resize', keepTabInView);
-    return () => window.removeEventListener('resize', keepTabInView);
+    const strip = tabsRef.current;
+    if (!strip) return;
+    const observer = new ResizeObserver(() => {
+      // Include the picker's own footprint so it disappears as soon as the tabs fit without it.
+      const picker = strip.parentElement?.querySelector<HTMLElement>('.space-picker');
+      setTabsOverflow(strip.scrollWidth > strip.clientWidth + (picker ? picker.offsetWidth + 3 : 0));
+      keepTabInView();
+    });
+    observer.observe(strip);
+    return () => observer.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc.activeSpace, doc.layouts, uiLang]);
 
@@ -284,6 +293,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
       </div>
 
       {/* Model / Paper Space Layout Tabs */}
+      <div className="space-navigation">
       <div
         className="space-tabs"
         ref={tabsRef}
@@ -383,6 +393,16 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
             {l.name}
           </button>
         ))}
+      </div>
+        {tabsOverflow && (
+          <label className="space-picker" title={tr('Sheets')}>
+            <span aria-hidden="true">▾</span>
+            <select aria-label={tr('Sheets')} value={doc.activeSpace} onChange={e => onSwitchSpace(e.target.value)}>
+              <option value="model">{tUi('status.model', uiLang)}</option>
+              {doc.layouts.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
+            </select>
+          </label>
+        )}
         <button type="button" className="space-add" data-testid="sheet-add" onClick={e => {
           e.currentTarget.blur();
           onAddSheet();

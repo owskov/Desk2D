@@ -12651,7 +12651,7 @@
   "DONUT: Outside diameter must be greater than 0.": "DONUT: Średnica zewnętrzna musi być większa od 0.",
   "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Średnica zewnętrzna musi być co najmniej równa średnicy wewnętrznej ({value}).",
   "Sheet index →": "Spis rysunków →",
-  "Sheet number (1/5)": "Numer arkusza (1/5)",
+  "Sheet number ({number}/{total})": "Numer arkusza ({number}/{total})",
   "Place sheet index in": "Umieść spis w",
   "Place a copy on the sheet at 1:1. Replace it after changing the set.": "Umieść kopię na arkuszu w skali 1:1. Po zmianie zestawu zastąp kopię nową.",
   "Place index on {sheet} →": "Umieść spis na {sheet} →",

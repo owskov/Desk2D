@@ -12651,7 +12651,7 @@
   "DONUT: Outside diameter must be greater than 0.": "DONUT : Le diamètre extérieur doit être supérieur à 0.",
   "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT : Le diamètre extérieur doit être au moins égal au diamètre intérieur ({value}).",
   "Sheet index →": "Liste des feuilles →",
-  "Sheet number (1/5)": "Numéro de feuille (1/5)",
+  "Sheet number ({number}/{total})": "Numéro de feuille ({number}/{total})",
   "Place sheet index in": "Placer la liste dans",
   "Place a copy on the sheet at 1:1. Replace it after changing the set.": "Placez une copie à 1:1 sur la feuille. Remplacez-la après toute modification du jeu.",
   "Place index on {sheet} →": "Placer la liste sur {sheet} →",

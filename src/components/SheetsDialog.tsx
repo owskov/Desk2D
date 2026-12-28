@@ -1005,7 +1005,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
               <input type="checkbox" data-testid="sheets-fraction" disabled={!activeLayout.showTitleBlock}
                 checked={!!activeLayout.sheetFraction}
                 onChange={(e) => updateLayout(activeLayout.id, (l) => ({ ...l, sheetFraction: e.target.checked || undefined }))} />
-              {t('Sheet number (1/5)', 'Arknummer (1/5)')}
+              {trFmt('Sheet number ({number}/{total})', { number: doc.layouts.indexOf(activeLayout) + 1, total: doc.layouts.length }, uiLang)}
             </label>
             <label>
               {t('Title', 'Titel')}

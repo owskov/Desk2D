@@ -12651,7 +12651,7 @@
   "DONUT: Outside diameter must be greater than 0.": "DONUT: Ytterdiametern måste vara större än 0.",
   "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Ytterdiametern måste vara minst lika stor som innerdiametern ({value}).",
   "Sheet index →": "Ritningslista →",
-  "Sheet number (1/5)": "Bladnummer (1/5)",
+  "Sheet number ({number}/{total})": "Bladnummer ({number}/{total})",
   "Place sheet index in": "Placera ritningslistan i",
   "Place a copy on the sheet at 1:1. Replace it after changing the set.": "Placera en kopia på bladet i 1:1. Ersätt den om du ändrar uppsättningen.",
   "Place index on {sheet} →": "Placera listan på {sheet} →",
