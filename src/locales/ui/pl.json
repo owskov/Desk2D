@@ -12653,5 +12653,6 @@
   "DONUT: Enter outside diameter or press Enter for {value}.": "DONUT: Wpisz średnicę zewnętrzną lub naciśnij Enter dla {value}.",
   "DONUT: Inside diameter must be 0 or greater.": "DONUT: Średnica wewnętrzna musi być większa lub równa 0.",
   "DONUT: Outside diameter must be greater than 0.": "DONUT: Średnica zewnętrzna musi być większa od 0.",
-  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Średnica zewnętrzna musi być co najmniej równa średnicy wewnętrznej ({value})."
+  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Średnica zewnętrzna musi być co najmniej równa średnicy wewnętrznej ({value}).",
+  "Plot off": "Drukowanie wyłączone"
 }

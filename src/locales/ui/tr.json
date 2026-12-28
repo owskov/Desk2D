@@ -12720,5 +12720,6 @@
   "DONUT: Enter outside diameter or press Enter for {value}.": "DONUT: Dış çapı girin veya {value} için Enter tuşuna basın.",
   "DONUT: Inside diameter must be 0 or greater.": "DONUT: İç çap 0 veya daha büyük olmalıdır.",
   "DONUT: Outside diameter must be greater than 0.": "DONUT: Dış çap 0’dan büyük olmalıdır.",
-  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Dış çap en az iç çap ({value}) kadar olmalıdır."
+  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Dış çap en az iç çap ({value}) kadar olmalıdır.",
+  "Plot off": "Yazdırma kapalı"
 }

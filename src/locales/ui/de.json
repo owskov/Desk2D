@@ -12653,5 +12653,6 @@
   "DONUT: Enter outside diameter or press Enter for {value}.": "DONUT: Geben Sie den Außendurchmesser ein oder drücken Sie Enter für {value}.",
   "DONUT: Inside diameter must be 0 or greater.": "DONUT: Der Innendurchmesser muss 0 oder größer sein.",
   "DONUT: Outside diameter must be greater than 0.": "DONUT: Der Außendurchmesser muss größer als 0 sein.",
-  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Der Außendurchmesser muss mindestens so groß wie der Innendurchmesser ({value}) sein."
+  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Der Außendurchmesser muss mindestens so groß wie der Innendurchmesser ({value}) sein.",
+  "Plot off": "Plotten aus"
 }

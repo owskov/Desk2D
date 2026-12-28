@@ -12721,5 +12721,6 @@
   "DONUT: Enter outside diameter or press Enter for {value}.": "DONUT：输入外径，或按 Enter 使用 {value}。",
   "DONUT: Inside diameter must be 0 or greater.": "DONUT：内径必须大于或等于 0。",
   "DONUT: Outside diameter must be greater than 0.": "DONUT：外径必须大于 0。",
-  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT：外径不能小于内径（{value}）。"
+  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT：外径不能小于内径（{value}）。",
+  "Plot off": "已关闭打印"
 }

@@ -12712,5 +12712,6 @@
   "DONUT: Enter outside diameter or press Enter for {value}.": "DONUT: Angiv udvendig diameter, eller tryk Enter for {value}.",
   "DONUT: Inside diameter must be 0 or greater.": "DONUT: Indvendig diameter skal være 0 eller større.",
   "DONUT: Outside diameter must be greater than 0.": "DONUT: Udvendig diameter skal være større end 0.",
-  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Udvendig diameter skal mindst være lig med den indvendige diameter ({value})."
+  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Udvendig diameter skal mindst være lig med den indvendige diameter ({value}).",
+  "Plot off": "Plot slået fra"
 }

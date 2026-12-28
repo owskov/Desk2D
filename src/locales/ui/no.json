@@ -12653,5 +12653,6 @@
   "DONUT: Enter outside diameter or press Enter for {value}.": "DONUT: Oppgi utvendig diameter, eller trykk Enter for {value}.",
   "DONUT: Inside diameter must be 0 or greater.": "DONUT: Innvendig diameter må være 0 eller større.",
   "DONUT: Outside diameter must be greater than 0.": "DONUT: Utvendig diameter må være større enn 0.",
-  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Utvendig diameter må være minst like stor som innvendig diameter ({value})."
+  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Utvendig diameter må være minst like stor som innvendig diameter ({value}).",
+  "Plot off": "Plotting av"
 }
