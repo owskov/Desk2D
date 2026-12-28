@@ -11769,7 +11769,7 @@ export const App: React.FC = () => {
           }
         }
         // Typing a command name while a pick tool (WIRECONNECT, ROOMTAG, PLACEBLOCK …) waits ends it cleanly and starts the new one
-        const interruptCmd = resolveInterruptingCommand(activeCommand, trimmed, doc.customAliases);
+        const interruptCmd = resolveInterruptingCommand(activeCommand, trimmed, effectiveAliases);
         if (interruptCmd) {
           // A Preview command (Preview off) must not end the running tool: explain it and keep the tool.
           const interruptGate = getPreviewGateForCommand(interruptCmd, showPreviewFeatures);

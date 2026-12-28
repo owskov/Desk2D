@@ -7,6 +7,11 @@
  * give a live preview where it helps (pin highlight + rubber band for WIRECONNECT).
  */
 import { dist, Point2D, pt } from '@geom/index';
+import { commandStepCommaRole } from './commandStepComma';
+import { isBoundaryOptionInput } from './curveEditOptions';
+import { isRepeatingUndoCommand, isFreeTextUndoStep } from './commandUndoGuard';
+import { lengthenModeKeyword } from '@core/lengthenText';
+import { isOffsetLayerOptionKeyword, offsetLayerKeyword } from '@core/offsetLayer';
 import { isPdfClipInput } from '@core/pdfClipText';
 import {
   CadDocument,
@@ -70,6 +75,16 @@ const STATE_KEYWORDS: Record<string, ReadonlySet<string>> = {
   WIREREPORT: new Set(['DONE', 'D']),
   AUTOWIRENUM: new Set(['KEEP', 'K', 'ALL', 'A']),
   PLACEBLOCK: new Set(['DONE', 'D', 'R', 'R90', 'R-90', 'R270', 'A', 'ANGLE', 'ROTATE', 'S', 'SCALE', 'F', 'FLIP', 'U']),
+  CHAMFER: new Set(['D', 'DISTANCE']),
+  XLINE: new Set(['H', 'HOR', 'V', 'VER', 'A', 'ANG']),
+  DONUT: new Set(['D']),
+  SYMOFFSET: new Set(['LINE', 'ARC', 'NONE']),
+  HATCH: new Set(['P', 'PATTERN', 'S', 'NORMAL', 'OUTER', 'IGNORE']),
+  GRADIENT: new Set(['LINEAR', 'RADIAL', 'CYLINDRICAL', 'S', 'SETTINGS', 'COLORS', 'COLOURS']),
+  SKETCH: new Set(['TOL', 'SMOOTH', 'TYPE']),
+  SKETCHDIM: new Set(['REPICK', 'CANCEL', 'ANNULLER']),
+  PLACEENTITIES: new Set(['R', 'ROTATE']),
+  MVIEW: new Set(['FIT', 'ARRANGE']),
   // FILLET repeats after each corner and its result points to RESTORECORNER: typing that (or another command) starts it
   FILLET: new Set(['R', 'RADIUS', 'P', 'POLYLINE', 'ZERO', 'U']),
 };
@@ -93,12 +108,32 @@ export function resolveInterruptingCommand(
     return !up || isPdfClipInput(up) || /^[-+@\d.(]/.test(up) ? null : resolveCommandName(up, customAliases);
   }
   const keywords = STATE_KEYWORDS[state.name];
-  if (!keywords) return null;
-  // Typed text in ROOMTAG is always a room name ("Area", "Copy" …): finish with Enter/Esc, then type a command
-  if (state.name === 'ROOMTAG') return null;
-  if (state.name === 'PLACEBLOCK' && (state.mode === 'ROTATE_INPUT' || state.mode === 'SCALE_INPUT')) return null;
-  if (state.name === 'FILLET' && state.mode === 'R') return null; // typed text answers the radius prompt
-  if (!up || keywords.has(up) || /^[-+@\d.(]/.test(up)) return null;
+  if (!isRepeatingUndoCommand(state) && state.name !== 'AUTOWIRENUM' && state.name !== 'WIREREPORT') return null;
+  // Both offset tools also accept a canvas pick at the distance prompt.
+  if (state.name !== 'OFFSET' && state.name !== 'SYMOFFSET' && commandStepCommaRole(state) === 'number-only') return null;
+  if (!up || /^(?:[+@#<,(\d]|[.-]\d|-[.])/.test(up) || isFreeTextUndoStep(state)) return null;
+  if (keywords?.has(up) || state.options.some(option => option.keyword.toUpperCase() === up)) return null;
+  if (up === 'DONE' || up === 'FROM' || up === 'M2P' || up === 'MTP') return null;
+  if (state.mode?.startsWith('SELECT') && /^(ALL|L|LAST|P|PREVIOUS|W|WINDOW|C|CROSSING|D)$/.test(up)) return null;
+
+  // Only abandon a pick. Numeric prompts, names and the command's own options take precedence over aliases.
+  switch (state.name) {
+    case 'TRIM':
+    case 'EXTEND':
+      if (up === 'A' || up === 'ALL' || isBoundaryOptionInput(up)) return null;
+      break;
+    case 'OFFSET':
+      if (state.mode === 'LAYER' || offsetLayerKeyword(up) || isOffsetLayerOptionKeyword(up)) return null;
+      break;
+    case 'LENGTHEN':
+      if (lengthenModeKeyword(up)) return null;
+      break;
+    case 'HATCH':
+      if (state.mode?.startsWith('WAIT_PAT')) return null;
+      break;
+    case 'ROOMTAG':
+      return null;
+  }
   return resolveCommandName(up, customAliases);
 }
 
