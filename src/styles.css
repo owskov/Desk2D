@@ -14128,6 +14128,15 @@ div.ribbon-smart-wide {
   color: var(--text-dim);
 }
 
+.confirm-dialog-card:has(.laser-file-layers) .confirm-dialog-footer .mini-btn:disabled {
+  cursor: not-allowed;
+  background: transparent;
+  color: var(--text-dim);
+  border-color: var(--border);
+  opacity: .65;
+  box-shadow: none;
+}
+
 .confirm-dialog-detail {
   margin: 0;
   font-size: 11.5px;

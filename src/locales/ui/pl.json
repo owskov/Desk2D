@@ -11479,7 +11479,7 @@
   "No cutting outline selected. Select a part instead of dimensions or guides, or save the whole drawing.": "Nie wybrano konturu cięcia. Wybierz część zamiast wymiarów lub linii pomocniczych albo zapisz cały rysunek.",
   "Laser file saved. Parts: {v0}. Holes: {v1}.": "Zapisano plik laserowy. Części: {v0}. Otwory: {v1}.",
   "Laser file (DXF)": "Plik do lasera (DXF)",
-  "Save the part as a DXF file for a laser cutter. You choose whether dimensions and sheets come along.": "Zapisz część jako plik DXF do wycinarki laserowej. Ty wybierasz, czy wymiary i arkusze mają być dołączone.",
+  "Choose layers for the laser DXF. Select an outline first to save just that part.": "Wybierz warstwy pliku DXF do lasera. Najpierw zaznacz obrys, aby zapisać tylko tę część.",
   "This DXF file also holds the dimensions ({v0}) and the sheets with their viewports ({v1}).": "Ten plik DXF zawiera też wymiary ({v0}) i arkusze z ich rzutniami ({v1}).",
   "This DXF file also holds the sheets with their viewports ({v0}).": "Ten plik DXF zawiera też arkusze z ich rzutniami ({v0}).",
   "This DXF file also holds the dimensions ({v0}).": "Ten plik DXF zawiera też wymiary ({v0}).",

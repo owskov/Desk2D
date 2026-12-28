@@ -66,3 +66,26 @@ it('applies the same exclusions to block contents, hidden objects, sheets and re
   expect(copy.entities.flatMap(e => e.type === 'xref' ? e.entities : [])).toEqual([]);
   expect(doc.blocks.P.entities).toHaveLength(3);
 });
+
+it('omits block fields and per-copy text on an excluded layer without resurrecting defaults', () => {
+  const doc = plates();
+  const position = { x: 0, y: 0 };
+  const field = (tag: string, layer: string) => ({
+    tag, layer, prompt: tag, position: { x: 12, y: 10 }, height: 3, defaultValue: 'default-' + tag,
+  });
+  doc.blocks.P = { name: 'P', basePoint: position, entities: [doc.entities[0]],
+    attDefs: [field('A', 'SCORE'), field('B', 'CUT'), field('C', 'CUT'), field('D', 'SCORE')] };
+  doc.entities = [{ ...makeBaseProps(doc), type: 'insert', blockName: 'P', position, rotation: 0, scaleX: 1, scaleY: 1,
+    layer: 'CUT', attributes: { A: 'OmitA', B: 'OmitB', C: 'KeepC', D: 'KeepD' },
+    attributeOverrides: { B: { layer: 'SCORE' }, D: { layer: 'CUT', position: { x: 55, y: 18 } } } }];
+  const original = writeDxf(doc);
+  const copy = laserDxfDocument(laserFileDocument(doc, true, new Set(['SCORE'])), false);
+  const file = writeDxf(copy);
+  expect(file).not.toMatch(/\n(?:SCORE|OmitA|OmitB|default-A|default-D)\r?\n/);
+  expect(file.match(/\nATTRIB\r?\n/g)).toHaveLength(2);
+  const [part] = parseDxf(file).entities;
+  expect(part).toMatchObject({ type: 'insert', attributes: { C: 'KeepC', D: 'KeepD' },
+    attributeOverrides: { D: { position: { x: 55, y: 18 } } } });
+  expect(writeDxf(doc)).toBe(original);
+  expect(writeDxf(laserDxfDocument(laserFileDocument(doc, true, new Set()), false)).match(/\nATTRIB\r?\n/g)).toHaveLength(4);
+});

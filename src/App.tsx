@@ -6902,7 +6902,7 @@ export const App: React.FC = () => {
         // Keep the one-click export of a plain drawing on the single default layer.
         const chooseLayers = layers.length !== 1 || layers[0].name !== '0' || !layers[0].included;
         if (!hasLaserGeometry(available)) {
-          setFileNotice(trUi('Choose a layer with geometry to save.', uiLang));
+          setFileNotice(trUi('Draw or open a part first. Make sure its layers are visible and printable.', uiLang, 'app.history'));
           return false;
         }
         if (chooseLayers || ids.size || question) {

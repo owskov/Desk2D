@@ -82,6 +82,7 @@ export default {
         const title = (await group.locator('.ribbon-group-title').innerText()).trim();
         assert(title === 'Parts, Laser & Nesting', `The group is called "${title}"`);
         assert(/Laser file \(DXF\)/.test(await laserBtn.innerText()), 'The button does not say Laser file (DXF)');
+        assert(/layers/i.test(await laserBtn.getAttribute('title') ?? ''), 'The tooltip must explain layer selection');
         await laserBtn.scrollIntoViewIfNeeded();
         const box = await laserBtn.boundingBox();
         assert(box && box.x >= 0 && box.x + box.width <= 1280, 'The button is cut off at 1280 px');
@@ -232,6 +233,11 @@ export default {
         await laserBtn.click();
         await check('CUT').uncheck();
         assert(await page.getByTestId('confirm-dialog-confirm').isDisabled(), 'Empty export must be blocked');
+        const inactive = await page.getByTestId('confirm-dialog-confirm').evaluate(b => {
+          const style = getComputedStyle(b);
+          return style.cursor === 'not-allowed' && Number(style.opacity) < 1;
+        });
+        assert(inactive, 'Disabled laser export must look inactive');
         await check('SCORE').check();
         await page.getByTestId('confirm-dialog-confirm').click();
         const score = await takeDownload(from + 1);

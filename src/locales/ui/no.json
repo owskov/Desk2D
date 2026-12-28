@@ -11479,7 +11479,7 @@
   "No cutting outline selected. Select a part instead of dimensions or guides, or save the whole drawing.": "Ingen skjærekant er valgt. Velg et emne i stedet for mål eller hjelpelinjer, eller lagre hele tegningen.",
   "Laser file saved. Parts: {v0}. Holes: {v1}.": "Laserfil lagret. Emner: {v0}. Hull: {v1}.",
   "Laser file (DXF)": "Laserfil (DXF)",
-  "Save the part as a DXF file for a laser cutter. You choose whether dimensions and sheets come along.": "Lagre emnet som en DXF-fil til en laserskjærer. Du velger om mål og ark skal være med.",
+  "Choose layers for the laser DXF. Select an outline first to save just that part.": "Velg lag for laserfilen. Velg en ytterkant først for å lagre bare det emnet.",
   "This DXF file also holds the dimensions ({v0}) and the sheets with their viewports ({v1}).": "DXF-filen inneholder også målene ({v0}) og arkene med visningsfeltene sine ({v1}).",
   "This DXF file also holds the sheets with their viewports ({v0}).": "DXF-filen inneholder også arkene med visningsfeltene sine ({v0}).",
   "This DXF file also holds the dimensions ({v0}).": "DXF-filen inneholder også målene ({v0}).",

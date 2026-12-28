@@ -2,10 +2,11 @@ import { withoutSurfaceMarks } from '@core/cutAnnotations';
 import { remapDynamicVisibilityIndices } from '@core/blockOps';
 import { getLayer } from '@core/colors';
 import { isDrawingNoteLayer } from '@core/cutLayerNames';
+import { attributeDefKeys, attributeKey, insertAttributeSlots, resolveBlockAttributeTexts } from '@core/entityOps';
 import { entityTableReferences, purgeDocument } from '@core/modifyOps';
 import { tableNameKey } from '@core/tableNames';
 import { isHostSharedLayer, xrefChildDoc, xrefHasOwnLayers } from '@core/xrefLayers';
-import type { CadDocument, CadEntity, Layer } from '@core/types';
+import type { BlockDefinition, CadDocument, CadEntity, InsertEntity, Layer } from '@core/types';
 
 /**
  * nybegynder-emne-01: a DXF of a Desk2D drawing holds more than the part. Its dimensions are DIMENSION objects, and
@@ -59,6 +60,39 @@ export function laserLayerOptions(doc: CadDocument, copy = laserFileDocument(doc
     .map(l => ({ ...l, key: tableNameKey(l.name), included: defaultLayer(l) }));
 }
 
+/** A field and its text on a particular copy can be on different layers. Keep the actual
+ * text in its original position, even when the field it came from has been omitted. */
+function filterInsertFields(insert: InsertEntity, block: BlockDefinition, kept: BlockDefinition['attDefs'],
+  omitted: ReadonlySet<string>): InsertEntity {
+  const slots = insertAttributeSlots(insert, block);
+  const keys = new Map(attributeDefKeys(kept).map(({ key, def }) => [def, key]));
+  const attributes: Record<string, string> = Object.create(null);
+  const attributeTags: Record<string, string> = Object.create(null);
+  const attributeOverrides: NonNullable<InsertEntity['attributeOverrides']> = Object.create(null);
+  let texts: ReturnType<typeof resolveBlockAttributeTexts> | undefined;
+  let ordinal = slots.length;
+  for (const slot of slots) {
+    if (slot.constant || !slot.shown) continue;
+    const ov = insert.attributeOverrides?.[slot.key];
+    if ((ov?.invisible ?? slot.def.invisible) || omitted.has(tableNameKey(ov?.layer ?? slot.def.layer ?? insert.layer))) continue;
+    const mapped = keys.get(slot.def);
+    let key = mapped ?? slot.key;
+    if (!mapped && !slot.extra) {
+      // An override on an included layer outlives its definition. Store it as a standalone ATTRIB.
+      texts ??= resolveBlockAttributeTexts(insert, block);
+      const text = texts.find(t => t.id === `${insert.id}_att_${slot.key}`);
+      if (!text) continue;
+      key = attributeKey(slot.tag, ++ordinal);
+      const { position, height, rotation, align, layer, color, widthFactor, obliqueDeg, styleName } = text;
+      attributeOverrides[key] = { position, height, rotation, align, layer, color, widthFactor, obliqueDeg, styleName };
+    } else if (ov) attributeOverrides[key] = ov;
+    attributes[key] = slot.value;
+    if (key !== slot.tag) attributeTags[key] = slot.tag;
+  }
+  // Without exactAttributes, missing values would be replaced by the block's defaults.
+  return { ...insert, exactAttributes: true, attributes, attributeTags, attributeOverrides };
+}
+
 /** Only the standalone laser command supplies a layer choice. An empty set explicitly includes every layer. */
 export function laserFileDocument(doc: CadDocument, keepExtras: boolean, omitted?: ReadonlySet<string>): CadDocument {
   // BEND carries both fold axes and instructions. Normal drawing DXF keeps them.
@@ -67,8 +101,15 @@ export function laserFileDocument(doc: CadDocument, keepExtras: boolean, omitted
     || (!keepExtras && e.type === 'dimension')
     || (omitted && (e.visible === false || (ref && !isHostSharedLayer(e.layer)
       ? !defaultLayer(getLayer(ref, e.layer)) : omitted.has(tableNameKey(e.layer)))));
+  const fields = new Map<string, BlockDefinition['attDefs']>();
+  const affected = (e: CadEntity) => e.type === 'insert' && omitted?.size && (fields.has(e.blockName)
+    || Object.values(e.attributeOverrides ?? {}).some(o => o.layer && omitted.has(tableNameKey(o.layer))));
   function filter(entities: CadEntity[], ref?: CadDocument): CadEntity[] {
     return entities.filter(e => !excluded(e, ref)).map(e => {
+      if (e.type === 'insert' && omitted && affected(e)) {
+        const block = doc.blocks[e.blockName];
+        if (block) return filterInsertFields(e, block, fields.get(e.blockName) ?? block.attDefs, omitted);
+      }
       if (e.type !== 'xref') return e;
       // Private reference layers are independent of identically named host layers.
       const childDoc = omitted && xrefHasOwnLayers(e) ? xrefChildDoc(ref ?? doc, e) : ref;
@@ -77,8 +118,17 @@ export function laserFileDocument(doc: CadDocument, keepExtras: boolean, omitted
   }
   doc = withoutSurfaceMarks(doc);
   const blocks = { ...doc.blocks };
+  if (omitted?.size) {
+    for (const [name, block] of Object.entries(blocks)) {
+      if (!block.attDefs?.length) continue;
+      const attDefs = block.attDefs.filter(a => !omitted.has(tableNameKey(a.layer ?? '0')));
+      if (attDefs.length === block.attDefs.length) continue;
+      fields.set(name, attDefs);
+      blocks[name] = { ...block, attDefs };
+    }
+  }
   for (const [name, block] of Object.entries(blocks)) {
-    if (!block.entities.some(e => excluded(e) || e.type === 'xref')) continue;
+    if (!block.entities.some(e => excluded(e) || e.type === 'xref' || affected(e))) continue;
     const entities = filter(block.entities);
     const dynamicParams = remapDynamicVisibilityIndices(block.entities, entities, block.dynamicParams);
     blocks[name] = { ...block, entities, dynamicParams };

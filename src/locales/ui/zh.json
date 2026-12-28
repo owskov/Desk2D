@@ -11547,7 +11547,7 @@
   "No cutting outline selected. Select a part instead of dimensions or guides, or save the whole drawing.": "未选择切割轮廓。请选择零件而非标注或辅助线，或保存整个图形。",
   "Laser file saved. Parts: {v0}. Holes: {v1}.": "激光文件已保存。零件：{v0}。孔：{v1}。",
   "Laser file (DXF)": "激光文件 (DXF)",
-  "Save the part as a DXF file for a laser cutter. You choose whether dimensions and sheets come along.": "将零件另存为用于激光切割机的 DXF 文件。您可以选择是否包含尺寸标注和图纸。",
+  "Choose layers for the laser DXF. Select an outline first to save just that part.": "选择激光 DXF 的图层。若只保存一个零件，请先选择其外轮廓。",
   "This DXF file also holds the dimensions ({v0}) and the sheets with their viewports ({v1}).": "此 DXF 文件还包含尺寸标注（{v0}）以及带视口的图纸（{v1}）。",
   "This DXF file also holds the sheets with their viewports ({v0}).": "此 DXF 文件还包含带视口的图纸（{v0}）。",
   "This DXF file also holds the dimensions ({v0}).": "此 DXF 文件还包含尺寸标注（{v0}）。",

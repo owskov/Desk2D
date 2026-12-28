@@ -11546,7 +11546,7 @@
   "No cutting outline selected. Select a part instead of dimensions or guides, or save the whole drawing.": "Kesim konturu seçilmedi. Ölçüler veya yardımcı çizgiler yerine bir parça seçin ya da tüm çizimi kaydedin.",
   "Laser file saved. Parts: {v0}. Holes: {v1}.": "Lazer dosyası kaydedildi. Parça: {v0}. Delik: {v1}.",
   "Laser file (DXF)": "Lazer dosyası (DXF)",
-  "Save the part as a DXF file for a laser cutter. You choose whether dimensions and sheets come along.": "Parçayı lazer kesim makinesi için DXF dosyası olarak kaydeder. Ölçülerin ve paftaların dahil edilip edilmeyeceğini siz seçersiniz.",
+  "Choose layers for the laser DXF. Select an outline first to save just that part.": "Lazer DXF dosyasının katmanlarını seçin. Yalnızca bir parçayı kaydetmek için önce dış hatlarını seçin.",
   "This DXF file also holds the dimensions ({v0}) and the sheets with their viewports ({v1}).": "Bu DXF dosyası ölçüleri ({v0}) ve görünüm pencereleriyle paftaları ({v1}) da içerir.",
   "This DXF file also holds the sheets with their viewports ({v0}).": "Bu DXF dosyası görünüm pencereleriyle paftaları ({v0}) da içerir.",
   "This DXF file also holds the dimensions ({v0}).": "Bu DXF dosyası ölçüleri ({v0}) de içerir.",

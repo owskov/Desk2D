@@ -11479,7 +11479,7 @@
   "No cutting outline selected. Select a part instead of dimensions or guides, or save the whole drawing.": "Aucun contour de découpe sélectionné. Choisissez une pièce au lieu des cotes ou repères, ou enregistrez tout le dessin.",
   "Laser file saved. Parts: {v0}. Holes: {v1}.": "Fichier laser enregistré. Pièces : {v0}. Trous : {v1}.",
   "Laser file (DXF)": "Fichier laser (DXF)",
-  "Save the part as a DXF file for a laser cutter. You choose whether dimensions and sheets come along.": "Enregistre la pièce en fichier DXF pour une découpeuse laser. Vous choisissez si les cotes et les feuilles sont incluses.",
+  "Choose layers for the laser DXF. Select an outline first to save just that part.": "Choisissez les calques du DXF laser. Sélectionnez d’abord un contour pour enregistrer uniquement cette pièce.",
   "This DXF file also holds the dimensions ({v0}) and the sheets with their viewports ({v1}).": "Ce fichier DXF contient aussi les cotes ({v0}) et les feuilles avec leurs fenêtres ({v1}).",
   "This DXF file also holds the sheets with their viewports ({v0}).": "Ce fichier DXF contient aussi les feuilles avec leurs fenêtres ({v0}).",
   "This DXF file also holds the dimensions ({v0}).": "Ce fichier DXF contient aussi les cotes ({v0}).",
