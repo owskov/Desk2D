@@ -334,8 +334,24 @@ interface SvgNode {
   tag: string;
   attrs: Record<string, string>;
   children: SvgNode[];
+  /** Resolve a switch once even when many use instances reference it. */
+  selected?: SvgNode | null;
+  condition?: boolean | null;
   /** Raw content of a <text> element. */
   inner?: string;
+}
+
+// Match the SVG 2 renderer used by the app. It ignores the obsolete requiredFeatures
+// attribute, recognizes XHTML and MathML, and compares primary language subtags.
+function switchCondition({ requiredExtensions, systemLanguage }: SvgNode['attrs']): boolean | null {
+  if (requiredExtensions !== undefined && !requiredExtensions.trim().split(/\s+/).every(
+    ext => ext === 'http://www.w3.org/1999/xhtml' || ext === 'http://www.w3.org/1998/Math/MathML',
+  )) return false;
+  if (systemLanguage === undefined) return true;
+  if (!systemLanguage.trim()) return false;
+  const primary = globalThis.navigator?.language?.split('-', 1)[0].toLowerCase();
+  if (!primary) return null;
+  return systemLanguage.split(',').some(tag => tag.trim().split('-', 1)[0].toLowerCase() === primary);
 }
 
 /** Index of the `>` that ends the tag starting after `from`, skipping quoted attribute values. */
@@ -1092,6 +1108,8 @@ const hidesOverflow = (attrs: SvgNode['attrs'], style: SvgNode['attrs']) =>
   (style.overflow ?? attrs.overflow)?.trim().toLowerCase() === 'hidden';
 
 interface WalkCtx extends Paint {
+  /** Undefined outside switch content. Visibility can be overridden by a descendant. */
+  switchHidden?: boolean;
   /** Intersection of explicit hidden SVG viewports in final CAD coordinates. */
   viewport?: Point2D[];
   clip?: Point2D[][];
@@ -1467,6 +1485,17 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
     }
   };
 
+  const warnSwitch = () => {
+    const msg = 'SVG <switch> content could not be resolved and was skipped. Check the source before cutting.';
+    if (!warnings.includes(msg)) warnings.push(msg);
+  };
+
+  const condition = (node: SvgNode) => {
+    if (node.condition === undefined) node.condition = switchCondition(node.attrs);
+    if (node.condition === null) warnSwitch();
+    return node.condition;
+  };
+
   // A malformed coordinate must never turn into a plausible point at the origin.
   // Stop just this element (including dependent children), leaving siblings importable.
   const walk = (node: SvgNode, ctx: WalkCtx): void => {
@@ -1495,6 +1524,8 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
     }
     const { tag, attrs } = node;
     if (NOT_DRAWN_TAGS.has(tag)) return;
+    const inSwitch = tag === 'switch' || parent.switchHidden !== undefined;
+    if (inSwitch && !condition(node)) return;
     if (tag === 'foreignobject') {
       skipped.foreignObjects++;
       return;
@@ -1503,7 +1534,13 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
     const localMat = attrs.transform ? parseSvgTransform(attrs.transform) : undefined;
     let mat = localMat ? matMultiply(parent.matrix, localMat) : parent.matrix;
     const display = (style.display ?? attrs.display)?.trim().toLowerCase();
-    if (display === 'none') return;
+    if (display === 'none' || (inSwitch && display?.replace(/!important$/, '').trim() === 'none')) return;
+    let switchHidden = parent.switchHidden;
+    if (inSwitch) {
+      const visibility = (style.visibility ?? attrs.visibility)?.trim().toLowerCase().replace(/!important$/, '').trim();
+      switchHidden = visibility === 'visible' ? false : visibility === 'hidden' || visibility === 'collapse' || !!switchHidden;
+      if (switchHidden && !['switch', 'g', 'a', 'svg', 'use'].includes(tag)) return;
+    }
 
     // Many plotted files consist of tens of thousands of simple paint cells.
     // Avoid constructing an intermediate stroke and re-sampling it as a fill.
@@ -1527,7 +1564,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
       }
     }
     const paint = paints(parent, attrs, style);
-    if (!paint.opacity || (style.visibility ?? attrs.visibility) === 'hidden') return;
+    if (!paint.opacity || (!inSwitch && (style.visibility ?? attrs.visibility) === 'hidden')) return;
     // Skip only explicitly identified glyph outlines. Unmarked artwork may
     // be a part, regardless of how small it is or how much it resembles text.
     if (!options.outlinesOnly && (tag === 'path' || tag === 'use') && !isNone(paint.fill) &&
@@ -1546,6 +1583,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
     const font = computedFontSize(rawFontSize, parent.fontSize, parent.fontSizePhysical, parent.dpiCoupled, dpi);
     const ctx: WalkCtx = {
       ...parent,
+      switchHidden,
       hasDpiTransform: parent.hasDpiTransform || (parent.dpiCoupled && !!localMat && (localMat.e !== 0 || localMat.f !== 0)),
       matrix: mat,
       layer,
@@ -1636,9 +1674,23 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
     switch (tag) {
       case 'g':
       case 'a':
-      case 'switch':
         walk(node, ctx);
         return;
+      case 'switch': {
+        // Selection precedes painting. A hidden or empty match still consumes the
+        // choice. Keep the full tree indexed so explicit references remain valid.
+        if (node.selected === undefined) {
+          node.selected = null;
+          for (const child of node.children) {
+            const matches = condition(child);
+            if (matches === false) continue;
+            if (matches) node.selected = child;
+            break;
+          }
+        }
+        if (node.selected) visitNode(node.selected, ctx);
+        return;
+      }
       case 'svg': {
         const x = xLength(attrs.x), y = yLength(attrs.y);
         const w = viewportOverride?.w ?? (attrs.width === undefined || attrs.width === 'auto'
@@ -1804,6 +1856,10 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
         return;
       }
       default:
+        if (inSwitch) {
+          warnSwitch();
+          return;
+        }
         // Unknown containers (e.g. editor-specific groups) may still hold drawing elements.
         walk(node, ctx);
 
