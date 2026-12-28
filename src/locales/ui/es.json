@@ -9505,6 +9505,7 @@
   "TRACE mode active: base drawing is protected (read-only). Exit Trace to cut base geometry.": "Modo TRACE activo: el dibujo base está protegido (solo lectura). Salga de Trace para cortar la geometría base.",
   "Cannot open \"{v0}\": Desk2D does not support this file type.": "No se puede abrir «{v0}»: Desk2D no admite este tipo de archivo.",
   "Cannot open {v0} files: Desk2D does not support their file type.": "No se pueden abrir {v0} archivos: Desk2D no admite su tipo de archivo.",
+  "This is a ZIP archive with no DWG, DXF or F2D drawings.": "Este archivo ZIP no contiene dibujos DWG, DXF ni F2D.",
   "This is a ZIP archive. Unzip it first, then open the drawings inside.": "Es un archivo ZIP. Descomprímalo primero y luego abra los dibujos que contiene.",
   "Supported file types: {v0}.": "Tipos de archivo compatibles: {v0}.",
   "Open another file…": "Abrir otro archivo…",

@@ -9554,6 +9554,7 @@
   "TRACE mode active: base drawing is protected (read-only). Exit Trace to cut base geometry.": "TRACE 模式已激活：基础图纸受保护（只读）。退出跟踪以剪切基础图形。",
   "Cannot open \"{v0}\": Desk2D does not support this file type.": "无法打开 \"{v0}\"：Desk2D 不支持此文件类型。",
   "Cannot open {v0} files: Desk2D does not support their file type.": "无法打开 {v0} 个文件：Desk2D 不支持其文件类型。",
+  "This is a ZIP archive with no DWG, DXF or F2D drawings.": "此 ZIP 压缩包中没有 DWG、DXF 或 F2D 图纸。",
   "This is a ZIP archive. Unzip it first, then open the drawings inside.": "这是 ZIP 压缩包。请先解压，然后打开其中的图纸。",
   "Supported file types: {v0}.": "支持的文件类型：{v0}。",
   "Open another file…": "打开其他文件…",
