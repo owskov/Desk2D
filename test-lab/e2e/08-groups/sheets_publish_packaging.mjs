@@ -358,6 +358,31 @@ export default {
         return `"${pdf.name}" with ${pages} page(s) and PDF layers; result shown`;
       });
 
+      await recordStep('Sheets opens Sheet Set with the selected paper destination', 'Output › Sheets › Sheet index', 'Paper placement and Undo', async () => {
+        await clickCmd('Output', 'LAYOUT');
+        await page.getByTestId('sheets-section-page').click();
+        const drawing = await getActiveDoc(page);
+        const index = drawing.layouts.findIndex(l => l.id === drawing.activeSpace);
+        const label = await page.getByTestId('sheets-fraction').locator('..').innerText();
+        assert(label.includes(`(${index + 1}/${drawing.layouts.length})`), 'Page Setup must show the selected sheet position');
+        await page.getByTestId('sheets-index').click();
+        const dest = await page.getByTestId('index-destination').inputValue();
+        const before = await getActiveDoc(page);
+        assert(dest !== 'model' && dest === before.activeSpace, 'Sheets lost its selected sheet');
+        await page.getByTestId('place-index').click();
+        const box = await page.getByTestId('cad-viewport').boundingBox();
+        await page.mouse.click(box.x + box.width * 0.32, box.y + box.height * 0.27);
+        await waitRaf(page);
+        const after = await getActiveDoc(page);
+        const tables = d => d.layouts.find(l => l.id === dest).paperEntities?.filter(e => e.type === 'table').length ?? 0;
+        assert(after.activeSpace === dest && tables(after) === tables(before) + 1, 'Index missing on the chosen sheet');
+        assert(JSON.stringify(after.entities) === JSON.stringify(before.entities), 'Paper placement changed the model');
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        assert(tables(await getActiveDoc(page)) === tables(before), 'Undo left a sheet index behind');
+        return 'Placed a table on the selected sheet and removed it in one step';
+      });
+
       // 9. SHEETSET: index table placed on the canvas, set survives, undo removes it
       await recordStep('Sheet Set: place index table on the canvas; the set is kept', 'Output › Sheet Set', 'Canvas placement + Undo', async () => {
         await clickCmd('Output', 'SHEETSET');
@@ -368,6 +393,7 @@ export default {
         assert(combinedText.includes('/OCProperties') && combinedText.includes('Detail A4') && !combinedText.includes('UNTITLED DRAWING'),
           'Sheet Set PDF lost layers or used an unexpected sheet title');
         await projNo.fill('PRJ-007');
+        await page.getByTestId('index-destination').selectOption('model');
         const indexScale = page.getByRole('textbox', { name: 'Index print scale (1:N)' });
         const textHeight = page.getByRole('textbox', { name: 'Index text on paper (mm)' });
         const placeIndex = page.getByRole('button', { name: /^Place Index Table on Canvas/ });

@@ -224,10 +224,12 @@ describe('decimal comma + minus compatibility with 0d15c072c', () => {
   it('refuses 14 1/2,-1 on OFFSET in decimal mode', () => {
     const doc = createBlankDocument('Drawing1', 'in');
     const st = startCommand('OFFSET', doc, new Set()).nextState!;
-    expect(commandStepCommaRole(st)).toBe('number-only');
+    const role = commandStepCommaRole(st);
+    expect(role).toBe('number-or-point');
     const run = withTypedCommaMode('decimal', () => handleCommandInput(st, '14 1/2,-1', doc, null, 0));
     expect(run.readings.some((r) => r.as === 'number')).toBe(false);
-    expect(decideTypedComma(run.readings, 'decimal', 'number-only')).toEqual({ kind: 'refuse' });
+    expect(decideTypedComma(run.readings, 'decimal', role)).toEqual({ kind: 'refuse' });
+    expect(run.result.docPatch).toBeUndefined();
   });
 });
 

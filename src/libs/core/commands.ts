@@ -35,7 +35,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'ARC', aliases: ['A'], label: 'Arc', category: 'draw', description: 'Draw 3-point or Center-Start-End arc' },
   { name: 'RECTANG', aliases: ['REC', 'RECT', 'RECTANGLE'], label: 'Rectangle', category: 'draw', description: 'Draw rectangular polyline from two opposite corners or Dimensions' },
   { name: 'POLYGON', aliases: ['POL', 'POLY'], label: 'Polygon', category: 'draw', description: 'Draw regular N-sided polygon (Inscribed/Circumscribed)' },
-  { name: 'ELLIPSE', aliases: ['EL'], label: 'Ellipse', category: 'draw', description: 'Draw ellipse by center, major axis, and minor radius' },
+  { name: 'ELLIPSE', aliases: ['EL'], label: 'Ellipse', category: 'draw', description: 'Draw an ellipse or elliptical arc from its center or from the ends of an axis' },
   { name: 'SPLINE', aliases: ['SPL'], label: 'Spline', category: 'draw', description: 'Draw smooth fit-point cubic spline curve' },
   { name: 'XLINE', aliases: ['XL'], label: 'XLine', category: 'draw', description: 'Draw infinite construction line (2pt, Hor, Ver, Ang)' },
   { name: 'RAY', aliases: ['RAY'], label: 'Ray', category: 'draw', description: 'Draw semi-infinite construction ray' },
@@ -58,7 +58,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'OFFSET', aliases: ['O'], label: 'Offset', category: 'modify', description: 'Create parallel/concentric offset copies at exact distance (source layer by default)' },
   { name: 'TRIM', aliases: ['TR'], label: 'Trim', category: 'modify', description: 'Trim lines, arcs, circles & polylines at intersections' },
   { name: 'EXTEND', aliases: ['EX'], label: 'Extend', category: 'modify', description: 'Extend lines, arcs & polylines to nearest boundary' },
-  { name: 'FILLET', aliases: ['F'], label: 'Fillet', category: 'modify', description: 'Round corner between two lines with tangent arc (or R=0 sharp corner)' },
+  { name: 'FILLET', aliases: ['F'], label: 'Fillet', category: 'modify', description: 'Round the corner between two lines, arcs or polyline segments with a tangent arc (R=0 makes a sharp corner)' },
   { name: 'CHAMFER', aliases: ['CHA'], label: 'Chamfer', category: 'modify', description: 'Bevel corner between two lines with distances D1 & D2' },
   { name: 'STRETCH', aliases: ['S'], label: 'Stretch', category: 'modify', description: 'Stretch vertices inside crossing window by displacement' },
   { name: 'ARRAY', aliases: ['AR', 'ARRAYRECT', 'ARRAYPOLAR', 'ARRAYPATH'], label: 'Array', category: 'modify', description: 'Create Rectangular, Polar, or Path pattern array of selected objects' },
@@ -75,7 +75,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'DIVIDE', aliases: ['DIV'], label: 'Divide', category: 'modify', description: 'Place points dividing an object into N equal segments' },
   { name: 'MEASURE', aliases: ['ME'], label: 'Measure', category: 'modify', description: 'Place points at fixed intervals along an object' },
   { name: 'PEDIT', aliases: ['PE'], label: 'PEdit', category: 'modify', description: 'Toggle Close/Open or set width on selected polyline' },
-  { name: 'DRAWORDER', aliases: ['DR', 'FRONT', 'BACK'], label: 'Draw Order', category: 'modify', description: 'Bring selected objects to front or send to back' },
+  { name: 'DRAWORDER', aliases: ['DR', 'FRONT', 'BACK'], label: 'Draw Order', category: 'modify', description: 'Put selected objects in front of or behind other objects: Front, Back, Above objects or Under objects' },
 
   // ANNOTATE
   { name: 'TEXT', aliases: ['DT', 'DTEXT'], label: 'Single Text', category: 'annotate', description: 'Create single-line CAD text annotation' },
@@ -91,7 +91,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'DIMCONTINUE', aliases: ['DCO'], label: 'Continue Dim', category: 'annotate', description: 'Chain continuous linear dimension from last dimension' },
   { name: 'DIMBASELINE', aliases: ['DBA'], label: 'Baseline Dim', category: 'annotate', description: 'Chain stacked baseline dimension from last dimension' },
   { name: 'CENTERMARK', aliases: ['CM', 'DIMCENTER', 'DCE'], label: 'Center Mark', category: 'annotate', description: 'Add crosshair center mark to circle or arc' },
-  { name: 'CENTERLINE', aliases: ['CL'], label: 'Centerline', category: 'annotate', description: 'Add bisector centerline between two lines' },
+  { name: 'CENTERLINE', aliases: ['CL'], label: 'Centerline', category: 'annotate', description: 'Add a centerline midway between two lines or straight polyline segments' },
   { name: 'BOLTHOLES', aliases: [], label: 'Bolt Holes', category: 'annotate', description: 'Add a pitch circle with radial and main centerlines, or plain center marks, to a bolt pattern in one step' },
   { name: 'LEADER', aliases: ['LE', 'MLEADER', 'QLEADER', 'MLD'], label: 'Leader', category: 'annotate', description: 'Create arrowed callout leader with text note' },
   { name: 'FIND', aliases: ['REPLACE'], label: 'Find & Replace', category: 'annotate', description: 'Search and replace text across annotations, tables, and dimensions' },
@@ -141,7 +141,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'PROPERTIES', aliases: ['PR', 'MO', 'CH', 'CHPROP', 'PROPS'], label: 'Properties', category: 'settings', description: 'Toggle Properties Inspector panel', shortcut: 'Ctrl+1' },
   { name: 'UNITS', aliases: ['UN', 'DDPTYPE', 'PTYPE', 'DWGUNITS'], label: 'Units & Styles', category: 'settings', description: 'Configure default drawing format, units, precision, grid & DimStyle' },
   { name: 'PDMODE', aliases: [], label: 'Point Style Number', category: 'settings', description: 'Type the point style number (0 dot, 2 +, 3 X, 34 circle with +), the same number as in Units & Styles' },
-  { name: 'PDSIZE', aliases: [], label: 'Point Size', category: 'settings', description: 'Type the point size: 0 = 5% of the view, negative = percent of the view, positive = drawing units' },
+  { name: 'PDSIZE', aliases: [], label: 'Point Size', category: 'settings', description: 'Type the point size: 0 = 5% of the view, negative = percent of the view, positive = drawing units (also in Settings)' },
   { name: 'OPTIONS', aliases: ['OP', 'SETTINGS', 'PREFERENCES'], label: 'Settings / Options', category: 'settings', description: 'Configure default new drawing format (DWG/DXF/F2D), file associations, units, grid & DimStyle' },
   { name: 'DEFAULTAPPS', aliases: ['FILEASSOC', 'ASSOCIATE'], label: 'Default App & File Types', category: 'settings', description: 'Register Desk2D as default Windows app for .dwg, .dxf, .f2d, and .dwt files' },
   { name: 'CAL', aliases: ['QC', 'QUICKCALC'], label: 'QuickCalc', category: 'inquiry', description: 'Open QuickCalc: sums with units and a unit converter' },
@@ -326,17 +326,17 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'SLOTEQUAL', aliases: ['SLTEQ'], label: 'Equal Slots', category: 'modify', description: 'Equalize width across multiple selected slots (FR-004)' },
   { name: 'PURE2D', aliases: ['Z0'], label: 'Keep 2D', category: 'express', description: 'Flatten this drawing once (Enter) or also flatten future DXF/DWG imports?' },
   { name: 'RESTORECORNER', aliases: ['UNFILLET'], label: 'Restore Corner', category: 'modify', description: 'Remove smart fillet/chamfer and extend lines back to original corner (FR-006)' },
-  { name: 'FILLETRAD', aliases: ['FRAD'], label: 'Fillet Radius', category: 'modify', description: 'Update radius of an existing remembered smart fillet arc in-place (FR-006)' },
+  { name: 'FILLETRAD', aliases: ['FRAD'], label: 'Fillet Radius', category: 'modify', description: 'Set the radius of the next FILLET, or change the radius of one fillet arc' },
   { name: 'MSTRETCH', aliases: ['MST'], label: 'Multi-Stretch', category: 'modify', description: 'Stretch vertices across multiple disjoint crossing windows at once (FR-007)' },
   { name: 'ARRAYEDIT', aliases: ['AE'], label: 'Edit Array', category: 'modify', description: 'Live-update rows, columns, spacing, or count of an associative array (FR-011)' },
-  { name: 'PERSISTSEL', aliases: ['PSEL'], label: 'Persistent Selection', category: 'settings', description: 'Toggle Rhino-style persistent selection across chained commands (FR-008)' },
+  { name: 'PERSISTSEL', aliases: ['PSEL'], label: 'Persistent Selection', category: 'settings', description: 'Turn on or off: objects stay selected after Move, Scale and similar commands (also in Settings)' },
   { name: 'SELLAYER', aliases: ['SL'], label: 'Select by Layer', category: 'view', description: 'Select every visible object on the layer of a clicked object (or a chosen layer)' },
   { name: 'SELOPENCRV', aliases: ['SOPEN'], label: 'Select Open Curves', category: 'view', description: 'Select all open curves/polylines in the drawing (FR-009)' },
   { name: 'SELCLOSED', aliases: ['SCLOSED'], label: 'Select Closed Shapes', category: 'view', description: 'Select all closed loops/contours in the drawing (FR-009)' },
   { name: 'SELDUPLICATES', aliases: ['SDUP'], label: 'Select Duplicates', category: 'view', description: 'Select duplicate overlapping geometry (FR-009)' },
   { name: 'SELZERO', aliases: ['SZERO'], label: 'Select Zero-Length', category: 'view', description: 'Select degenerate zero-length entities (FR-009)' },
   { name: 'GEOMDOCTOR', aliases: ['GDOC', 'DOCTOR'], label: 'Geometry Doctor', category: 'express', description: 'CNC step 1 — use first, on imported or hand-drawn parts: joins loose lines into closed outlines, closes tiny gaps, removes duplicate & zero-length lines; previews before Apply, on the selection or the whole drawing (FR-010)' },
-  { name: 'GRANULARUNDO', aliases: ['GUNDO'], label: 'Granular Undo', category: 'settings', description: 'Toggle Undo/Redo preserving camera view, active layer & OSNAP (FR-012)' },
+  { name: 'GRANULARUNDO', aliases: ['GUNDO'], label: 'Granular Undo', category: 'settings', description: 'Turn on or off: Undo changes only the drawing and keeps view, current layer and object snap (also in Settings)' },
   { name: 'HPGAPTOL', aliases: ['GAPTOL'], label: 'Hatch Gap Tolerance', category: 'settings', description: 'Configure boundary gap tolerance for gap-tolerant HATCH (FR-014)' },
   { name: 'HATCHLEAKS', aliases: ['LEAKS'], label: 'Hatch Leak Check', category: 'inquiry', description: 'Diagnose open boundary endpoints preventing closed hatching (FR-014)' },
   { name: 'SECTIONSTYLE', aliases: ['SSTYLE'], label: 'Section & Graphic Styles', category: 'settings', description: 'Manage named graphic/section styles and custom .PAT hatch patterns (FR-015)' },
@@ -449,6 +449,8 @@ export function resolveCommandName(input: string, customAliases?: Record<string,
         if (/^\d*\.?\d+(?:XP|X)?$/i.test(parts[1])) return 'ZOOM';
         if (/^(P|PREVIOUS|O|OBJECT)$/.test(parts[1])) return 'ZOOM';
       }
+      // `DRAWORDER F|B|A|U`: the right-click menu items answer the choice in one go (tastatur-valg-01).
+      if (first === 'DRAWORDER' && /^(F|FRONT|B|BACK|A|ABOVE|U|UNDER)$/.test(parts[1])) return 'DRAWORDER';
       if (
         first &&
         (first === 'ORTHO' ||

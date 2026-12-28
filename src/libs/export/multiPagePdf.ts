@@ -18,6 +18,8 @@ import {
   matBlockTransform,
   Point2D,
   polarPoint,
+  polylineHasVertexWidths,
+  polylineWidthBands,
   sampleArc,
   sampleEllipse,
   sampleEllipticalArc,
@@ -140,7 +142,7 @@ import {
   fitPlotViewport,
   normalizeViewportTwistRad,
   resolveSheetTitle,
-  sheetHasOwnTitleArea,
+  sheetPrintsBorder,
   docUnitToMm,
   titleBlockLabels,
   titleBlockTexts,
@@ -2067,6 +2069,17 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       break;
 
     case 'polyline':
+      if (polylineHasVertexWidths(entity)) {
+        // Start and end width per segment: the same filled outlines as on screen, a hairline where there is none.
+        const { bands, hairlines } = polylineWidthBands(entity);
+        solid();
+        for (const band of bands) ops.push(`${pathOps(band.map(tx))} h B`);
+        for (const [a, b, bulge] of hairlines) {
+          stroke(polylinePoints([{ x: a.x, y: a.y, bulge }, { x: b.x, y: b.y }], false, ptPerUnit));
+        }
+        ops.push(dashOp);
+        break;
+      }
       if (entity.width && entity.width > 0) ops.push(`${n(Math.max(lwPt, entity.width * ptPerUnit))} w`);
       stroke(polylinePoints(entity.vertices, entity.closed, ptPerUnit), entity.closed);
       break;
@@ -3010,6 +3023,7 @@ function renderTitleBlock(
   lang: AppLanguage = 'en',
   achromatic = false,
   sheetName = printedSheetName(layout),
+  setPosition?: string,
 ): void {
   const L = titleBlockLabels(lang);
   const marginPt = layout.pageMargin === 'full' ? 0 : MARGIN_PT;
@@ -3028,7 +3042,7 @@ function renderTitleBlock(
   for (const [a, b] of cols.middle) ops.push(`${n(at(a))} ${n(y + h * 0.5)} m ${n(at(b))} ${n(y + h * 0.5)} l S`);
 
   const footer = L.footer(sheetName, sheet, sheetCount);
-  for (const item of titleBlockTexts(doc, layout, pageW, footer, lang)) ops.push(textOp(item.text, item.x, item.y, item.sizePt, item.bold));
+  for (const item of titleBlockTexts(doc, layout, pageW, footer, lang, undefined, setPosition)) ops.push(textOp(item.text, item.x, item.y, item.sizePt, item.bold));
 }
 
 function renderLayoutPage(
@@ -3041,6 +3055,7 @@ function renderLayoutPage(
   lang?: AppLanguage,
   plotArea?: PlotAreaChoice,
   sheetName = printedSheetName(layout),
+  setPosition?: string,
 ): RenderedPdfPage {
   const paper = PAPER_SIZES_MM[layout.paperSize] ?? PAPER_SIZES_MM.A3;
   const long = Math.max(paper.width, paper.height);
@@ -3083,13 +3098,13 @@ function renderLayoutPage(
   }
 
   // Page border & Title Block (a sheet with its own title block or Full page mode keeps no Desk2D outer frame)
-  if (layout.pageMargin !== 'full' && (layout.showTitleBlock || !sheetHasOwnTitleArea(doc, layout))) {
+  if (sheetPrintsBorder(doc, layout)) {
     ops.push(`${colorOps(achromatic ? '#000000' : '#1f242e')} [] 0 d 1 w`);
     ops.push(`${n(MARGIN_PT)} ${n(MARGIN_PT)} ${n(pageW - 2 * MARGIN_PT)} ${n(pageH - 2 * MARGIN_PT)} re S`);
   }
   if (layout.showTitleBlock) {
     const titleLayout = layout.scale === 0 && plottedScale > 0 && plottedScale < 1 ? { ...layout, scale: 1 / Number((1 / plottedScale).toFixed(2)) } : layout;
-    renderTitleBlock(ops, doc, titleLayout, pageW, sheet, sheetCount, lang, achromatic, sheetName);
+    renderTitleBlock(ops, doc, titleLayout, pageW, sheet, sheetCount, lang, achromatic, sheetName, setPosition);
     renderNestSheetSummaryLine(ops, doc, pageW, lang, achromatic, layout.viewports?.length ? undefined : plotArea);
   }
 
@@ -3655,7 +3670,8 @@ function exportMultiDocumentPdfPages(
     : { entries: [] as OcgLayerEntry[], ocgByLayer: undefined };
   const imageRegistry = createPdfImageRegistry();
   const renderedPages = sheets.map((s, i) =>
-    renderLayoutPage(s.doc, s.layout, i + 1, sheets.length, imageRegistry, ocgByLayer, options?.lang),
+    renderLayoutPage(s.doc, s.layout, i + 1, sheets.length, imageRegistry, ocgByLayer, options?.lang,
+      undefined, undefined, `${i + 1}/${sheets.length}`),
   );
   return assemblePdfBinary(renderedPages, imageRegistry, ocgEntries, {
     includeLayers,

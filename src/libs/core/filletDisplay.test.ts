@@ -54,7 +54,7 @@ it.each([0, 1e-8, 25].flatMap(radius => [0, 1, 2].map(removed => ({ radius, remo
     const original = [...logs];
     const render = (uiLang: 'da' | 'en') => renderToStaticMarkup(createElement(CommandBar, {
       uiLang, activeCommand, logs, logIds: logs.map((_, i) => i), logReset: 0, historyExpanded: true, inputRef: { current: null },
-      onSubmit() {}, onOptionClick() {}, onCancel() {},
+      onSubmit() {}, onOptionClick() {}, onEscape() {}, onCancelCommand() {},
     }));
     const en = render('en');
     const da = render('da');
@@ -115,7 +115,7 @@ it('explains a missed FILLET pick in both Danish histories without changing the 
   const da = 'FILLET: Klik på en linje, bue eller cirkel, eller vælg Polylinje [P].';
   const render = (uiLang: 'da' | 'en') => renderToStaticMarkup(createElement(CommandBar, {
     uiLang, activeCommand, logs, logIds: logs.map((_, i) => i), logReset: 0, historyExpanded: true, inputRef: { current: null },
-    onSubmit() {}, onOptionClick() {}, onCancel() {},
+    onSubmit() {}, onOptionClick() {}, onEscape() {}, onCancelCommand() {},
   }));
   expect(render('en').split(raw)).toHaveLength(3);
   expect(render('da').split(da)).toHaveLength(3);

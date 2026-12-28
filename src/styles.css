@@ -1589,6 +1589,13 @@ body {
 .cmd-cancel-x:hover {
   color: var(--red);
 }
+.cli-input-row > .cmd-cancel-x {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
 
 /* Context Menu */
 .cad-context-menu {
@@ -8929,6 +8936,8 @@ body {
 /* bank-f-047: wider on wide windows, so a reason with its technical detail stays on one line also with wider
    fonts (Linux): three files then still fit the compact height at 1280x800. */
 .file-open-notice { gap: 4px; padding: 6px 10px; width: min(980px, 96%); }
+/* Let longer file lists use the available width before wrapping the advice onto extra lines. */
+.file-open-notice:has(.file-open-notice__more) { width: min(1240px, 96%); }
 .file-open-notice .sw-update-banner__text { line-height: 1.3; }
 .file-open-notice ul { padding-left: 16px; }
 .file-open-notice__more { list-style: none; margin-left: -16px; }
@@ -9013,6 +9022,31 @@ body {
 }
 /* The compact tools sit beside the history line, also when a drawing error is shown above it. */
 .cad-cli[data-expanded="false"] .cli-history-row { position: relative; }
+/* Use the existing history strip so an already fitted plate stays at the same scale. */
+.smartdim-dock:empty { display: none; }
+.cli-history-row:has(> .smartdim-dock:not(:empty)) {
+  display: flex;
+  align-items: center;
+}
+.cli-history-row:has(> .smartdim-dock:not(:empty)) .cli-history {
+  flex: 1;
+  min-width: 0;
+}
+.smartdim-dock {
+  flex: 0 0 min(64rem, 76%);
+  min-width: 0;
+  max-height: 54px;
+  overflow: auto;
+  padding-inline: 4px;
+}
+.smartdim-dock > .command-outcome-bar,
+.smartdim-dock > .canvas-command-banner {
+  position: static;
+  transform: none;
+  width: 100%;
+  max-width: 100%;
+  box-shadow: none;
+}
 
 /* File operations share the existing history footprint, never the canvas.
    Keep the input row full width and reserve space in the same React commit. */
@@ -9097,10 +9131,9 @@ body {
   gap: 6px;
   overflow: auto;
 }
-/* dwg-farvebesked-b1: a long file notice keeps its bottom edge level with the three history lines
-   and grows upward over the drawing instead of scrolling in 54 px. With a drawing error card above
-   the history it keeps the compact height, so it never covers the card. */
-.cad-cli[data-expanded="false"][data-tools="true"]:not(:has(> .drawing-open-notice)) .cli-tools:has([data-testid="file-notice"]) {
+/* A file notice or copy comparison can grow above the history to show the full text.
+   Keep the compact height when there is a drawing error card above the history. */
+.cad-cli[data-expanded="false"][data-tools="true"]:not(:has(> .drawing-open-notice)) .cli-tools:has([data-testid="file-notice"], [data-testid="recent-newer"]) {
   top: auto;
   bottom: 0;
   height: auto;
@@ -9109,16 +9142,30 @@ body {
   z-index: 35;
   pointer-events: none;
 }
-.cad-cli[data-expanded="false"]:not(:has(> .drawing-open-notice)) .cli-tools [data-testid="file-notice"] {
+.cad-cli[data-expanded="false"]:not(:has(> .drawing-open-notice)) .cli-tools :is([data-testid="file-notice"], [data-testid="recent-newer"]) {
   height: auto;
   min-height: 54px;
   pointer-events: none;
 }
-.cad-cli[data-expanded="false"]:not(:has(> .drawing-open-notice)) .cli-tools:has([data-testid="file-notice"]) :is(button, a) {
+.cad-cli[data-expanded="false"]:not(:has(> .drawing-open-notice)) .cli-tools:has([data-testid="file-notice"], [data-testid="recent-newer"]) :is(button, a) {
   pointer-events: auto;
 }
-.cad-cli[data-expanded="false"]:not(:has(> .drawing-open-notice)) .cli-tools [data-testid="file-notice"] .sw-update-banner__text {
+.cad-cli[data-expanded="false"]:not(:has(> .drawing-open-notice)) .cli-tools :is([data-testid="file-notice"], [data-testid="recent-newer"]) .sw-update-banner__text {
   max-height: min(40vh, 240px);
+}
+/* A pending layer notice and SMARTDIM both need live controls. Share the
+   compact strip in normal flow until either closes. F2 still opens history. */
+.cad-cli[data-expanded="false"][data-tools="true"] .cli-history-row:has(> .smartdim-dock:not(:empty)) {
+  .cli-history { display: none; }
+  .cli-tools {
+    position: static;
+    flex: 1;
+    min-width: 0;
+    height: 54px;
+    overflow: auto;
+  }
+  .smartdim-dock { flex-basis: min(64rem, 60%); }
+  .drafting-prompt { padding-block: 3px; }
 }
 .cad-cli[data-expanded="false"] .cli-tools .sw-update-banner {
   flex: 1 1 auto;
@@ -9198,6 +9245,31 @@ body {
 }
 .cad-cli[data-expanded="false"] .cli-tools .sw-update-banner__btn:focus-visible {
   outline-offset: -3px;
+}
+
+/* A newer copy and a download can ask for different decisions at the same time.
+   Give each message a full line above its actions, regardless of filename length. */
+.cad-cli[data-expanded="false"]:not(:has(> .drawing-open-notice)) .cli-tools:has([data-testid="recent-newer"]):has([data-testid="file-notice"]) {
+  align-items: flex-end;
+  & :is([data-testid="recent-newer"], [data-testid="file-notice"]) {
+    flex: 1 1 0;
+    align-self: flex-end;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    height: auto;
+    gap: 5px 8px;
+    padding: 6px 8px;
+  }
+  & .sw-update-banner__text {
+    flex: 1 0 100%;
+    min-width: 0;
+    max-height: min(32vh, 240px);
+  }
+  & .sw-update-banner__btn {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 
 .dxf-open-dialog.modal-card { margin: auto; padding: 0; color: var(--text-main); overflow-wrap: anywhere; }
@@ -14072,6 +14144,38 @@ div.ribbon-smart-wide {
   line-height: 1.45;
 }
 
+.laser-file-layers {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  max-height: 32vh;
+  overflow: auto;
+  margin: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.laser-file-layers label {
+  min-height: 30px;
+  overflow-wrap: anywhere;
+}
+
+.laser-file-layers small {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
+.confirm-dialog-card:has(.laser-file-layers) .confirm-dialog-footer .mini-btn:disabled {
+  cursor: not-allowed;
+  background: transparent;
+  color: var(--text-dim);
+  border-color: var(--border);
+  opacity: .65;
+  box-shadow: none;
+}
+
 .confirm-dialog-detail {
   margin: 0;
   font-size: 11.5px;
@@ -14166,6 +14270,10 @@ div.ribbon-smart-wide {
 .sheet-learn button { margin-top:8px; }
 .sheet-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .sheet-editor details .sheet-fields { grid-template-columns: 1fr; }
+.sheet-bend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 10px; padding: 8px 0; border-top: 1px solid var(--border); }
+.sheet-bend > :is(strong, label:first-of-type, [role=alert]) { grid-column: 1 / -1; }
+.sheet-bend > strong { margin-bottom: 6px; }
+.sheet-bend [role=alert] { color: var(--red); }
 .sheet-preview { display: flex; flex-direction: column; min-width: 0; min-height: 0; justify-content: center; background: var(--bg-chrome); }
 .sheet-preview .plot-preview-frame { flex: 1; min-height: 0; aspect-ratio: auto; }
 .sheet-preview .plot-preview-actions { padding: 6px; }
@@ -14610,16 +14718,26 @@ div.ribbon-smart-wide {
 }
 /* Use the space between Home columns before reserving room for scroll buttons.
    Keep the full-height rows when everything fits. */
-@media (min-width: 1280px) and (max-width: 1530px) {
+@media (min-width: 1024px) and (max-width: 1599px) {
   .ribbon-row:lang(en):has(.ribbon-welcome) {
     & .cad-ribbon-strip { padding-inline: 3px; gap: 1px; }
     & .ribbon-group { padding-inline: 1px; }
     & .ribbon-group-body { gap: 1px; }
     & .ribbon-group-body .cad-tool-btn.compact { padding-inline: 2px; gap: 2px; }
-    @media (max-width: 1410px) {
+    @media (max-width: 1460px) {
+      & .ribbon-welcome { padding-inline: 6px; margin-inline: 4px; }
+      & .layer-quick-col { max-width: 100px; }
       & .ribbon-group-body { gap: 0; }
       & .ribbon-group-body:has(> [data-ribbon-cmd="LINE"]) { column-gap: 1px; }
-      & .ribbon-group-body .cad-tool-btn.compact { padding-inline: 1px; gap: 1px; }
+      & .ribbon-group-body .cad-tool-btn.compact { min-width: 40px; padding-inline: 1px; gap: 1px; }
+      & .cad-tool-btn.large { padding-inline: 2px; }
+    }
+    /* Keep Draw and Modify together in the first view, including Measure and Draw Order. */
+    @media (max-width: 1349px) {
+      & .ribbon-welcome { padding-inline: 3px; margin-inline: 2px; }
+      & .ribbon-group-body .cad-tool-btn.compact { padding-inline: 0; gap: 0; }
+      & .cad-tool-btn.compact svg { width: 13px; }
+      & .cad-tool-btn.large { padding-inline: 1px; }
     }
   }
 }
@@ -14634,14 +14752,14 @@ div.ribbon-smart-wide {
   .ribbon-row:not(:lang(en)) .ribbon-welcome { padding-inline: 6px; margin-inline: 4px; }
 }
 @media (min-width: 1261px) and (max-width: 1380px) {
-  .ribbon-row:is(:lang(pt), :lang(de)):has(.ribbon-welcome) .ribbon-group-body { gap: 0; }
-  .ribbon-row:is(:lang(pt), :lang(de)):has(.ribbon-welcome) .cad-tool-btn.compact { gap: 0; min-width: 36px; }
-  .ribbon-row:is(:lang(pt), :lang(de)):has(.ribbon-welcome) .ribbon-welcome { padding-inline: 3px; margin-inline: 2px; }
-  .ribbon-row:not(:lang(en), :lang(da)):has(.ribbon-welcome) .cad-ribbon-strip { gap: 1px; padding-inline: 3px; }
-  .ribbon-row:not(:lang(en), :lang(da)):has(.ribbon-welcome) .cad-tool-btn.compact { padding-inline: 0; }
-  .ribbon-row:not(:lang(en), :lang(da)):has(.ribbon-welcome) .cad-tool-btn.compact svg { width: 13px; }
-  .ribbon-row:not(:lang(en), :lang(da)):has(.ribbon-welcome) .cad-tool-btn.large { padding-inline: 1px; }
-  .ribbon-row:not(:lang(en), :lang(da)):has(.ribbon-welcome) .ribbon-group { padding-inline: 1px; }
+  .ribbon-row:is(:lang(pt), :lang(de), :lang(da)):has(.ribbon-welcome) .ribbon-group-body { gap: 0; }
+  .ribbon-row:is(:lang(pt), :lang(de), :lang(da)):has(.ribbon-welcome) .cad-tool-btn.compact { gap: 0; min-width: 36px; }
+  .ribbon-row:is(:lang(pt), :lang(de), :lang(da)):has(.ribbon-welcome) .ribbon-welcome { padding-inline: 3px; margin-inline: 2px; }
+  .ribbon-row:not(:lang(en)):has(.ribbon-welcome) .cad-ribbon-strip { gap: 1px; padding-inline: 3px; }
+  .ribbon-row:not(:lang(en)):has(.ribbon-welcome) .cad-tool-btn.compact { padding-inline: 0; }
+  .ribbon-row:not(:lang(en)):has(.ribbon-welcome) .cad-tool-btn.compact svg { width: 13px; }
+  .ribbon-row:not(:lang(en)):has(.ribbon-welcome) .cad-tool-btn.large { padding-inline: 1px; }
+  .ribbon-row:not(:lang(en)):has(.ribbon-welcome) .ribbon-group { padding-inline: 1px; }
 }
 /* Reserve the actual width of the translated block actions, even when
    their labels need more room than the layer picker. */
@@ -15213,8 +15331,9 @@ div.ribbon-smart-wide {
     /* Tabs that scroll under Model stay hidden in the padding and the gap beside it. */
     box-shadow: -4px 0 0 var(--bg-topbar), 2px 0 0 var(--bg-topbar);
   }
-  /* The focused tab and its ring are drawn above Model, also next to it at the start of the strip. */
-  .cad-statusbar .space-tab:not([data-testid="space-tab-model"]):focus-visible { position: relative; z-index: 2; }
+  .cad-statusbar .space-tab:not(:first-child) { max-width: calc(100% - var(--sheet-pinned-width) - 6px); }
+  .cad-statusbar .space-tab > span { display: block; overflow: hidden; text-overflow: ellipsis; }
+  .cad-app .space-tabs > button:focus-visible { outline-offset: -2px; }
 }
 
 /* Academy Mode (Preview): short command video in a slim column docked beside the canvas (never over the drawing),
@@ -15715,12 +15834,36 @@ div.ribbon-smart-wide {
 .view-controls select { max-width: 100%; flex: 0 1 auto; width: auto; }
 .view-controls .mini-btn { flex: 0 0 auto; }
 
-.space-add {
-  flex: none; position: sticky; right: 0; z-index: 1;
+.space-navigation {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 3px;
+}
+.space-picker, .space-add {
+  flex: none;
   background: var(--bg-panel); color: var(--text); border: 1px solid var(--border);
   border-radius: 3px; height: 20px; width: 24px; padding: 0; cursor: pointer;
 }
-.space-add:hover { border-color: var(--accent); color: var(--accent); }
+.space-picker { display: grid; place-items: center; font-size: 15px; }
+.space-picker:hover, .space-add:hover { border-color: var(--accent); color: var(--accent); }
+.space-picker, .modal-body .sheet-file-button {
+  position: relative;
+  text-align: center;
+  color: var(--text-main);
+}
+.space-picker select, .sheet-file-button input[type="file"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.space-picker:focus-within, .sheet-file-button:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
 
 .modal-body [data-view-selected] {
   outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 3px; scroll-margin: 8px;

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Point2D, RAD2DEG } from '@geom/index';
 import {
   APP_LANGUAGES,
@@ -73,6 +73,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
   const langWrapRef = useRef<HTMLDivElement | null>(null);
   const osnapWrapRef = useRef<HTMLDivElement | null>(null);
   const tabsRef = useRef<HTMLDivElement | null>(null);
+  const [tabsOverflow, setTabsOverflow] = useState(false);
   const [menu, setMenu] = useState<{ id: string; tab: HTMLElement } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const menuIndex = menu ? doc.layouts.findIndex(l => l.id === menu.id) : -1;
@@ -129,11 +130,10 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
       strip.scrollLeft = 0;
       return;
     }
-    // Focus ring: 2 px outline 1 px outside the tab. Model also covers 3 px beside it (styles.css).
-    const ring = 4;
+    // Model is pinned inside the scroll area. The picker and Add sheet sit outside it.
     const box = strip.getBoundingClientRect();
-    const left = Math.max(box.left + ring, (model?.getBoundingClientRect().right ?? box.left) + 3 + ring);
-    const right = box.right - ring - (strip.lastElementChild?.getBoundingClientRect().width ?? 0) - 3;
+    const left = (model?.getBoundingClientRect().right ?? box.left) + 3;
+    const right = box.right - 3;
     const r = tab.getBoundingClientRect();
     if (r.left < left) strip.scrollLeft -= left - r.left;
     else if (r.right > right) strip.scrollLeft += r.right - right;
@@ -146,10 +146,23 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
       ? focused
       : strip?.querySelector<HTMLElement>('.space-tab.active'));
   };
-  useEffect(() => {
-    keepTabInView();
-    window.addEventListener('resize', keepTabInView);
-    return () => window.removeEventListener('resize', keepTabInView);
+  useLayoutEffect(() => {
+    const strip = tabsRef.current;
+    const model = strip?.firstElementChild;
+    if (!strip || !model) return;
+    const fit = () => {
+      // Cap long labels at the space available beside the translated Model tab.
+      strip.style.setProperty('--sheet-pinned-width', Math.ceil(model.getBoundingClientRect().width) + 'px');
+      // Include the picker's footprint so it disappears when the tabs fit without it.
+      const picker = strip.parentElement?.querySelector<HTMLElement>('.space-picker');
+      setTabsOverflow(strip.scrollWidth > strip.clientWidth + (picker ? picker.offsetWidth + 3 : 0));
+      keepTabInView();
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(strip);
+    observer.observe(model);
+    return () => observer.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc.activeSpace, doc.layouts, uiLang]);
 
@@ -284,6 +297,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
       </div>
 
       {/* Model / Paper Space Layout Tabs */}
+      <div className="space-navigation">
       <div
         className="space-tabs"
         ref={tabsRef}
@@ -354,7 +368,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
             data-insert={gap === i ? 'before' : gap === doc.layouts.length && i === gap - 1 ? 'after' : undefined}
             aria-haspopup="menu"
             aria-expanded={menu?.id === l.id}
-            title={tr('Drag to reorder or right-click for sheet options')}
+            title={l.name + '\n' + tr('Drag to reorder or right-click for sheet options')}
             onDragStart={e => {
               dragId.current = l.id;
               e.dataTransfer.effectAllowed = 'move';
@@ -380,9 +394,19 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
             onClick={() => onSwitchSpace(l.id)}
             onDoubleClick={() => { if (doc.activeSpace === l.id) onRunCommand?.('LAYOUT'); }}
           >
-            {l.name}
+            <span>{l.name}</span>
           </button>
         ))}
+      </div>
+        {tabsOverflow && (
+          <label className="space-picker" title={tr('Sheets')}>
+            <span aria-hidden="true">▾</span>
+            <select aria-label={tr('Sheets')} value={doc.activeSpace} onChange={e => onSwitchSpace(e.target.value)}>
+              <option value="model">{tUi('status.model', uiLang)}</option>
+              {doc.layouts.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
+            </select>
+          </label>
+        )}
         <button type="button" className="space-add" data-testid="sheet-add" onClick={e => {
           e.currentTarget.blur();
           onAddSheet();

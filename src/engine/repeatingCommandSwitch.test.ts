@@ -19,7 +19,7 @@ describe('typing a new command at a repeating pick prompt', () => {
       const boundary = handleCommandInput(first, 'B', doc, null, 0.1).nextState!;
       expect(boundary.mode).toBe('BOUNDARY');
       expect(next(boundary, 'LINE')).toBe('LINE');
-      for (const word of ['B', 'boundary', 'Grænse', 'Sınır', '选择边界', 'A', 'ALL', 'U', '', '12', '-5', '0,5', '@1,2', '<45', 'bogus']) {
+      for (const word of ['B', 'boundary', 'Grænse', 'Sınır', '选择边界', 'A', 'ALL', 'L', 'LAST', 'P', 'PREVIOUS', 'U', '', '12', '-5', '0,5', '@1,2', '<45', 'bogus']) {
         expect(next(first, word, { [word.toUpperCase()]: word === 'bogus' ? 'unknown' : 'LINE' }), word).toBeNull();
       }
       const result = handleCommandPoint(first, { x: name === 'TRIM' ? 60 : 32, y: 0 }, doc, 0.1);

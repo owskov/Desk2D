@@ -386,6 +386,15 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
           <path d="M18 6 L6 18 M6 6 L18 18" stroke="#f87171" strokeWidth="2.1" />
         </svg>
       );
+    // Draw order: a back sheet (dashed) partly covered by the front sheet (filled), with an up arrow.
+    case 'DRAWORDER':
+      return (
+        <svg {...s}>
+          <rect x="3" y="3" width="11" height="11" rx="1" strokeDasharray="2 2" />
+          <rect x="9" y="9" width="11" height="11" rx="1" stroke={accent} fill={accent} fillOpacity="0.25" />
+          <path d="M5 21v-4M3.5 18.5 5 17l1.5 1.5" stroke={hi} />
+        </svg>
+      );
     case 'MATCHPROP':
       return (
         <svg {...s}>

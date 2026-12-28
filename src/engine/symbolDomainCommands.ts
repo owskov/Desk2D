@@ -8,6 +8,7 @@
  */
 import { dist, Point2D, pt } from '@geom/index';
 import { commandStepCommaRole } from './commandStepComma';
+import { PICK_WORD_COMMANDS, readPickWord } from './pickWords';
 import { isBoundaryOptionInput } from './curveEditOptions';
 import { isRepeatingUndoCommand, isFreeTextUndoStep } from './commandUndoGuard';
 import { lengthenModeKeyword } from '@core/lengthenText';
@@ -86,7 +87,8 @@ const STATE_KEYWORDS: Record<string, ReadonlySet<string>> = {
   PLACEENTITIES: new Set(['R', 'ROTATE']),
   MVIEW: new Set(['FIT', 'ARRANGE']),
   // FILLET repeats after each corner and its result points to RESTORECORNER: typing that (or another command) starts it
-  FILLET: new Set(['R', 'RADIUS', 'P', 'POLYLINE', 'ZERO', 'U']),
+  // L / LAST / PREVIOUS / ALL choose objects at FILLET's pick (tastatur-valg-01); P stays Polyline.
+  FILLET: new Set(['R', 'RADIUS', 'P', 'POLYLINE', 'ZERO', 'U', 'L', 'LAST', 'PREVIOUS', 'ALL']),
 };
 
 /**
@@ -113,6 +115,9 @@ export function resolveInterruptingCommand(
   if (state.name !== 'OFFSET' && state.name !== 'SYMOFFSET' && commandStepCommaRole(state) === 'number-only') return null;
   if (!up || /^(?:[+@#<,(\d]|[.-]\d|-[.])/.test(up) || isFreeTextUndoStep(state)) return null;
   if (keywords?.has(up) || state.options.some(option => option.keyword.toUpperCase() === up)) return null;
+  // L/P select objects at single-object picks. OFFSET's side prompt takes a point instead.
+  if (PICK_WORD_COMMANDS.has(state.name) && readPickWord(up) &&
+      !(state.name === 'OFFSET' && state.entityIds?.length)) return null;
   if (up === 'DONE' || up === 'FROM' || up === 'M2P' || up === 'MTP') return null;
   if (state.mode?.startsWith('SELECT') && /^(ALL|L|LAST|P|PREVIOUS|W|WINDOW|C|CROSSING|D)$/.test(up)) return null;
 

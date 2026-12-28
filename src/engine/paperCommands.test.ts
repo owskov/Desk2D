@@ -4,6 +4,7 @@ import { createBlankDocument, type CadDocument, type CadEntity } from '@core/typ
 import { mergePaperSpaceView, paperPatch, paperSpaceView, PAPER_TEXT_HEIGHT_MM } from '@core/paperSpaceView';
 import { commandHistoryLine } from '@core/commandDisplay';
 import {
+  computeCommandPreviewInSpace,
   handleCommandInputInSpace,
   handleCommandPointInSpace,
   paperClickSelection,
@@ -18,6 +19,8 @@ import {
   startCommandInSpace,
 } from './paperCommands';
 import { createPlaceBlockCommandState, type ActiveCommandState } from './commandRunner';
+import { createPlaceEntitiesState } from './sheetCommands';
+import { createSheetSetProject, generateSheetSetTocTable } from '@export/sheetSetOps';
 import { placementBlockedReason } from './annotatePlacement';
 
 beforeAll(async () => {
@@ -56,6 +59,28 @@ function sheetDoc(): CadDocument {
   doc.activeSpace = 'sheet-1';
   return doc;
 }
+
+it('places a sheet index once in paper mm, even in an inch drawing, and refuses a different destination', () => {
+  const d = sheetDoc();
+  const set = createSheetSetProject('Plans', [{ fileName: 'Plans.f2d', doc: d }]);
+  const origin = { x: 0, y: 0 };
+  const table = generateSheetSetTocTable(paperSpaceView(d)!, set, origin, { scale: 1, textHeightMm: 3 });
+  const state = createPlaceEntitiesState('Index', [table], origin, 'Placed.', 'en', d.activeSpace);
+  const at = { x: 20, y: 250 };
+  expect(computeCommandPreviewInSpace(state, at, d).entities[0]).toMatchObject({ position: at, textHeight: 3 });
+  const result = handleCommandPointInSpace(state, at, d, 1);
+  expect(result.pushUndo).toBe(true);
+  expect(result.zoomAction).toBeUndefined();
+  expect(result.nextState).toBeNull();
+  const next = result.docPatch!(d);
+  expect(next.entities).toBe(d.entities);
+  expect(next.layouts[1]).toBe(d.layouts[1]);
+  expect(next.layouts[0].paperEntities!.at(-1)).toMatchObject({ type: 'table', position: at, rows: 3, textHeight: 3 });
+  for (const activeSpace of ['model', 'sheet-2']) {
+    expect(handleCommandPointInSpace(state, at, { ...d, activeSpace }, 1).docPatch).toBeUndefined();
+  }
+  expect(handleCommandInputInSpace(state, 'CANCEL', d, null, 1).docPatch).toBeUndefined();
+});
 
 describe('paperSpaceView: commands on a sheet never change the model', () => {
   it('shows the sheet objects as entities in paper mm, with paper defaults', () => {
