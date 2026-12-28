@@ -256,9 +256,27 @@ export default {
         return `closed polyline, ${n} vertices, ${len.toFixed(2)} mm`;
       });
 
-      await recordStep('Properties: the word Closed', 'Select › Properties › click "Closed"', 'The label toggles the box', async () => {
+      await recordStep('Properties: the word Closed', 'Select › Properties › click "Closed" twice › Close with a segment › Save .f2d › Open',
+        'The 520 mm outline stays open until the 120 mm segment is chosen, then reopens closed at 640 mm', async () => {
         const doc = await getActiveDoc(page);
         const id = doc.entities[0].id;
+        const corners = doc.entities[0].vertices;
+        const checkOutline = (drawing, closed, stage) => {
+          const [line] = drawing.entities;
+          assert(drawing.settings.units === 'mm' && drawing.entities.length === 1 && line.type === 'polyline',
+            `${stage}: expected one polyline in mm`);
+          assert(line.closed === closed, `${stage}: expected closed=${closed}, got ${line.closed}`);
+          const points = line.vertices;
+          assert(corners.length === 4 && points.length === 4 && points.every((p, i) =>
+            p.x === corners[i].x && p.y === corners[i].y && !p.bulge), `${stage}: expected the four unchanged corners and straight edges`);
+          const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+          const gap = distance(points[3], points[0]);
+          const openLength = points.slice(1).reduce((sum, p, i) => sum + distance(points[i], p), 0);
+          const length = closed ? openLength + gap : openLength;
+          assert(Math.abs(gap - 120) < 0.01 && Math.abs(length - (closed ? 640 : 520)) < 0.01,
+            `${stage}: closing edge ${gap} mm, outline ${length} mm`);
+        };
+        checkOutline(doc, true, 'JOIN');
         if ((await summary()).selectionIds.join() !== id) {
           await page.keyboard.press('Control+A');
           await waitRaf(page);
@@ -276,8 +294,32 @@ export default {
         assert((await getActiveDoc(page)).entities[0].closed === false, 'the polyline is open now');
         await label.click();
         await waitRaf(page);
-        assert(await box.isChecked() && (await getActiveDoc(page)).entities[0].closed === true, 'a second click closes it again');
-        return 'label click toggles Closed both ways';
+        assert(!(await box.isChecked()), 'the second click must leave Closed unchecked until a choice is made');
+        checkOutline(await getActiveDoc(page), false, 'before choosing a segment');
+        const gap = props.getByRole('status').filter({ hasText: /^Gap 120 mm$/ });
+        assert(await gap.isVisible(), 'Properties must show Gap 120 mm');
+        const length = props.locator('.prop-kv').filter({ has: page.getByText('Length', { exact: true }) }).locator('strong');
+        assert(Number(await length.innerText()) === 520, 'Properties must show 520 mm before closing');
+        await props.getByRole('button', { name: 'Close with a segment', exact: true }).click();
+        await waitRaf(page);
+        assert(await box.isChecked(), 'choosing a segment must check Closed');
+        checkOutline(await getActiveDoc(page), true, 'after choosing a segment');
+        assert(Number(await length.innerText()) === 640, 'Properties must show 640 mm after closing');
+
+        await clickRibbonTab(page, 'Output');
+        const [download] = await Promise.all([
+          page.waitForEvent('download', { timeout: 10000 }),
+          page.locator('.cad-ribbon-strip').getByRole('button', { name: 'Save .f2d', exact: true }).click(),
+        ]);
+        const { readFile } = await import('node:fs/promises');
+        const buffer = await readFile(await download.path());
+        checkOutline(JSON.parse(buffer.toString('utf8')).document, true, 'saved .f2d');
+        const name = 'joined-closed.f2d';
+        await page.getByTestId('file-open-input').setInputFiles({ name, mimeType: 'application/json', buffer });
+        await page.locator(`.doc-tab.active[title^="${name}"]`).waitFor({ timeout: 15000 });
+        await waitRaf(page);
+        checkOutline(await getActiveDoc(page), true, 'reopened .f2d');
+        return 'Closed cleared, 520 mm open until the 120 mm segment was chosen, 640 mm closed after reopening';
       });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
