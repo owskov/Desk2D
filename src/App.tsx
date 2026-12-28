@@ -15072,12 +15072,11 @@ export const App: React.FC = () => {
           if (pending && /^[a-z]$/i.test(e.key)) {
             // Show the possible word for editing. Orientation and history stay
             // untouched until submission, regardless of typing speed.
-            pending.shown = placementPrefix(letters, e.key, effectiveAliases);
-            if (pending.shown) {
-              e.preventDefault();
-              cliActions.current?.restore(pending.shown + e.key);
-              return;
-            }
+            // Include the last instant key even for a typo such as FOO.
+            pending.shown = placementPrefix(letters, e.key, effectiveAliases) || letters.slice(-1);
+            e.preventDefault();
+            cliActions.current?.restore(pending.shown + e.key);
+            return;
           } else if (e.key !== 'Shift') placeInstantKeyRef.current = null;
         }
         // Typing any alphanumeric or @ / ( / - symbol focuses the AutoCAD Command Line seamlessly!

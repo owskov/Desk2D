@@ -7,7 +7,7 @@ function submit(letters: string, text: string, aliases?: Record<string, string>)
   const keys = [...letters].map((letter, i) => ({
     letter, before: block, logs: [{ id: i, raw: letter }],
   }));
-  const shown = placementPrefix(letters, text[0], aliases);
+  const shown = /^[a-z]/i.test(text) ? placementPrefix(letters, text[0], aliases) || letters.slice(-1) : '';
   const pending = { keys, shown, after: block, at: 0, inCli: true };
   const result = placementInput(pending, shown + text, word => isPlacementWord(block, word, aliases));
   return [result.text, result.undo.flatMap(k => k.logs.map(l => l.id))];
@@ -31,8 +31,14 @@ describe('instant keys during placement', () => {
     expect(submit('F', 'M2P')).toEqual(['M2P', []]);
   });
 
-  it('leaves points and rejected text untouched and accepts complete custom aliases', () => {
-    for (const text of ['200,0', '@15,-3', '-4,8', 'zzzz', 'otat']) {
+  it('reports the entire rejected draft without undoing an instant action', () => {
+    expect(submit('F', 'OO')).toEqual(['FOO', []]);
+    expect(submit('FR', 'zzzz')).toEqual(['Rzzzz', []]);
+    expect(submit('R', 'otat')).toEqual(['Rotat', []]);
+  });
+
+  it('leaves points untouched and accepts complete custom aliases', () => {
+    for (const text of ['200,0', '@15,-3', '-4,8']) {
       expect(submit('FR', text)).toEqual([text, []]);
     }
     expect(submit('RF', 'qxyz', { FQXYZ: 'LINE' })).toEqual(['FQXYZ', [1]]);

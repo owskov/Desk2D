@@ -41,7 +41,8 @@ export function placementInput(pending: PlacementTyping, input: string, accepts:
     word = keys[i].letter + word;
     if (accepts(word)) return { text: word, undo: keys.slice(i) };
   }
-  return { text, undo: [] };
+  // Report the rejected draft as displayed, keeping the instant key's effect.
+  return { text: input, undo: [] };
 }
 
 export function isPlacementWord(state: ActiveCommandState, word: string, aliases?: Record<string, string>) {
