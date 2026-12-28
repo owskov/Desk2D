@@ -14199,6 +14199,10 @@ div.ribbon-smart-wide {
 .sheet-learn button { margin-top:8px; }
 .sheet-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .sheet-editor details .sheet-fields { grid-template-columns: 1fr; }
+.sheet-bend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 10px; padding: 8px 0; border-top: 1px solid var(--border); }
+.sheet-bend > :is(strong, label:first-of-type, [role=alert]) { grid-column: 1 / -1; }
+.sheet-bend > strong { margin-bottom: 6px; }
+.sheet-bend [role=alert] { color: var(--red); }
 .sheet-preview { display: flex; flex-direction: column; min-width: 0; min-height: 0; justify-content: center; background: var(--bg-chrome); }
 .sheet-preview .plot-preview-frame { flex: 1; min-height: 0; aspect-ratio: auto; }
 .sheet-preview .plot-preview-actions { padding: 6px; }
