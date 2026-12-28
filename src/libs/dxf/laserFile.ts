@@ -51,12 +51,11 @@ export function hasLaserGeometry(doc: CadDocument): boolean {
 }
 
 /** Offer used drawing layers, including reachable block contents, not editing defaults or abandoned blocks. */
-export function laserLayerOptions(doc: CadDocument) {
-  const copy = laserFileDocument(doc, true);
+export function laserLayerOptions(doc: CadDocument, copy = laserFileDocument(doc, true, new Set())) {
   const { visitEntity, usedLayers } = entityTableReferences(copy);
   for (const e of copy.entities) visitEntity(e);
   for (const sheet of copy.layouts) for (const e of sheet.paperEntities ?? []) visitEntity(e);
-  return copy.layers.filter(l => usedLayers.has(tableNameKey(l.name)))
+  return doc.layers.filter(l => usedLayers.has(tableNameKey(l.name)))
     .map(l => ({ ...l, key: tableNameKey(l.name), included: defaultLayer(l) }));
 }
 

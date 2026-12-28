@@ -6446,7 +6446,7 @@ export const App: React.FC = () => {
           <fieldset className="laser-file-layers">
             <legend>{trUi('Layers', uiLang)}</legend>
             {layers.map(l => (
-              <label key={l.key}>
+              <label key={l.key} className="check-row">
                 <input type="checkbox" checked={!omitted.has(l.key)} onChange={event => {
                   if (event.target.checked) omitted.delete(l.key);
                   else omitted.add(l.key);
@@ -6478,7 +6478,7 @@ export const App: React.FC = () => {
           checkbox: scope && x ? { label: trUi('Keep them', uiLang), onChange: value => { keep = value; } } : undefined,
           confirmLabel: askExtras ? trUi('Leave them out', uiLang) : scope ? `${choice} (${selected?.parts ?? 0})` : all,
           confirmTone: 'primary', defaultFocus: empty || (scope && !selected) ? 'cancel' : 'confirm',
-          confirmDisabled: empty || !!scope && !selected,
+          confirmDisabled: empty || (!!scope && !selected),
           secondaryLabel: askExtras ? trUi('Keep them', uiLang) : scope ? all : undefined,
           secondaryDisabled: empty,
           cancelLabel: trUi('Cancel', uiLang),
@@ -6897,16 +6897,16 @@ export const App: React.FC = () => {
         setFileNotice(null);
         setCommandOutcome(null);
         const ids = snapshotTab.beditSession || isCadDoc(overrideDoc) ? EMPTY_ID_SET : snapshotTab.selectedIds;
-        const layers = laserLayerOptions(targetDoc);
+        const available = laserFileDocument(targetDoc, true, new Set());
+        const layers = laserLayerOptions(targetDoc, available);
         // Keep the one-click export of a plain drawing on the single default layer.
         const chooseLayers = layers.length !== 1 || layers[0].name !== '0' || !layers[0].included;
-        const available = laserFileDocument(targetDoc, true, new Set());
         if (!hasLaserGeometry(available)) {
           setFileNotice(trUi('Choose a layer with geometry to save.', uiLang));
           return false;
         }
         if (chooseLayers || ids.size || question) {
-          const answer = await askLaserFile(targetDoc, question, ids, chooseLayers ? layers : [], omitIso);
+          const answer = await askLaserFile(targetDoc, question, ids, layers, omitIso);
           if (!answer) {
             appendLogs([`Save cancelled ("${targetDoc.name}.dxf").`]);
             return false;
