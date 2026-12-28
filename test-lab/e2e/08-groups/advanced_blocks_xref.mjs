@@ -1128,6 +1128,47 @@ export default {
         return 'Layout: Add Field > SHEET > ghost > click title block (field inside TB); ATTEDIT opens its values; click-select the title block on the sheet > ATTEDIT; WBlock saves TB.dwg (AC1015)';
       });
 
+      await recordStep('Keep BCLOSE with its drawing', 'Edit the same block in two tabs > delete field > Cancel > switch tabs', 'Canvas', async () => {
+        const banner = page.locator('.bedit-banner');
+        const confirm = page.getByTestId('bclose-confirm');
+        const cancel = banner.getByRole('button', { name: /BCLOSE/ });
+        const tab = (name) => page.locator('.doc-tab', { hasText: name });
+        for (const name of ['CleanDesk', 'EditedDesk']) {
+          await page.setInputFiles('[data-testid="file-open-input"]', {
+            name: name + '.dxf', mimeType: 'application/dxf', buffer: Buffer.from(makeOfficeDxf()),
+          });
+          await tab(name).waitFor();
+          await clickRibbonTab(page, 'Insert');
+          await clickRibbonTool(page, /^Block Editor$/i);
+          await page.getByTestId('bedit-block-select').selectOption('SKRIVEBORD');
+          await page.getByTestId('bedit-edit-geometry-btn').click();
+          await cancel.waitFor();
+          await waitRaf(page);
+        }
+        await clickWorld(826, 445);
+        await page.getByTestId('bedit-field-properties').getByText('PLADS', { exact: true }).waitFor();
+        await page.keyboard.press('Delete');
+        await cancel.click();
+        await confirm.waitFor();
+        await tab('CleanDesk').click();
+        await waitRaf(page);
+        assert(await cancel.isVisible() && !await confirm.isVisible(), 'A clean editor must not offer to discard edits from another drawing');
+        await tab('EditedDesk').click();
+        await confirm.waitFor();
+        await banner.getByRole('button', { name: /BSAVE/ }).click();
+        await banner.waitFor({ state: 'hidden' });
+        const edited = await getActiveDoc(page);
+        assert(!edited.blocks.SKRIVEBORD.attDefs?.length && inserts(edited).every(e => e.attributes?.PLADS === undefined),
+          'BSAVE must remove the deleted field and its values');
+        await tab('CleanDesk').click();
+        await cancel.click();
+        await banner.waitFor({ state: 'hidden' });
+        const clean = await getActiveDoc(page);
+        assert(clean.blocks.SKRIVEBORD.attDefs?.[0]?.tag === 'PLADS' && tableAt(clean, 0).attributes?.PLADS === '1',
+          'The other drawing must retain its definition and value');
+        return 'Only the edited drawing showed the question and lost the deleted field';
+      });
+
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, `Console/page errors: ${JSON.stringify([...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors]).slice(0, 300)}`);
     } finally {
       await context.close();

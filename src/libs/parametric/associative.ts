@@ -1,4 +1,5 @@
 import type { ArcEntity, CadDocument, CadEntity, DimensionEntity, ParametricConstraint, RegionCurveSpan, RegionEntity } from '../core/types';
+import { jambAfterHingeChange, jambVisitor, resolveJamb } from '../core/jambDimensions';
 import { isEntityLocked, isEntityVisible } from '../core/colors';
 import { LOST_DIMENSION_VALUE, withLostDimensionValue } from '../core/dimensionLostValue';
 import { syncHoleCountScope, type HoleCountNotice } from '../core/holeCountSync';
@@ -350,6 +351,23 @@ export function bindDimensionAssociations(
     }
   }
 
+  if ((dim.dimType === 'linear' || dim.dimType === 'aligned') && candidates.some(e => e.type === 'insert')) {
+    const visit = jambVisitor(doc, allCandidates);
+    for (const entity of candidates) {
+      if (entity.type !== 'insert' || !isEntityVisible(entity, doc)) continue;
+      visit(entity, (point, ref) => {
+        positions.forEach((p, i) => {
+          if (explicit[i]) return;
+          const d = dist(p, point);
+          if (d > tol) return;
+          const anchor = { entity, point, ref };
+          if (pickedSnaps?.[i]?.entityId === entity.id) explicit[i] = anchor;
+          perPos[i].push({ anchor, dist: d, rank: 1 });
+          minDist[i] = Math.min(minDist[i], d);
+        });
+      });
+    }
+  }
   const best: (Anchor | undefined)[] = explicit.slice();
   const tieTol = 1e-6;
   for (let i = 0; i < positions.length; i++) {
@@ -1188,7 +1206,7 @@ export function syncAssociativeDimensions(
   }
 
   return syncEntities(doc, e => isAssociativeDimension(e) || (e.type === 'leader' && !!e.arrowRef) ||
-    (e.type === 'line' && !!e.centerMarkOf), (entity, get) => {
+    (e.type === 'line' && !!e.centerMarkOf), (entity, get, before) => {
     if (entity.type === 'leader' && entity.arrowRef && !isEntityLocked(entity, doc)) {
       const ref = entity.arrowRef, src = get(ref.entityId);
       const tip = ref.pointRole === 'rim' && (src?.type === 'circle' || src?.type === 'arc')
@@ -1206,7 +1224,21 @@ export function syncAssociativeDimensions(
     if (entity.type !== 'dimension' || !(entity.assocRef1 || entity.assocRef2 || entity.assocRef3)) return entity;
     if (isEntityLocked(entity, doc)) return entity;
     if (isSketchAngleDimension(entity)) return syncSketchAngleDimension(entity as DimensionEntity, get, doc.constraints);
+    if (prev && (entity.assocRef1?.pointRole === 'jamb' || entity.assocRef2?.pointRole === 'jamb')) {
+      const keepSide = (ref: Ref | undefined, point: Point2D) => ref?.pointRole === 'jamb'
+        ? jambAfterHingeChange(doc, before(ref.entityId), get(ref.entityId), ref, point) : ref;
+      const assocRef1 = keepSide(entity.assocRef1, entity.p1);
+      const assocRef2 = keepSide(entity.assocRef2, entity.p2);
+      if (assocRef1 !== entity.assocRef1 || assocRef2 !== entity.assocRef2) {
+        entity = { ...entity, assocRef1, assocRef2 };
+      }
+    }
     const dim = entity;
+    const lost = (ref?: Ref) => ref?.pointRole === 'jamb' && get(ref.entityId)?.type !== 'insert';
+    if (lost(dim.assocRef1) || lost(dim.assocRef2)) {
+      return withLostDimensionValue({ ...dim, assocRef1: lost(dim.assocRef1) ? undefined : dim.assocRef1,
+        assocRef2: lost(dim.assocRef2) ? undefined : dim.assocRef2 });
+    }
     // The curved polyline segment it measures is now straight: never show a radius or length that is gone.
     const segRefs = [dim.assocRef1, dim.assocRef2, dim.assocRef3].filter(isSegmentArcRef);
     if (segRefs.some((ref) => {
@@ -1216,6 +1248,7 @@ export function syncAssociativeDimensions(
     function follow(ref?: Ref, fallbackPoint?: Point2D): Point2D | undefined {
       const source = ref && get(ref.entityId);
       if (!source || !ref) return;
+      if (ref.pointRole === 'jamb') return resolveJamb(doc, source, ref);
       if (ref.wallFraction !== undefined && ref.vertexIndex !== undefined && source.type === 'polyline') {
         const p = source.vertices[ref.vertexIndex], q = source.vertices[(ref.vertexIndex + 1) % source.vertices.length];
         if (p && q) return add(p, scale(sub(q, p), ref.wallFraction));
@@ -1281,7 +1314,7 @@ export function syncAssociativeDimensions(
     const nextP3 = entity.p3 ? (follow(entity.assocRef3, entity.p3) ?? entity.p3) : undefined;
     // A radius or diameter keeps the arc it measures, for its extension arc (maal-hjaelpebue-01).
     return withMeasuredArcExtent(attach(entity, nextP1, nextP2 ?? entity.p2, nextP3), get);
-  });
+  }, prev);
 }
 
 /** The boundary object is where it was before this edit (same object, or the same outline). */

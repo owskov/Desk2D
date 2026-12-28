@@ -1312,7 +1312,7 @@
         "Navegue pela lista com ↑/↓ (ou Anterior/Próximo) e compare Antes/Depois lado a lado ou com o controle deslizante; objetos removidos aparecem tracejados em cores por categoria e pontos vermelhos marcam contornos abertos.",
         "Digite uma observação na coluna Nota, desmarque Salvar nos arquivos que deseja pular e use Exceções para ativar ou desativar uma regra apenas para um arquivo específico.",
         "Em Regras e saída, escolha um perfil, ative/desative regras, defina Manter camadas / Também remover camadas / cores, união de contornos e formato de saída (DXF R12 ou R2000, uma camada e cor); salve seu próprio perfil.",
-        "Clique em Save (Salvar) para baixar um ZIP contendo os DXFs limpos com o sufixo _laser. Extraia para sua pasta de saída. O relatório opcional em CSV/JSON lista o que foi removido de cada arquivo.",
+        "Guarde um DXF diretamente com o sufixo _laser. Vários ficheiros ou um relatório CSV/JSON geram um ZIP. Acima da lista, passe da seleção para o desenho inteiro. Após aplicar ao desenho, guarde um DXF laser sem blocos e camadas não utilizados na barra de resultados.",
         "Se um arquivo tiver declaração de unidade incorreta e suas coordenadas já representarem milímetros, selecione Corrigir unidades de origem para mm em Exceções para esse arquivo.",
         "Clique em Aplicar ao desenho no desenho aberto para remover os objetos limpos em uma etapa de Desfazer (Ctrl+Z), ou em um arquivo enviado do lote para adicionar sua geometria limpa ao desenho aberto em uma etapa de Desfazer. Arquivos marcados que não podem ser salvos aparecem com o motivo antes e depois de Salvar."
       ],

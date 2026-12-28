@@ -27,6 +27,7 @@ import {
   isLargeDocumentForIndex,
   CadDocument,
   CadEntity,
+  type DynamicBlockParam,
   computeBlockLocalBounds,
   createId,
   detectEnclosedLoops,
@@ -1338,7 +1339,12 @@ export function openingPlacement(doc: CadDocument, raw: InsertEntity, block: Blo
   const aligned = { ...centred, position: pt(centred.position.x+fu.x*slide, centred.position.y+fu.y*slide) };
   if (wall) {
     const span = computeOpeningSpan(aligned,ctx,face.a,face.b);
-    if (span && wall.joints?.length) {
+    if (!span) return { ins, failed:true };
+    if (wall.openings?.some(o => o.segmentIndex === face!.index &&
+        Math.abs(o.offsetAlong-span.center) < (o.width+span.width)/2-1e-7)) {
+      return { ins: aligned, overlap: true };
+    }
+    if (wall.joints?.length) {
       const { outlines, cuts } = jointOutlines(wall,doc);
       const clear = mlineClearRange(wall,outlines,face.index);
       const start = span.center - span.width/2, end = span.center + span.width/2;
@@ -1350,8 +1356,6 @@ export function openingPlacement(doc: CadDocument, raw: InsertEntity, block: Blo
         if (Math.max(along(u),along(v)) > start && Math.min(along(u),along(v)) < end) return { ins, failed:true };
       }
     }
-    if (!span || wall.openings?.some(o => o.segmentIndex === face!.index &&
-        Math.abs(o.offsetAlong-span.center) < (o.width+span.width)/2-1e-7)) return { ins, failed:true };
   }
   return { ins: aligned, wall, face };
 }
@@ -1379,6 +1383,21 @@ export function isInsertInLineWallOpening(doc: CadDocument, insertId: string): b
   if (ops.length === 0) return false;
   const c = currentOpeningCenter(ins, doc);
   return ops.some((op) => pointInLineWallOpening(c, op));
+}
+
+/** Edit the Properties copy. Only a fitted door changes hinge about its jamb midpoint. */
+export function setInsertFlip(doc: CadDocument, ins: InsertEntity, param: DynamicBlockParam, checked: boolean): void {
+  const isY = param.axis === 'y';
+  const hinge = !isY && param.id === 'flip_x' && param.name === 'Flip Hinge Side';
+  const fitted = hinge && (doc.entities.some(e => e.type === 'mline' && e.openings?.some(o => o.insertId === ins.id))
+    || isInsertInLineWallOpening(doc, ins.id));
+  const before = fitted && currentOpeningCenter(ins, doc);
+  ins.dynamicValues = { ...ins.dynamicValues, ...(isY ? { flipY: checked } : { flipX: checked }) };
+  if (before) {
+    // Measure both transformed jambs so stretch, negative scale and wall angle are already included.
+    const after = currentOpeningCenter(ins, doc);
+    ins.position = pt(ins.position.x + (before.x - after.x), ins.position.y + (before.y - after.y));
+  }
 }
 
 /**
