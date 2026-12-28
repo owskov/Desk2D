@@ -204,6 +204,30 @@ export default {
             `An undone FROM must leave the door unflipped and unturned: ${doors[3].scaleX} ${(await summary()).activeCommand?.prompt}`);
           await esc();
           await page.getByRole('button', { name: 'Close Symbol Library', exact: true }).click();
+          await esc();
+          for (const input of ['DIMLINEAR', '-75,-75', '1000,-75', '500,-350']) await submitCli(page, input);
+          await esc();
+          const jamb = (await dims()).at(-1);
+          assert(jamb.assocRef2?.entityId === doors[0].id, 'Expected a link to the first jamb');
+          const checkJamb = async (x) => {
+            const drawing = await getActiveDoc(page);
+            const door = drawing.entities.find(e => e.id === doors[0].id);
+            const dimension = drawing.entities.find(e => e.id === jamb.id);
+            assert(near(door.position.x, x) && near(dimension.p2.x, x) && near(dimension.p1.x, -75),
+              'Jamb and door at ' + x + ': ' + JSON.stringify([door.position, dimension.p1, dimension.p2]));
+          };
+          const key = async k => { await page.keyboard.press(k); await waitRaf(page); };
+          await clickWorld(1000 + 900 / Math.sqrt(2), 900 / Math.sqrt(2));
+          for (const input of ['MOVE', '0,0', '500,0']) await submitCli(page, input);
+          await checkJamb(1500);
+          await esc();
+          await key('Control+z');
+          await checkJamb(1000);
+          await key('Control+y');
+          await checkJamb(1500);
+          await key('Control+z');
+          await key('Control+z');
+          assert((await dims()).length === 2, 'Undo must restore the original dimension count');
           return 'Typed, clicked and FROM doors all have their hinge on the point, openings around them';
         });
 

@@ -457,6 +457,7 @@ import {
   clearLastUnlinkedDimEdit,
   clearUnlinkedDimBannerSuppression,
   getLastUnlinkedDimEdit,
+  trackUnlinkedDimensionsInPatch,
   linkDimensionsActionLabel,
   markUnlinkedDimBannerSuppressed,
   shouldShowUnlinkedDimBanner,
@@ -9803,6 +9804,26 @@ export const App: React.FC = () => {
     [uiLang, commitDocChange, appendLogs, publishOutcome, doc],
   );
 
+  const showUnlinkedDimensions = useCallback((finalDoc: CadDocument, undoable: boolean) => {
+    const analysis = getLastUnlinkedDimEdit(finalDoc);
+    const key = finalDoc.id ?? currentTab.tabId;
+    if (!analysis || !shouldShowUnlinkedDimBanner(unlinkedDimNoticeSuppressedRef.current, key)) return false;
+    markUnlinkedDimBannerSuppressed(unlinkedDimNoticeSuppressedRef.current, key);
+    const tab = tabsRef.current.find(t => t.tabId === currentTab.tabId);
+    publishOutcome({
+      cmd: analysis.cmd,
+      summary: unlinkedDimsBannerText(analysis.dimIds.length, 'en'),
+      summaryForLang: l => unlinkedDimsBannerText(analysis.dimIds.length, l),
+      tone: 'warn',
+      persistent: true,
+      changedIds: analysis.dimIds,
+      undoDepth: undoable && tab ? (tab.beditSession ?? tab).undoStack.length : undefined,
+      extraAction: unlinkedDimLinkAction(analysis, key, currentTab.tabId),
+      tabId: currentTab.tabId,
+    }, finalDoc);
+    return true;
+  }, [currentTab.tabId, publishOutcome, unlinkedDimLinkAction]);
+
   // ROOMTAG closed a narrow door opening to keep the next room out.
   // One click replaces the tag with the combined area across that opening (undoable with Ctrl+Z).
   const roomTagIncludeNeighborAction = useCallback(
@@ -10541,42 +10562,13 @@ export const App: React.FC = () => {
                 setUxOverlay(withoutGapMarks);
               }
               const unlinkedEdit = finalDoc ? getLastUnlinkedDimEdit(finalDoc) : undefined;
-              if (unlinkedEdit) {
-                const suppressKey = finalDoc?.id ?? currentTab.tabId;
-                if (shouldShowUnlinkedDimBanner(unlinkedDimNoticeSuppressedRef.current, suppressKey)) {
-                  markUnlinkedDimBannerSuppressed(unlinkedDimNoticeSuppressedRef.current, suppressKey);
-                  const activeTabNow = tabsRef.current.find((t) => t.tabId === currentTab.tabId);
-                  const depthNow = activeTabNow
-                    ? (activeTabNow.beditSession ? activeTabNow.beditSession.undoStack.length : activeTabNow.undoStack.length)
-                    : undefined;
-                  publishOutcome(
-                    {
-                      cmd: unlinkedEdit.cmd,
-                      summary: unlinkedDimsBannerText(unlinkedEdit.dimIds.length, 'en'),
-                      summaryForLang: (l) => unlinkedDimsBannerText(unlinkedEdit.dimIds.length, l),
-                      tone: 'warn',
-                      persistent: true,
-                      changedIds: unlinkedEdit.dimIds,
-                      undoDepth: res.pushUndo ? depthNow : undefined,
-                      extraAction: unlinkedDimLinkAction(unlinkedEdit, suppressKey, currentTab.tabId),
-                      tabId: currentTab.tabId,
-                    },
-                    finalDoc ?? doc,
-                  );
-                } else {
-                  setCommandOutcome((prev) =>
-                    (prev?.cmd === 'ROOMTAG' && restoredPrevCmd?.name === 'ROOMTAG') || prev?.extraAction?.testId === 'outcome-link-dims-btn'
-                      ? null
-                      : outcomeAfterCommandSuccess(prev, restoredPrevCmd?.name),
-                  );
-                }
-              } else {
+              if (!finalDoc || !showUnlinkedDimensions(finalDoc, !!res.pushUndo)) {
                 setCommandOutcome((prev) =>
                   (prev?.cmd === 'ROOMTAG' && restoredPrevCmd?.name === 'ROOMTAG') || prev?.extraAction?.testId === 'outcome-link-dims-btn'
                     ? null
                     : outcomeAfterCommandSuccess(prev, restoredPrevCmd?.name),
                 );
-                if (finalDoc && !res.zoomAction) offerWholePart(doc, finalDoc, restoredPrevCmd?.name ?? res.nextState?.name ?? '');
+                if (!unlinkedEdit && finalDoc && !res.zoomAction) offerWholePart(doc, finalDoc, restoredPrevCmd?.name ?? res.nextState?.name ?? '');
               }
             }
             if (applied && placementView && windowZoom) {
@@ -10971,7 +10963,7 @@ export const App: React.FC = () => {
       roomTagIncludeNeighborAction,
       hatchGapAction,
       offerWholePart,
-      unlinkedDimLinkAction,
+      showUnlinkedDimensions,
       currentTab.undoStack,
       currentTab.beditSession,
       showPreviewFeatures,
@@ -16601,7 +16593,8 @@ export const App: React.FC = () => {
                 if (moved === entity) return d;
                 const entities = d.entities.slice();
                 entities[index] = moved;
-                return { ...d, entities };
+                const changed = { ...d, entities };
+                return entity.type === 'insert' ? trackUnlinkedDimensionsInPatch(d, changed, 'MOVE') : changed;
               },
               true,
               {
@@ -16615,7 +16608,10 @@ export const App: React.FC = () => {
                   const sameEntity = () =>
                     JSON.stringify(doc.entities.find((e) => e.id === entityId)) === JSON.stringify(finalDoc?.entities.find((e) => e.id === entityId));
                   if (finalDoc && largestShift(doc, finalDoc) <= 1e-9 && sameEntity()) appendLogs([paramMsg('gripNoChange', undefined, uiLang)]);
-                  else logApplied();
+                  else {
+                    logApplied();
+                    if (gripTarget?.type === 'insert' && finalDoc) showUnlinkedDimensions(finalDoc, true);
+                  }
                 },
               },
             );
@@ -16626,14 +16622,16 @@ export const App: React.FC = () => {
               return;
             }
             commitDocChange(
-              (d) => ({
+              (d) => trackUnlinkedDimensionsInPatch(d, {
                 ...d,
                 entities: d.entities.map((e) =>
                   e.id === entityId && e.type === 'insert' ? applyDynamicGripAction(e, gripId, newPos, d) : e,
                 ),
-              }),
+              }, 'STRETCH'),
               true,
-              { undoLabel: 'Grip edit' },
+              { undoLabel: 'Grip edit', onOutcome: (applied, rejected, finalDoc) => {
+                if (applied && !rejected && finalDoc) showUnlinkedDimensions(finalDoc, true);
+              } },
             );
             appendLogs([`Dynamic Block grip updated on ${entityId}.`]);
           }}

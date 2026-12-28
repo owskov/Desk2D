@@ -1,3 +1,10 @@
+import { applyEntityGripMove, stretchEntity } from '@core/entityOps';
+import { applyDynamicGripAction } from '@core/blockOps';
+import { applyUnlinkedDimensionLinks, detectUnlinkedDimensionsAfterEdit } from '@core/unlinkedDimensionGuard';
+import { dimensionAssociationsLostOnSave } from '@core/dimensionAssociation';
+import { syncAssociativeDimensions } from '@parametric/associative';
+import { inspectDxfExport } from '@dxf/writer';
+import { serializeDrawingDwg } from '@export/drawingDwg';
 import { commandOutcomeText } from '@core/commandOutcomeText';
 import type { Point2D } from '@geom/index';
 import { describe, expect, it } from 'vitest';
@@ -302,6 +309,93 @@ describe('Floor plan placement', () => {
     type('3500,0');
     type('3700,0');
     expect(doors()[2].position).toEqual(p(3600,0));
+  });
+
+  function measuredDoor() {
+    const base = wall(createEmptyFloorPlanSheetMm(), p(0,0), p(5000,0));
+    let doc = handleCommandPoint(stamp(), p(550,0), base, 2).docPatch!(base);
+    for (const [a,b,y] of [[-75,550,-75],[550,1450,-75],[510,1490,75],[550,1450,50],[550,1450,0]]) {
+      let state = startCommand('DIMLINEAR', doc, new Set()).nextState!;
+      for (const x of [a,b]) state = handleCommandPoint(state, p(x,y), doc, 2).nextState!;
+      doc = handleCommandPoint(state, p(1000,-500), doc, 2).docPatch!(doc);
+    }
+    return doc;
+  }
+  const dims = (doc: CadDocument) => doc.entities.filter(e => e.type === 'dimension');
+  const movedDoor = (doc: CadDocument) => {
+    const id = doc.entities.find(e => e.type === 'insert')!.id;
+    const start = startCommand('MOVE', doc, new Set([id])).nextState!;
+    const to = handleCommandPoint(start, p(0,0), doc, 2).nextState!;
+    return syncAssociativeDimensions(handleCommandPoint(to, p(500,0), doc, 2).docPatch!(doc), doc);
+  };
+
+  it('tracks both jambs through grip edits, STRETCH, MOVE and deletion after F2D reopen', () => {
+    const doc = deserializeProject(serializeProject(measuredDoor()));
+    const door = doc.entities.find(e => e.type === 'insert')!;
+    const change = (insert: InsertEntity) => syncAssociativeDimensions(healSmartWallOpenings({
+      ...doc, entities: doc.entities.map(e => e === door ? insert : e),
+    }).doc, doc);
+    const grip = applyEntityGripMove(door, 'insert', p(1050,0), doc) as InsertEntity;
+    const stretch = stretchEntity(door, { minX:540, maxX:560, minY:-10, maxY:10 }, p(500,0), doc);
+    for (const after of [movedDoor(doc), change(grip), change(stretch)]) {
+      expect(dims(after).map(e => e.p2.x)).toEqual([1050,1950,1990,1950,1950]);
+      expect(dims(after).map(e => e.p1.x)).toEqual([-75,1050,1010,1050,1050]);
+      expect(dims(after)[0].textPos.y).toBe(-500);
+    }
+    const wide = change(applyDynamicGripAction(door, 'stretch_width', p(1550,0), doc));
+    expect(dims(wide).map(e => e.p2.x)).toEqual([550,1550,1590,1550,1550]);
+    const erased = startCommand('ERASE', doc, new Set([door.id])).docPatch!(doc);
+    expect(dims(syncAssociativeDimensions(erased,doc)).map(e => e.textOverride)).toEqual(Array(5).fill('?'));
+  });
+
+  it('offers the existing action for legacy dimensions and preserves other loss guards on mixed references', () => {
+    const measured = measuredDoor();
+    const legacy = { ...measured, entities: measured.entities.map(e => e.type === 'dimension'
+      ? { ...e, assocRef1: undefined, assocRef2: undefined } : e) };
+    const next = movedDoor(legacy);
+    const notice = detectUnlinkedDimensionsAfterEdit(legacy, next, 'MOVE')!;
+    expect(notice.unambiguousCount).toBe(5);
+    expect(dims(next)[0].p2.x).toBe(550);
+    expect(dims(applyUnlinkedDimensionLinks(next,notice,syncAssociativeDimensions).doc)[0].p2.x).toBe(1050);
+    const dim = dims(measured)[0];
+    const mixed = { ...measured, entities: measured.entities.map(e => e === dim
+      ? { ...dim, assocRef1: { entityId: 'missing', pointRole: 'vertex' as const } } : e) };
+    expect(dimensionAssociationsLostOnSave(mixed)).toBe(1);
+    expect(serializeDrawingDwg(mixed).notices.length).toBeGreaterThan(serializeDrawingDwg(measured).notices.length);
+  });
+
+  it('keeps mirrored jamb anchors on the copied door', () => {
+    const doc = measuredDoor();
+    const st = startCommand('MIRROR', doc, new Set(doc.entities.map(e => e.id))).nextState!;
+    const axis = handleCommandPoint(st, p(0,0), doc, 2).nextState!;
+    const keep = handleCommandPoint(axis, p(0,8000), doc, 2).nextState!;
+    const copy = syncAssociativeDimensions(handleCommandInput(keep, 'N', doc, null, 2).docPatch!(doc),doc);
+    const door = copy.entities.filter(e => e.type === 'insert')[1];
+    expect(dims(copy)[5].assocRef2?.entityId).toBe(door.id);
+    const moved = syncAssociativeDimensions({ ...copy, entities: copy.entities.map(e =>
+      e === door ? applyEntityGripMove(e, 'insert', p(-1050,0), copy) : e) },copy);
+    expect(dims(moved)[5].p2.x).toBeCloseTo(-1050);
+    expect(dims(moved)[0].p2.x).toBe(550);
+  });
+
+  it.each(['dxf','dwg'])('saves ordinary %s dimensions and offers to link them again after moving the door', async format => {
+    const doc = movedDoor(measuredDoor());
+    const unlinked = { ...doc, entities: doc.entities.map(e => e.type === 'dimension'
+      ? { ...e, assocRef1: undefined, assocRef2: undefined } : e) };
+    expect(dimensionAssociationsLostOnSave(doc)).toBe(0);
+    expect(inspectDxfExport(doc).arrayNotice).toEqual(inspectDxfExport(unlinked).arrayNotice);
+    const dwg = serializeDrawingDwg(doc);
+    expect(dwg.notices).toEqual(serializeDrawingDwg(unlinked).notices);
+    const reopened = format === 'dxf' ? parseDxf(writeDxf(doc)) : (await parseDwg(dwg.bytes,'door.dwg')).doc;
+    expect(dims(reopened).every(e => !e.assocRef1 && !e.assocRef2)).toBe(true);
+    expect(dims(reopened).map(e => Math.round(e.p2.x-e.p1.x))).toEqual([1125,900,980,900,900]);
+    const next = movedDoor(reopened);
+    const analysis = detectUnlinkedDimensionsAfterEdit(reopened, next, 'MOVE');
+    expect(analysis?.unambiguousCount).toBe(5);
+    const linked = applyUnlinkedDimensionLinks(next, analysis!, syncAssociativeDimensions).doc;
+    expect(dims(linked).map(e => Math.round(e.p2.x))).toEqual([1550,2450,2490,2450,2450]);
+    expect(inspectDxfExport(linked).arrayNotice).toBeUndefined();
+    expect(dimensionAssociationsLostOnSave(linked)).toBe(0);
   });
 
   it('an older room opens unchanged: a door centred on its point and its dimensions stay put in F2D, DXF, DWG and PDF (vaeg-doer-maal-01)', async () => {

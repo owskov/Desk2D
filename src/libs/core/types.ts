@@ -873,7 +873,9 @@ export interface DimensionAssocRef {
   /** Fraction along a straight wall extended to the original corner before a relief. */
   wallFraction?: number;
   entityId: string;
-  pointRole: 'p1' | 'p2' | 'center' | 'start' | 'end' | 'vertex' | 'rim' | 'edge';
+  pointRole: 'p1' | 'p2' | 'center' | 'start' | 'end' | 'vertex' | 'rim' | 'edge' | 'jamb';
+  /** Unstretched block coordinates of a jamb corner or its projection onto the wall face. */
+  jambPoint?: Point2D;
   /** Optional loop index for multi-loop entities such as `region` */
   loopIndex?: number;
   vertexIndex?: number;
