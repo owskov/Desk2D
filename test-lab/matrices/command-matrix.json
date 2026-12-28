@@ -1,6 +1,6 @@
 {
   "sourceHashes": {
-    "commands.ts": "775eb996e4107a4a88f1023c3cf6275c7ff8cf11ae179ecbd974c5d1de3cb109",
+    "commands.ts": "2ba6d7adb12d86354104f237757b4c1a5acbeab63ff4aaff0dcb77a55ab61d22",
     "featureRegistry.ts": "b245862ed3f4e7ccfc19c21c2dc43fdb649594d3d9f97b54a3abbd7753688220"
   },
   "cleanGroups": [
