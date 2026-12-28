@@ -9106,10 +9106,9 @@ body {
   gap: 6px;
   overflow: auto;
 }
-/* dwg-farvebesked-b1: a long file notice keeps its bottom edge level with the three history lines
-   and grows upward over the drawing instead of scrolling in 54 px. With a drawing error card above
-   the history it keeps the compact height, so it never covers the card. */
-.cad-cli[data-expanded="false"][data-tools="true"]:not(:has(> .drawing-open-notice)) .cli-tools:has([data-testid="file-notice"]) {
+/* A file notice or copy comparison can grow above the history to show the full text.
+   Keep the compact height when there is a drawing error card above the history. */
+.cad-cli[data-expanded="false"][data-tools="true"]:not(:has(> .drawing-open-notice)) .cli-tools:has([data-testid="file-notice"], [data-testid="recent-newer"]) {
   top: auto;
   bottom: 0;
   height: auto;
@@ -9118,15 +9117,15 @@ body {
   z-index: 35;
   pointer-events: none;
 }
-.cad-cli[data-expanded="false"]:not(:has(> .drawing-open-notice)) .cli-tools [data-testid="file-notice"] {
+.cad-cli[data-expanded="false"]:not(:has(> .drawing-open-notice)) .cli-tools :is([data-testid="file-notice"], [data-testid="recent-newer"]) {
   height: auto;
   min-height: 54px;
   pointer-events: none;
 }
-.cad-cli[data-expanded="false"]:not(:has(> .drawing-open-notice)) .cli-tools:has([data-testid="file-notice"]) :is(button, a) {
+.cad-cli[data-expanded="false"]:not(:has(> .drawing-open-notice)) .cli-tools:has([data-testid="file-notice"], [data-testid="recent-newer"]) :is(button, a) {
   pointer-events: auto;
 }
-.cad-cli[data-expanded="false"]:not(:has(> .drawing-open-notice)) .cli-tools [data-testid="file-notice"] .sw-update-banner__text {
+.cad-cli[data-expanded="false"]:not(:has(> .drawing-open-notice)) .cli-tools :is([data-testid="file-notice"], [data-testid="recent-newer"]) .sw-update-banner__text {
   max-height: min(40vh, 240px);
 }
 .cad-cli[data-expanded="false"] .cli-tools .sw-update-banner {
@@ -9207,6 +9206,31 @@ body {
 }
 .cad-cli[data-expanded="false"] .cli-tools .sw-update-banner__btn:focus-visible {
   outline-offset: -3px;
+}
+
+/* A newer copy and a download can ask for different decisions at the same time.
+   Give each message a full line above its actions, regardless of filename length. */
+.cad-cli[data-expanded="false"]:not(:has(> .drawing-open-notice)) .cli-tools:has([data-testid="recent-newer"]):has([data-testid="file-notice"]) {
+  align-items: flex-end;
+  & :is([data-testid="recent-newer"], [data-testid="file-notice"]) {
+    flex: 1 1 0;
+    align-self: flex-end;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    height: auto;
+    gap: 5px 8px;
+    padding: 6px 8px;
+  }
+  & .sw-update-banner__text {
+    flex: 1 0 100%;
+    min-width: 0;
+    max-height: min(32vh, 240px);
+  }
+  & .sw-update-banner__btn {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 
 .dxf-open-dialog.modal-card { margin: auto; padding: 0; color: var(--text-main); overflow-wrap: anywhere; }
