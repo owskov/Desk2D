@@ -9,7 +9,7 @@
 // (no choice, cleaned whole as before) and the nest saved as DXF and opened again with and without its production tags.
 // Every file is read back without the Desk2D parser.
 
-import { readStoredZip } from './dxf_laser_cleanup.mjs';
+import { saveSingleLaserDxf } from './dxf_laser_cleanup.mjs';
 
 const SHEET = { w: 600, h: 400 };
 
@@ -99,12 +99,9 @@ export default {
       if (await confirm.count()) await confirm.first().click().catch(() => {});
       await studio.waitFor({ state: 'detached', timeout: 5000 });
     };
-    const saveFile = async () => {
-      const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.getByTestId('bfs-save').click()]);
-      const fs = await import('node:fs/promises');
-      const dxfs = [...readStoredZip(await fs.readFile(await dl.path()))].filter(([n]) => n.endsWith('.dxf'));
-      assert(dxfs.length === 1, `one drawing saves one DXF in the ZIP, got ${dxfs.map(([n]) => n)} in ${dl.suggestedFilename()}`);
-      return readLaserDxf(dxfs[0][1].toString('utf8'));
+    const saveFile = async (count, name = 'beslag-nest_laser.dxf') => {
+      const { text } = await saveSingleLaserDxf(ctx, page, name, count);
+      return readLaserDxf(text);
     };
     let originals = [];
 
@@ -149,7 +146,7 @@ export default {
         assert(await page.getByTestId('laser-nest-sheets').isChecked(), 'Sheets only is chosen when the studio opens');
         const detail = await page.getByTestId('laser-nest-detail').innerText();
         assert(/5 packed parts are cleaned/.test(detail) && /2 original parts/.test(detail) && /the frame and label of 1 sheet/.test(detail), `detail names parts and what is left out: ${detail}`);
-        const file = await saveFile();
+        const file = await saveFile(8 + 3);
         assert(file.closed === 8 && file.sizes['rect 100x60'] === 3 && file.sizes['circle r10'] === 3 && file.sizes['rect 50x40'] === 2, `8 closed cuts, got ${JSON.stringify(file)}`);
         assert(file.marks === 3, `3 engraved lines off the cut layer, got ${file.marks}`);
         assert(!file.bigFrame, 'no sheet frame in the cutting file');
@@ -161,7 +158,7 @@ export default {
         await waitProcessed();
         const message = await page.getByTestId('laser-nest-choice').innerText();
         assert(/cut every part twice/.test(message), `the choice says what Whole drawing does: ${message}`);
-        const whole = await saveFile();
+        const whole = await saveFile(11 + 4);
         assert(whole.closed === 11 && whole.sizes['rect 100x60'] === 4, `Whole drawing holds the originals too: ${JSON.stringify(whole)}`);
         await page.getByTestId('laser-nest-sheets').check();
         await waitProcessed();
@@ -219,7 +216,7 @@ export default {
         await waitRaf(page);
         await openLaserClean();
         assert(await page.getByTestId('laser-nest-sheets').isChecked(), 'Reopening a tagged nest must default to Sheets only');
-        const cuts = await saveFile();
+        const cuts = await saveFile(8 + 3, 'beslag-nest-gemt_laser.dxf');
         assert(cuts.closed === 8 && cuts.marks === 3 && !cuts.bigFrame, 'Reopened sheet cuts and engraving must be kept once');
         await closeStudio();
 
@@ -243,7 +240,7 @@ export default {
         await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().entityCount === n, originals.length, { timeout: 5000 });
         await openLaserClean();
         assert((await page.getByTestId('laser-nest-choice').count()) === 0, 'no Sheets only choice without a nest');
-        const file = await saveFile();
+        const file = await saveFile(3 + 1);
         assert(file.closed === 3 && file.marks === 1, `the plain drawing: 3 closed cuts and its engraved line, got ${JSON.stringify(file)}`);
         await closeStudio();
         return `after Undo: ${JSON.stringify(file.sizes)}`;
