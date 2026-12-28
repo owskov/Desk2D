@@ -1,7 +1,7 @@
 import React from 'react';
 import { useUiI18n } from './UiLanguageContext';
 import { fractional, linearFormats } from '@core/dimensionUnits';
-import { effectiveLinearFactor, formatNumberWithDimStyle } from '@core/entityOps';
+import { effectiveLinearFactor, formatNumberWithDimStyle, splitDimPost } from '@core/entityOps';
 import type { CadUnit, DimStyle } from '@core/types';
 
 export function formatOptions(tr: (key: string) => string, current = 2) {
@@ -34,7 +34,9 @@ export function DimensionFormat({ style, units, changeFormat, changeZero }: {
     const step = style.roundOff ?? 0;
     const shown = step > 1e-9 ? Math.round(scaled / step) * step : scaled;
     const text = formatNumberWithDimStyle(shown, style, style.precision);
-    return style.dimPost?.replace('<>', text) ?? (style.unitSuffix ? text + ' ' + style.unitSuffix : text);
+    if (style.dimPost === undefined) return style.unitSuffix ? text + ' ' + style.unitSuffix : text;
+    const { prefix, suffix } = splitDimPost(style.dimPost);
+    return prefix + text + suffix;
   };
   return <>
     <label className="span-2">

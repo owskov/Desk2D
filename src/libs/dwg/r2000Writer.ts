@@ -1,3 +1,4 @@
+import { dimToleranceMinus } from '@core/dimensionUnits';
 import { withModelSizes, hasPaperHeight, PAPER_HEIGHT_APP, validPaperHeight } from '@core/paperHeight';
 import { DESK2D_TEXT_CAP_APPID, lineSpacingToDxfFactor, TABLE_TITLE_ROW, TABLE_TITLE_SCALE, tableTextBaseline } from '@core/textMetrics';
 import { resolveTableNameCase } from '@core/tableNames';
@@ -2735,7 +2736,7 @@ class R2000Builder {
     w.BD(ds.roundOff ?? 0); // DIMRND
     w.BD(0); // DIMDLE
     w.BD(ds.toleranceUpper ?? 0); // DIMTP
-    w.BD(ds.toleranceLower ?? ds.toleranceUpper ?? 0); // DIMTM
+    w.BD(dimToleranceMinus(ds)); // DIMTM
     w.B(tolMode === 'symmetrical' || tolMode === 'deviation' ? 1 : 0); // DIMTOL
     w.B(tolMode === 'limits' ? 1 : 0); // DIMLIM
     w.B(0); // DIMTIH

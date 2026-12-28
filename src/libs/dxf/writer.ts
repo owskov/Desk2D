@@ -1,3 +1,4 @@
+import { dimToleranceMinus } from '@core/dimensionUnits';
 import { withLoadedReferences, exchangeLosses, isHatchSource, customPattern, hatchSources, mlineRecord, patternRecord, wipeoutRecord } from '@core/cadExchangeGeometry';
 import { withModelSizes, hasPaperHeight, PAPER_HEIGHT_APP, validPaperHeight } from '@core/paperHeight';
 import { toleranceFrameText, toleranceStyleName } from '@core/gdtFrameText';
@@ -3444,7 +3445,7 @@ function* buildDxfSteps(
   b.pair(9, '$DIMTP');
   b.pair(40, doc.dimStyle.toleranceUpper ?? 0);
   b.pair(9, '$DIMTM');
-  b.pair(40, doc.dimStyle.toleranceLower ?? doc.dimStyle.toleranceUpper ?? 0);
+  b.pair(40, dimToleranceMinus(doc.dimStyle));
   if (doc.dimStyle.tolerancePrecision !== undefined) {
     b.pair(9, '$DIMTDEC');
     b.pair(70, doc.dimStyle.tolerancePrecision);
@@ -3771,7 +3772,7 @@ function* buildDxfSteps(
     b.pair(44, ds.extExtend);
     if (ds.roundOff && ds.roundOff > 0) b.pair(45, ds.roundOff);
     b.pair(47, ds.toleranceUpper ?? 0);
-    b.pair(48, ds.toleranceLower ?? ds.toleranceUpper ?? 0);
+    b.pair(48, dimToleranceMinus(ds));
     b.pair(71, dsTol ? 1 : 0);
     b.pair(72, dsLim ? 1 : 0);
     b.pair(78, ds.zeroSuppression ?? 0);

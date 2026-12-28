@@ -2769,7 +2769,7 @@ export function normalizeLegacyAltPostOverride(decodedRaw: string): string {
   return decodedRaw;
 }
 
-function splitDimPost(dimPost: string): { prefix: string; suffix: string } {
+export function splitDimPost(dimPost: string): { prefix: string; suffix: string } {
   if (!dimPost) return { prefix: '', suffix: '' };
   const idx = dimPost.indexOf('<>');
   if (idx >= 0) return { prefix: dimPost.slice(0, idx), suffix: dimPost.slice(idx + 2) };

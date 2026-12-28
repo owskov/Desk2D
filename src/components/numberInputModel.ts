@@ -103,7 +103,7 @@ export function commitNumberDraft(raw: string, angle = false, length = false): n
 }
 
 export function isPartialNumberDraft(raw: string, angle = false, length = false): boolean {
-  if (length && !angle && isImperialUnits(currentInputUnits()) && /^[-+]?\d+(?:[.,]\d+)?['′]\s*-?\s*(?:\d+(?:[.,]\d*|\/\d*|[- ]\d*\/?\d*)?)?$/.test(raw.trim())) return true;
+  if (length && !angle && isImperialUnits(currentInputUnits()) && /^[-+]?\d+(?:[.,]\d+)?['′]\s*-?\s*(?:\d+(?:[.,]\d*|\/\d*|[- ]\d*\/?\d*)?)?$/.test(raw.trim().replace(/−/g, '-'))) return true;
   if (!angle && isPartialFractionDraft(raw)) return true;
   const s = normalizeNumberDraft(raw);
   // A complete number that overflows ("1e309") can never become valid by typing more: it is invalid, not unfinished.

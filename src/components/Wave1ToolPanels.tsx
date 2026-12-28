@@ -1884,7 +1884,10 @@ const StylesPanel: React.FC<{
               changeFormat={format => {
                 const defaults = chooseLinearFormat(dsBase, doc.settings.units, format);
                 const draft = chooseLinearFormat({ ...dsBase, ...formatPatch, unitFormat: dsFormat,
-                  toleranceUpper: dsTolUp, toleranceLower: dsTolLo }, doc.settings.units, format);
+                  toleranceUpper: dsTolUp,
+                  // A missing symmetric DIMTM is not the form's 0.05 default.
+                  toleranceLower: dsTolMode === 'symmetrical' && dsBase.toleranceLower === undefined ? undefined : dsTolLo,
+                }, doc.settings.units, format);
                 if (draft.toleranceUpper !== undefined && (dsTolMode !== 'none' || dsBase.toleranceUpper !== undefined)) setDsTolUp(draft.toleranceUpper);
                 if (draft.toleranceLower !== undefined && (dsTolMode !== 'none' || dsBase.toleranceLower !== undefined)) setDsTolLo(draft.toleranceLower);
                 setDsFormat(format);
@@ -1921,7 +1924,10 @@ const StylesPanel: React.FC<{
             </label>
             <label>
               {__tr("Tolerance Mode")}
-              <select value={dsTolMode} onChange={(e) => setDsTolMode(e.target.value as NonNullable<DimStyle['toleranceMode']>)}>
+              <select value={dsTolMode} onChange={(e) => {
+                if (dsTolMode === 'symmetrical' && dsBase.toleranceLower === undefined) setDsTolLo(dsTolUp);
+                setDsTolMode(e.target.value as NonNullable<DimStyle['toleranceMode']>);
+              }}>
                 <option value="none">{__tr("None")}</option>
                 <option value="symmetrical">{__tr("Symmetrical (±)")}</option>
                 <option value="deviation">{__tr("Deviation (+ / -)")}</option>
@@ -1934,10 +1940,10 @@ const StylesPanel: React.FC<{
                   {__tr("Upper Tol")}
                   <NumberInput step={0.01} value={dsTolUp} onChange={(e) => setDsTolUp(Number(e.target.value) || 0)} />
                 </label>
-                <label>
+                {dsTolMode !== 'symmetrical' && <label>
                   {__tr("Lower Tol")}
                   <NumberInput step={0.01} value={dsTolLo} onChange={(e) => setDsTolLo(Number(e.target.value) || 0)} />
-                </label>
+                </label>}
                 <p className="prop-hint span-2" style={{ margin: 0 }}>
                   {dsTolMode === 'limits'
                     ? tr('Both limits use the same rounded measurement, retaining a second decimal when needed. Extra digits preserve the entered tolerances.', 'Begge grænser bruger den samme afrundede måling og beholder en ekstra decimal, når det er nødvendigt. Ekstra cifre bevarer de indtastede tolerancer.')

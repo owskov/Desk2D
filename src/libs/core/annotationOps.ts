@@ -476,9 +476,11 @@ export function upsertDimStyle(doc: CadDocument, style: DimStyle, setCurrent = f
   const prevScale = doc.dimStyle?.scale > 0 && Number.isFinite(doc.dimStyle.scale) ? doc.dimStyle.scale : 1;
   const nextScale = saved.scale > 0 && Number.isFinite(saved.scale) ? saved.scale : 1;
   const syncAnnoScale = nextCurrent && Math.abs(nextScale - prevScale) > 1e-9;
-  const previous = doc.dimStyles?.find(s => s.name === saved.name) ?? (isCurrent ? doc.dimStyle : undefined);
-  const adjust = (e: CadEntity): CadEntity => {
-    if (e.type !== 'dimension' || (e.styleName ?? doc.dimStyle.name) !== saved.name) return e;
+  const previous = findDimStyleByName(doc, saved.name);
+  const savedKey = saved.name.toLowerCase();
+  const adjust = (entity: CadEntity): CadEntity => {
+    if (entity.type !== 'dimension' || (entity.styleName ?? doc.dimStyle.name).toLowerCase() !== savedKey) return entity;
+    const e = entity.styleName && entity.styleName !== saved.name ? { ...entity, styleName: saved.name } : entity;
     if (e.dimType === 'angular' && previous) {
       // DIMTP/DIMTM belong to both kinds of dimensions. An inch conversion of
       // the shared length bounds must not rescale the angle's effective bounds.
@@ -510,16 +512,16 @@ export function upsertDimStyle(doc: CadDocument, style: DimStyle, setCurrent = f
 export function setCurrentDimStyle(doc: CadDocument, style: DimStyle): CadDocument {
   const previous = doc.dimStyle;
   const library = doc.dimStyles ?? [];
-  const names = new Set(library.map((item) => item.name));
   const previousKey = previous.name.toLowerCase();
   const sameName = style.name.toLowerCase() === previousKey;
   const savedPrevious = library.find((item) => item.name.toLowerCase() === previousKey);
   // Unnamed inch and foot dimensions should follow the current style's format.
   // Keep the existing snapshot behavior for metric drawings and name collisions.
   const imperial = doc.settings.units === 'in' || doc.settings.units === 'ft';
+  const names = new Set(library.map((item) => imperial ? item.name.toLowerCase() : item.name));
   const editInPlace = imperial && sameName && (!savedPrevious || sameDimStyleDefinition(savedPrevious, previous));
   const usesFallback = (entity: CadEntity) => entity.type === 'dimension' &&
-    (entity.styleName ? !names.has(entity.styleName) : !editInPlace);
+    (entity.styleName ? !names.has(imperial ? entity.styleName.toLowerCase() : entity.styleName) : !editInPlace);
   const legacyEntities = doc.entities.some(usesFallback);
   const legacyLayouts = doc.layouts.filter((layout) => layout.paperEntities?.some(usesFallback));
   const legacyBlocks = Object.entries(doc.blocks).filter(([, block]) => block.entities.some(usesFallback));

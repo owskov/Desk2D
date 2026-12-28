@@ -1,3 +1,4 @@
+import { dimToleranceMinus } from '@core/dimensionUnits';
 import { leaderTextOrigin, TABLE_TITLE_ROW, TABLE_TITLE_SCALE, tableTextBaseline, TEXT_CHAR_WIDTH } from '@core/textMetrics';
 import { arcLengthPrimitives } from '@export/arcLengthDimension';
 import {
@@ -1334,7 +1335,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
   w.patchF64(0x1bb, doc.dimStyle.lineIncrement !== undefined && doc.dimStyle.lineIncrement >= 0 ? doc.dimStyle.lineIncrement : effectiveDimLineIncrement(doc.dimStyle));
   w.patchF64(0x1c3, doc.dimStyle.extExtend >= 0 ? doc.dimStyle.extExtend : 4);
   w.patchF64(0x1cb, doc.dimStyle.toleranceUpper ?? 0);
-  w.patchF64(0x1d3, doc.dimStyle.toleranceLower ?? doc.dimStyle.toleranceUpper ?? 0);
+  w.patchF64(0x1d3, dimToleranceMinus(doc.dimStyle));
   w.patchF64(0x1db, doc.dimStyle.textHeight > 0 ? doc.dimStyle.textHeight : 10);
   w.patchF64(0x1eb, doc.dimStyle.tickStyle === 'archtick' ? doc.dimStyle.arrowSize * 0.5 : 0);
   w.patchU8(0x1f3, hasTol ? 1 : 0); // $DIMTOL

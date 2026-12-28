@@ -48,6 +48,14 @@ const inchDisplay = (fmt?: number) => fmt === 3 || fractional(fmt);
 
 // DIMRND and tolerances use the displayed unit. DIMALTF converts *from* that unit.
 const displayFields = ['linearFactor', ...SHOWN_LENGTHS, 'altScale'] as const;
+
+/** DXF and DWG infer a deviation from unequal DIMTP/DIMTM, even on a
+ * symmetric style which retained its unused lower value for editing. */
+export function dimToleranceMinus(style: Partial<DimStyle>): number {
+  if (style.toleranceMode === 'symmetrical') return style.toleranceUpper ?? 0;
+  return style.toleranceLower ?? style.toleranceUpper ?? 0;
+}
+
 function rescaleDisplay(style: Partial<DimStyle>, ratio: number): DimStyleOverrides {
   const change: DimStyleOverrides = {};
   if (ratio === 1) return change;
@@ -69,7 +77,7 @@ export function chooseLinearFormat(style: DimStyle, units: CadUnit, unitFormat: 
       Object.assign(change, rescaleDisplay(style, ratio), { linearFactor: factor * ratio });
       // A local DIMTM different from DIMTP means deviation in exchange files.
       // A dormant lower bound in a symmetric style must not turn it into one.
-      if (local && style.toleranceMode === 'symmetrical' && change.toleranceUpper !== undefined && change.toleranceLower !== undefined) {
+      if (local && style.toleranceMode === 'symmetrical' && change.toleranceUpper !== undefined) {
         change.toleranceLower = change.toleranceUpper;
       }
     }
@@ -103,6 +111,13 @@ export function overridesForDimStyle(dim: DimensionEntity, doc: CadDocument, nex
     const scaled = rescaleDisplay({ ...previous, ...own }, ratio);
     for (const key of displayFields) if (own[key] !== undefined && scaled[key] !== undefined) result[key] = scaled[key];
     if (own.linearFactor !== undefined) result.linearFactor = own.linearFactor * ratio;
+  }
+  // An inherited DIMTM is materialized on export. Pin the matching bound
+  // when a local display has to retain the former style's symmetric DIMTP.
+  const inheritedBounds = own.toleranceUpper === undefined && own.toleranceLower === undefined;
+  if (result.toleranceUpper !== undefined && (own.toleranceMode ?? previous.toleranceMode) === 'symmetrical' &&
+      (inheritedBounds || (previous.toleranceLower === undefined && own.toleranceLower === undefined))) {
+    result.toleranceLower = result.toleranceUpper;
   }
   return result;
 }

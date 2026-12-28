@@ -397,7 +397,7 @@ it('asks before reading a decimal comma within the inch part as a point', () => 
     expect(run('decimal').readings.some(r=>r.as==='number' && r.value===16.5)).toBe(true);
   }
   withInputUnits('in',()=>{
-    for (const text of ["1'-4 5/1","1'-4.","1'-5/","1′5/"]) expect.soft(isPartialNumberDraft(text,false,true)).toBe(true);
+    for (const text of ["1'-4 5/1","1'-4.","1'-5/","1′5/","−1'-5/"]) expect.soft(isPartialNumberDraft(text,false,true)).toBe(true);
     expect(commitNumberDraft("1'-5/", false, true)).toBeNull();
     expect(commitNumberDraft("1'-5/16\"", false, true)).toBe(12.3125);
   });
@@ -478,4 +478,62 @@ it.each(['symmetrical', 'deviation', 'limits'] as const)('keeps shared %s angle 
   const changed = apply(d, 'DIMLUNIT', '4');
   expect(text(changed)).toBe(text(d));
   expect(text(apply(changed, 'DIMLUNIT', '2'))).toBe(text(d));
+});
+
+it.each([3, 4, 5])('keeps both bounds of the MECH-TOL style and local format %i through exchange', async format => {
+  const feet = apply(sample(), 'UNITSWITCH', 'ft');
+  const mech = feet.dimStyles!.find(s => s.name === 'MECH-TOL')!;
+  expect(mech.toleranceLower).toBeUndefined();
+  dim(feet).styleName = mech.name;
+  const d = setCurrentDimStyle(feet, mech);
+  const local = (doc: CadDocument, value: number) => {
+    const e = dim(doc);
+    const patch = chooseLinearFormat(resolveDimStyle(e, doc), 'ft', value, true);
+    return { ...doc, entities: [{ ...e, styleOverrides: { ...e.styleOverrides, ...patch } }] };
+  };
+  const override = local(d, format);
+  const style = apply(d, 'DIMLUNIT', String(format));
+  const decimal = local(style, 2);
+  const check = async (doc: CadDocument, upper: number) => {
+    for (const copy of [doc, ...await reopen(doc)]) {
+      const effective = resolveDimStyle(dim(copy), copy);
+      expect.soft(effective.toleranceMode).toBe('symmetrical');
+      expect.soft(effective.toleranceUpper).toBeCloseTo(upper, 9);
+      expect.soft(effective.toleranceLower ?? effective.toleranceUpper).toBeCloseTo(upper, 9);
+      expect.soft(label(copy)).toBe(label(doc));
+    }
+  };
+  await check(override, 0.005);
+  await check(style, 0.005);
+  await check(decimal, 0.005 / 12);
+  expect(followLinearFormat(dim(override), mech, 'ft').styleOverrides).toBeUndefined();
+});
+
+it('writes the effective symmetric bound even if the native style has a dormant lower value', async () => {
+  const feet = apply(sample(), 'UNITSWITCH', 'ft');
+  const d = setCurrentDimStyle(feet, { ...feet.dimStyle, toleranceMode: 'symmetrical',
+    toleranceUpper: 0.005, toleranceLower: 0.6, tolerancePrecision: 3 });
+  for (const copy of await reopen(d)) {
+    expect.soft(label(copy)).toBe("16'-0\" ±0.005");
+    expect.soft(resolveDimStyle(dim(copy), copy).toleranceMode).toBe('symmetrical');
+  }
+  expect(d.dimStyle.toleranceLower).toBe(0.6);
+});
+
+it('uses the named style when an imported foot dimension differs only in case', () => {
+  const feet = apply(sample(), 'UNITSWITCH', 'ft');
+  const mech = feet.dimStyles!.find(s => s.name === 'MECH-TOL')!;
+  dim(feet).styleName = 'mech-tol';
+  dim(feet).styleOverrides = { linearFactor: 2 };
+  const named = setCurrentDimStyle(feet, { ...mech, ...chooseLinearFormat(mech, 'ft', 4) });
+  expect.soft(dim(named).styleName).toBe(mech.name);
+  expect.soft(dim(named).styleOverrides?.linearFactor).toBe(24);
+});
+
+it('does not activate a dormant lower tolerance when pinning a local format', () => {
+  const feet = apply(sample(), 'UNITSWITCH', 'ft');
+  const d = setCurrentDimStyle(feet, { ...feet.dimStyle, toleranceMode: 'symmetrical',
+    toleranceUpper: 0.005, toleranceLower: 0.6, tolerancePrecision: 3 });
+  dim(d).styleOverrides = { unitFormat: 4 };
+  expect(label(apply(d, 'DIMLUNIT', '2'))).toBe(label(d));
 });
