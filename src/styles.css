@@ -9013,6 +9013,32 @@ body {
 }
 /* The compact tools sit beside the history line, also when a drawing error is shown above it. */
 .cad-cli[data-expanded="false"] .cli-history-row { position: relative; }
+/* Use the existing history strip so an already fitted plate stays at the same scale.
+   When file notices need the strip too, give the message its own row. */
+.smartdim-dock:empty { display: none; }
+.cad-cli[data-tools="false"] .cli-history-row:has(> .smartdim-dock:not(:empty)) {
+  display: flex;
+  align-items: center;
+}
+.cli-history-row:has(> .smartdim-dock:not(:empty)) .cli-history {
+  flex: 1;
+  min-width: 0;
+}
+.smartdim-dock {
+  flex: 0 0 min(64rem, 76%);
+  min-width: 0;
+  max-height: 54px;
+  overflow: auto;
+  padding-inline: 4px;
+}
+.smartdim-dock > .command-outcome-bar,
+.smartdim-dock > .canvas-command-banner {
+  position: static;
+  transform: none;
+  width: 100%;
+  max-width: 100%;
+  box-shadow: none;
+}
 
 /* File operations share the existing history footprint, never the canvas.
    Keep the input row full width and reserve space in the same React commit. */

@@ -1102,6 +1102,31 @@ async function runWorkflow(ctx, page) {
         const left = await worldToPagePoint(page, old.find(d => Math.abs(d.p2.y-d.p1.y) === 80).textPos.x, 40);
         assert(bottom.y < view.y + view.height && left.x > view.x,
           'Existing dimensions clipped after DXF reopen in ' + phase + JSON.stringify({view,bottom,left}));
+        // A label can be inside the viewport and still be behind a floating message.
+        const { topLabel, bottomLabel } = await outerDimBounds();
+        assert(topLabel && bottomLabel, 'Missing reopened hole or overall label in ' + phase);
+        const messages = page.locator('.drafting-prompt, .command-outcome-bar');
+        if (phase === 'cancel') {
+          assert(!await messages.count(), 'Cancel left a message over the plate');
+          return;
+        }
+        const message = await messages.boundingBox();
+        assert(message, 'Missing Smart Dimension message in ' + phase);
+        const start = await worldToPagePoint(page, total.p1.x, total.textPos.y);
+        const end = await worldToPagePoint(page, total.p2.x, total.textPos.y);
+        const line = { left: Math.min(start.x, end.x), right: Math.max(start.x, end.x), top: bottom.y - 1, bottom: bottom.y + 1 };
+        for (const box of [topLabel.box, bottomLabel.box, line]) {
+          assert(message.y >= box.bottom || message.y + message.height <= box.top ||
+            message.x >= box.right || message.x + message.width <= box.left,
+            'Smart Dimension message covers a dimension in ' + phase + JSON.stringify({ message, box }));
+        }
+        if (phase === 'preview') {
+          assert((await messages.innerText()).includes('4 holes'), 'Lost the incorrect hole count warning');
+        } else {
+          for (const action of ['zoom', 'dim-layer-move', 'undo', 'dismiss']) {
+            await page.getByTestId('outcome-' + action + '-btn').click({ trial: true, timeout: 2000 });
+          }
+        }
       };
       await clickRibbonTool(page, /^Smart Dimension$/i);
       await waitForCommand(page, 'SMARTDIM');
