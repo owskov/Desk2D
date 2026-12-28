@@ -12654,5 +12654,7 @@
   "DONUT: Inside diameter must be 0 or greater.": "DONUT: Il diametro interno deve essere 0 o maggiore.",
   "DONUT: Outside diameter must be greater than 0.": "DONUT: Il diametro esterno deve essere maggiore di 0.",
   "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Il diametro esterno deve essere almeno pari al diametro interno ({value}).",
-  "Plot off": "Stampa disattivata"
+  "Plot off": "Stampa disattivata",
+  "Choose a layer with geometry to save.": "Per salvare, scegli un layer con geometria.",
+  "Check all paths before cutting. The DXF does not set machine operations.": "Controlla tutti i percorsi prima del taglio. Il DXF non definisce le operazioni della macchina."
 }

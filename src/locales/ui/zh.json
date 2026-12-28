@@ -12722,5 +12722,7 @@
   "DONUT: Inside diameter must be 0 or greater.": "DONUT：内径必须大于或等于 0。",
   "DONUT: Outside diameter must be greater than 0.": "DONUT：外径必须大于 0。",
   "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT：外径不能小于内径（{value}）。",
-  "Plot off": "已关闭打印"
+  "Plot off": "已关闭打印",
+  "Choose a layer with geometry to save.": "请选择包含几何图形的图层以保存。",
+  "Check all paths before cutting. The DXF does not set machine operations.": "切割前请检查所有路径。DXF 文件不指定机器的加工操作。"
 }

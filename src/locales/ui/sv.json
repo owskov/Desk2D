@@ -12654,5 +12654,7 @@
   "DONUT: Inside diameter must be 0 or greater.": "DONUT: Innerdiametern måste vara 0 eller större.",
   "DONUT: Outside diameter must be greater than 0.": "DONUT: Ytterdiametern måste vara större än 0.",
   "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Ytterdiametern måste vara minst lika stor som innerdiametern ({value}).",
-  "Plot off": "Plottning av"
+  "Plot off": "Plottning av",
+  "Choose a layer with geometry to save.": "Välj ett lager med geometri för att spara.",
+  "Check all paths before cutting. The DXF does not set machine operations.": "Kontrollera alla banor före skärning. DXF-filen avgör inte vad maskinen ska skära eller gravera."
 }

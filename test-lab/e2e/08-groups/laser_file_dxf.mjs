@@ -195,18 +195,49 @@ export default {
         const text = await asked(4000);
         assert(text.includes('Only the selected part (1)') && text.includes('Whole drawing (2)'), text);
         assert(text.includes('2 holes inside the selected parts') && text.includes('dimensions (1)'), text);
-        assert(await question.locator('input[type=checkbox]').isChecked() === false, 'Leave out extras by default');
+        const extras = question.getByRole('checkbox', { name: 'Keep them', exact: true });
+        assert(await extras.isChecked() === false, 'Leave out extras by default');
         await page.keyboard.press('Enter');
         const file = await takeDownload(from);
         assert(count(file, 'LWPOLYLINE') === 1 && count(file, 'CIRCLE') === 2 && !count(file, 'DIMENSION'), 'Wrong contents');
         assert((await bar.innerText()).includes('Parts: 1. Holes: 2.'), 'The visible result must count parts and holes');
         await laserBtn.click();
-        await question.locator('input[type=checkbox]').check();
+        await extras.check();
         await page.getByTestId('confirm-dialog-secondary').click();
         const all = await takeDownload(from + 1);
         assert(count(all, 'LWPOLYLINE') === 2 && count(all, 'CIRCLE') === 3 && count(all, 'DIMENSION') === 1, 'Whole drawing with dimensions');
         await page.keyboard.press('Escape');
         return '1 of 2 parts, 2 of 3 holes, then both with dimensions';
+      });
+
+      await recordStep('Drawing layers', 'Laser file (DXF) > Whole drawing', 'Check actual paths and the saved message', async () => {
+        const layer = (name, color, plot) => [0, 'LAYER', 2, name, 70, 0, 62, color, 290, plot];
+        const line = (name, y) => [0, 'LINE', 8, name, 10, 0, 20, y, 11, 80, 21, y];
+        const buffer = Buffer.from([0, 'SECTION', 2, 'TABLES', 0, 'TABLE', 2, 'LAYER',
+          ...layer('CUT', 1, 1), ...layer('SCORE', 5, 0), ...layer('GUIDE', -4, 1), 0, 'ENDTAB', 0, 'ENDSEC',
+          0, 'SECTION', 2, 'ENTITIES', ...line('CUT', 0), ...line('SCORE', 20), ...line('GUIDE', 40),
+          0, 'ENDSEC', 0, 'EOF', ''].join('\n'));
+        await page.getByTestId('file-open-input').setInputFiles({ name: 'Paths.dxf', mimeType: 'application/dxf', buffer });
+        await page.locator('.doc-tab.active').filter({ hasText: 'Paths' }).waitFor();
+        await clickRibbonTab(page, 'Output');
+        const from = downloads.length;
+        await laserBtn.click();
+        const check = name => question.getByRole('checkbox', { name });
+        assert(await check('CUT').isChecked() && !await check('SCORE').isChecked() && !await check('GUIDE').isChecked(),
+          'Hidden and non-plotting layers must start unchecked');
+        await page.getByTestId('confirm-dialog-confirm').click();
+        const file = await takeDownload(from);
+        assert(count(file, 'LINE') === 1 && /\n8\r?\nCUT\r?\n/.test(file), 'Expected only the CUT path');
+        assert(!/prepared for laser|ordinary drawing file/i.test(await page.locator('body').innerText()), 'Incorrect laser status');
+        await laserBtn.click();
+        await check('CUT').uncheck();
+        assert(await page.getByTestId('confirm-dialog-confirm').isDisabled(), 'Empty export must be blocked');
+        await check('SCORE').check();
+        await page.getByTestId('confirm-dialog-confirm').click();
+        const score = await takeDownload(from + 1);
+        assert(count(score, 'LINE') === 1 && /\n8\r?\nSCORE\r?\n/.test(score), 'Expected only the chosen SCORE path');
+        assert((await getActiveDoc(page)).entities.length === 3, 'Export mutated the original');
+        return 'CUT by default, then SCORE only';
       });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
