@@ -393,10 +393,14 @@ interface RibbonProps {
   /** A tool button with its own action (a dialog, an export) was clicked; `cmd` is the command it stands for. */
   onToolButton?: (cmd: string) => void;
   onUndo: () => void;
+  /** Why Undo has nothing left when this drawing's oldest steps were dropped (tooltip of the disabled button). */
+  undoExhaustedHint?: string;
   onRedo: () => void;
   onNewBlank: (units?: CadUnit) => void;
   onNewFromTemplate?: (id: DrawingTemplateId) => void;
   onOpenTemplateFile?: () => void;
+  /** The template the start-drawing choice opens (marked in File → New from Template). */
+  startTemplateId?: DrawingTemplateId | null;
   onLoadSample: (which: 'floorplan' | 'flange') => void;
   onOpenFile: () => void;
   /** File ▾: Recent Drawings and own templates (browser edition). */
@@ -820,7 +824,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
           <span className="qat-sep" />
           <RibbonHintButton
             hintCmd="U"
-            hintLabel="Undo"
+            hintLabel={props.undoExhaustedHint ?? 'Undo'}
             data-testid="ribbon-undo"
             className="qat-btn"
             disabled={!props.canUndo}
@@ -2148,6 +2152,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
         onNewBlank={() => props.onNewBlank()}
         onNewFromTemplate={props.onNewFromTemplate}
         onOpenTemplateFile={props.onOpenTemplateFile}
+        startTemplateId={props.startTemplateId}
         onOpenFiles={props.onOpenFile}
         onRestoreAutosave={props.onRestoreAutosave}
         onDrawingVersions={props.onDrawingVersions}

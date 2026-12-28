@@ -10915,6 +10915,94 @@ body {
   font-size: 11px;
   color: var(--amber);
 }
+.symlib-tile-warn {
+  font-size: 10px;
+  line-height: 1.2;
+  color: var(--amber);
+}
+.insert-fetch {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.insert-fetch-choice {
+  margin: 0;
+  padding: 4px 8px 6px;
+  border: 1px solid var(--amber);
+  border-radius: 6px;
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+}
+.block-checklist {
+  margin: 0;
+  padding: 4px 6px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  min-width: 0;
+}
+.block-checklist legend {
+  padding: 0 4px;
+  font-size: 12px;
+}
+.block-checklist-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+.block-checklist-filter {
+  flex: 1 1 120px;
+  min-width: 0;
+}
+.block-checklist-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 220px;
+  overflow-y: auto;
+  display: grid;
+  gap: 2px;
+}
+/* Inside a dialog `.modal-body label` stacks label content; a row keeps box, picture and name side by side. */
+.block-checklist .block-checklist-row {
+  display: grid;
+  grid-template-columns: auto 32px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12px;
+}
+.block-checklist-row:hover {
+  background: var(--hover, rgba(127, 127, 127, 0.12));
+}
+.block-checklist-row.disabled {
+  cursor: default;
+  opacity: 0.75;
+}
+.block-checklist-nopreview {
+  width: 28px;
+  height: 28px;
+}
+.block-checklist-text {
+  display: grid;
+  min-width: 0;
+}
+.block-checklist-text strong {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.block-checklist-meta,
+.block-checklist-note,
+.block-checklist-empty {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+.block-checklist-note.warn {
+  color: var(--amber);
+}
 .symlib-my-actions {
   display: flex;
   justify-content: center;
@@ -15593,6 +15681,19 @@ div.ribbon-smart-wide {
   pointer-events: auto;
 }
 
+/* Templates flyout beside File → New from Template (skabelon-indgange-01): same list as + ▾, on screen at 1366×768. */
+.cad-file-menu.file-menu-flyout {
+  z-index: 1201;
+}
+.cad-file-menu > button.is-open {
+  background: var(--bg-hover);
+}
+.template-menu-item-mark {
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
 /* skravering-maal-i-mm-01: a rejected or very large hatch size, said where the user is typing. */
 .hatch-size-problem {
   display: block;
