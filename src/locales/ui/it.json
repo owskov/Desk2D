@@ -12738,5 +12738,21 @@
   "DONUT: Inside diameter must be 0 or greater.": "DONUT: Il diametro interno deve essere 0 o maggiore.",
   "DONUT: Outside diameter must be greater than 0.": "DONUT: Il diametro esterno deve essere maggiore di 0.",
   "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Il diametro esterno deve essere almeno pari al diametro interno ({value}).",
-  "Plot off": "Stampa disattivata"
+  "Plot off": "Stampa disattivata",
+  "One row per bend line: distance from the reference edge, extent and length. Bend allowance is not calculated.": "Una riga per ogni linea di piega: distanza dal bordo di riferimento, estensione e lunghezza. Lo sviluppo della piega non viene calcolato.",
+  "A bend line that is not parallel to X or Y shows ? for its position. Check it on the drawing.": "Una linea di piega non parallela a X o Y mostra ? come posizione. Verificala sul disegno.",
+  "Bend direction, angle or inside radius not entered. The sheet shows ? for each missing value.": "Direzione, angolo o raggio interno della piega non inseriti. Il foglio mostra ? per ogni valore mancante.",
+  "Enter the bend data as direction, angle and inside radius.": "Inserisci i dati della piega come direzione, angolo e raggio interno.",
+  "Choose up or down as the bend direction.": "Scegli verso l’alto o verso il basso come direzione della piega.",
+  "A bend angle must be more than 0 and at most 180 degrees.": "L’angolo di piega deve essere maggiore di 0 e al massimo di 180 gradi.",
+  "A bend inside radius must be 0 or more.": "Il raggio interno della piega deve essere 0 o maggiore.",
+  "Enter direction, angle and inside radius for each bend. Empty values print as ? on the sheet. Nothing is guessed.": "Inserisci direzione, angolo e raggio interno per ogni piega. I valori vuoti compaiono come ? sul foglio. Nulla viene stimato.",
+  "Sheet index →": "Elenco fogli →",
+  "Sheet number ({number}/{total})": "Numero foglio ({number}/{total})",
+  "Place sheet index in": "Posiziona elenco in",
+  "Place a copy on the sheet at 1:1. Replace it after changing the set.": "Posiziona una copia in scala 1:1 sul foglio. Sostituiscila dopo aver modificato il gruppo.",
+  "Place index on {sheet} →": "Posiziona elenco su {sheet} →",
+  "app.history::Click to place the top-left corner. Esc cancels.": "Fai clic per posizionare l’angolo superiore sinistro. Esc per annullare.",
+  "Exit Trace before placing the index.": "Esci da Traccia prima di posizionare l’elenco.",
+  "Select a sheet.": "Seleziona un foglio."
 }

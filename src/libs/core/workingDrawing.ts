@@ -9,7 +9,7 @@ import { mmPerUnit } from './v4SymbolLibrary';
 import { sheetDetails, type SheetDetail } from './sheetDetails';
 
 import { checkStandards, origins, reviewDrawing, type SheetOrigin } from './drawingReview';
-import { inspectFeatures, locateFeatures, type Coordinate } from './sheetFeatures';
+import { inspectFeatures, locateFeatures, type BendLine, type Coordinate } from './sheetFeatures';
 
 export const papers = ['A4','A3','A2','A1','A0'] as const;
 export const denominators = DRAWING_SCALES;
@@ -33,10 +33,14 @@ export interface SheetProfile {
   layer: string;
   tick: 'drawing' | 'arrow' | 'dot' | 'archtick';
 }
+/** What the user entered for one bend line. Nothing is inferred: an empty value prints as ?. */
+export interface BendSpec { direction?: 'up' | 'down'; angle?: number; innerRadius?: number }
 export interface SheetOptions extends Partial<SheetProfile> {
   title?: string;
   revision?: string;
   drawingNumber?: string;
+  /** Keyed by the bend line's entity ID (BendLine.id), so it stays with its line when other settings change. */
+  bends?: Record<string, BendSpec>;
 }
 export const defaultSheet: SheetProfile = {
   company:'',paper:'auto',orientation:'auto',scale:0,holeTable:'auto',strategy:'auto',
@@ -62,11 +66,35 @@ export function validateSheet(o:SheetOptions) {
     drawingNumber:p.drawingNumber??'',revision:p.revision??'',title:p.title??''})) {
     if (typeof v!=='string' || /[\r\n\0]/.test(v) || v.length>64) throw new Error(k+' must be one line of up to 64 characters.');
   }
+  for (const b of Object.values(p.bends ?? {})) {
+    if (!b || typeof b!=='object') throw new Error('Enter the bend data as direction, angle and inside radius.');
+    if (b.direction!==undefined && b.direction!=='up' && b.direction!=='down') throw new Error('Choose up or down as the bend direction.');
+    if (b.angle!==undefined && !(Number.isFinite(b.angle) && b.angle>0 && b.angle<=180))
+      throw new Error('A bend angle must be more than 0 and at most 180 degrees.');
+    if (b.innerRadius!==undefined && !(Number.isFinite(b.innerRadius) && b.innerRadius>=0))
+      throw new Error('A bend inside radius must be 0 or more.');
+  }
   return p;
 }
 
 type Row = [string,string,string,string];
-function detailRows(holes:CircleEntity[], details:SheetDetail[], coordinates:Coordinate[], origin:{x:number;y:number}, precision:number) {
+export const bendMissing=(b:BendSpec|undefined)=>!b || !b.direction || b.angle===undefined || b.innerRadius===undefined;
+// One row per bend. The column across the line holds its distance from the reference edge,
+// the other column where it starts and ends. A diagonal line has no such distance: ?.
+function bendRow(b:BendLine,spec:BendSpec|undefined,origin:{x:number;y:number},fmt:(v:number)=>string,da:boolean):Row {
+  const span=(a:number,c:number)=>{
+    const [lo,hi]=[a,c].sort((m,n)=>m-n);
+    return fmt(lo)+'–'+fmt(hi);
+  };
+  const x=b.axis==='x'?span(b.p1.x-origin.x,b.p2.x-origin.x):b.hasReferenceEdge?fmt(b.p1.x-origin.x):'?';
+  const y=b.axis==='y'?span(b.p1.y-origin.y,b.p2.y-origin.y):b.hasReferenceEdge?fmt(b.p1.y-origin.y):'?';
+  const direction=spec?.direction==='up'?(da?'OP':'UP'):spec?.direction==='down'?(da?'NED':'DOWN'):'?';
+  const angle=spec?.angle===undefined?'?':String(Number(spec.angle.toFixed(2)));
+  const radius=spec?.innerRadius===undefined?'?':fmt(spec.innerRadius);
+  return [b.ref,x,y,'L'+fmt(b.length)+' '+direction+' '+angle+'° '+(da?'Ri ':'IR ')+radius];
+}
+function detailRows(holes:CircleEntity[], details:SheetDetail[], coordinates:Coordinate[], origin:{x:number;y:number}, precision:number,
+  bends:BendLine[]=[], specs:Record<string,BendSpec>={}, da=false) {
   const fmt=(v:number)=>String(Number(v.toFixed(precision)));
   const rows: Row[]=[];
   for(const h of [...holes].sort((a,b)=>a.center.y-b.center.y || a.center.x-b.center.x || a.radius-b.radius)) {
@@ -81,6 +109,7 @@ function detailRows(holes:CircleEntity[], details:SheetDetail[], coordinates:Coo
   }
   for (const {ref,point,group} of coordinates)
     rows.push([ref,fmt(point.x-origin.x),fmt(point.y-origin.y),group]);
+  for (const b of bends) rows.push(bendRow(b,Object.hasOwn(specs,b.id)?specs[b.id]:undefined,origin,fmt,da));
   return rows;
 }
 
@@ -195,7 +224,9 @@ function planSheet(doc:CadDocument,o:ReturnType<typeof validateSheet>,selection?
   const {details,limited}=sheetDetails(doc,f.geometry,b);
   const reference=locateFeatures(doc,f,b,o.datum);
   if (o.datum!=='auto' && !f.table) throw new Error('Align the part to the selected reference edges first.');
-  const rows=detailRows(f.table?f.holes:[],details,reference.coordinates,reference.origin,o.precision);
+  const bendSpecs=o.bends??{};
+  const rows=detailRows(f.table?f.holes:[],details,reference.coordinates,reference.origin,o.precision,
+    reference.bendLines,bendSpecs,o.language==='da');
   const noteHeight=o.note?9:0;
   const colWidth=Math.max(84,...rows.map(row=>Math.ceil(14+Math.max(
     (Math.max(row[1].length,row[2].length)*2.15+3)/.23,(row[3].length*2.15+3)/.54))));
@@ -252,6 +283,8 @@ function planSheet(doc:CadDocument,o:ReturnType<typeof validateSheet>,selection?
     const review=reviewDrawing(plan.doc,o.standards,layout);
     const features=inspectFeatures(doc,f,details,layout.scale,b);
     const warnings=[...plan.warnings,...reference.warnings,...review.warnings];
+    if (reference.bendLines.some(b=>bendMissing(Object.hasOwn(bendSpecs,b.id)?bendSpecs[b.id]:undefined)))
+      warnings.push('Bend direction, angle or inside radius not entered. The sheet shows ? for each missing value.');
     if (o.standards.includes('ISO 2768-1') && !o.tolerance.trim()) warnings.push('Specify the approved general tolerance class. No class inferred.');
     if (f.table && new Set(rows.slice(0,f.holes.length).map(r=>r.slice(1).join('|'))).size<f.holes.length)
       warnings.push('Several hole rows round to the same values. Increase precision.');

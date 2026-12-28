@@ -9022,6 +9022,31 @@ body {
 }
 /* The compact tools sit beside the history line, also when a drawing error is shown above it. */
 .cad-cli[data-expanded="false"] .cli-history-row { position: relative; }
+/* Use the existing history strip so an already fitted plate stays at the same scale. */
+.smartdim-dock:empty { display: none; }
+.cli-history-row:has(> .smartdim-dock:not(:empty)) {
+  display: flex;
+  align-items: center;
+}
+.cli-history-row:has(> .smartdim-dock:not(:empty)) .cli-history {
+  flex: 1;
+  min-width: 0;
+}
+.smartdim-dock {
+  flex: 0 0 min(64rem, 76%);
+  min-width: 0;
+  max-height: 54px;
+  overflow: auto;
+  padding-inline: 4px;
+}
+.smartdim-dock > .command-outcome-bar,
+.smartdim-dock > .canvas-command-banner {
+  position: static;
+  transform: none;
+  width: 100%;
+  max-width: 100%;
+  box-shadow: none;
+}
 
 /* File operations share the existing history footprint, never the canvas.
    Keep the input row full width and reserve space in the same React commit. */
@@ -9127,6 +9152,20 @@ body {
 }
 .cad-cli[data-expanded="false"]:not(:has(> .drawing-open-notice)) .cli-tools :is([data-testid="file-notice"], [data-testid="recent-newer"]) .sw-update-banner__text {
   max-height: min(40vh, 240px);
+}
+/* A pending layer notice and SMARTDIM both need live controls. Share the
+   compact strip in normal flow until either closes. F2 still opens history. */
+.cad-cli[data-expanded="false"][data-tools="true"] .cli-history-row:has(> .smartdim-dock:not(:empty)) {
+  .cli-history { display: none; }
+  .cli-tools {
+    position: static;
+    flex: 1;
+    min-width: 0;
+    height: 54px;
+    overflow: auto;
+  }
+  .smartdim-dock { flex-basis: min(64rem, 60%); }
+  .drafting-prompt { padding-block: 3px; }
 }
 .cad-cli[data-expanded="false"] .cli-tools .sw-update-banner {
   flex: 1 1 auto;
@@ -14199,6 +14238,10 @@ div.ribbon-smart-wide {
 .sheet-learn button { margin-top:8px; }
 .sheet-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .sheet-editor details .sheet-fields { grid-template-columns: 1fr; }
+.sheet-bend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 10px; padding: 8px 0; border-top: 1px solid var(--border); }
+.sheet-bend > :is(strong, label:first-of-type, [role=alert]) { grid-column: 1 / -1; }
+.sheet-bend > strong { margin-bottom: 6px; }
+.sheet-bend [role=alert] { color: var(--red); }
 .sheet-preview { display: flex; flex-direction: column; min-width: 0; min-height: 0; justify-content: center; background: var(--bg-chrome); }
 .sheet-preview .plot-preview-frame { flex: 1; min-height: 0; aspect-ratio: auto; }
 .sheet-preview .plot-preview-actions { padding: 6px; }
@@ -15759,12 +15802,36 @@ div.ribbon-smart-wide {
 .view-controls select { max-width: 100%; flex: 0 1 auto; width: auto; }
 .view-controls .mini-btn { flex: 0 0 auto; }
 
-.space-add {
-  flex: none; position: sticky; right: 0; z-index: 1;
+.space-navigation {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 3px;
+}
+.space-picker, .space-add {
+  flex: none;
   background: var(--bg-panel); color: var(--text); border: 1px solid var(--border);
   border-radius: 3px; height: 20px; width: 24px; padding: 0; cursor: pointer;
 }
-.space-add:hover { border-color: var(--accent); color: var(--accent); }
+.space-picker { display: grid; place-items: center; font-size: 15px; }
+.space-picker:hover, .space-add:hover { border-color: var(--accent); color: var(--accent); }
+.space-picker, .modal-body .sheet-file-button {
+  position: relative;
+  text-align: center;
+  color: var(--text-main);
+}
+.space-picker select, .sheet-file-button input[type="file"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.space-picker:focus-within, .sheet-file-button:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
 
 .modal-body [data-view-selected] {
   outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 3px; scroll-margin: 8px;

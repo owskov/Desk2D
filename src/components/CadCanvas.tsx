@@ -2,7 +2,7 @@ import { isSurfaceFinish } from '@core/surfaceFinish';
 import { fitDockedCamera, keepWholeOnShrink } from '../libs/ui/fitAroundPanels';
 import { clampModelZoom, extentsCamera, fitViewToBox } from '@core/viewLimits';
 import { filletBannerSlot, type BannerSlot } from '../libs/ui/commandBannerSlot';
-import { flushSync } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { commandHistoryLine, commandPrompt } from '@core/commandDisplay';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
@@ -200,6 +200,7 @@ interface CadCanvasProps {
   modalOpen?: boolean;
   /** While a card under the canvas takes room, a drawing shown whole stays whole when the canvas gets lower. */
   keepDrawingWhole?: boolean;
+  promptDock?: HTMLElement | null;
   quickMeasureActive?: boolean;
   compareOverlay?: DwgCompareResult | null;
   uxOverlay?: UxCanvasOverlay | null;
@@ -315,6 +316,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   theme,
   modalOpen,
   keepDrawingWhole,
+  promptDock,
   quickMeasureActive,
   compareOverlay,
   uxOverlay,
@@ -3750,8 +3752,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const filletDocked = !!filletPicked && filletSlot === 'bottom';
   // Leave room for the snap glyph and its label as the crosshair approaches the prompt.
   // Keep the controls stationary so a user aiming for a button never chases it.
-  const nearPrompt = !!draft || (cursorScreen && (splitView || filletDocked ? size.height - cursorScreen.y : cursorScreen.y) < 90
-    && Math.abs(cursorScreen.x - size.width / 2) < 300);
+  const nearPrompt = !promptDock && (!!draft || (cursorScreen && (splitView || filletDocked ? size.height - cursorScreen.y : cursorScreen.y) < 90
+    && Math.abs(cursorScreen.x - size.width / 2) < 300));
+  const placePrompt = (prompt: React.ReactElement) => promptDock ? createPortal(prompt, promptDock) : prompt;
   const promptName = activeCommand?.name === 'UX_PICK' && activeCommand.mode === 'array-center' ? 'ARRAY'
     : activeCommand?.name === 'UX_PICK' && activeCommand.mode === 'array-path' ? 'ARRAYPATH'
     : activeCommand?.name === 'UX_PICK' && activeCommand.mode === 'plot-window' ? 'PLOT WINDOW'
@@ -4237,9 +4240,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           </div>
         )}
 
-        {activeCommand && doc.activeSpace === 'model' && (
+        {activeCommand && doc.activeSpace === 'model' && placePrompt(
           <div
             className={`canvas-command-banner drafting-prompt${cornerTool && !splitView ? ' fillet-prompt' : ''}${activeCommand.notice ? ' has-notice' : ''}${arrayPrompt ? ' array-prompt' : (nearPrompt && activeCommand.name !== 'ROTATE') || (filletPicked && filletSlot === 'see-through') ? ' clear-target' : ''}`}
+            onMouseMove={promptDock ? e => e.stopPropagation() : undefined}
+            onMouseUp={promptDock ? e => e.stopPropagation() : undefined}
             data-fillet-radius={activeCommand.name === 'FILLET' && !splitView && activeCommand.mode === 'R' && !activeCommand.pointModifier ? 'true' : undefined}
           >
             {!isObjectPickStep(activeCommand) &&

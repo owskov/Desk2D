@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { createBlankDocument, makeBaseProps, type CadEntity } from '@core/index';
 import { deserializeProject, serializeProject, exportDocumentToPdf, exportMultiLayoutPdf } from '@export/index';
+import { createSheetSetProject, publishSheetSetToPdf, reorderSheetSetEntry } from '@export/sheetSetOps';
 import { parseDxf } from '../dxf/parser';
 import { writeDxf } from '../dxf/writer';
 import { parseDwg, writeDwgR2000 } from '../dwg/index';
@@ -71,6 +72,24 @@ it('moves from one to ten sheets and keeps nonalphabetic order through F2D, DXF 
     (await parseDwg(writeDwgR2000(d))).doc]) {
     expect(opened.layouts.map(l => l.name)).toEqual(d.layouts.map(l => l.name));
   }
+});
+
+it('keeps the optional sheet fraction, format and revision together across reorder and save', () => {
+  const d = createBlankDocument('Plans', 'mm');
+  const cover = d.layouts[0];
+  d.layouts[1].name = 'Plan';
+  cover.sheetFraction = true;
+  cover.revision = 'B';
+  expect(sheets.isPristineDefaultLayout({ ...cover, revision: '' })).toBe(false);
+  const moved = moveSheet(d, cover.id, 1);
+  const back = deserializeProject(serializeProject(moved), d.name);
+  const values = sheets.titleBlockTexts(back, back.layouts[1], 1200, '').map(t => t.text);
+  expect(values).toContain('SHEET 2/2');
+  const set = createSheetSetProject('Plans', [{ fileName: 'Plans.f2d', doc: back }]);
+  reorderSheetSetEntry(set, 1, 0);
+  expect(new TextDecoder().decode(publishSheetSetToPdf(set))).toContain('SHEET 1/2');
+  expect(values.some(v => v.startsWith('A3') && v.endsWith('B'))).toBe(true);
+  expect(sheets.titleBlockTexts(back, back.layouts[0], 1200, '').map(t => t.text)).toContain('SHEET 1 of 2');
 });
 
 it('keeps the sheet position separate from page numbers and PDF bookmarks', () => {

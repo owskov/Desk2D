@@ -63,6 +63,24 @@ describe('sheet border', () => {
     expect(back.layouts[0]).toMatchObject({ showSheetBorder: false, showTitleBlock: true, scale: 2 });
   }, 30000);
 
+  it('keeps the sheet number independent of the frame through save and PDF export', () => {
+    const d = drawing();
+    Object.assign(d.layouts[0], { showTitleBlock: true, showSheetBorder: false, sheetFraction: true });
+    const saved = serializeProject(d);
+    const sheet = deserializeProject(saved).layouts[0];
+    expect(sheet).toMatchObject({ showSheetBorder: false, sheetFraction: true });
+    const pdf = (layout: LayoutConfig) => new TextDecoder().decode(exportDocumentToPdf(d, layout));
+    expect(pdf(sheet)).toContain('SHEET 1/2');
+    expect(pdf({ ...sheet, showSheetBorder: true })).toContain('SHEET 1/2');
+    expect(pdf({ ...sheet, showTitleBlock: false })).not.toContain('SHEET 1/2');
+    expect(pdf({ ...sheet, sheetFraction: false })).not.toContain('SHEET 1/2');
+    for (const key of ['showSheetBorder', 'sheetFraction']) {
+      const bad = JSON.parse(saved);
+      bad.document.layouts[0][key] = 'false';
+      expect(() => deserializeProject(JSON.stringify(bad))).toThrow(/layouts/);
+    }
+  });
+
   it('does not suppress the independent viewport frame', () => {
     const vp = { id: 'v', x: 25, y: 30, width: 180, height: 100, camera: { x: 60, y: 30, zoom: 1 }, scale: 1, locked: false, frozenLayers: [], plotBorder: true };
     const sheet = { ...doc.layouts[0], showSheetBorder: false, viewports: [vp] };

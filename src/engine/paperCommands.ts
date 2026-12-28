@@ -24,7 +24,7 @@ export const PAPER_EDIT_COMMANDS: ReadonlySet<string> = new Set([
   // Trin 1: select, erase and list the objects of a sheet.
   'ERASE',
   // Trin 2: write and draw on the sheet (TEXT is 3.5 mm high there; MTEXT and INSERT place through their dialogs).
-  'LINE', 'PLINE', 'RECTANG', 'CIRCLE', 'TEXT', 'REVCLOUD', 'PLACEBLOCK', 'MTEXT', 'INSERT',
+  'LINE', 'PLINE', 'RECTANG', 'CIRCLE', 'TEXT', 'REVCLOUD', 'PLACEBLOCK', 'PLACEENTS', 'MTEXT', 'INSERT',
   // Trin 3: move, copy and turn the objects of a sheet.
   'MOVE', 'COPY', 'ROTATE',
 ]);

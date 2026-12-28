@@ -68,6 +68,7 @@ interface CommandBarProps {
   aiEnabled?: boolean;
   inputRef: React.RefObject<HTMLInputElement | null>;
   historyExpanded?: boolean;
+  smartDimDockRef?: React.Ref<HTMLDivElement>;
   notice?: React.ReactNode;
   /** Drawing open errors: a full-width card above the history, never squeezed into the tools area. */
   drawingNotice?: React.ReactNode;
@@ -224,6 +225,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   aiEnabled = false,
   inputRef,
   historyExpanded = false,
+  smartDimDockRef,
   notice,
   drawingNotice,
   multipleNotices,
@@ -738,6 +740,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
           {historyExpanded && popup}
         </div>
         <HistoryPane besideTools={!!notice && !historyExpanded} multipleNotices={multipleNotices} {...compact} reset={logReset} />
+        <div className="smartdim-dock" ref={smartDimDockRef} />
       </div>
 
       {/* Prompt + Clickable Option Chips + Input */}

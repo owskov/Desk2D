@@ -1558,6 +1558,8 @@ export interface LayoutConfig {
   showTitleBlock: boolean;
   /** Outer sheet frame only. Omitted on older sheets, which follow the automatic title-area rule. */
   showSheetBorder?: boolean;
+  /** Show the sheet position as n/N in the title block label, above the paper format. */
+  sheetFraction?: boolean;
   /**
    * papirrum-skriv: objects the user drew on the sheet lie in the strip of Desk2D's title block. They are notes, not a
    * title block of the sheet's own, so Desk2D's title block stays while `showTitleBlock` is on.
