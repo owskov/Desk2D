@@ -300,11 +300,12 @@ export default {
             const l = (await lines())[n];
             assert(l && close(len(l), 6.75, 1e-6), `${typed} at the cursor gave ${l ? len(l) : 'none'}`);
           }
+          // Keep the five starts separate and clear of the command bar at the top of the canvas.
           const beforePoint = (await lines()).length;
           // 14 1/2,-1 and 1'-4" at the cursor
           await submitCli(page, 'LINE');
-          await moveTo(100, 115, true);
-          await moveTo(120, 115);
+          await moveTo(100, 95, true);
+          await moveTo(120, 95);
           await page.keyboard.type('14 1/2,-1');
           await key('Enter');
           await key('Escape');
@@ -314,15 +315,15 @@ export default {
           assert(curPt && close(curPt.p2.x, 14.5, 1e-6) && close(curPt.p2.y, -1, 1e-6), `14 1/2,-1 at cursor gave ${JSON.stringify(curPt?.p2)}`);
 
           await submitCli(page, 'LINE');
-          await moveTo(100, 120, true);
-          await moveTo(120, 120);
+          await moveTo(100, 115, true);
+          await moveTo(120, 115);
           await page.keyboard.type("1'-4\"");
           await key('Enter');
           const afterFeet = await lines();
           assert(afterFeet.length === afterPoint.length + 1, 'The marked length must add exactly one line');
           const marked = afterFeet.at(-1);
           assert(marked && close(len(marked), 16), 'Expected 16 inches at the cursor');
-          await moveTo(125, 120);
+          await moveTo(125, 115);
           await page.keyboard.type('16""');
           await key('Enter');
           assert((await lines()).length === afterFeet.length, 'Invalid inches must not add geometry');
