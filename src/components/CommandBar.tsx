@@ -197,6 +197,9 @@ class HistoryPane extends React.PureComponent<HistoryProps, {}, ReadingPosition>
 
 /** True when the items of a flex row no longer share one line. */
 function rowWraps(row: HTMLElement): boolean {
+  // Two lines fit beside F2. Give the prompt more room before it needs a third.
+  const prompt = row.querySelector<HTMLElement>('.cli-prompt');
+  if (prompt && prompt.offsetHeight > 2 * parseFloat(getComputedStyle(prompt).lineHeight) + 1) return true;
   const boxes = Array.from(row.children, (child) => child.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 2);
   if (boxes.length < 2) return false;
   const firstBottom = Math.min(...boxes.map((r) => r.bottom));

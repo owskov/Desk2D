@@ -13,6 +13,9 @@ import { isMaterial, DEG2RAD, HATCH_PATTERNS, HatchPatternName, RAD2DEG } from '
 import {
   ALL_LINETYPES,
   applyInsertAttributeValues,
+  bomToCsv,
+  boundPartsList,
+  localeCsvSeparator,
   getInsertAttributeRows,
   syncBlockAttrParamLinks,
   syncBlockAttributes,
@@ -50,23 +53,36 @@ import {
   sanitizeCustomProperties,
   setImageClipOff,
   setXrefClipOff,
-  STANDARD_LINEWEIGHTS,
+  lineweightChoices,
   normalizeHyperlinkUrl,
   resolveDimStyle,
   setDimPropertyOverride,
   setDimScaleOverride,
   stretchParamAxis,
+  tableColLetters,
   type DoubleClickEdit,
 } from '@core/index';
-import { evaluateFieldText, evaluateTableFormulas, exportTableToCsv, tableCellRefKey, tableDefaultDecimalSeparator } from '@scripting/index';
+import {
+  evaluateFieldText,
+  diagnoseTableFormulas,
+  evaluateTableFormulas,
+  exportTableToCsv,
+  formatTableFormulaDiagnostic,
+  tableCellRefKey,
+  tableDefaultDecimalSeparator,
+  type TableFormulaCellDiagnostic,
+} from '@scripting/index';
 import { commandOptionLabel } from '@core/commandDisplay';
 import { isCamPartCandidate, isContourInsideAnother } from '@cam/index';
 import { cutListCsvFileName, cutListTableToExcelCsv, excelCsvFormatFor, otherExcelCsvFormat, isOpeningBlockInsert, selectedWireConnection, selectedWireNumbers } from '@niche/index';
 import { AttributeValuesEditor } from './BlockXrefPanels';
 import { useUiI18n } from './UiLanguageContext';
+import { linetypeOptionText, OWN_LINETYPE_VALUE } from './LinetypePicker';
+import { linetypeOwnName } from '@core/linetypeChoice';
 import { dimensionTextMovable } from '@core/entityOps';
 import { withInsertClip, withInsertClipOff } from '@core/blockClip';
-import { trFmt } from '@core/i18n';
+import { trFmt, trUi } from '@core/i18n';
+import { closeFromProperties, planPolylineClose } from './polylineClose';
 import { formatImageLength, imageHeightForWidth, isImageStretched } from '@core/imageSize';
 import { useImagePixelSize } from './useImagePixelSize';
 import { spaceEntities } from '@core/spaceEntities';
@@ -143,9 +159,31 @@ const DraftTextField: React.FC<{
   title?: string;
   placeholder?: string;
   ariaLabel?: string;
+  ariaInvalid?: boolean;
+  className?: string;
+  testId?: string;
   disabled?: boolean;
   style?: React.CSSProperties;
-}> = ({ value, onCommit, rows, multiline, editField, id, title, placeholder, ariaLabel, disabled, style }) => {
+  onFocus?: () => void;
+  onDraftChange?: (v: string | null) => void;
+}> = ({
+  value,
+  onCommit,
+  rows,
+  multiline,
+  editField,
+  id,
+  title,
+  placeholder,
+  ariaLabel,
+  ariaInvalid,
+  className,
+  testId,
+  disabled,
+  style,
+  onFocus,
+  onDraftChange,
+}) => {
   const [draft, setDraft] = useState<string | null>(null);
   const cancelRef = useRef(false);
   // The typed text is saved before anything can lose it, even without a blur: when the field goes away (its object
@@ -158,7 +196,7 @@ const DraftTextField: React.FC<{
     live.current.draft = null;
     if (!cancelRef.current && typed !== null && typed !== saved) commit(typed);
   };
-  const flushNow = () => flushSync(() => { flush(); setDraft(null); });
+  const flushNow = () => flushSync(() => { flush(); setDraft(null); onDraftChange?.(null); });
   useEffect(() => () => flush(), []);
   const pending = draft !== null && draft !== value;
   useEffect(() => {
@@ -177,20 +215,26 @@ const DraftTextField: React.FC<{
     placeholder,
     disabled,
     style,
+    className,
+    'data-testid': testId,
     'aria-label': ariaLabel,
+    'aria-invalid': ariaInvalid,
     'data-dblclick-field': editField,
     value: draft ?? value,
     onFocus: () => {
       cancelRef.current = false;
+      onFocus?.();
     },
     onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       live.current.draft = e.target.value;
       setDraft(e.target.value);
+      onDraftChange?.(e.target.value);
     },
     onBlur: () => {
       flush();
       cancelRef.current = false;
       setDraft(null);
+      onDraftChange?.(null);
     },
     onKeyDown: (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       // Ctrl+S saves the drawing with the typed text in it; the field keeps the cursor.
@@ -228,6 +272,7 @@ interface PropertiesPanelProps {
   onAddBlockField?: () => void;
   onUpdateCustomProperties?: (next: Record<string, string>) => void;
   onSelectIds: (ids: Set<string>) => void;
+  onJoinMore?: (id: string) => void;
   onClose: () => void;
   /** Screen edge the panel is docked on (default left). */
   dockSide?: 'left' | 'right';
@@ -241,6 +286,9 @@ interface PropertiesPanelProps {
   editFocusRequest?: { id: string; edit: DoubleClickEdit; nonce: number } | null;
   /** Run one of the link actions (ISOLINK keyword) of the selected linked iso view. */
   onIsoLinkAction?: (linkId: string, keyword: string) => void;
+  /** Currently focused table cell (synced with the on-canvas error callout). */
+  activeTableCell?: { entityId: string; row: number; col: number } | null;
+  onActiveTableCellChange?: (cell: { entityId: string; row: number; col: number } | null) => void;
 }
 
 export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
@@ -253,6 +301,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   onAddBlockField,
   onUpdateCustomProperties,
   onSelectIds,
+  onJoinMore,
   onClose,
   dockSide = 'left',
   dockFlyout = false,
@@ -260,10 +309,14 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   showCutListMeta = false,
   editFocusRequest = null,
   onIsoLinkAction,
+  activeTableCell = null,
+  onActiveTableCellChange,
 }) => {
   const { tr } = useUiI18n();
   const panelRef = useRef<HTMLElement>(null);
   const handledFocusRef = useRef<number | null>(null);
+  const [focusedTableCell, setFocusedTableCell] = useState<{ entityId: string; row: number; col: number } | null>(null);
+  const [tableCellDraft, setTableCellDraft] = useState<{ entityId: string; row: number; col: number; value: string } | null>(null);
   // A click on the word next to a checkbox (Closed, Bold, End Caps …) works like a click on the box.
   const checkUid = useId();
   const da = uiLang === 'da';
@@ -325,6 +378,21 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   const hasSelectedField = blockEditorFields && selected.some(e => blockEditorFields.has(e.id) || (e.type === 'text' && e.attDef));
   const prec = doc.settings.precision;
   const singleLocked = single ? isEntityLocked(single, doc) : false;
+  const [pendingClose, setPendingClose] = useState<CadEntity | null>(null);
+  useEffect(() => setPendingClose(null), [single, doc.settings.units]);
+  const closePlan = single?.type === 'polyline' && !single.closed && pendingClose === single
+    ? planPolylineClose(doc, single) : null;
+  const closePolyline = (choice?: 'merge' | 'segment') => {
+    if (single?.type !== 'polyline' || single.closed || singleLocked || !onUpdateDoc) return;
+    if (!choice && planPolylineClose(doc, single).kind === 'ask') {
+      setPendingClose(single);
+      return;
+    }
+    setPendingClose(null);
+    onUpdateDoc(d => closeFromProperties(d, single, choice));
+  };
+  const fixedPolyline = single?.type === 'polyline' && !single.closed &&
+    doc.constraints?.some(c => c.kind === 'fix' && c.entityIds.includes(single.id));
   const imagePixels = useImagePixelSize(single?.type === 'image' ? single.dataUrl : null);
   const allLocked = selected.length > 0 && selected.every((e) => isEntityLocked(e, doc));
   const notes = doc.activeSpace === 'model' ? selected.filter(acceptsPaperHeight) : [];
@@ -534,7 +602,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   const numSet = <K extends string>(types: readonly string[], key: K, v: number) => (e: CadEntity): CadEntity => {
     if (!types.includes(e.type)) return e;
     const cur = (e as unknown as Record<K, number | undefined>)[key];
-    return cur !== undefined && unchangedNumber(cur, v) ? e : ({ ...e, [key]: v } as CadEntity);
+    return cur !== undefined && unchangedNumber(cur, v) ? e : ({ ...e, [key]: v, ...(key === 'height' ? { standardHeight: undefined } : {}) } as CadEntity);
   };
   const ROUND = ['circle', 'arc'] as const;
   const TEXTS = ['text', 'mtext'] as const;
@@ -699,7 +767,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     <>
       {numField('Pos X', text.position.x, (v) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.position.x = v; }))}
       {numField('Pos Y', text.position.y, (v) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.position.y = v; }))}
-      {!text.paperHeightMm && numField('Height', text.height, (v) => updateSingle((c) => { if ((c.type === 'text' || c.type === 'mtext') && v > minimumHeight) c.height = v; }))}
+      {!text.paperHeightMm && numField('Height', text.height, (v) => updateSingle((c) => { if ((c.type === 'text' || c.type === 'mtext') && v > minimumHeight && c.height !== v) { c.height = v; delete c.standardHeight; } }))}
       {numField('Rotation °', text.rotation * RAD2DEG, (v) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.rotation = v * DEG2RAD; }))}
     </>
   );
@@ -709,8 +777,19 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   // A double-click on the drawing: the cursor goes into the object's field with its text selected, so typing replaces
   // it. Once per request; the panel may just have opened, so the field is looked for over a few frames.
   useEffect(() => {
+    if (activeTableCell && single?.type === 'table' && activeTableCell.entityId === single.id) {
+      setFocusedTableCell(activeTableCell);
+    }
+  }, [activeTableCell, single?.id, single?.type]);
+
+  useEffect(() => {
     const req = editFocusRequest;
     if (!req || handledFocusRef.current === req.nonce || single?.id !== req.id) return undefined;
+    if (req.edit.kind === 'cell' && single?.type === 'table') {
+      const nextCell = { entityId: single.id, row: req.edit.row, col: req.edit.col };
+      setFocusedTableCell(nextCell);
+      onActiveTableCellChange?.(nextCell);
+    }
     const name = req.edit.kind === 'cell' ? `cell-${req.edit.row}-${req.edit.col}` : req.edit.kind === 'field' ? req.edit.field : null;
     if (!name) return undefined;
     handledFocusRef.current = req.nonce;
@@ -728,7 +807,35 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     };
     put();
     return () => cancelAnimationFrame(raf);
-  }, [editFocusRequest, single?.id]);
+  }, [editFocusRequest, single?.id, single?.type, onActiveTableCellChange]);
+
+  const singleTable = single?.type === 'table' ? single : null;
+  const tableDecimalSep = tableDefaultDecimalSeparator(doc.dimStyle?.decimalSeparator, uiLang);
+  const tableDiagnostics = useMemo(() => {
+    if (!singleTable) return null;
+    if (
+      tableCellDraft &&
+      tableCellDraft.entityId === singleTable.id &&
+      singleTable.rows <= 100
+    ) {
+      const { row: dr, col: dc, value: dv } = tableCellDraft;
+      const nextCells = singleTable.cells.map((r, rIdx) =>
+        rIdx === dr ? r.map((cell, cIdx) => (cIdx === dc ? dv : cell)) : r,
+      );
+      const nextFormulas = { ...(singleTable.formulas ?? {}) };
+      const fKey = `${dr},${dc}`;
+      const a1Key = tableCellRefKey(dr, dc);
+      if (dv.trim().startsWith('=')) {
+        nextFormulas[fKey] = dv.trim();
+        delete nextFormulas[a1Key];
+      } else {
+        delete nextFormulas[fKey];
+        delete nextFormulas[a1Key];
+      }
+      return diagnoseTableFormulas({ ...singleTable, cells: nextCells, formulas: nextFormulas }, { decimalSeparator: tableDecimalSep });
+    }
+    return diagnoseTableFormulas(singleTable, { decimalSeparator: tableDecimalSep });
+  }, [singleTable, tableCellDraft, tableDecimalSep]);
 
   return (
     <aside
@@ -1044,21 +1151,33 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
 
               <div className="prop-row">
                 <label>{tr("Linetype")}</label>
-                <select
-                  disabled={allLocked}
-                  value={String(commonVal((e) => e.linetype))}
-                  onChange={(e) => {
-                    const lt = e.target.value as LinetypeName;
-                    if ((lt as string) === '*VARIES*') return;
-                    updateUnlockedSelected((ent) => ({ ...ent, linetype: lt }));
-                  }}
-                >
-                  {commonVal((e) => e.linetype) === '*VARIES*' && <option value="*VARIES*">{tr("Varies")}</option>}
-                  <option value="BYLAYER">{tr("ByLayer")}</option>
-                  {ALL_LINETYPES.map((lt) => (
-                    <option key={lt} value={lt}>{lt}</option>
-                  ))}
-                </select>
+                {(() => {
+                  const ltShown = commonVal((e) => e.linetype);
+                  // A file's own linetype name (DASHED_X, FENCELINE1) is shown as it is; the stored name never changes here.
+                  const ownName = ltShown === '*VARIES*' ? undefined : commonVal((e) => linetypeOwnName(e.linetype, e.linetypeName, doc.settings));
+                  const own = ownName !== '*VARIES*' ? ownName : undefined;
+                  return (
+                    <select
+                      disabled={allLocked}
+                      value={own ? OWN_LINETYPE_VALUE + own : String(ownName === '*VARIES*' ? ownName : ltShown)}
+                      onChange={(e) => {
+                        const lt = e.target.value as LinetypeName;
+                        if ((lt as string) === '*VARIES*' || e.target.value.startsWith(OWN_LINETYPE_VALUE)) return;
+                        updateUnlockedSelected((ent) => {
+                          const { linetypeName: _fileName, ...rest } = ent;
+                          return { ...rest, linetype: lt } as CadEntity;
+                        });
+                      }}
+                    >
+                      {(ltShown === '*VARIES*' || ownName === '*VARIES*') && <option value="*VARIES*">{tr("Varies")}</option>}
+                      {own && <option value={OWN_LINETYPE_VALUE + own}>{own}</option>}
+                      <option value="BYLAYER">{linetypeOptionText(tr, 'BYLAYER')}</option>
+                      {ALL_LINETYPES.map((lt) => (
+                        <option key={lt} value={lt}>{linetypeOptionText(tr, lt)}</option>
+                      ))}
+                    </select>
+                  );
+                })()}
               </div>
 
               {doc.plotStyleMode === 'stb' && (doc.stbTable?.length ?? 0) > 0 && (
@@ -1097,7 +1216,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   <option value="-1">{tr("ByLayer")}</option>
                   <option value="-2">{tr("ByBlock")}</option>
                   {commonVal((e) => e.lineweight) === -3 && <option value="-3">{tr("Default")}</option>}
-                  {STANDARD_LINEWEIGHTS.map((w) => (
+                  {lineweightChoices(commonVal((e) => e.lineweight)).map((w) => (
                     <option key={w} value={w}>{w.toFixed(2)} mm</option>
                   ))}
                 </select>
@@ -1452,9 +1571,44 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                         id={`${checkUid}-3`}
                         type="checkbox"
                         checked={single.closed}
-                        onChange={(e) => updateSingle((c) => { if (c.type === 'polyline') c.closed = e.target.checked; })}
+                        disabled={fixedPolyline}
+                        onChange={(e) => {
+                          if (e.target.checked) closePolyline();
+                          else updateSingle(c => { if (c.type === 'polyline') c.closed = false; });
+                        }}
                       />
                     </div>
+                    {fixedPolyline && <p className="prop-hint">{trUi('Nothing changed. Unlock the fixed point or object first.', uiLang, 'cmd.history')}</p>}
+                    {closePlan?.kind === 'ask' && (
+                      <div role="group" aria-label={tr("Closed")} data-testid="props-close-gap"
+                        style={{ display: 'grid', gap: 5, marginBottom: 8 }}
+                        onKeyDown={e => {
+                          if (e.key === 'Escape') {
+                            e.stopPropagation();
+                            setPendingClose(null);
+                            document.getElementById(`${checkUid}-3`)?.focus();
+                          }
+                        }}>
+                        <strong role="status">{tr("Gap")} {Number(closePlan.gap.toPrecision(6))} {doc.settings.units}</strong>
+                        {closePlan.tolerance != null && (
+                          <button type="button" className="mini-btn" onClick={() => closePolyline('merge')}>
+                            {tr("Move end to start")}
+                          </button>
+                        )}
+                        <button type="button" className="mini-btn" onClick={() => closePolyline('segment')}>
+                          {tr("Close with a segment")}
+                        </button>
+                        {onJoinMore && doc.activeSpace === 'model' && (
+                          <button type="button" className="mini-btn" onClick={() => {
+                            setPendingClose(null);
+                            onJoinMore(single.id);
+                          }}>{tr("Select more objects")} (JOIN)</button>
+                        )}
+                        <button type="button" className="mini-btn" autoFocus onClick={() => setPendingClose(null)}>
+                          {tr("Cancel")}
+                        </button>
+                      </div>
+                    )}
                     {polylineWidthField()}
                   </>
                 )}
@@ -1565,7 +1719,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                         onCommit={(v) => updateSingle((c) => { if (c.type === 'leader') c.text = v; })}
                       />
                     </div>
-                    {!single.paperHeightMm && numField('Text Height', single.textHeight, (v) => updateSingle((c) => { if (c.type === 'leader' && v > 0) c.textHeight = v; }))}
+                    {!single.paperHeightMm && numField('Text Height', single.textHeight, (v) => updateSingle((c) => { if (c.type === 'leader' && v > 0 && c.textHeight !== v) { c.textHeight = v; delete c.standardHeight; } }))}
                     {sharedSelect('Text Style', (e) => (e.type === 'leader' ? e.styleName ?? defaultTextStyle : ''), textStyleOptions, applyLeaderTextStyle)}
                     <div className="prop-row">
                       <label>{tr("Font")}</label>
@@ -1678,12 +1832,97 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                 )}
 
                 {single.type === 'table' && (() => {
-                  const focusedRow =
-                    editFocusRequest?.id === single.id && editFocusRequest.edit.kind === 'cell'
-                      ? editFocusRequest.edit.row
-                      : -1;
-                  const visibleRows = Math.max(PROPERTIES_TABLE_ROWS, focusedRow + 1);
-                  const isLiveWs = Boolean(single.worksheetBinding?.bidirectional);
+                  const diags = tableDiagnostics ?? new Map<string, TableFormulaCellDiagnostic>();
+                  const activeCell =
+                    focusedTableCell && focusedTableCell.entityId === single.id && focusedTableCell.row < single.rows && focusedTableCell.col < single.cols
+                      ? focusedTableCell
+                      : null;
+                  const diagList = Array.from(diags.values());
+                  const activeDiag: TableFormulaCellDiagnostic | null = (() => {
+                    if (diagList.length === 0) return null;
+                    if (activeCell) {
+                      const direct = diags.get(`${activeCell.row},${activeCell.col}`);
+                      if (direct) return direct;
+                      const byCause = diagList.find(
+                        (d) =>
+                          (d.causeCell && d.causeCell.row === activeCell.row && d.causeCell.col === activeCell.col) ||
+                          (d.otherCell && d.otherCell.row === activeCell.row && d.otherCell.col === activeCell.col),
+                      );
+                      if (byCause) return byCause;
+                    }
+                    return diagList[0];
+                  })();
+                  const formattedDiag = activeDiag ? formatTableFormulaDiagnostic(activeDiag, uiLang) : null;
+
+                  // Keep rendering instant on huge tables: the initial rows + active row + error/cause rows.
+                  const visibleRowSet = new Set<number>();
+                  for (let r = 0; r < Math.min(single.rows, PROPERTIES_TABLE_ROWS); r++) visibleRowSet.add(r);
+                  if (activeCell) visibleRowSet.add(activeCell.row);
+                  let extraErrRows = 0;
+                  for (const d of diagList) {
+                    if (!visibleRowSet.has(d.row) && extraErrRows < 10) {
+                      visibleRowSet.add(d.row);
+                      extraErrRows++;
+                    }
+                    if (d.jumpTarget && d.jumpTarget.row < single.rows && !visibleRowSet.has(d.jumpTarget.row) && extraErrRows < 12) {
+                      visibleRowSet.add(d.jumpTarget.row);
+                      extraErrRows++;
+                    }
+                  }
+                  const visibleRows = Array.from(visibleRowSet).sort((a, b) => a - b);
+
+                  const commitTableCell = (ri: number, ci: number, nextVal: string) => {
+                    if (singleLocked || single.bomBinding) return;
+                    if (single.worksheetBinding?.bidirectional && ri >= 1 && onUpdateDoc) {
+                      onUpdateDoc((d) => {
+                        const res = editLiveWorksheetCell(d, single.id, ri, ci, nextVal);
+                        return res.updatedEntityId ? res.doc : d;
+                      });
+                      return;
+                    }
+                    const fKey = `${ri},${ci}`;
+                    onUpdateEntities((ent) => {
+                      if (ent.id !== single.id || ent.type !== 'table' || isEntityLocked(ent, doc)) return ent;
+                      const nextCells = ent.cells.map((r, rIdx) =>
+                        rIdx === ri ? r.map((cell, cIdx) => (cIdx === ci ? nextVal : cell)) : r,
+                      );
+                      const nextFormulas = { ...(ent.formulas ?? {}) };
+                      const a1Key = tableCellRefKey(ri, ci);
+                      if (nextVal.trim().startsWith('=')) {
+                        nextFormulas[fKey] = nextVal.trim();
+                        delete nextFormulas[a1Key];
+                      } else {
+                        delete nextFormulas[fKey];
+                        delete nextFormulas[a1Key];
+                      }
+                      return evaluateTableFormulas(
+                        { ...ent, cells: nextCells, formulas: nextFormulas },
+                        { decimalSeparator: tableDecimalSep },
+                      );
+                    });
+                  };
+
+                  const focusCellInGrid = (row: number, col: number) => {
+                    if (row < 0 || row >= single.rows || col < 0 || col >= single.cols) return;
+                    const nextCell = { entityId: single.id, row, col };
+                    setFocusedTableCell(nextCell);
+                    onActiveTableCellChange?.(nextCell);
+                    requestAnimationFrame(() => {
+                      const el = panelRef.current?.querySelector<HTMLInputElement>(`[data-dblclick-field="cell-${row}-${col}"]`);
+                      if (el && !el.disabled) {
+                        el.focus({ preventScroll: true });
+                        el.select();
+                        el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                      }
+                    });
+                  };
+
+                  const activeFormulaKey = activeCell ? `${activeCell.row},${activeCell.col}` : '';
+                  const activeA1Key = activeCell ? tableCellRefKey(activeCell.row, activeCell.col) : '';
+                  const activeFormula = activeCell ? (single.formulas?.[activeFormulaKey] ?? single.formulas?.[activeA1Key]) : undefined;
+                  const activeRawVal = activeCell ? (single.cells[activeCell.row]?.[activeCell.col] ?? '') : '';
+                  const activeEditVal = activeFormula ?? activeRawVal;
+
                   return (
                   <>
                     <div className="prop-row col">
@@ -1693,19 +1932,53 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     {!single.paperHeightMm && numField('Text Height', single.textHeight, (v) => updateSingle((c) => {
                       if (c.type === 'table' && v > 0) {
                         const resized = resizeTableForTextHeight(c, v, { evaluateText: (raw) => evaluateFieldText(raw, doc, c) });
+                        if (c.textHeight !== resized.textHeight) delete c.standardHeight;
                         c.textHeight = resized.textHeight;
                         c.colWidths = resized.colWidths;
                         c.rowHeights = resized.rowHeights;
                       }
                     }))}
                     <div className="prop-kv"><span>{tr("Grid")}</span><strong>{single.rows} × {single.cols}</strong></div>
-                    {single.rows > visibleRows && (
-                      <div className="prop-table-preview-note">
-                        {trFmt('Showing the first {v0} rows', { v0: visibleRows }, uiLang)}
+                    {activeCell && (
+                      <div className="prop-table-formula-bar" data-testid="prop-table-active-cell">
+                        <span className="prop-table-cell-ref" data-testid="prop-table-active-ref">{activeA1Key}</span>
+                        <DraftTextField
+                          key={`${single.id}-bar-${activeCell.row}-${activeCell.col}`}
+                          testId="prop-table-formula-bar-input"
+                          ariaLabel={trFmt('Cell {cell}', { cell: activeA1Key }, uiLang)}
+                          disabled={singleLocked || !!single.bomBinding}
+                          value={activeEditVal}
+                          onDraftChange={(v) => setTableCellDraft(v === null ? null : { entityId: single.id, row: activeCell.row, col: activeCell.col, value: v })}
+                          onCommit={(nextVal) => commitTableCell(activeCell.row, activeCell.col, nextVal)}
+                        />
+                        {activeFormula && (
+                          <span
+                            className={`prop-table-cell-eval${diags.has(activeFormulaKey) ? ' is-error' : ''}`}
+                            data-testid="prop-table-active-eval"
+                            title={activeRawVal}
+                          >
+                            {activeRawVal}
+                          </span>
+                        )}
                       </div>
                     )}
-                    <div key={single.id} className="prop-table-grid" role="region" aria-label={tr("Table cells")} tabIndex={0}>
+                    {single.rows > visibleRows.length && <div className="prop-table-preview-note">{trFmt('Showing the first {v0} rows', { v0: PROPERTIES_TABLE_ROWS }, uiLang)}</div>}
+                    <div
+                      key={single.id}
+                      className="prop-table-grid"
+                      data-fit-cols={single.cols <= 4 ? 'true' : 'false'}
+                      role="region"
+                      aria-label={tr("Table cells")}
+                      tabIndex={0}
+                    >
+                      <div className="prop-table-grid-header" aria-hidden="true">
+                        <span className="prop-table-row-num" />
+                        {Array.from({ length: single.cols }, (_, ci) => (
+                          <span key={ci} className="prop-table-col-head">{tableColLetters(ci)}</span>
+                        ))}
+                      </div>
                       <div className="prop-table-grid-row prop-table-colwidths-row" aria-label={tr("Column Widths")}>
+                        <span className="prop-table-row-num" />
                         {single.colWidths.slice(0, single.cols).map((cw, ci) => (
                           <DraftNumberInput
                             key={`cw-${ci}`}
@@ -1721,53 +1994,87 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                           />
                         ))}
                       </div>
-                      {single.cells.slice(0, visibleRows).map((row, ri) => (
-                        <div key={ri} className="prop-table-grid-row">
-                          {row.map((val, ci) => {
+                      {visibleRows.map((ri) => {
+                        const row = single.cells[ri] ?? [];
+                        return (
+                        <div key={ri} className="prop-table-grid-row" data-table-row={ri}>
+                          <span className="prop-table-row-num" aria-hidden="true">{ri + 1}</span>
+                          {Array.from({ length: single.cols }, (_, ci) => {
+                            const val = row[ci] ?? '';
                             const fKey = `${ri},${ci}`;
-                            const display = single.formulas?.[fKey] ?? val;
+                            const a1Key = tableCellRefKey(ri, ci);
+                            const display = single.formulas?.[fKey] ?? single.formulas?.[a1Key] ?? val;
+                            const cellDiag = diags.get(fKey);
+                            const isCause = Boolean(
+                              activeDiag &&
+                              ((activeDiag.causeCell && activeDiag.causeCell.row === ri && activeDiag.causeCell.col === ci) ||
+                                (activeDiag.otherCell && activeDiag.otherCell.row === ri && activeDiag.otherCell.col === ci)),
+                            );
+                            const isFocused = Boolean(activeCell && activeCell.row === ri && activeCell.col === ci);
+                            const cellClasses = [
+                              cellDiag ? 'is-formula-error' : '',
+                              isCause && !cellDiag ? 'is-formula-cause' : '',
+                              isFocused ? 'is-cell-active' : '',
+                            ].filter(Boolean).join(' ') || undefined;
                             return (
                               <DraftTextField
                                 key={ci}
                                 editField={`cell-${ri}-${ci}`}
                                 ariaLabel={trFmt('Row {v0}, column {v1}', { v0: ri + 1, v1: ci + 1 }, uiLang)}
-                                disabled={singleLocked}
+                                ariaInvalid={cellDiag ? true : undefined}
+                                className={cellClasses}
+                                title={cellDiag ? formatTableFormulaDiagnostic(cellDiag, uiLang).summary : `${a1Key}: ${display}`}
+                                disabled={singleLocked || !!single.bomBinding}
                                 value={display}
-                                onCommit={(nextVal) => {
-                                  if (singleLocked) return;
-                                  if (isLiveWs && ri >= 1 && onUpdateDoc) {
-                                    onUpdateDoc((d) => {
-                                      const res = editLiveWorksheetCell(d, single.id, ri, ci, nextVal);
-                                      return res.updatedEntityId ? res.doc : d;
-                                    });
-                                    return;
-                                  }
-                                  onUpdateEntities((ent) => {
-                                    if (ent.id !== single.id || ent.type !== 'table' || isEntityLocked(ent, doc)) return ent;
-                                    const nextCells = ent.cells.map((r, rIdx) =>
-                                      rIdx === ri ? r.map((cell, cIdx) => (cIdx === ci ? nextVal : cell)) : r,
-                                    );
-                                    const nextFormulas = { ...(ent.formulas ?? {}) };
-                                    const a1Key = tableCellRefKey(ri, ci);
-                                    if (nextVal.trim().startsWith('=')) {
-                                      nextFormulas[fKey] = nextVal.trim();
-                                      delete nextFormulas[a1Key];
-                                    } else {
-                                      delete nextFormulas[fKey];
-                                      delete nextFormulas[a1Key];
-                                    }
-                                    return evaluateTableFormulas(
-                                      { ...ent, cells: nextCells, formulas: nextFormulas },
-                                      { decimalSeparator: tableDefaultDecimalSeparator(doc.dimStyle?.decimalSeparator, uiLang) },
-                                    );
-                                  });
+                                onFocus={() => {
+                                  const nextCell = { entityId: single.id, row: ri, col: ci };
+                                  setFocusedTableCell(nextCell);
+                                  onActiveTableCellChange?.(nextCell);
                                 }}
+                                onDraftChange={(v) => setTableCellDraft(v === null ? null : { entityId: single.id, row: ri, col: ci, value: v })}
+                                onCommit={(nextVal) => commitTableCell(ri, ci, nextVal)}
                               />
                             );
                           })}
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
+                    {activeDiag && formattedDiag && (
+                      <div className="prop-table-error-box" data-testid="prop-table-formula-error" role="status">
+                        <div className="prop-table-error-head">
+                          <strong className="prop-table-error-title">⚠ {formattedDiag.title}</strong>
+                          {diagList.length > 1 && (
+                            <span className="prop-table-error-chips">
+                              {diagList.slice(0, 6).map((d) => (
+                                <button
+                                  key={`${d.row},${d.col}`}
+                                  type="button"
+                                  className={`prop-table-error-chip${d.row === activeDiag.row && d.col === activeDiag.col ? ' active' : ''}`}
+                                  onClick={() => focusCellInGrid(d.row, d.col)}
+                                >
+                                  {d.ref}
+                                </button>
+                              ))}
+                            </span>
+                          )}
+                        </div>
+                        <p className="prop-table-error-cause">{formattedDiag.cause}</p>
+                        <p className="prop-table-error-fix">{formattedDiag.fix}</p>
+                        {!singleLocked && activeDiag.jumpTarget && (
+                          <button
+                            type="button"
+                            className="mini-btn prop-table-error-jump"
+                            data-testid="prop-table-error-jump"
+                            onClick={() => focusCellInGrid(activeDiag.jumpTarget!.row, activeDiag.jumpTarget!.col)}
+                          >
+                            {activeDiag.jumpTarget.row === activeDiag.row && activeDiag.jumpTarget.col === activeDiag.col
+                              ? trFmt('Edit {cell}', { cell: activeDiag.jumpTarget.ref }, uiLang)
+                              : trFmt('Go to {cell}', { cell: activeDiag.jumpTarget.ref }, uiLang)}
+                          </button>
+                        )}
+                      </div>
+                    )}
                     <button
                       type="button"
                       className="mini-btn"
@@ -1780,7 +2087,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                           downloadBlob(blob, cutListCsvFileName(doc, single.cutList.language as AppLanguage));
                           return;
                         }
-                        const csv = exportTableToCsv(single);
+                        const csv = single.bomBinding
+                          ? bomToCsv(boundPartsList(doc, single.bomBinding), single.bomBinding.columns, localeCsvSeparator())
+                          : exportTableToCsv(single);
                         const blob = new Blob([csv], { type: 'text/csv' });
                         downloadBlob(blob, `${single.title || 'table'}.csv`);
                       }}
@@ -1954,7 +2263,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                         <option value="concave">{tr("Concave (Inside)")}</option>
                       </select>
                     </div>
-                    {numField('Height', single.height, (v) => updateSingle((c) => { if (c.type === 'arctext' && v > 0.5) c.height = v; }))}
+                    {numField('Height', single.height, (v) => updateSingle((c) => { if (c.type === 'arctext' && v > 0.5 && c.height !== v) { c.height = v; delete c.standardHeight; } }))}
                     {numField('Offset', single.offsetFromArc ?? 0, (v) => updateSingle((c) => { if (c.type === 'arctext') c.offsetFromArc = v; }))}
                   </>
                 )}

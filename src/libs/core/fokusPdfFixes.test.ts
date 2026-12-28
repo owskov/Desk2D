@@ -183,7 +183,7 @@ describe('fokus-pdf-01 · 2) Dimension legibility: fix arrows only when text is 
 
 describe('fokus-pdf-01 · 3) Plot scale quick presets', () => {
   it('provides Fit, 1:1, 1:10, 1:20, 1:50, 1:100 in order', () => {
-    expect(PLOT_SCALE_PRESETS).toEqual([0, 1, 10, 20, 50, 100]);
+    expect(PLOT_SCALE_PRESETS).toEqual([0, 1, 2, 5, 10, 20, 50, 100]);
   });
 });
 

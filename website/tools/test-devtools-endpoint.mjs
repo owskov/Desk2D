@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { PassThrough } from 'node:stream';
-import { parseDevToolsActivePort, parseStderrEndpoint, processesUsingProfile, stopPids, waitForDevToolsEndpoint } from './devtools-endpoint.mjs';
+import { parseDevToolsActivePort, parseStderrEndpoint, processesUsingProfile, stopPids, waitForDevToolsEndpoint, waitForSocketOpen } from './devtools-endpoint.mjs';
 
 const ID = '/devtools/browser/fbe4a10a-fde1-4d6a-8e62-9a643512d7ba';
 const fakeChild = () => Object.assign(new EventEmitter(), { pid: 4242, stderr: new PassThrough() });
@@ -90,6 +90,28 @@ await test('fails fast when the started process exits with an error', async () =
   child.emit('exit', 13, null);
   await assert.rejects(p, /exited before DevTools was ready[\s\S]*exited with code 13/);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+await test('startup failure does not expose a path or wait for the deadline', async () => {
+  const child = fakeChild();
+  const dir = tmp();
+  try {
+    const pending = waitForDevToolsEndpoint({ profile: dir, child });
+    child.emit('error', new Error('synthetic path'));
+    await assert.rejects(pending, { message: 'Browser launch failed' });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+await test('DevTools startup handles open, error, early close and no reply', async () => {
+  for (const name of ['open', 'error', 'close', null]) {
+    const socket = new EventTarget();
+    const pending = waitForSocketOpen(socket, 30);
+    if (name) socket.dispatchEvent(new Event(name));
+    if (name === 'open') await pending;
+    else await assert.rejects(pending, { message: 'DevTools connection failed' });
+  }
 });
 
 await test('finds no process for an unused profile directory', () => {

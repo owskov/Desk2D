@@ -15,6 +15,8 @@ const ids = (text: string, pattern: RegExp) => new Set(Array.from(text.matchAll(
 const drawnByApp = new Set([
   ...ids(app, /\bopen=\{dialog === '(\w+)'\}/g),
   ...ids(app, /\{\(?dialog === '(\w+)'(?:\s*\|\|\s*\w+)?\)?\s*&&\s*\(/g),
+  // Cutting tools wait for the outline choice. A parked Laser Studio also stays mounted.
+  ...ids(app, /!offerOutlines && dialog === '(\w+)'\)*\s*&&\s*\(/g),
 ]);
 // {dialog === 'plot' && (…)} inside the host card, and every dialog of V3_DIALOG_SET.
 const v3 = host.match(/const V3_DIALOG_SET = new Set<string>\(\[([\s\S]*?)\]\)/)?.[1] ?? '';
@@ -27,7 +29,7 @@ const listed = new Set<string>(APP_RENDERED_DIALOGS);
 
 describe('dialogs App draws itself', () => {
   it('finds the dialogs in the source (the patterns still match)', () => {
-    expect([...drawnByApp]).toEqual(expect.arrayContaining(['renameDrawing', 'saveAs', 'batchExport', 'nesting', 'engrave']));
+    expect([...drawnByApp]).toEqual(expect.arrayContaining(['renameDrawing', 'saveAs', 'batchExport', 'nesting', 'engrave', 'laserClean', 'camStudio', 'aiToLaser']));
     expect([...drawnByHost]).toEqual(expect.arrayContaining(['plot', 'help', 'feedback', 'parameters']));
     expect(declared.size).toBeGreaterThan(20);
     expect([...toolPanels]).toContain('find');

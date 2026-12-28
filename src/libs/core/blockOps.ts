@@ -1,3 +1,4 @@
+import { wblockRules } from './wblockRules';
 import {
   angleBetweenPoints,
   bboxExpand,
@@ -24,6 +25,7 @@ import {
   Layer,
   TextEntity,
   XrefEntity,
+  LinetypeDefinition,
 } from './types';
 import { freeFieldDef, isFreeField } from './blockFieldEntry';
 import { isEntityVisible } from './colors';
@@ -64,7 +66,7 @@ import {
   withOwnXrefLinetypes,
   xrefHasOwnLayers,
 } from './xrefLayers';
-import { clipboardLinetypesOf, collectLinetypeKeys, planPasteLinetypes } from './linetypePatterns';
+import { clipboardLinetypesOf, collectLinetypeKeys, planPasteLinetypes, scaleLinetypeDefinition } from './linetypePatterns';
 import { entityLinetypeFactor } from './linetypeScale';
 import { clipboardUnitsOf, planPasteUnits } from './pasteUnits';
 import type { PlacedXref } from './xrefExchange';
@@ -1395,6 +1397,11 @@ export function createWBlockDocument(
   }
 
   outDoc.entities = shiftedEntities;
+  if (target.kind === 'selection') {
+    const rules = wblockRules(doc, target.entityIds, target.basePoint);
+    outDoc.constraints = rules.constraints;
+    outDoc.parameters = rules.parameters;
+  }
   outDoc.layers = finalLayers;
   outDoc.currentLayer = usedLayerNames.has(doc.currentLayer) ? doc.currentLayer : '0';
   outDoc.blocks = referencedBlocks;
@@ -1584,6 +1591,8 @@ function prepareXref(hostDoc: CadDocument, refDoc: CadDocument, fileName: string
     // A changed file pattern can have the same qualified name but different lengths.
     if (candidate?.patterns && Object.entries(candidate.patterns).some(([k, v]) =>
       !sameBlockContent(v, hostDoc.settings.linetypePatterns?.[k]))) return false;
+    if (candidate?.definitions && Object.entries(candidate.definitions).some(([k, v]) =>
+      !sameBlockContent(v, hostDoc.settings.linetypeDefinitions?.[k]))) return false;
     const incoming = candidate?.xref ?? attached;
     return sameBlockContent(previous.layers, incoming.layers) && sameBlockContent(previous.entities, incoming.entities);
   });
@@ -1602,7 +1611,7 @@ export function createXrefWithLinetypes(
   fileName: string,
   position: Point2D,
   scale = 1,
-): { xref: XrefEntity; patterns?: Record<string, number[]>; note: boolean } {
+): { xref: XrefEntity; patterns?: Record<string, number[]>; definitions?: Record<string, LinetypeDefinition>; note: boolean } {
   return prepareXref(hostDoc, refDoc, fileName, position, scale, 0, true);
 }
 
@@ -1618,9 +1627,19 @@ function fitXrefLinetypes(hostDoc: CadDocument, refDoc: CadDocument, attached: X
   const scaled = f !== 1 && Number.isFinite(f) && f > 0
     ? { ...attached, entities: attached.entities.map((e) => ({ ...e, ltscale: (e.ltscale > 0 ? e.ltscale : 1) * f })) }
     : attached;
-  const own = withOwnXrefLinetypes(scaled, plan.conflicts);
+  const srcDefs = refDoc.settings.linetypeUnits === 'drawing' ? refDoc.settings.linetypeDefinitions : undefined;
+  const scaledDefs = srcDefs && Number.isFinite(scale) && scale > 0 && scale !== 1
+    ? Object.fromEntries(Object.entries(srcDefs).map(([k, d]) => [k, scaleLinetypeDefinition(d, scale)]))
+    : srcDefs;
+  const own = withOwnXrefLinetypes(scaled, plan.conflicts, scaledDefs);
   const patterns = plan.patterns || Object.keys(own.patterns).length ? { ...plan.patterns, ...own.patterns } : undefined;
-  return { xref: own.xref, ...(patterns ? { patterns } : {}), note: plan.note === 'rule' || (plan.note === 'conflict' && !plan.conflicts) };
+  const definitions = plan.definitions || Object.keys(own.definitions).length ? { ...plan.definitions, ...own.definitions } : undefined;
+  return {
+    xref: own.xref,
+    ...(patterns ? { patterns } : {}),
+    ...(definitions ? { definitions } : {}),
+    note: plan.note === 'rule' || (plan.note === 'conflict' && !plan.conflicts),
+  };
 }
 
 /** `XCLIP`: Apply or clear a world-space polygonal clipping boundary on an `XrefEntity`. */
@@ -1686,10 +1705,13 @@ export function bindXrefIntoDocument(
 
   // Linetypes: Bind gives the Xref's own patterns their `X$0$NAME`; Insert keeps the name and the host's pattern wins.
   const table = doc.settings.linetypePatterns;
+  const defs = doc.settings.linetypeDefinitions;
   let patterns: Record<string, number[]> | undefined;
+  let definitions: Record<string, LinetypeDefinition> | undefined;
   const ownPrefix = `${xref.name.toUpperCase()}${BOUND_XREF_SEPARATOR}`;
   const mapLinetype = <T extends { linetype: string; linetypeName?: string }>(o: T): T => {
-    if (!table || o.linetype === 'BYLAYER' || o.linetype === 'BYBLOCK' || o.linetype === 'CONTINUOUS') return o;
+    // A file linetype drawn as CONTINUOUS (text or shapes, linjetyper-bevares-01) has its name too.
+    if (!table || o.linetype === 'BYLAYER' || o.linetype === 'BYBLOCK' || (o.linetype === 'CONTINUOUS' && !o.linetypeName)) return o;
     const key = o.linetypeName ?? o.linetype;
     if (!Object.prototype.hasOwnProperty.call(table, key)) return o;
     let to = key;
@@ -1697,6 +1719,10 @@ export function bindXrefIntoDocument(
     else if (key.toUpperCase().startsWith(ownPrefix)) to = key.slice(ownPrefix.length);
     if (to === key) return o;
     if (!Object.prototype.hasOwnProperty.call(patterns ?? table, to)) (patterns ??= { ...table })[to] = [...table[key]];
+    if (defs && Object.prototype.hasOwnProperty.call(defs, key) && !Object.prototype.hasOwnProperty.call(definitions ?? defs, to)) {
+      const { name: _spelling, ...rest } = defs[key];
+      if (Object.keys(rest).length > 0) (definitions ??= { ...defs })[to] = rest;
+    }
     const { linetypeName: _old, ...rest } = o;
     return (to === o.linetype ? rest : { ...rest, linetypeName: to }) as T;
   };
@@ -1800,7 +1826,9 @@ export function bindXrefIntoDocument(
     entities: nextEntities,
     layers: mergedLayers,
     blocks: reused ? doc.blocks : { ...doc.blocks, [blockName]: blockDef },
-    ...(patterns ? { settings: { ...doc.settings, linetypePatterns: patterns } } : {}),
+    ...(patterns || definitions
+      ? { settings: { ...doc.settings, ...(patterns ? { linetypePatterns: patterns } : {}), ...(definitions ? { linetypeDefinitions: definitions } : {}) } }
+      : {}),
     modifiedAt: new Date().toISOString(),
   };
 
@@ -2114,9 +2142,14 @@ export function reloadXrefEntity(
     { includeEntities: false },
   );
   const patterns = definition?.patterns;
+  const definitions = definition?.definitions;
   return {
     ...synced,
-    ...(patterns ? { settings: { ...synced.settings, linetypePatterns: { ...synced.settings.linetypePatterns, ...patterns } } } : {}),
+    ...(patterns || definitions ? { settings: {
+      ...synced.settings,
+      ...(patterns ? { linetypePatterns: { ...synced.settings.linetypePatterns, ...patterns } } : {}),
+      ...(definitions ? { linetypeDefinitions: { ...synced.settings.linetypeDefinitions, ...definitions } } : {}),
+    } } : {}),
     modifiedAt: new Date().toISOString(),
   };
 }

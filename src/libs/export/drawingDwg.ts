@@ -8,7 +8,8 @@ import { describeTitleFieldIssue } from '@core/titleBlockFile';
 import { describeBlockMetaDropped, describeLayoutViewportReport, writeDwgR2000WithReport } from '@dwg/r2000Writer';
 import { exportDocumentToDwgModern } from '@dwg/v4Writer';
 import { wireConnectionsLostOnSave } from '@core/wireNetExchange';
-import { productionLossNote, arrayLossNote, arraysKeptNote, blockClipLossNote, dimensionLinkLossNote, imageLossNote, pdfUnderlayLossNote } from './saveNotice';
+import { productionLossNote, arrayLossNote, arraysKeptNote, blockClipLossNote, complexLinetypeLossNote, dimensionLinkLossNote, imageLossNote, pdfUnderlayLossNote } from './saveNotice';
+import { complexLinetypesInUse } from '@core/linetypePatterns';
 import { unreadableClipBlocks } from '@core/blockClip';
 import { pdfUnderlaysInDrawing } from '@core/pdfUnderlayExchange';
 import { imagesInDrawing } from '@core/imageExchange';
@@ -61,6 +62,9 @@ export function serializeDrawingDwg(doc: CadDocument): { bytes: Uint8Array; noti
   const xrefLinks = Object.values(doc.blocks).filter(b => b.xref?.path && !b.name.startsWith('*'))
     .map(b => b.xref!.path.split(/[\\/]/).pop() || b.xref!.path);
   if (xrefLinks.length) notices.push(xrefLinksLostNote(xrefLinks));
+  // Linetypes with text or shapes the drawing keeps from a DXF (linjetyper-bevares-01): DWG writes them as before.
+  const complexLinetypes = complexLinetypesInUse(doc);
+  if (complexLinetypes.length) notices.push(complexLinetypeLossNote(complexLinetypes));
   // Constraints and variables are named with their count (dwg-xref-tab-01): the DWG has only the solved geometry.
   if (doc.constraints?.length || doc.parameters?.length) notices.push(parametricLossNote(doc.constraints?.length ?? 0, doc.parameters?.length ?? 0));
   if (Object.keys(doc.customProperties ?? {}).length) notices.push('Custom properties omitted');

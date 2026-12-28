@@ -386,7 +386,7 @@ describe('electrical panel exchange', () => {
     const original = controlPanel();
     const back = await reopen(await reopen(original));
     expect(connections(back)).toEqual(connections(original));
-    expect(back.entities.find(e => e.id === back.wireNets![0].labelEntityId)).toMatchObject({ text: 'W001', height: 2.5 });
+    expect(back.entities.find(e => e.id === back.wireNets![0].labelEntityId)).toMatchObject({ text: 'W001', height: 3.5 });
     for (const [i, id] of panelSymbols.entries()) {
       const name = 'ELEC-' + id;
       const ins = back.entities.find((e): e is InsertEntity => e.type === 'insert' && e.blockName === name)!;

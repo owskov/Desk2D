@@ -306,6 +306,14 @@ export default {
         }
         await search.fill('HPFI');
         assert(await page.getByTestId('symbol-place-ELEC-RCD').isVisible(), 'Missing residual current device');
+        for (const word of ['ruhed', 'Ra', 'rugosità', '粗糙度']) {
+          await search.fill(word);
+          await waitRaf(page);
+          assert((await tileIds()).filter(id => id.startsWith('symbol-place-SURFACE-FINISH')).length === 3, word);
+        }
+        await search.fill('Schweiß');
+        await waitRaf(page);
+        assert((await tileIds()).includes('symbol-place-WELD-FILLET'), 'Missing fillet weld');
         // Actionable empty result
         await search.fill('zzqx');
         await waitRaf(page);
@@ -1193,7 +1201,7 @@ export default {
         await esc();
         const checkLabels = async (beforePlacement) => {
           const current = await getActiveDoc(page);
-          assert(current.wireNets.every(net => byId(current, net.labelEntityId).height === 2.5), 'Wire numbers should be below component label height');
+          assert(current.wireNets.every(net => byId(current, net.labelEntityId).height === 3.5), 'Wire numbers should match component label height');
           assert(current.wireNets.length === 3, 'Expected one horizontal wire and two branches');
           const branches = current.wireNets.slice(1).map((net) => {
             const wire = byId(current, net.entityId);
@@ -1281,6 +1289,29 @@ export default {
         assert(doc.blocks[first.blockName].entities.some(e => e.type === 'circle'), 'Missing all-around ring');
         await closePalette();
         return 'Two copies keep their own weld dimensions on both sides and the ring';
+      });
+
+      await recordStep('Surface texture', 'Insert -> Symbol Library', 'Place a roughness note on a vertical edge', async () => {
+        await startBlankViaRibbon(page);
+        for (const token of ['LINE', '0,-40', '0,40', '']) await submitCli(page, token);
+        await zoomWindow(-60, -55, 60, 55);
+        await esc();
+        await openPalette();
+        await page.getByTestId('symbol-search-input').fill('roughness');
+        await page.getByTestId('symbol-place-SURFACE-FINISH').click();
+        await moveWorld(0, 0);
+        const before = await sceneSnapshot();
+        await clickWorld(0, 0);
+        const box = page.getByTestId('block-field-box');
+        await box.getByRole('button', { name: /^Ra 1[.,]6$/ }).click();
+        await box.getByRole('button', { name: 'Apply', exact: true }).click();
+        await esc();
+        const note = inserts(await getActiveDoc(page)).at(-1);
+        assert(/^Ra 1[.,]6$/.test(note?.attributes?.ROUGHNESS), 'The value did not stay on the note');
+        assert(near(note.position.x, 0) && near(Math.cos(note.rotation), 0), 'Tip or angle off the edge');
+        assert(await changedScenePixels(before, note.position, 100) > 25, 'No visible surface mark');
+        await closePalette();
+        return 'A vertical surface carries its own roughness value';
       });
 
       await recordStep('Drawing units', 'Ribbon Output -> Units & Scale', 'Open and inspect dialog', async () => {

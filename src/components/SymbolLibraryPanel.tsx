@@ -1,5 +1,6 @@
 import { barDimensions, parkingRow, siteAnnotation, siteScale, siteSheet } from '@core/siteSymbols';
 import { weldBlock, weldOptions } from '@core/tradeSymbols';
+import { isSurfaceFinish, surfaceScale } from '@core/surfaceFinish';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CommitNumberInput, NumberInput } from './NumberInput';
@@ -17,6 +18,7 @@ import {
   readRecentSymbolIds,
   recordRecentSymbolIds,
   searchSymbolLibrary,
+  contactReference,
   isAuxiliaryContact,
   relayReferences,
   schematicRotation,
@@ -276,9 +278,9 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
   useEffect(() => {
     const current = placedUnitScaleRef.current;
     if (!isBar && !isNorth && activeScale && current && current.blockName === activeBlockName) {
-      setSizePct(Number((100 * activeScale / symbolUnitScale(current.nativeUnit, units)).toPrecision(8)));
+      setSizePct(Number((100 * activeScale / (surfaceScale(current.block, doc.dimStyle) ?? symbolUnitScale(current.nativeUnit, units))).toPrecision(8)));
     }
-  }, [activeScale, activeBlockName, units, isBar, isNorth]);
+  }, [activeScale, activeBlockName, units, isBar, isNorth, doc.dimStyle]);
   const sizeFactor = Number.isFinite(sizePct) && sizePct > 0 ? sizePct / 100 : 1;
   const hasQuery = query.trim() !== '';
 
@@ -312,7 +314,10 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
     const old = legacy.get(item.id);
     // An older folder block is shown (and sized) with the blocks it holds, like a My Blocks tile.
     const shownItem = old && old.missing.length === 0 ? { ...item, block: previewBlock(old.entry) } : item;
-    const size = describeSymbolSize(shownItem, units, activeBlockName && activeBlockName !== item.block.name ? 1 : sizeFactor);
+    const factor = activeBlockName && activeBlockName !== item.block.name ? 1 : sizeFactor;
+    const noteScale = surfaceScale(item.block, doc.dimStyle);
+    const size = describeSymbolSize(shownItem, units, noteScale === undefined ? factor
+      : factor * noteScale / symbolUnitScale(item.nativeUnit, units));
     return {
       id: item.id,
       title: symbolTitle(item),
@@ -322,7 +327,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
       nativeUnit: item.nativeUnit,
       sizeReal: size.real,
       sizeInDrawing: size.inDrawing,
-      description: item.category === 'Site' ? symbolTitle(item)
+      description: item.category === 'Site' || isSurfaceFinish(item.block) ? symbolTitle(item)
         : item.id.startsWith('ELEC-') ? tUi('symbolDescription::' + item.id, lang, item.description)
         : item.description,
     };
@@ -349,7 +354,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
 
   const staticTiles = useMemo(
     () => allStatic.filter(it => !paper || isSiteAnnotation(it.id)).map(toTile),
-    [allStatic, units, sizeFactor, lang, activeBlockName, paper, sheet, vp, denominator, spaces, legacy],
+    [allStatic, units, sizeFactor, lang, activeBlockName, paper, sheet, vp, denominator, spaces, legacy, doc.dimStyle],
   ); // eslint-disable-line react-hooks/exhaustive-deps
 
   const counts = useMemo(() => {
@@ -404,14 +409,14 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
 
   /** Native unit of the symbol last picked here (kept while a search filter hides its tile; the scale is
    *  worked out for the drawing units at the time of the change, so a units change in between is honoured) */
-  const placedUnitScaleRef = useRef<{ blockName: string; nativeUnit: Tile['nativeUnit'] } | null>(null);
+  const placedUnitScaleRef = useRef<{ blockName: string; block: BlockDefinition; nativeUnit: Tile['nativeUnit'] } | null>(null);
   const unitScaleOfActive = (): number | null => {
     if (!activeBlockName) return null;
     const rec = placedUnitScaleRef.current;
-    if (rec && rec.blockName === activeBlockName) return symbolUnitScale(rec.nativeUnit, units);
+    if (rec && rec.blockName === activeBlockName) return (surfaceScale(rec.block, doc.dimStyle) ?? symbolUnitScale(rec.nativeUnit, units));
     // not picked in this palette instance: look it up in the whole library (ignoring the search filter)
     const item = searchSymbolLibrary('', 'All', doc.paletteFolders, myItems).find((it) => it.block.name === activeBlockName);
-    if (item) return symbolUnitScale(item.nativeUnit, units);
+    if (item) return (surfaceScale(item.block, doc.dimStyle) ?? symbolUnitScale(item.nativeUnit, units));
     const iso = isoTiles.find((t) => t.block.name === activeBlockName);
     return iso ? symbolUnitScale(iso.nativeUnit, units) : null;
   };
@@ -435,9 +440,9 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
       t = { ...t, block: parkingRow(t.id === 'SITE-ACCESSIBLE', count) };
     }
     const resetSize = placedUnitScaleRef.current && placedUnitScaleRef.current.blockName !== t.block.name;
-    placedUnitScaleRef.current = { blockName: t.block.name, nativeUnit: t.nativeUnit };
+    placedUnitScaleRef.current = { blockName: t.block.name, block: t.block, nativeUnit: t.nativeUnit };
     if (resetSize) setSizePct(100);
-    const scale = Number((symbolUnitScale(t.nativeUnit, units) * (resetSize ? 1 : sizeFactor)).toPrecision(10));
+    const scale = Number(((surfaceScale(t.block, doc.dimStyle) ?? symbolUnitScale(t.nativeUnit, units)) * (resetSize ? 1 : sizeFactor)).toPrecision(10));
     try {
       setRecent(recordRecentSymbolIds([t.id]));
     } catch {
@@ -1016,7 +1021,7 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
           {relays.length > 0 && onRelayTagChange && (
             <label>
               {tr('Relay reference')} {' '}
-              <select data-testid="symbol-reference" value={placing.relayTag ?? ''}
+              <select data-testid="symbol-reference" value={contactReference(doc, symbol ?? '', placing.relayTag) ?? ''}
                 onChange={event => onRelayTagChange(event.target.value)}>
                 <option value="">{tr('Next free number')}</option>
                 {relays.map(tag => <option key={tag} value={tag}>{tag}</option>)}

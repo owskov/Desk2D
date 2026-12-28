@@ -1,5 +1,6 @@
 import { type AppLanguage, trUi } from './i18n';
 import { isCommandVisibleInUi } from './featureRegistry';
+import { isLinetypeWord } from './linetypeWords';
 
 /**
  * Complete AutoCAD-compatible 2D Command Registry & Aliases
@@ -78,7 +79,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
 
   // ANNOTATE
   { name: 'TEXT', aliases: ['DT', 'DTEXT'], label: 'Single Text', category: 'annotate', description: 'Create single-line CAD text annotation' },
-  { name: 'MTEXT', aliases: ['MT', 'T'], label: 'Multiline Text', category: 'annotate', description: 'Create multiline text annotation block' },
+  { name: 'MTEXT', aliases: ['MT', 'T'], label: 'Multiline Text', category: 'annotate', description: 'Pick a placement point, then write multiline text' },
   { name: 'DIMLINEAR', aliases: ['DLI'], label: 'Linear Dim', category: 'annotate', description: 'Create horizontal or vertical linear dimension' },
   { name: 'DIMEDIT', aliases: ['DED', 'DIMOBLIQUE'], label: 'Oblique', category: 'annotate', description: 'Set the extension line direction of linear and aligned dimensions' },
   { name: 'DIMALIGNED', aliases: ['DAL'], label: 'Aligned Dim', category: 'annotate', description: 'Create aligned distance dimension between any two points' },
@@ -243,6 +244,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'LAYMRG', aliases: ['LMRG'], label: 'Layer Merge', category: 'layers', description: 'Merge layers into a layer you choose' },
   { name: 'LAYDEL', aliases: ['LDEL'], label: 'Layer Delete Force', category: 'layers', description: 'Delete layer and all entities on it' },
   { name: 'LAYERSTATE', aliases: ['LAS'], label: 'Layer States', category: 'layers', description: 'Save and restore named Layer State snapshots' },
+  { name: 'LINETYPE', aliases: ['LT', 'LTYPE'], label: 'Linetype', category: 'layers', description: 'Make lines dashed, dotted or centre lines: choose a linetype for the selected objects, or for the next lines you draw' },
   { name: 'CETRANSPARENCY', aliases: ['TRANSP'], label: 'Transparency', category: 'layers', description: 'Set default object transparency (0-90%)' },
 
   // BLOCKS, ATTRIBUTES & XREFS v3
@@ -298,7 +300,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
     ? [{ name: 'AISCRIPT', aliases: ['SCRIPTAI'], label: 'AI Script', category: 'express' as const, description: 'Describe a script or macro in your own words; a local AI writes it in the Script Console for you to check and run' }]
     : []),
   { name: 'ALIASEDIT', aliases: ['CUI'], label: 'Custom Aliases', category: 'settings', description: 'Customize command aliases and shortcuts' },
-  { name: 'TXTEXP', aliases: ['TEXTEXPLODE'], label: 'Text to Lines', category: 'express', description: 'Convert selected TEXT/MTEXT into pure vector polyline strokes' },
+  { name: 'TXTEXP', aliases: ['TEXTEXPLODE'], label: 'Text to Lines', category: 'express', description: 'Convert selected text (TEXT, MTEXT, arc text) into pure vector polyline strokes' },
   { name: 'BURST', aliases: ['BURST'], label: 'Burst Block', category: 'express', description: 'Explode block while keeping attribute values as standalone text' },
   { name: 'TCASE', aliases: ['TC'], label: 'Text Case', category: 'express', description: 'Change case (UPPER/lower/Title) of selected text objects' },
   { name: 'ARCTEXT', aliases: ['ATXT'], label: 'Arc-Aligned Text', category: 'express', description: 'Place text curved along a selected Arc' },
@@ -350,9 +352,9 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'FINDBLOCKS', aliases: [], label: 'Find Blocks', category: 'blocks', description: 'Select one copy of repeated geometry; every exact copy (moved or rotated) becomes an insert of one new block' },
   { name: 'DWGOUTMODERN', aliases: ['DWG2018'], label: 'Modern DWG Export', category: 'file', description: 'Export R2000 (AC1015) with companion DXF. For a 2018 copy use Save As on Windows with a local CAD Core Console.' },
   { name: 'SVGIMPORT', aliases: ['SVGIN'], label: 'Import SVG', category: 'file', description: 'Import vector .svg files directly into editable CAD geometry (FR-031)' },
-  { name: 'AIIMPORT', aliases: ['AIIN', 'ILLUSTRATOR'], label: 'Import Illustrator (.ai)', category: 'file', description: 'Import Adobe Illustrator (.ai) vector artwork with layers, smooth circles/arcs & curves into editable 2D CAD geometry' },
-  { name: 'AILASER', aliases: ['AILASERSTUDIO', 'AITOLASER', 'LASERAI', 'AI2LASER'], label: 'Illustrator → Laser Studio', category: 'express', description: 'Automatically transform complex Adobe Illustrator (.ai), SVG or PDF files into 100% laser-cut-ready multi-layer DXF/SVG (CUT / SCORE / ENGRAVE) with gap closing, overlap union, stencil bridges & smooth arc fitting' },
-  { name: 'LASERHEAL', aliases: [], label: 'Laser-Heal', category: 'express', description: 'Preview: open Illustrator → Laser Studio with the kerf-based Laser-Heal action plan — dust, gaps, micro-holes, double cuts, sharp corners, curves, thin slits & stencil bridges, then Apply plan to drawing (one Undo step)' },
+  { name: 'AIIMPORT', aliases: ['AIIN', 'ILLUSTRATOR'], label: 'Illustrator Import (.ai)', category: 'file', description: 'Import Adobe Illustrator (.ai) vector artwork with layers, smooth circles/arcs & curves into editable 2D CAD geometry' },
+  { name: 'AILASER', aliases: ['AILASERSTUDIO', 'AITOLASER', 'LASERAI', 'AI2LASER'], label: 'Laser Studio', category: 'express', description: 'Automatically transform complex Adobe Illustrator (.ai), SVG or PDF files into 100% laser-cut-ready multi-layer DXF/SVG (CUT / SCORE / ENGRAVE) with gap closing, overlap union, stencil bridges & smooth arc fitting' },
+  { name: 'LASERHEAL', aliases: [], label: 'Laser-Heal', category: 'express', description: 'Preview: open Laser Studio with the kerf-based Laser-Heal action plan — dust, gaps, micro-holes, double cuts, sharp corners, curves, thin slits & stencil bridges, then Apply plan to drawing (one Undo step)' },
   { name: 'CALIBRATE', aliases: ['CAL2P', 'POWERSCALE'], label: 'Calibrate Scale', category: 'modify', description: 'Scale imported PDF/image/selection to exact true distance between 2 picked points (FR-032)' },
   { name: 'SIMPLIFYCURVES', aliases: ['FITARCS'], label: 'Simplify Curves', category: 'modify', description: 'Simplify micro-segmented curves and fit clean circular arcs (FR-032)' },
   { name: 'SAVEGIT', aliases: ['F2DGIT'], label: 'Save Canonical .f2d', category: 'file', description: 'Save deterministic sorted .f2d file for minimal Git diffs (FR-033)' },
@@ -464,6 +466,14 @@ export function resolveCommandName(input: string, customAliases?: Record<string,
   return null;
 }
 
+// Keep former button names searchable without making them executable CLI aliases.
+const NO_PREVIOUS_LABELS: readonly string[] = [];
+export function previousCommandLabels(name: string, lang: AppLanguage): readonly string[] {
+  if (name !== 'AIIMPORT') return NO_PREVIOUS_LABELS;
+  const previous = trUi('AI Import', lang, 'search');
+  return previous === 'AI Import' ? [previous] : [previous, 'AI Import'];
+}
+
 export function searchCommands(
   query: string,
   limit = 8,
@@ -506,7 +516,13 @@ export function searchCommands(
     } else if (cmd.aliases.some(a => a.startsWith(q))) {
       // A partial alias such as POLYLINE should not outrank the name POLYGON.
       aliasStarts.push(cmd);
-    } else if (trUi(cmd.label, lang, 'cmdLabel').toUpperCase().includes(q)) {
+    } else if (
+      trUi(cmd.label, lang, 'cmdLabel').toUpperCase().includes(q) ||
+      previousCommandLabels(cmd.name, lang).some(label => label.toUpperCase().includes(q))
+    ) {
+      labels.push(cmd);
+    } else if (cmd.name === 'LINETYPE' && isLinetypeWord(q, lang)) {
+      // "stiplet", "dashed", "centerline" … lead to the Linetype choice (stregtype-indgang-01).
       labels.push(cmd);
     } else if (
       cmd.name.includes(q) ||

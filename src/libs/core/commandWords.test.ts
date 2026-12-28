@@ -29,6 +29,7 @@ const NEW_ALIASES: Record<string, string> = {
   AP: 'APPLOAD', IAT: 'IMAGEATTACH', REGENALL: 'REGEN', REA: 'REGEN', REDRAW: 'REGEN', REDRAWALL: 'REGEN',
   DWGUNITS: 'UNITS', DDPTYPE: 'UNITS', PTYPE: 'UNITS', SNAP: 'SNAP', SN: 'SNAP', SNAPMODE: 'SNAP', ISODRAFT: 'ISOPLANE', ISOMETRIC: 'ISOPLANE',
   RENAME: 'RENAME', REN: 'RENAME', DIMEDIT: 'DIMEDIT', DIMOBLIQUE: 'DIMEDIT', DED: 'DIMEDIT',
+  LT: 'LINETYPE', LTYPE: 'LINETYPE', LINETYPE: 'LINETYPE',
 };
 
 describe('command words CAD users type', () => {
@@ -186,7 +187,7 @@ describe('command words CAD users type', () => {
   it('names only Desk2D commands in the hints', () => {
     const named = new Set<string>();
     for (const line of Object.values(UNAVAILABLE_TEXT)) for (const m of line.matchAll(/\b[A-Z]{2,}\b/g)) named.add(m[0]);
-    for (const word of ['PROPERTIES', 'LAYER', 'UNITS', 'LTSCALE', 'DIMLINEAR', 'DLI', 'DIMALIGNED', 'DAL', 'DIMRADIUS', 'DRA',
+    for (const word of ['PROPERTIES', 'LAYER', 'UNITS', 'DIMLINEAR', 'DLI', 'DIMALIGNED', 'DAL', 'DIMRADIUS', 'DRA',
       'DIMDIAMETER', 'DDI', 'DIMANGULAR', 'DAN', 'PASTE', 'BLOCK', 'COPYCLIP', 'COPY', 'QSELECT', 'DRAWORDER', 'AREA',
       'MSPACE', 'PSPACE', 'ELLIPSE', 'OSNAP']) {
       expect(named.has(word), word).toBe(true);

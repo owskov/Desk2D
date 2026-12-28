@@ -360,6 +360,56 @@ export function viewAt(views: readonly PaperViewport[], point: Point2D) {
   return null;
 }
 
+/** DEFPOINTS (as in other CAD programs) or a layer set not to print: a viewport frame on it never prints. */
+export function isNonPrintingLayerName(doc: Pick<CadDocument, 'layers'>, name: string | undefined): boolean {
+  if (!name) return false;
+  if (name.toUpperCase() === 'DEFPOINTS') return true;
+  const key = name.toLowerCase();
+  return doc.layers.some((l) => l.name.toLowerCase() === key && l.printable === false);
+}
+
+/**
+ * Does the frame of `vp` print in PDF and print? A frame on DEFPOINTS or on a layer set not to print never does.
+ * Otherwise its Print border choice; a viewport without one (older sheets, received DXF/DWG) keeps its frame.
+ * What the viewport shows prints either way.
+ */
+export function viewportPrintsBorder(doc: Pick<CadDocument, 'layers'>, vp: Pick<PaperViewport, 'layer' | 'plotBorder'>): boolean {
+  if (isNonPrintingLayerName(doc, vp.layer)) return false;
+  return vp.plotBorder !== false;
+}
+
+/**
+ * The layer a DXF or DWG file gets for the viewport: its own layer while the frame prints, otherwise its own
+ * non-printing layer or DEFPOINTS, so other programs leave the frame out of print too.
+ */
+export function viewportFileLayer(doc: Pick<CadDocument, 'layers'>, vp: Pick<PaperViewport, 'layer' | 'plotBorder'>): string {
+  const own = vp.layer && (vp.layer.toUpperCase() === 'DEFPOINTS' || doc.layers.some((l) => l.name.toLowerCase() === vp.layer!.toLowerCase()))
+    ? vp.layer : undefined;
+  if (viewportPrintsBorder(doc, vp)) return own ?? '0';
+  return own && isNonPrintingLayerName(doc, own) ? own : 'DEFPOINTS';
+}
+
+/** The drawing with a DEFPOINTS layer (not printing) when a viewport frame needs one in a DXF or DWG file. */
+export function withViewportBorderLayer<T extends Pick<CadDocument, 'layers' | 'layouts'>>(doc: T): T {
+  if (doc.layers.some((l) => l.name.toUpperCase() === 'DEFPOINTS')) return doc;
+  const needs = (doc.layouts ?? []).some((l) => (l.viewports ?? []).some((vp) => viewportFileLayer(doc, vp) === 'DEFPOINTS'));
+  if (!needs) return doc;
+  return {
+    ...doc,
+    layers: [...doc.layers, { name: 'DEFPOINTS', color: '#ffffff', linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, frozen: false, locked: false, printable: false }],
+  };
+}
+
+/** A viewport read from file data with its frame fields kept only when well-formed (layer text, Print border yes/no). */
+export function cleanViewportBorderFields<T extends PaperViewport>(vp: T): T {
+  const { layer, plotBorder, ...rest } = vp;
+  return {
+    ...rest,
+    ...(typeof layer === 'string' && layer.trim() ? { layer } : {}),
+    ...(typeof plotBorder === 'boolean' ? { plotBorder } : {}),
+  } as T;
+}
+
 /** Build a new MVIEW viewport for a picked sheet rectangle, centred on the current model view. */
 export function createViewportFromRect(
   rect: { x: number; y: number; width: number; height: number },
@@ -376,6 +426,8 @@ export function createViewportFromRect(
     scale: Number.isFinite(scale) && scale >= 0 ? scale : 0,
     locked: false,
     frozenLayers: [],
+    // A clean sheet without boxes around each view (skitsemaal-eksport-01): tick Print border to get the frame.
+    plotBorder: false,
   };
 }
 
@@ -772,7 +824,7 @@ export function isPristineDefaultLayout(layout: LayoutConfig): boolean {
   const sizeInName = layout.name.match(/\(([^)]+)\)/)?.[1];
   return (
     layout.autoName === undefined && isDefaultLayoutName(layout.name) &&
-    (!layout.title || layout.title === DEFAULT_LAYOUT_TITLE) &&
+    (!layout.title || (layout.title === DEFAULT_LAYOUT_TITLE && layout.autoTitle !== '')) &&
     (layout.viewports?.length ?? 0) === 0 &&
     (layout.paperEntities?.length ?? 0) === 0 &&
     (!sizeInName || sizeInName === layout.paperSize) &&
@@ -809,16 +861,30 @@ export function drawingBaseName(name: string): string {
   return name.replace(/\.(dwg|dxf|f2d|dwt|f2dt|json)$/i, '').trim() || 'Drawing';
 }
 
+const AUTO_PARSER_TITLE = 'Imported_DXF';
+
+/** True when a sheet title stored in file metadata was explicitly entered by the user (not an automatic filename/placeholder). */
+export function isStoredUserSheetTitle(title: unknown, autoTitle?: unknown): boolean {
+  const t = typeof title === 'string' ? title.trim() : '';
+  const a = typeof autoTitle === 'string' ? autoTitle.trim() : '';
+  return Boolean(t) && t !== a && (autoTitle === '' || (t !== DEFAULT_LAYOUT_TITLE && t !== AUTO_PARSER_TITLE));
+}
+
+/** An explicit empty marker distinguishes a typed legacy placeholder from an untouched one. */
+export function typedSheetTitle(title: string): Pick<LayoutConfig, 'title' | 'autoTitle'> {
+  return { title, autoTitle: title.trim() && !isStoredUserSheetTitle(title) ? '' : undefined };
+}
+
 /**
  * Human sheet title for title blocks & sheet lists: an explicit title wins, then a user-given
  * sheet name, then the drawing name (never the placeholder "UNTITLED DRAWING").
  */
 export function resolveSheetTitle(layout: LayoutConfig, drawingName: string): string {
-  const title = (layout.title ?? '').trim();
-  const auto = (layout.autoTitle ?? '').trim();
-  if (title === 'Imported_DXF' || (title && auto && title === auto)) return drawingBaseName(drawingName);
-  if (title && title !== DEFAULT_LAYOUT_TITLE) return layout.title!;
-  if (layout.name && (layout.autoName === false || !isDefaultLayoutName(layout.name))) return layout.name;
+  if (isStoredUserSheetTitle(layout.title, layout.autoTitle)) return layout.title;
+  const name = layout.name?.trim();
+  if (name && (layout.autoName === false || (name !== 'Model' && !isDefaultLayoutName(name) && !automaticSheetWord(name)))) {
+    return layout.name;
+  }
   return drawingBaseName(drawingName);
 }
 

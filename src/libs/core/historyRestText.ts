@@ -91,6 +91,14 @@ const TEMPLATES: readonly Template[] = [
   [re(`${CMD}: Click a Circle or Arc\\.`), '{cmd}: Click a Circle or Arc.', ['cmd']],
   [re(`${CMD}: That polyline segment is straight\\. Click a circle, an arc or a curved segment\\.`),
     '{cmd}: That polyline segment is straight. Click a circle, an arc or a curved segment.', ['cmd']],
+  [re(`${CMD}: That region edge is straight\\. Click a round hole, a curved edge or a rounded corner, or use DIMLINEAR\\.`),
+    '{cmd}: That region edge is straight. Click a round hole, a curved edge or a rounded corner, or use DIMLINEAR.', ['cmd']],
+  [re(`${CMD}: You clicked inside the region, not on a curved edge\\. Click directly on the rim of a round hole, a curved outer edge or a rounded corner\\.`),
+    '{cmd}: You clicked inside the region, not on a curved edge. Click directly on the rim of a round hole, a curved outer edge or a rounded corner.', ['cmd']],
+  [re(`${CMD}: That curve is not circular \\(e\\.g\\. an ellipse, spline or stretched edge\\)\\. Click a circle, circular arc or round hole, or measure it with DIMLINEAR\\.`),
+    '{cmd}: That curve is not circular (e.g. an ellipse, spline or stretched edge). Click a circle, circular arc or round hole, or measure it with DIMLINEAR.', ['cmd']],
+  [re(`${CMD}: A straight line has no radius or diameter\\. Click a circle, arc, round hole or rounded corner, or use DIMLINEAR\\.`),
+    '{cmd}: A straight line has no radius or diameter. Click a circle, arc, round hole or rounded corner, or use DIMLINEAR.', ['cmd']],
   // udvikling-opstart-01: SMARTDIM's own select step keeps the wording of smartDimDisplay for more than 1 object.
   [re(`(?!SMARTDIM: Selected all (?!1 ))${CMD}: Selected all (\\d+) unlocked visible object\\(s\\)\\. (Press Enter to continue|Choose Done or press Enter)\\.`),
     (m) => `{cmd}: ${one(m[2], 'Selected the only unlocked visible object.', 'Selected all {count} unlocked visible objects.')} ${m[3]}.`, ['cmd', 'count']],
@@ -216,6 +224,13 @@ const TEMPLATES: readonly Template[] = [
     'Invalid input {input}: there is no angle lock with <. Type the length and the angle together, for example @10<{angle}.', ['input', 'angle']],
   [/^(.+?) was not used as a length toward the cursor, because there is no angle lock with <(.+)\. Type @\1<\2\.$/s,
     '{value} was not used as a length toward the cursor, because there is no angle lock with <{angle}. Type @{value}<{angle}.', ['value', 'angle']],
+  // broek-mellemrum-01: feet/inch marks and invalid spaced fractions in inch/foot drawings (lengthFractions.ts).
+  [/^Invalid input (".*")\. Check the length\. 16", 1', 1'4"\.$/s,
+    "Invalid input {input}. Check the length. 16\", 1', 1'4\".", ['input']],
+  [/^Invalid input (".*"): a space only joins a whole number and a proper fraction \(e\.g\. 14-1\/2\)\. Type (.+) for a sum\.$/s,
+    'Invalid input {input}: a space only joins a whole number and a proper fraction (e.g. 14-1/2). Type {sum} for a sum.', ['input', 'sum']],
+  [/^Invalid input (".*"): for a fraction type 14-1\/2 with a hyphen, or press Enter after each number\.$/s,
+    'Invalid input {input}: for a fraction type 14-1/2 with a hyphen, or press Enter after each number.', ['input']],
   // bank-f-033-02: the drawing results. The command, its mode in parentheses (2P, TTR, SER …) and the sizes
   // (R=…, Ø=…, rx=…) stay as written.
   [/^(CIRCLE|ARC)( \([A-Za-z0-9]+\)|) created \(((?:R|Ø)=[^()]*)\)\.$/, (m) => `${m[1]}{mode} created ({size}).`, ['', 'mode', 'size']],

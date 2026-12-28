@@ -424,7 +424,7 @@ export default {
         return `blocked "${notice.slice(0, 150)}" (DXF and Batch ZIP) → ${dl.suggestedFilename()}: holes ${holes.map((c) => `r ${c.r} @ ${c.cx.toFixed(3)}`).join(', ')}`;
       });
 
-      await recordStep('E · Laser Studio', 'Open plate › CNC / CAM Kerf 3 › Tools › Illustrator → Laser › Save · MOVE hole @0.01,0 › Laser Studio › one click › Save', '103 × 53 and r 8.5 once each, no bridges; stale blocked with one click', async () => {
+      await recordStep('E · Laser Studio', 'Open plate › CNC / CAM Kerf 3 › Tools › Laser Studio › Cut CAM_KERF › Save · MOVE hole @0.01,0 › Laser Studio › Refresh › Cut CAM_KERF › Save', '103 × 53 and r 8.5 once each, no bridges; stale blocked with one click', async () => {
         await openDxf('kerf-laser.dxf', plateDxf(100, 50, 20, 4));
         await openCam();
         await page.getByTestId('cam-scope-all').check();
@@ -438,6 +438,12 @@ export default {
           await studio.waitFor({ state: 'visible', timeout: 5000 });
         };
         const saveFile = async () => {
+          // A fresh Studio session must ask about the generated layer, even after refreshing stale toolpaths.
+          const kerf = page.locator('[data-testid="laser-plan-unknown"][data-layer="CAM_KERF"]');
+          await kerf.waitFor({ state: 'visible' });
+          assert(await page.getByTestId('bfs-save').isDisabled(), 'Saving waits for the CAM_KERF role');
+          await kerf.getByTestId('laser-plan-role-cut').click();
+          await kerf.waitFor({ state: 'detached' });
           const { name, bytes } = await download(() => page.getByTestId('bfs-save').click());
           const text = /\.zip$/i.test(name) ? [...unzipStored(bytes).values()][0].toString('utf8') : bytes.toString('utf8');
           return plateFacts(readDxfShapes(text));

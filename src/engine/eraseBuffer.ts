@@ -1,5 +1,6 @@
 import { cloneEntity, type CadDocument, type CadEntity, type HatchEntity } from '@core/index';
-import { collectLinetypeKeys } from '@core/linetypePatterns';
+import { collectLinetypeKeys, withPastedLinetypes } from '@core/linetypePatterns';
+import type { LinetypeDefinition } from '@core/types';
 import { entityTableReferences } from '@core/modifyOps';
 import { addPastedTables } from '@core/pasteTables';
 import { fitIncomingTableNames, freeCaseName, sameBlockContent, tableNameKey, type IncomingTables } from '@core/tableNames';
@@ -18,6 +19,8 @@ export interface EraseBuffer extends IncomingTables {
   constraints: NonNullable<CadDocument['constraints']>;
   blockOrder: string[];
   patterns: Record<string, number[]>;
+  /** Their spelling, description and text or shapes (linjetyper-bevares-01); missing in buffers from before. */
+  definitions?: Record<string, LinetypeDefinition>;
 }
 
 function join<T extends { id: string }>(earlier: readonly T[], later: T[]): T[] {
@@ -55,7 +58,8 @@ export function nextEraseBuffer(
   const blocks = Object.fromEntries(refs.blocks.map((b) => [b.name, b]));
   const layers = doc.layers.filter((l) => refs.usedLayers.has(tableNameKey(l.name)));
   const patterns = doc.settings.linetypePatterns;
-  const keys = patterns ? new Set(collectLinetypeKeys(entities, layers, blocks)) : undefined;
+  const defs = doc.settings.linetypeDefinitions;
+  const keys = patterns || defs ? new Set(collectLinetypeKeys(entities, layers, blocks)) : undefined;
   if (keys) for (const l of layers) keys.add(l.linetypeName ?? l.linetype);
   return {
     entities, blocks, layers, boundaries,
@@ -64,6 +68,7 @@ export function nextEraseBuffer(
     textStyles: (doc.textStyles ?? []).filter((s) => refs.textStyles.has(tableNameKey(s.name))),
     dimStyles: (doc.dimStyles ?? []).filter((s) => refs.dimStyles.has(tableNameKey(s.name))),
     patterns: Object.fromEntries(Object.entries(patterns ?? {}).filter(([key]) => keys?.has(key))),
+    definitions: Object.fromEntries(Object.entries(defs ?? {}).filter(([key]) => keys?.has(key))),
   };
 }
 
@@ -103,8 +108,9 @@ export function restoreErased(doc: CadDocument, buffer: EraseBuffer): { doc: Cad
   const tables = addPastedTables(doc, incoming);
   const existingIds = new Set(doc.entities.map((e) => e.id));
   const restore = incoming.entities.map((e) => cloneEntity(e, existingIds.has(e.id)));
-  const settings = Object.keys(buffer.patterns).length
-    ? { ...doc.settings, linetypePatterns: { ...buffer.patterns, ...doc.settings.linetypePatterns } }
+  const definitions = buffer.definitions && Object.keys(buffer.definitions).length ? buffer.definitions : undefined;
+  const settings = Object.keys(buffer.patterns).length || definitions
+    ? withPastedLinetypes(doc.settings, { ...(Object.keys(buffer.patterns).length ? { patterns: buffer.patterns } : {}), definitions })
     : doc.settings;
   let running: CadDocument = { ...doc, ...tables, settings, entities: [...doc.entities, ...restore] };
   const allIds = new Set(running.entities.map((e) => e.id));

@@ -26,6 +26,7 @@ import {
   decomposePolyline,
   DEG2RAD,
   dist,
+  ellipticalArcLength,
   emptyBBox,
   EPS,
   eqPt,
@@ -38,6 +39,7 @@ import {
   refilletPolylineVertices,
   intersectPrimitives,
   isBBoxValid,
+  isFullEllipseSweep,
   lengthenSplineGeom,
   mergeCollinearSegments,
   midpoint,
@@ -102,7 +104,7 @@ function isFullEllipse(el: EllipseEntity): boolean {
   return (
     el.startAngle === undefined ||
     el.endAngle === undefined ||
-    Math.abs(el.endAngle - el.startAngle) >= TWO_PI - 1e-4
+    isFullEllipseSweep(el.startAngle, el.endAngle)
   );
 }
 
@@ -112,7 +114,7 @@ function ellipseSpanInfo(el: EllipseEntity): { isFull: boolean; start: number; e
   const start = normalizeAngle(el.startAngle!);
   const end = normalizeAngle(el.endAngle!);
   const sweep = arcSweepCCW(start, end);
-  return { isFull: sweep >= TWO_PI - 1e-4, start, end, sweep };
+  return { isFull: sweep === TWO_PI, start, end, sweep };
 }
 
 function ellipseParamForPoint(el: EllipseEntity, pt: Point2D): number {
@@ -125,7 +127,7 @@ function ellipseParamForPoint(el: EllipseEntity, pt: Point2D): number {
   return normalizeAngle(Math.atan2(ly / Math.max(EPS, el.ry), lx / Math.max(EPS, el.rx)));
 }
 
-function closestEllipseParam(el: EllipseEntity, pt: Point2D): number {
+function closestEllipseParam(el: EllipseEntity, pt: Point2D, iterations = 24): number {
   const { isFull, start, sweep } = ellipseSpanInfo(el);
   const steps = Math.max(48, Math.round((sweep / TWO_PI) * 144));
   let bestT = start;
@@ -146,7 +148,7 @@ function closestEllipseParam(el: EllipseEntity, pt: Point2D): number {
   const dt = sweep / steps;
   let lo = isFull ? bestT - dt : Math.max(start, bestT - dt);
   let hi = isFull ? bestT + dt : Math.min(start + sweep, bestT + dt);
-  for (let iter = 0; iter < 24; iter++) {
+  for (let iter = 0; iter < iterations; iter++) {
     const m1 = lo + (hi - lo) / 3;
     const m2 = hi - (hi - lo) / 3;
     if (dist(pt, pointOnEllipse(el, m1)) < dist(pt, pointOnEllipse(el, m2))) hi = m2;
@@ -830,6 +832,12 @@ function extensionSpan(target: CadEntity, result: CadEntity, atStart: boolean, f
     return { stop, piece: { ...result, ...(atStart ? { endAngle: old.start } : { startAngle: old.end }) } };
   }
   if (target.type === 'arc' && result.type === 'arc') {
+    // At the zero seam a sub-nanoradian preview can normalize to a full circle.
+    // Use its chord for the overlay only, keeping the exact arc in the drawing.
+    const angle = atStart ? 'startAngle' : 'endAngle';
+    if (normalizeAngle(target[angle]) === normalizeAngle(result[angle])) {
+      return { stop, piece: { ...joinedEntityStyle(target), id: target.id, type: 'line', p1: from, p2: stop } };
+    }
     return { stop, piece: { ...result, ...(atStart ? { endAngle: target.startAngle } : { startAngle: target.endAngle }) } };
   }
   if (target.type === 'polyline') {
@@ -1539,22 +1547,25 @@ function buildPolylineArcLengthTable(entity: PolylineEntity): {
   return { pieces, starts, lens, totalLen, paramOfPoint };
 }
 
+// Absolute distance in drawing units. A fraction of a long curve can be a real part.
+const BREAK_EPS = 1e-6;
+
 function slicePolylinePiecesToVerts(
   pieces: readonly PolylinePiece[],
   starts: readonly number[],
   lens: readonly number[],
   ranges: ReadonlyArray<[number, number]>,
+  minLength = 1e-5,
 ): PolylineVertex[] {
   const segs: { p1: Point2D; p2: Point2D; bulge: number }[] = [];
   for (const [lo, hi] of ranges) {
-    if (hi - lo < 1e-5) continue;
+    if (hi - lo < minLength) continue;
     for (let i = 0; i < pieces.length; i++) {
       const segStart = starts[i];
       const segEnd = segStart + lens[i];
-      if (segEnd <= lo + 1e-5 || segStart >= hi - 1e-5) continue;
+      if (Math.min(segEnd, hi) - Math.max(segStart, lo) <= minLength) continue;
       const u0 = Math.max(0, (lo - segStart) / lens[i]);
       const u1 = Math.min(1, (hi - segStart) / lens[i]);
-      if (u1 - u0 < 1e-6) continue;
       const pc = pieces[i];
       if (pc.kind === 'line') {
         segs.push({
@@ -1591,12 +1602,15 @@ function sameClosedCut(gap: number, length: number, tolerance: number): boolean 
   return Math.min(gap, length - gap) <= Math.max(1e-4, tolerance);
 }
 
-/** Break a line, circle, arc, polyline, ellipse, or spline between two points (or split at a single point if p1 ~= p2) */
+/**
+ * Split at an interior point or remove the span between distinct cuts.
+ * null rejects a cut (including a repeated endpoint). Only [] removes the whole object.
+ */
 export function breakEntityAtPoints(
   entity: CadEntity,
   p1: Point2D,
   p2: Point2D,
-  // BREAK requires distinct cuts after projection. Omit for single-point splits (BREAKATPOINT).
+  // BREAK requires distinct cuts on closed curves. Omit for single-point splits (BREAKATPOINT).
   closedPointTolerance?: number,
 ): CadEntity[] | null {
   const style = {
@@ -1609,13 +1623,15 @@ export function breakEntityAtPoints(
     const t2 = closestPointOnSegment(p2, entity.p1, entity.p2).t;
     const lo = Math.min(t1, t2);
     const hi = Math.max(t1, t2);
+    const length = dist(entity.p1, entity.p2);
+    if (hi * length <= BREAK_EPS || (1 - lo) * length <= BREAK_EPS) return null;
     const pAt = (t: number) => ({
       x: entity.p1.x + (entity.p2.x - entity.p1.x) * t,
       y: entity.p1.y + (entity.p2.y - entity.p1.y) * t,
     });
     const out: CadEntity[] = [];
-    if (lo > 1e-4) out.push({ ...style, id: createId(), type: 'line', p1: entity.p1, p2: pAt(lo) });
-    if (hi < 1 - 1e-4) out.push({ ...style, id: createId(), type: 'line', p1: pAt(hi), p2: entity.p2 });
+    if (lo * length > BREAK_EPS) out.push({ ...style, id: createId(), type: 'line', p1: entity.p1, p2: pAt(lo) });
+    if ((1 - hi) * length > BREAK_EPS) out.push({ ...style, id: createId(), type: 'line', p1: pAt(hi), p2: entity.p2 });
     return out;
   }
 
@@ -1644,12 +1660,17 @@ export function breakEntityAtPoints(
     const start = entity.clockwise ? normalizeAngle(entity.endAngle) : normalizeAngle(entity.startAngle);
     const end = entity.clockwise ? normalizeAngle(entity.startAngle) : normalizeAngle(entity.endAngle);
     const total = arcSweepCCW(start, end);
-    const o1 = normalizeAngle(closestPointOnArc(p1, entity).angle - start);
-    const o2 = normalizeAngle(closestPointOnArc(p2, entity).angle - start);
+    const offset = (p: Point2D) => {
+      const t = normalizeAngle(closestPointOnArc(p, entity).angle - start);
+      return t <= total ? t : TWO_PI - t < t - total ? 0 : total;
+    };
+    const o1 = offset(p1);
+    const o2 = offset(p2);
     const lo = Math.min(o1, o2);
     const hi = Math.max(o1, o2);
+    if (hi * entity.radius <= BREAK_EPS || (total - lo) * entity.radius <= BREAK_EPS) return null;
     const out: ArcEntity[] = [];
-    if (lo > 1e-4 && lo < total) {
+    if (lo * entity.radius > BREAK_EPS) {
       out.push({
         ...style,
         id: createId(),
@@ -1661,7 +1682,7 @@ export function breakEntityAtPoints(
         clockwise: false,
       });
     }
-    if (hi < total - 1e-4 && hi > 0) {
+    if ((total - hi) * entity.radius > BREAK_EPS) {
       out.push({
         ...style,
         id: createId(),
@@ -1688,7 +1709,7 @@ export function breakEntityAtPoints(
     if (!tbl) return null;
     const { pieces, starts, lens, totalLen, paramOfPoint } = tbl;
     const sliceRangesToVerts = (ranges: Array<[number, number]>): PolylineVertex[] =>
-      slicePolylinePiecesToVerts(pieces, starts, lens, ranges);
+      slicePolylinePiecesToVerts(pieces, starts, lens, ranges, BREAK_EPS);
 
     const s1 = paramOfPoint(p1);
     const s2 = paramOfPoint(p2);
@@ -1719,25 +1740,26 @@ export function breakEntityAtPoints(
       return out;
     }
 
-    if (lo > 1e-4) {
+    if (hi <= BREAK_EPS || totalLen - lo <= BREAK_EPS) return null;
+    if (lo > BREAK_EPS) {
       const left = sliceRangesToVerts([[0, lo]]);
-      if (left.length >= 2) {
-        out.push({ ...style, ...widthProp, id: createId(), type: 'polyline', vertices: left, closed: false });
-      }
+      if (left.length < 2) return null;
+      out.push({ ...style, ...widthProp, id: createId(), type: 'polyline', vertices: left, closed: false });
     }
-    if (totalLen - hi > 1e-4) {
+    if (totalLen - hi > BREAK_EPS) {
       const right = sliceRangesToVerts([[hi, totalLen]]);
-      if (right.length >= 2) {
-        out.push({ ...style, ...widthProp, id: createId(), type: 'polyline', vertices: right, closed: false });
-      }
+      if (right.length < 2) return null;
+      out.push({ ...style, ...widthProp, id: createId(), type: 'polyline', vertices: right, closed: false });
     }
     return out;
   }
 
   if (entity.type === 'ellipse') {
-    const t1 = closestEllipseParam(entity, p1);
-    const t2 = closestEllipseParam(entity, p2);
     const { isFull, start, end, sweep } = ellipseSpanInfo(entity);
+    // Refine open-arc projections below the endpoint tolerance even on large ellipses.
+    const iterations = isFull ? 24 : 80;
+    const t1 = closestEllipseParam(entity, p1, iterations);
+    const t2 = closestEllipseParam(entity, p2, iterations);
     if (isFull) {
       const diff = normalizeAngle(t1 - t2);
       if (diff < 1e-4 || TWO_PI - diff < 1e-4) return null;
@@ -1762,8 +1784,10 @@ export function breakEntityAtPoints(
     if (o2 > sweep) o2 = TWO_PI - o2 < o2 - sweep ? 0 : sweep;
     const lo = Math.min(o1, o2);
     const hi = Math.max(o1, o2);
+    const length = (a: number, b: number) => ellipticalArcLength(entity.rx, entity.ry, start + a, start + b);
+    if (length(0, hi) <= BREAK_EPS || length(lo, sweep) <= BREAK_EPS) return null;
     const out: EllipseEntity[] = [];
-    if (lo > 1e-4 && lo < sweep) {
+    if (length(0, lo) > BREAK_EPS) {
       out.push({
         ...style,
         id: createId(),
@@ -1776,7 +1800,7 @@ export function breakEntityAtPoints(
         endAngle: normalizeAngle(start + lo),
       });
     }
-    if (hi < sweep - 1e-4 && hi > 0) {
+    if (length(hi, sweep) > BREAK_EPS) {
       out.push({
         ...style,
         id: createId(),
@@ -1817,13 +1841,16 @@ export function breakEntityAtPoints(
       return out;
     }
 
-    if (lo > 1e-4) {
+    if (hi <= BREAK_EPS || totalLen - lo <= BREAK_EPS) return null;
+    if (lo > BREAK_EPS) {
       const leftGeom = extractSplineByArcRanges(entity, [[0, lo]]);
-      if (leftGeom) out.push(applySplineGeomToStyle(style, createId(), leftGeom));
+      if (!leftGeom) return null;
+      out.push(applySplineGeomToStyle(style, createId(), leftGeom));
     }
-    if (totalLen - hi > 1e-4) {
+    if (totalLen - hi > BREAK_EPS) {
       const rightGeom = extractSplineByArcRanges(entity, [[hi, totalLen]]);
-      if (rightGeom) out.push(applySplineGeomToStyle(style, createId(), rightGeom));
+      if (!rightGeom) return null;
+      out.push(applySplineGeomToStyle(style, createId(), rightGeom));
     }
     return out;
   }

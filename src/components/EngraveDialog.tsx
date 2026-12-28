@@ -1,3 +1,4 @@
+import { withoutSurfaceMarks } from '@core/cutAnnotations';
 import { usePanelState } from './panelUndo';
 /**
  * ENGRAVETEXT — "Engrave File Name" operation on top of the shared BatchFileStudio.
@@ -1983,7 +1984,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
       const r = item.result;
       if (!doc || !r || !r.plan.fits) return null;
       const out = applyEngravePlan(doc, r.plan, profile).doc;
-      return { fileName: item.fileName, bytes: new TextEncoder().encode(writeDxf(out)), mimeType: 'application/dxf' };
+      return { fileName: item.fileName, bytes: new TextEncoder().encode(writeDxf(withoutSurfaceMarks(out))), mimeType: 'application/dxf' };
     },
     reportFields: (item): Record<string, string | number> => {
       const r = item.result;

@@ -40,6 +40,7 @@ import { LAB_ROOT, REPO_ROOT, RUNS_DIR } from '../harness/runner.mjs';
 import { startStaticAppServer } from '../harness/staticServer.mjs';
 import { verifyBuildManifestArtifacts } from '../scripts/build-profiles.mjs';
 import { loadCorpusEntries } from '../corpus/manage-corpus.mjs';
+import { checkVectorImport, hasVectorOracle, orchard, webPlan } from '../oracle/vectorImport.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BUILDS = path.join(LAB_ROOT, '.builds');
@@ -147,14 +148,15 @@ export function classifyCliProcessResult(res, ms = 0) {
   }
 }
 
-function runCliConvertWarningCheck(file) {
+function runCliConvertCheck(file, output) {
+  fs.mkdirSync(RUNS_DIR, { recursive: true });
   const tmpDir = fs.mkdtempSync(path.join(RUNS_DIR, 'suite05-cli-convert-'));
   try {
     const base = path.basename(file.absPath);
     fs.copyFileSync(file.absPath, path.join(tmpDir, base));
     const res = spawnSync(
       process.execPath,
-      [CLI_BIN, 'convert', base, 'converted.dxf', '--json', '--workspace', tmpDir],
+      [CLI_BIN, 'convert', base, output, '--json', '--workspace', tmpDir],
       { cwd: REPO_ROOT, encoding: 'utf8', timeout: 30000 },
     );
     if (res.error) return { ok: false, error: res.error.message, openWarnings: [] };
@@ -163,13 +165,16 @@ function runCliConvertWarningCheck(file) {
       return { ok: false, error: (res.stderr || res.stdout || `exit ${res.status}`).trim().slice(0, 240), openWarnings: [] };
     }
     const parsed = JSON.parse(res.stdout);
-    const outPath = path.join(tmpDir, 'converted.dxf');
+    const outPath = path.join(tmpDir, output);
     const outBytes = fs.existsSync(outPath) ? fs.statSync(outPath).size : 0;
+    if (output === 'converted.f2d' && outBytes) {
+      checkVectorImport(file, JSON.parse(fs.readFileSync(outPath, 'utf8')).document);
+    }
     return {
       ok: parsed.ok === true && outBytes > 0,
       outBytes,
       openWarnings: Array.isArray(parsed.openWarnings) ? parsed.openWarnings : [],
-      error: outBytes > 0 ? null : 'CLI convert produced empty output file',
+      error: parsed.ok && outBytes ? null : 'CLI convert failed or produced empty output',
     };
   } catch (err) {
     return { ok: false, error: err?.message || String(err), openWarnings: [] };
@@ -193,9 +198,49 @@ function runCliInspect(file) {
   const ms = Date.now() - t0;
   const inspected = classifyCliProcessResult(res, ms);
   if (inspected.ok && file.expectedWarningRegex) {
-    inspected.convertCheck = runCliConvertWarningCheck(file);
+    inspected.convertCheck = runCliConvertCheck(file, 'converted.dxf');
+  }
+  if (inspected.ok && hasVectorOracle(file)) {
+    const check = runCliConvertCheck(file, 'converted.f2d');
+    if (!check.ok) return { ...inspected, ok: false, category: 'cli_oracle_mismatch', error: check.error };
+    inspected.f2dBytes = check.outBytes;
   }
   return inspected;
+}
+
+async function chooseFilledAreas(dialog) {
+  const fills = dialog.locator('input[name="vector-paint"][value="fills"]');
+  await fills.check();
+  if (!(await fills.isChecked())) throw new Error('Filled areas not selected');
+}
+
+async function checkSavedImport(page, baseUrl, file) {
+  // Force the download path. A new tab must read the actual saved bytes.
+  await page.evaluate(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined, configurable: true }));
+  await page.getByTestId('cli-input').press('Control+Shift+s');
+  await page.getByTestId('save-as-filename-input').fill('vector-roundtrip');
+  await page.getByTestId('save-as-fmt-f2d').click();
+  const [download] = await Promise.all([
+    page.waitForEvent('download'), page.getByTestId('save-as-confirm-btn').click(),
+  ]);
+  const buffer = fs.readFileSync(await download.path());
+  checkVectorImport(file, JSON.parse(buffer.toString('utf8')).document);
+  const reopened = await page.context().newPage();
+  try {
+    const guards = await attachDesk2dPageGuards(reopened, { nativeDialogPolicy: { default: 'accept' } });
+    await reopened.goto(baseUrl);
+    await waitForDesk2dReady(reopened, { requireTestHooks: true });
+    const name = 'vector-reopened.f2d';
+    await reopened.getByTestId('file-open-input').setInputFiles({ name, mimeType: 'application/octet-stream', buffer });
+    await reopened.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().lastLogs
+      .some((line) => line.startsWith('Opened') && line.includes(n)), name);
+    checkVectorImport(file, await reopened.evaluate(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document));
+    const errors = [...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors];
+    if (errors.length) throw new Error(errors.join('; '));
+    return buffer.length;
+  } finally {
+    await reopened.close();
+  }
 }
 
 async function runBrowserUiCheck(browser, baseUrl, file) {
@@ -215,11 +260,17 @@ async function runBrowserUiCheck(browser, baseUrl, file) {
     });
 
     await page.setInputFiles('[data-testid="file-open-input"]', file.absPath);
+    const name = path.basename(file.absPath);
+    const donePrefix = file.format === 'pdf' ? `PDFIMPORT: Imported "${name}"` :
+      file.id === webPlan ? `Opened "${name}"` : null;
     // SVG files first show their size in mm (svg-import-kurver-01): accept the file's own size.
     if (file.format === 'svg') {
       const sizeQuestion = page.getByTestId('svg-import-dialog');
       if (await sizeQuestion.waitFor({ state: 'visible', timeout: 15000 }).then(() => true, () => false)) {
+        if (file.id === webPlan) await chooseFilledAreas(sizeQuestion);
         await page.getByTestId('svg-import-ok').click();
+      } else if (file.id === webPlan) {
+        throw new Error('Missing SVG size and fill dialog');
       }
     }
     // PDF files first ask for the page and the drawing scale (pdf-import-side-01): all pages at 1:1, as before.
@@ -229,9 +280,27 @@ async function runBrowserUiCheck(browser, baseUrl, file) {
         const pageSelect = page.getByTestId('pdf-import-page');
         if (await pageSelect.locator('option[value="all"]').count()) await pageSelect.selectOption('all');
         await page.getByTestId('pdf-import-scale').selectOption('1');
-        await page.waitForFunction(() => document.querySelector('[data-testid="pdf-import-scale-note"]')?.getAttribute('data-status') !== 'reading', null, { timeout: 30000 }).catch(() => {});
-        if (await page.getByTestId('pdf-import-ok').count()) await page.getByTestId('pdf-import-ok').click();
-        else await page.getByTestId('pdf-import-cancel').click();
+        await page.waitForFunction(() => document.querySelector('[data-testid="pdf-import-scale-note"]')?.getAttribute('data-status') !== 'reading');
+        if (file.id === orchard && (await pageSelect.inputValue() !== 'all' ||
+          await page.getByTestId('pdf-import-scale').inputValue() !== '1')) {
+          throw new Error('Orchard House requires all pages at 1:1');
+        }
+        if (await page.getByTestId('pdf-import-ok').count()) {
+          await page.getByTestId('pdf-import-ok').click();
+          // Unstroked paths trigger a second question after extraction. Other PDFs can finish directly.
+          const fill = page.getByTestId('fill-import-dialog');
+          await page.waitForFunction(() => document.querySelector('[data-testid="fill-import-dialog"][open]') ||
+            window.__DESK2D_TEST__.getStateSummary().lastLogs.some((line) =>
+              /^PDFIMPORT(: Imported | error:|: Nothing to import)/.test(line)));
+          if (await fill.isVisible()) {
+            await chooseFilledAreas(fill);
+            await fill.getByTestId('fill-import-ok').click();
+          } else if (file.id === orchard) {
+            throw new Error('Missing PDF fill choice');
+          }
+        } else await page.getByTestId('pdf-import-cancel').click();
+      } else if (file.id === orchard) {
+        throw new Error('Missing PDF page and scale dialog');
       }
     }
 
@@ -242,13 +311,17 @@ async function runBrowserUiCheck(browser, baseUrl, file) {
         (b) => {
           const s = window.__DESK2D_TEST__.getStateSummary();
           const tail = String((s.lastLogs || []).slice(-1)[0] || '');
+          if (b.donePrefix) {
+            // Progress, a revision bump and an open dialog are not a completed import.
+            return s.lastLogs.some((line) => line.startsWith(b.donePrefix)) && s.entityCount > 0;
+          }
           const isFinalLog =
             tail !== b.lastLog &&
             !/^Decoding binary/i.test(tail) &&
-            (/^(Opened|Error opening|Could not open\b|SVGIMPORT:|Imported|PDFIMPORT)/i.test(tail) || /failed to|error|corrupt|invalid|not supported|damaged/i.test(tail));
+            (/^(Opened|Error opening|Could not open\b|SVGIMPORT:|Imported)/i.test(tail) || /failed to|error|corrupt|invalid|not supported|damaged/i.test(tail));
           return (s.entityCount ?? 0) > 0 || s.docRevision > b.docRev || isFinalLog;
         },
-        before,
+        { ...before, donePrefix },
         { timeout: process.env.CI ? 90000 : 30000 },
       )
       .then(() => true)
@@ -259,7 +332,7 @@ async function runBrowserUiCheck(browser, baseUrl, file) {
 
     const stateAfter = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
     const lastLogs = stateAfter.lastLogs || [];
-    const openedLog = [...lastLogs].reverse().find((l) => /^(Opened|SVGIMPORT:|Imported|PDFIMPORT)/i.test(String(l)));
+    const openedLog = [...lastLogs].reverse().find((l) => /^(Opened|SVGIMPORT:|Imported|PDFIMPORT: Imported )/i.test(String(l)));
     const importErrorLog = [...lastLogs].reverse().find((l) => /^(Error opening|Failed to|Could not open\b)/i.test(String(l)));
 
     if (!imported) {
@@ -371,6 +444,7 @@ async function runBrowserUiCheck(browser, baseUrl, file) {
     }
 
     // Specific regression & oracle gates pinned in manifest
+    if (hasVectorOracle(file)) checkVectorImport(file, parsedDoc);
     if (file.expectedExactEntities !== undefined && totalEntities !== file.expectedExactEntities) {
       return {
         ok: false,
@@ -527,6 +601,7 @@ async function runBrowserUiCheck(browser, baseUrl, file) {
       }
     }
 
+    const f2dBytes = hasVectorOracle(file) ? await checkSavedImport(page, baseUrl, file) : undefined;
     if (guards.telemetry.pageErrors.length > 0 || guards.telemetry.consoleErrors.length > 0) {
       return {
         ok: false,
@@ -549,6 +624,8 @@ async function runBrowserUiCheck(browser, baseUrl, file) {
       blocks: Object.keys(parsedDoc.blocks || {}).length,
       layouts: (parsedDoc.layouts || []).length,
       dxfExportBytes,
+      f2dBytes,
+      vectorImportLog: hasVectorOracle(file) ? lastLogs.find((line) => line.startsWith(donePrefix)) : undefined,
     };
   } catch (err) {
     return {

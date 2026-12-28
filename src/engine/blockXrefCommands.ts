@@ -35,6 +35,8 @@ import {
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
 import { historyLine, historyLineCount, historyPart, type HistoryText } from '@core/historyMessage';
 import { spaceEntities } from '@core/spaceEntities';
+import { withPastedLinetypes } from '@core/linetypePatterns';
+import type { LinetypeDefinition } from '@core/types';
 
 /**
  * Block Editor, Attributes & XREF interactive flows (preview group `advanced_blocks_xref`).
@@ -67,7 +69,7 @@ export type BlockXrefPayload =
       param: Omit<DynamicBlockParam, 'id' | 'position'>;
       linkTag?: string;
     }
-  | { kind: 'xattach'; xref: XrefEntity; fileName: string; linetypePatterns?: Record<string, number[]> }
+  | { kind: 'xattach'; xref: XrefEntity; fileName: string; linetypePatterns?: Record<string, number[]>; linetypeDefinitions?: Record<string, LinetypeDefinition> }
   | { kind: 'wblock'; request: WBlockRequest };
 
 const PICK_PROMPTS: Record<string, string> = {
@@ -464,6 +466,8 @@ export function createXrefPlaceState(
   fileName: string,
   /** The attached drawing's linetype patterns this drawing lacks (linjetype-skala-03), added when it is placed. */
   linetypePatterns?: Record<string, number[]>,
+  /** Their spelling, description and text or shapes (linjetyper-bevares-01). */
+  linetypeDefinitions?: Record<string, LinetypeDefinition>,
 ): ActiveCommandState {
   return {
     name: 'XATTACH',
@@ -473,7 +477,9 @@ export function createXrefPlaceState(
     options: XATTACH_OPTIONS,
     points: [],
     basePoint: { x: 0, y: 0 },
-    blockXref: { kind: 'xattach', xref, fileName, ...(linetypePatterns ? { linetypePatterns } : {}) },
+    blockXref: {
+      kind: 'xattach', xref, fileName, ...(linetypePatterns ? { linetypePatterns } : {}), ...(linetypeDefinitions ? { linetypeDefinitions } : {}),
+    },
   };
 }
 
@@ -795,7 +801,7 @@ export function tryHandleBlockXrefPoint(
             : 'XATTACH: Type the angle and press Enter first (Enter = keep).'],
         };
       }
-      return placeXref(payload.xref, pt, payload.fileName, payload.linetypePatterns);
+      return placeXref(payload.xref, pt, payload.fileName, payload.linetypePatterns, payload.linetypeDefinitions);
     case 'wblock':
       return {
         nextState: null,
@@ -805,14 +811,20 @@ export function tryHandleBlockXrefPoint(
   }
 }
 
-function placeXref(xref: XrefEntity, pt: Point2D, fileName: string, linetypePatterns?: Record<string, number[]>): CommandActionResult {
+function placeXref(
+  xref: XrefEntity,
+  pt: Point2D,
+  fileName: string,
+  linetypePatterns?: Record<string, number[]>,
+  linetypeDefinitions?: Record<string, LinetypeDefinition>,
+): CommandActionResult {
   const placed: XrefEntity = { ...xref, position: { x: pt.x, y: pt.y } };
   return {
     nextState: null,
     docPatch: (d) => ({
       ...d,
-      ...(linetypePatterns
-        ? { settings: { ...d.settings, linetypePatterns: { ...linetypePatterns, ...d.settings.linetypePatterns } } }
+      ...(linetypePatterns || linetypeDefinitions
+        ? { settings: withPastedLinetypes(d.settings, { patterns: linetypePatterns, definitions: linetypeDefinitions }) }
         : {}),
       entities: [...d.entities, placed],
     }),
@@ -869,7 +881,7 @@ export function tryHandleBlockXrefInput(
             : isScale ? historyLine('XATTACH: Scale set to {value}.', { value: v }) : historyLine('XATTACH: Rotation set to {value}°.', { value: v })],
         };
       }
-      if (!upper || upper === 'ORIGIN' || upper === 'O') return placeXref(xr, { x: 0, y: 0 }, payload.fileName, payload.linetypePatterns);
+      if (!upper || upper === 'ORIGIN' || upper === 'O') return placeXref(xr, { x: 0, y: 0 }, payload.fileName, payload.linetypePatterns, payload.linetypeDefinitions);
       if (upper === 'S' || upper === 'SCALE') {
         return { nextState: { ...state, mode: 'SCALE_INPUT', options: [], prompt: `XATTACH: Enter scale factor <${xr.scaleX}>:` }, expectText: true };
       }
@@ -884,7 +896,7 @@ export function tryHandleBlockXrefInput(
       }
       if (upper === 'DONE' || upper === 'CANCEL') return { nextState: null, logs: ['XATTACH: Cancelled.'] };
       const coord = parseCadInput(trimmed, { x: 0, y: 0 }, null, doc.ucs);
-      if (coord.kind === 'point') return placeXref(xr, coord.point, payload.fileName, payload.linetypePatterns);
+      if (coord.kind === 'point') return placeXref(xr, coord.point, payload.fileName, payload.linetypePatterns, payload.linetypeDefinitions);
       return { nextState: state, logs: ['XATTACH: Click a point, type x,y, or press Enter for 0,0.'] };
     }
     case 'wblock': {

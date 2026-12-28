@@ -9,11 +9,12 @@ import {
 import {
   computeViewportModelTransform,
   normalizeViewportTwistRad,
+  viewportFileLayer,
   viewportWcsToDcsCenter,
 } from '@core/paperSheet';
 
 export function emitPaperSpaceViewports(
-  b: { pair(code: number, value: string | number): void; nextHandle(): string },
+  b: { pair(code: number, value: string | number): void; nextHandle(): string; names?: { layer(raw: string): string } },
   layout: LayoutConfig | undefined,
   doc: CadDocument,
   ownerHandle: string,
@@ -113,7 +114,9 @@ export function emitPaperSpaceViewports(
     b.pair(330, ownerHandle);
     b.pair(100, 'AcDbEntity');
     b.pair(67, 1);
-    b.pair(8, '0');
+    // A frame that does not print goes on DEFPOINTS (or its own non-printing layer), as other CAD programs expect.
+    const vpLayer = viewportFileLayer(doc, vp);
+    b.pair(8, b.names ? b.names.layer(vpLayer) : vpLayer);
     b.pair(100, 'AcDbViewport');
     b.pair(10, cx);
     b.pair(20, cy);
