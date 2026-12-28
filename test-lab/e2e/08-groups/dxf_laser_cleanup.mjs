@@ -302,7 +302,7 @@ export function readStoredZip(buf) {
 // against the same source geometry. A matching pair of broken files must fail.
 const point = (x, y) => ({ x, y });
 const circle = (x, y, radius) => ({ type: 'circle', layer: 'CUT', center: point(x, y), radius });
-const line = (layer, x, y, x2, y2) => ({ type: 'line', layer, p1: point(x, y), p2: point(x2, y2) });
+const laserLine = (layer, x, y, x2, y2) => ({ type: 'line', layer, p1: point(x, y), p2: point(x2, y2) });
 const outline = (w, h) => ({
   type: 'polyline', layer: 'CUT', closed: true,
   vertices: [point(0, 0), point(w, 0), point(w, h), point(0, h)],
@@ -311,7 +311,7 @@ const outline = (w, h) => ({
 export function bendPartGeometry(notes) {
   const part = [
     outline(300, 200), circle(20, 20, 4), circle(280, 20, 4), circle(20, 180, 4), circle(280, 180, 4), circle(150, 100, 15),
-    line('BEND', 0, 50, 300, 50), line('Buk', 0, 150, 300, 150),
+    laserLine('BEND', 0, 50, 300, 50), laserLine('Buk', 0, 150, 300, 150),
   ];
   if (notes) part.push(
     { type: 'text', layer: 'BEND', position: point(10, 55), height: 5, text: 'BEND UP 90 R2' },
@@ -370,7 +370,7 @@ function rawGeometry(records) {
     }
     switch (type) {
       case 'CIRCLE': entities.push({ layer, type: 'circle', center: p, radius: +g[40] }); break;
-      case 'LINE': entities.push(line(layer, p.x, p.y, +g[11], +g[21])); break;
+      case 'LINE': entities.push(laserLine(layer, p.x, p.y, +g[11], +g[21])); break;
       case 'TEXT': entities.push({ layer, type: 'text', position: p, height: +g[40], text: g[1], rotation: +(g[50] ?? 0) * Math.PI / 180 }); break;
       case 'POLYLINE':
         poly = { type: 'polyline', layer, vertices: [], closed: Boolean(+g[70] & 1) };
@@ -926,7 +926,7 @@ export default {
         assert(await kept() === 4, `the circle is cut by choice: kept ${await kept()}`);
         const { text } = await saveDxf('synthetic_bends_laser.dxf', [
           outline(200, 100), circle(30, 50, 5), circle(105, 50, 4), circle(170, 50, 8),
-          line('BEND', 70, 0, 70, 100), line('BEND', 140, 0, 140, 100),
+          laserLine('BEND', 70, 0, 70, 100), laserLine('BEND', 140, 0, 140, 100),
         ]);
         const ents = text.split(/\r?\nENTITIES\r?\n/)[1].split(/\r?\n\s*0\r?\nENDSEC/)[0];
         const records = [...ents.matchAll(/(?:^|\r?\n)\s*0\r?\n(\w+)\r?\n\s*8\r?\n([^\r\n]+)\r?\n\s*62\r?\n-?\d+\r?\n\s*10\r?\n([^\r\n]+)/g)].map((m) => ({ type: m[1], layer: m[2], x: Number(m[3]) }));
