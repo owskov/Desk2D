@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Point2D, RAD2DEG } from '@geom/index';
 import {
   APP_LANGUAGES,
@@ -179,7 +179,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
     closeAllMenus();
   }, [commandStartSeq]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const active: { id: StatusBarMenuId; wrap: React.RefObject<HTMLDivElement | null>; btn: React.RefObject<HTMLButtonElement | null> } | null = showLangMenu
       ? { id: 'lang', wrap: langWrapRef, btn: langBtnRef }
       : showOsnapMenu
@@ -195,12 +195,11 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
       Array.from(
         active.wrap.current?.querySelectorAll<HTMLElement>('.st-popover button:not(:disabled), .st-popover input:not(:disabled)') ?? [],
       );
-    const raf = requestAnimationFrame(() => {
-      const pop = active.wrap.current?.querySelector<HTMLElement>('.st-popover');
-      const preferred =
-        pop?.querySelector<HTMLElement>('[aria-checked="true"], .st-pop-opt.active') ?? getItems()[0];
-      preferred?.focus({ preventScroll: true });
-    });
+    // Focus on mount. A later animation frame could steal focus back from the command line.
+    const pop = active.wrap.current?.querySelector<HTMLElement>('.st-popover');
+    const preferred =
+      pop?.querySelector<HTMLElement>('[aria-checked="true"], .st-pop-opt.active') ?? getItems()[0];
+    preferred?.focus({ preventScroll: true });
 
     const suppressStrayViewportMouseDown = () => {
       const stopMouseDown = (ev: MouseEvent) => {
@@ -261,7 +260,6 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
     window.addEventListener('mousedown', handleOutside, true);
     window.addEventListener('keydown', onKeyDown, true);
     return () => {
-      cancelAnimationFrame(raf);
       window.removeEventListener('pointerdown', handleOutside, true);
       window.removeEventListener('mousedown', handleOutside, true);
       window.removeEventListener('keydown', onKeyDown, true);
