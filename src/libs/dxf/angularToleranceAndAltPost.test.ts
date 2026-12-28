@@ -11,6 +11,7 @@ import {
   type DimensionEntity,
   type LayoutConfig,
 } from '@core/index';
+import { editDimTolerance } from '@core/annotationOps';
 import { parseDxf } from './parser';
 import { writeDxf } from './writer';
 import { parseDwg } from '../dwg/reader';
@@ -183,6 +184,23 @@ describe('Angular dimension tolerances (AutoCAD LT 2027 facit)', () => {
     const reDwg1 = (await parseDwg(writeDwgR2000(doc), 'a1.dwg')).doc;
     const reDwg2 = (await parseDwg(writeDwgR2000(reDwg1), 'a2.dwg')).doc;
     expect(labelsOf(reDwg2)).toEqual(expected);
+  });
+
+  it('edits and resets angular decimals independently of a received linear tolerance precision', async () => {
+    const source = baseAngularDxf([angDim(1, 90, 0, [
+      [179, 1070, 2], [272, 1070, 4], [71, 1070, 1], [47, 1040, 0.25], [48, 1040, 0.25],
+    ])]);
+    const doc = parseDxf(source, 'angle.dxf');
+    const changed = editDimTolerance(dimsOf(doc)[0], doc, 'tolerancePrecision', 3);
+    doc.entities = [changed];
+    for (const copy of [doc, parseDxf(writeDxf(doc)), (await parseDwg(writeDwgR2000(doc), 'angle.dwg')).doc]) {
+      expect(labelsOf(copy)).toEqual(['90.000° ±0.250°']);
+      expect(dimsOf(copy)[0].styleOverrides?.tolerancePrecision).toBe(4);
+      const reset = editDimTolerance(dimsOf(copy)[0], copy, 'tolerancePrecision', undefined);
+      expect(reset.styleOverrides?.angularPrecision).toBeUndefined();
+      expect(reset.styleOverrides?.tolerancePrecision).toBe(4);
+      expect(computeDimensionGeometry(reset, copy).label).toBe('90.00° ±0.25°');
+    }
   });
 
   it('uses DIMADEC (not DIMTDEC) and applies DIMAZIN for angular tolerances across all angular units', () => {

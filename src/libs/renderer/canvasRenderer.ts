@@ -113,7 +113,7 @@ import {
   ARC_LENGTH_SYMBOL,
   ARC_SYMBOL_ADVANCE_EM,
   ARC_SYMBOL_ASCENT_EM,
-  ARC_SYMBOL_CURVE_EM,
+  ARC_SYMBOL_ARC_EM,
   ARC_SYMBOL_STROKE_EM,
   splitArcSymbolRuns,
   mtextLinePitch,
@@ -129,6 +129,7 @@ import {
   tableCellInset,
   tableTextBaseline,
   leaderTextPlacement,
+  underlayVisibleOutline,
 } from '@core/index';
 import { CAD_MONO, CAD_SANS, CAD_SERIF, cadFontMetrics, cadFontPx, fillCadText, hasCjk, measureCadText, setCadFont } from './cadText';
 /** Desk2D's title block is printed in Helvetica; on screen the same metrics family. */
@@ -166,6 +167,7 @@ import {
   titleBlockTexts,
   titleBlockColumns,
   viewportModelCullBounds,
+  viewportPrintsBorder,
 } from '@core/paperSheet';
 import { formatDrawingScale } from '@core/drawingScale';
 import { trUi, type AppLanguage } from '@core/i18n';
@@ -2803,13 +2805,13 @@ function fillTextWithArcSymbol(
     ({ run, advance: run.kind === 'arcSymbol' ? ARC_SYMBOL_ADVANCE_EM * fontSize : ctx.measureText(run.text).width }));
   const total = runs.reduce((sum, r) => sum + r.advance, 0);
   let x = x0 - (align === 'center' ? total / 2 : align === 'right' ? total : 0);
-  const { start, control, end } = ARC_SYMBOL_CURVE_EM;
+  const { cx, cy, radius } = ARC_SYMBOL_ARC_EM;
   for (const { run, advance } of runs) {
     if (run.kind === 'text') ctx.fillText(run.text, x, y);
     else {
       ctx.beginPath();
-      ctx.moveTo(x + start.x * fontSize, y - start.y * fontSize);
-      ctx.quadraticCurveTo(x + control.x * fontSize, y - control.y * fontSize, x + end.x * fontSize, y - end.y * fontSize);
+      // Upper semicircle in y-down canvas coordinates: angle PI (left) clockwise through -PI/2 (top) to 0 (right).
+      ctx.arc(x + cx * fontSize, y - cy * fontSize, radius * fontSize, Math.PI, 0, false);
       ctx.strokeStyle = ctx.fillStyle;
       ctx.lineWidth = Math.max(1, ARC_SYMBOL_STROKE_EM * fontSize);
       ctx.lineCap = 'round';
@@ -3501,6 +3503,15 @@ function drawEntity(
         ctx.lineTo(b.x, b.y);
         ctx.stroke();
       }
+      // The extension arc of a radius or diameter beyond its arc, drawn as an extension line (maal-hjaelpebue-01).
+      if (!hasBreaks && g.arcExtensions) {
+        for (const arc of g.arcExtensions) {
+          const c = toScreen(arc.center);
+          ctx.beginPath();
+          ctx.arc(c.x, c.y, arc.radius * zoom, -arc.startAngle, -arc.endAngle, true);
+          ctx.stroke();
+        }
+      }
 
       const drawResolvedTicks = () => {
         for (const tk of computeDimensionTicks(entity, g, doc)) {
@@ -3673,10 +3684,10 @@ function drawEntity(
       if (entity.text && entity.points.length > 0) {
         const rs = resolveLeaderTextStyle(doc, entity);
         const effH = effectiveLeaderTextHeight(doc, entity, dc.paperSpaceEntity);
-        const { position: origin, rotation } = leaderTextPlacement(entity, effH)!;
+        const { position: origin, rotation, align } = leaderTextPlacement(entity, effH)!;
         const textStr = evaluateFieldText(entity.text, doc, entity, { space: dc.fieldSpace ?? 'model' });
         if (rs.strokeFont) {
-          const strokes = layoutStrokeTextSegments(textStr, origin, effH, rotation, rs.strokeFont, rs.widthFactor, 'left');
+          const strokes = layoutStrokeTextSegments(textStr, origin, effH, rotation, rs.strokeFont, rs.widthFactor, align);
           ctx.save();
           ctx.setLineDash([]);
           ctx.beginPath();
@@ -3707,7 +3718,7 @@ function drawEntity(
         if (rotation) ctx.rotate(-rotation);
         if (hasTx) ctx.transform(rs.widthFactor, 0, -Math.tan(obl), 1, 0, 0);
         ctx.textBaseline = 'alphabetic';
-        fillCadText(ctx, textStr, 0, 0, Math.max(minCap, capPx), fam, weight, italic, 'left');
+        fillCadText(ctx, textStr, 0, 0, Math.max(minCap, capPx), fam, weight, italic, align);
         ctx.restore();
       }
       break;
@@ -3987,13 +3998,28 @@ function drawEntity(
         ctx.font = '11px Inter, sans-serif';
         ctx.fillText(entity.name || 'Image', 6, -hPx + 16);
       }
-      if (dc.selected || dc.hovered) {
+      const clippedImage = Boolean(entity.clipPolygon && entity.clipPolygon.length >= 3);
+      if ((dc.selected || dc.hovered) && !clippedImage) {
         ctx.globalAlpha = 1;
         ctx.strokeStyle = '#38bdf8';
         ctx.lineWidth = 1.5;
         ctx.strokeRect(0, -hPx, wPx, hPx);
       }
       ctx.restore();
+      if ((dc.selected || dc.hovered) && clippedImage) {
+        // The frame of a clipped picture is its visible edge, where its grips are (billede-placering-01).
+        const outline = underlayVisibleOutline(entity).map(toScreen);
+        ctx.save();
+        ctx.globalAlpha = 1;
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        outline.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
+        ctx.closePath();
+        ctx.stroke();
+        ctx.restore();
+      }
       break;
     }
 
@@ -4593,6 +4619,8 @@ export function renderPaperSpaceLayout(
   layout: LayoutConfig,
   paperView?: PaperViewTransform,
   plotArea?: PlotAreaChoice,
+  /** The PDF dialog's preview: viewport frames as the PDF prints them (none when Print border is off), no labels. */
+  forPlot = false,
 ): void {
   // Desk backdrop
   ctx.fillStyle = '#242933';
@@ -4718,18 +4746,29 @@ export function renderPaperSpaceLayout(
         true,
       );
       ctx.restore();
+      const prints = viewportPrintsBorder(doc, vp);
       ctx.save();
-      ctx.strokeStyle = vp.locked ? '#0284c7' : '#64748b';
-      ctx.lineWidth = 1;
-      ctx.setLineDash([4, 2]);
-      ctx.strokeRect(vx, vy, vw, vh);
-      ctx.setLineDash([]);
-      ctx.fillStyle = '#0284c7';
-      ctx.font = '600 9px Inter, sans-serif';
-      // A label helps pick the frame on the sheet. It is not printed.
-      if (paperView) {
-        const scale = vp.scale > 0 ? formatDrawingScale(vp.scale) : trUi('Fit (auto)', canvasLabelLang);
-        ctx.fillText(`${trUi('Viewport', canvasLabelLang)} ${index + 1} · ${scale}`, vx + 4, vy + 11, Math.max(1, vw - 8));
+      if (forPlot) {
+        // Exactly the PDF: a 0.35 pt grey frame when it prints, nothing otherwise.
+        if (prints) {
+          ctx.strokeStyle = '#8c949e';
+          ctx.lineWidth = Math.max(0.5, (0.35 / 72) * 25.4 * pxPerMm);
+          ctx.strokeRect(vx, vy, vw, vh);
+        }
+      } else {
+        // On the sheet the frame always shows so the viewport can be seen and picked: solid when it prints, a faint
+        // dashed line when it does not (Print border off, or a layer such as DEFPOINTS that does not print).
+        ctx.strokeStyle = vp.locked ? '#0284c7' : prints ? '#64748b' : '#a3adbb';
+        ctx.lineWidth = 1;
+        ctx.setLineDash(prints ? [] : [4, 3]);
+        ctx.strokeRect(vx, vy, vw, vh);
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#0284c7';
+        ctx.font = '600 9px Inter, sans-serif';
+        if (paperView) {
+          const scale = vp.scale > 0 ? formatDrawingScale(vp.scale) : trUi('Fit (auto)', canvasLabelLang);
+          ctx.fillText(`${trUi('Viewport', canvasLabelLang)} ${index + 1} · ${scale}`, vx + 4, vy + 11, Math.max(1, vw - 8));
+        }
       }
       ctx.restore();
     }
@@ -5237,7 +5276,7 @@ export function renderPlotPreview(
   plotArea?: PlotAreaChoice,
 ): void {
   if (!layout.tiledPrint || !tileGrid) {
-    renderPaperSpaceLayout(ctx, width, height, doc, layout, undefined, plotArea);
+    renderPaperSpaceLayout(ctx, width, height, doc, layout, undefined, plotArea, true);
     return;
   }
   const resolvedArea = resolvePlotArea(doc, plotArea);

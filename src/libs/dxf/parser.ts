@@ -3,6 +3,8 @@ import { HATCH_PATTERNS } from '@geom/index';
 import { acceptsPaperHeight, PAPER_HEIGHT_APP, readPaperHeight } from '@core/paperHeight';
 import { DESK2D_TEXT_CAP_APPID, dxfFactorToLineSpacing, estimateTextWidth, mtextLinePitch, restoreLegacyDesk2dMTextSpacing, TEXT_CHAR_WIDTH } from '@core/textMetrics';
 import { importedFont } from '@core/cadExchange';
+import { ARC_EXTENT_XDATA_TAG, parseArcExtentXdata } from '@core/radialArcExtent';
+import { parseInspectionXdata } from '@core/inspectionXdata';
 import { applyOwnTitleBlockDefault } from '@core/titleBlockDetect';
 import { parseBlockPinsXdata, parseBlockUnitsXdata, parseWireNetXdata, restoreWireNets, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, type WireNetXdata } from '@core/wireNetExchange';
 import { parseXrefFileMeta, restoreXrefsFromBlocks, XREF_LAYER_SEPARATOR, type XrefFileMeta } from '@core/xrefExchange';
@@ -106,7 +108,7 @@ import { fileDimLayer } from '@core/dimLayerFile';
 import { noteProductionData, restoreProductionData } from '@cam/productionExchange';
 import { parseArrayXdata, restoreArraysFromFile, type ArrayFileTag } from '@core/arrayExchange';
 import { imageFromFileRecord, PENDING_IMAGE_DEF, resolveImageFiles } from '@core/imageExchange';
-import { normalizeViewportTwistRad, viewportDcsToWcsCenter } from '@core/paperSheet';
+import { cleanViewportBorderFields, normalizeViewportTwistRad, viewportDcsToWcsCenter } from '@core/paperSheet';
 
 /** Infer font family + bold/italic from a DXF/DWG STYLE font filename and optional ACAD TrueType XDATA (`1000` family / `1071` flags). */
 export function inferTextStyleFontMeta(
@@ -1271,6 +1273,8 @@ const DSTYLE_OVERRIDE_FIELDS: Record<number, NumericDimOverride> = {
   45: 'roundOff', // DIMRND
   47: 'toleranceUpper', // DIMTP
   48: 'toleranceLower', // DIMTM
+  75: 'suppressExt1', // DIMSE1
+  76: 'suppressExt2', // DIMSE2
   78: 'zeroSuppression', // DIMZIN
   79: 'angularZeroSuppression', // DIMAZIN
   143: 'altScale', // DIMALTF
@@ -1316,6 +1320,8 @@ function dstyleOverrideValue(field: NumericDimOverride, raw: string): DimStyleOv
     case 'linearFactor':
       return Math.abs(v) > 1e-9 ? v : undefined;
     case 'altUnits':
+    case 'suppressExt1':
+    case 'suppressExt2':
       return v === 0 ? false : v === 1 ? true : undefined;
     case 'precision':
     case 'tolerancePrecision':
@@ -2475,13 +2481,22 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       const rawOverride = str(1, '').trim();
       const textOverride = rawOverride && rawOverride !== '<>' ? decodeAutoCadText(rawOverride) : undefined;
       const styleName = decodeDxfSymbolName(str(3, '').trim()) || undefined;
+      // A Desk2D inspection frame (DESK2D INSPECT), drawn again from the dimension (maal-hjaelpebue-02 F3).
+      const desk2d = desk2dXdata(pairs);
+      const inspection = desk2d ? parseInspectionXdata([desk2d.tag, ...desk2d.strings.map(decodeAutoCadText)]) : undefined;
       const dimExtra = {
         ...(styleName ? { styleName } : {}),
         ...parseDxfDimensionDstyle(pairs),
+        ...(inspection ? { inspection } : {}),
       };
       const hasCode = (c: number) => pairs.some((p) => p.code === c);
       // A value the user moved (flag 128): group 11 is its place (maal-tekst-udenfor-01).
       const moved = (rawFlags & 128) !== 0 && hasCode(11) ? { userTextPos: { x: num(11), y: num(21) } } : {};
+
+      // The arc a Desk2D radius or diameter measured (DESK2D ARC_EXT), for its extension arc (maal-hjaelpebue-01).
+      const arcXdata = dimKind === 3 || dimKind === 4 ? desk2dXdata(pairs) : null;
+      const arcExtent = arcXdata?.tag === ARC_EXTENT_XDATA_TAG ? parseArcExtentXdata(arcXdata.strings) : undefined;
+      const arcExtra = arcExtent ? { arcExtent } : {};
 
       if (dimKind === 3) {
         // AutoCAD DXF kind 3 (Diameter): group 10 and group 15 are opposite rim points!
@@ -2494,6 +2509,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
           type: 'dimension',
           dimType: 'diameter',
           ...(num(40, 0) > 0 ? { diameterLeader: true } : {}),
+          ...arcExtra,
           p1: center,
           p2: pt15,
           textPos: hasCode(11) ? { x: num(11), y: num(21) } : pt15,
@@ -2507,6 +2523,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
           ...dimExtra,
           type: 'dimension',
           dimType: 'radius',
+          ...arcExtra,
           p1: { x: num(10), y: num(20) },
           p2: { x: num(15), y: num(25) },
           textPos: hasCode(11) ? { x: num(11), y: num(21) } : { x: num(15), y: num(25) },
@@ -3012,6 +3029,8 @@ interface RawDxfViewport {
   statusFlags: number;
   frozenLayerHandles: string[];
   frozenLayerNames: string[];
+  /** Layer of the viewport frame (group 8). On a layer that does not print, the frame stays off paper. */
+  layer: string;
 }
 
 interface EntitySeqOptions {
@@ -3182,11 +3201,13 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
         let viewH = 0;
         let viewTwistDeg = 0;
         let statusFlags = 0;
+        let vpLayer = '';
         const frozenLayerHandles: string[] = [];
         const frozenLayerNames: string[] = [];
         let inMviewXdata = false;
         for (const p of body) {
           if (p.code === 69) vpId = parseInt(p.value, 10) || 0;
+          else if (p.code === 8 && !inMviewXdata) vpLayer = decodeDxfSymbolName(p.value.trim());
           else if (p.code === 68) status = parseInt(p.value, 10) || 0;
           else if (p.code === 10) cx = parseFloat(p.value) || 0;
           else if (p.code === 20) cy = parseFloat(p.value) || 0;
@@ -3226,6 +3247,7 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
           statusFlags,
           frozenLayerHandles,
           frozenLayerNames,
+          layer: vpLayer,
         });
       }
       continue;
@@ -4253,6 +4275,10 @@ function* parseDxfCore(
               } else if (p.code === 48) {
                 const v = parseFloat(p.value);
                 if (Number.isFinite(v)) dsTm = v;
+              } else if (p.code === 75 || p.code === 76) {
+                // DIMSE1 / DIMSE2: extension line off (the extension arc of a radius or diameter, maal-hjaelpebue-01).
+                // Only "off" is kept: missing means drawn, as every Desk2D style.
+                if (parseInt(p.value, 10) === 1) ds[p.code === 75 ? 'suppressExt1' : 'suppressExt2'] = true;
               } else if (p.code === 71) {
                 dsTol = parseInt(p.value, 10) || 0;
               } else if (p.code === 72) {
@@ -4719,6 +4745,7 @@ function* parseDxfCore(
         ...(twistRad !== 0 ? { viewTwistAngle: twistRad } : {}),
         locked: (rv.statusFlags & 16384) !== 0,
         frozenLayers: Array.from(frozenSet),
+        ...(rv.layer && rv.layer !== '0' ? { layer: rv.layer } : {}),
       });
     }
     return out;
@@ -4761,7 +4788,7 @@ function* parseDxfCore(
           ? {
               viewports: l.viewports.map((vp) => {
                 const twistRad = normalizeViewportTwistRad(vp.viewTwistAngle);
-                const { viewTwistAngle: _t, ...restVp } = vp;
+                const { viewTwistAngle: _t, ...restVp } = cleanViewportBorderFields(vp);
                 return twistRad !== 0 ? { ...restVp, viewTwistAngle: twistRad } : restVp;
               }),
             }
@@ -4934,6 +4961,9 @@ function* parseDxfCore(
   if (doc.dimStyle.dimPost === undefined) delete doc.dimStyle.dimPost;
   if (doc.dimStyle.altPost === undefined) delete doc.dimStyle.altPost;
   if (doc.dimStyle.altSuffix === undefined) delete doc.dimStyle.altSuffix;
+  // Match the style table's implicit defaults. A header repeating them must not pin automatic precision.
+  if (doc.dimStyle.angularPrecision === Math.min(doc.dimStyle.precision, 2)) delete doc.dimStyle.angularPrecision;
+  if (doc.dimStyle.tolerancePrecision === doc.dimStyle.precision) delete doc.dimStyle.tolerancePrecision;
   if (doc.dimStyle.decimalSeparator === '.') delete doc.dimStyle.decimalSeparator;
   putTableRecord(dimStylesMap, { ...doc.dimStyle, name: doc.dimStyle.name || defaultUnitDim.name });
   doc.dimStyle = getTableRecord(dimStylesMap, doc.dimStyle.name || defaultUnitDim.name) ?? doc.dimStyle;

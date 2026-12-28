@@ -1,3 +1,4 @@
+import { isSurfaceFinish } from '@core/surfaceFinish';
 import { fitDockedCamera, keepWholeOnShrink } from '../libs/ui/fitAroundPanels';
 import { clampModelZoom, extentsCamera, fitViewToBox } from '@core/viewLimits';
 import { filletBannerSlot, type BannerSlot } from '../libs/ui/commandBannerSlot';
@@ -606,8 +607,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   tiledVportsRef.current = doc.tiledVports;
   const docRef = useRef(doc);
   docRef.current = doc;
-  const keepWholeRef = useRef(keepDrawingWhole);
-  keepWholeRef.current = keepDrawingWhole;
+  const keepWholeRef = useRef<boolean | 'pan' | undefined>(keepDrawingWhole);
+  keepWholeRef.current = activeCommand?.name === 'SMARTDIM' && activeCommand.pendingEntities?.length
+    ? 'pan' : keepDrawingWhole;
 
   // Initialize & freeze secondary pane cameras once when switching tiled VPORTS mode so VP2 never shifts while drawing!
   useLayoutEffect(() => {
@@ -1240,7 +1242,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         const d = docRef.current;
         const bb = keepWholeRef.current && d.activeSpace === 'model' && (!d.tiledVports || d.tiledVports === 'single') ? documentBBox(d) : null;
         const kept = bb && isBBoxValid(bb) ? keepWholeOnShrink(bb, cur, anchored, prev, next) : null;
-        camRef.current = kept ?? anchored;
+        // A longer Smart Dimension warning can take a row from an already dimensioned plate.
+        // Keep the existing drawing in view when it fits, without changing the user's zoom.
+        camRef.current = kept && keepWholeRef.current === 'pan' && bb
+          ? (bb.maxY - bb.minY) * cur.zoom <= next.height ? { ...kept, zoom: cur.zoom } : anchored
+          : kept ?? anchored;
         onCamChangeRef.current(camRef.current);
       }
       windowWidth = window.innerWidth;
@@ -1527,7 +1533,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         }
       }
       const prev = computeCommandPreviewInSpace(activeCommand, effectiveCursor, doc, viewZoom,
-        editor ? { target: editor } : draft && sheetCommand ? { draft, commaMode, draftCursor: commandCursor?.current } : undefined);
+        editor ? { target: editor } : draft && sheetCommand ? { draft, commaMode, draftCursor: commandCursor?.current }
+          : activeCommand.name === 'PLACEBLOCK' && cursorWorld ? { pointer: cursorWorld } : undefined);
       typedPoint = prev.typedPoint;
       previewEntities = prev.entities;
       rubberBands = prev.rubberBands;
@@ -3016,6 +3023,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           endSnap: freshSnap,
           rawWorldPt: wp,
           snapAperture: snapApertureWorld(paneCam.zoom),
+          pointer: wp,
           inferredPreviews,
           suppressConstraints: modHeld,
         });
@@ -3103,7 +3111,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         onDynamicGripCommit(grip.entityId, grip.gripId, wp);
         return;
       }
-      if (grip.isDynamic || blockEditorFields?.has(grip.entityId)) {
+      if (grip.isDynamic || blockEditorFields?.has(grip.entityId) || grip.gripId === 'text') {
         blockGripPress.current = { grip, screen: sp, pane: targetPane };
       }
       gripOwnerRef.current = getEntityById(doc, grip.entityId) ?? null;
@@ -3135,7 +3143,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       const { grip, screen, pane: startPane } = blockGripPress.current;
       blockGripPress.current = null;
       const release = getLocalScreenPt(e);
-      if (activeGrip === grip && dist(screen, release) >= 6) {
+      if ((activeGrip === grip || activeGrip === null) && dist(screen, release) >= 6) {
         const pane = getPanes().find(p => p.index === startPane.index) ?? getActivePane();
         finishGripMove(grip, paneScreenToWorld(release, pane), getPaneCamera(pane));
       }
@@ -4605,6 +4613,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             height={size.height}
             copyNumber={activeCommand.step}
             fields={fields}
+            surfaceSeparator={isSurfaceFinish(doc.blocks[ins.blockName]) ? doc.dimStyle.decimalSeparator ?? '.' : undefined}
             values={ins.attributes ?? {}}
             onSubmit={onPlaceFieldValues}
             onDraft={onPlaceFieldDraft}

@@ -6,7 +6,7 @@
  * compared objects, and picking the most likely revision to compare against.
  */
 import type { Point2D } from '@geom/index';
-import type { CadDocument, CadEntity, InsertEntity, TableEntity } from './types';
+import type { CadDocument, CadEntity, InsertEntity, ParametricConstraint, TableEntity } from './types';
 import { createBlockTally, type NestedBlockCopy } from './blockTally';
 import { auditAndRecoverDocument, countDrawingObjects, entitiesEquivalent, friendlyEntityTypeName, hideBlockPartsOnLayers } from './analysisOps';
 import { attributeDefKeys, createId, entityBBox, getEntityMetrics } from './entityOps';
@@ -22,6 +22,7 @@ import { trFmt, trUi, type AppLanguage } from './i18n';
 import { fitSheetViewportsToPaper, inspectLayoutViewports } from './viewportSheetCheck';
 import { findLeftBehindDimensions } from './unlinkedDimensionGuard';
 import { findDocumentTableFormulaErrors } from './tableFormulaErrors';
+import { applyHoleCountFixes, findHoleCountMismatches } from './holeCountSync';
 
 /** Excel CSV separator for this computer: ';' where decimals are written with a comma (da, de, nl, fr…). */
 export function localeCsvSeparator(): ',' | ';' {
@@ -201,8 +202,13 @@ export function auditDrawing(doc: CadDocument, lang: AppLanguage = 'en'): AuditR
 // PREEXPORTAUDIT — categorised, locatable and fixable findings
 // ---------------------------------------------------------------------------------------------
 
-export type PreflightCategoryKey = 'database' | 'zeroLength' | 'zDrift' | 'openEnds' | 'doublePaths' | 'dimOverlap' | 'unlinkedDims' | 'hidden' | 'stackedBlocks' | 'sheetViewports' | 'tableErrors';
-export type PreflightFix = 'audit' | 'deleteZeroLength' | 'flattenZ' | 'spaceDims' | 'deleteStackedCopies' | 'fitSheetViewports';
+export type PreflightCategoryKey = 'database' | 'zeroLength' | 'zDrift' | 'openEnds' | 'doublePaths' | 'dimOverlap' | 'holeCountMismatch' | 'unlinkedDims' | 'hidden' | 'stackedBlocks' | 'sheetViewports' | 'unexportedSketchDims' | 'tableErrors';
+export type PreflightFix = CorePreflightFix | 'showSketchDims';
+/**
+ * The fixes `applyPreflightFix` applies. `showSketchDims` needs the parametric code, which core does not import: the
+ * Pre-Export Check runs `convertSketchDimsToDimensions` (libs/parametric/sketchDimExport.ts) for it.
+ */
+export type CorePreflightFix = 'audit' | 'deleteZeroLength' | 'flattenZ' | 'spaceDims' | 'fixHoleCounts' | 'deleteStackedCopies' | 'fitSheetViewports';
 
 export interface PreflightCategory {
   key: PreflightCategoryKey;
@@ -298,6 +304,17 @@ export function findZDriftEntityIds(doc: CadDocument): string[] {
 export function openEndsMatter(doc: CadDocument): boolean {
   const cutLayers = new Set(doc.layers.filter((l) => hasCutWord(l.name)).map((l) => l.name.toLowerCase()));
   return doc.entities.some((e) => e.nestCopy?.role === 'part' || (cutLayers.size > 0 && cutLayers.has(e.layer.toLowerCase())));
+}
+
+/**
+ * The dimensional constraints that only show on screen: no dimension of the drawing shows them, so PDF, DXF and DWG
+ * leave them out. A sketch dimension (SKETCHDIM) links its constraint to a real dimension by `dimensionId`.
+ */
+export function unexportedSketchDimensions(doc: CadDocument): ParametricConstraint[] {
+  const list = doc.constraints ?? [];
+  if (!list.some((c) => c.category === 'dimensional')) return [];
+  const dims = new Set(doc.entities.filter((e) => e.type === 'dimension').map((e) => e.id));
+  return list.filter((c) => c.category === 'dimensional' && !(c.dimensionId && dims.has(c.dimensionId)));
 }
 
 /**
@@ -428,6 +445,27 @@ export function runPreExportCheck(doc: CadDocument, lang: AppLanguage = 'en'): P
       points: [],
       ...(dimRes.adjustedCount > 0 ? { fix: 'spaceDims', fixLabel: trUi('Space them out', lang) } as const : {}),
     },
+    (() => {
+      const holeMismatches = findHoleCountMismatches(doc);
+      const holeIds = Array.from(new Set(holeMismatches.flatMap((m) => m.dimensionIds)));
+      const anyFixable = holeMismatches.some((m) => m.fixable);
+      const details = holeMismatches.slice(0, 3).map((m) =>
+        m.declared === 0
+          ? trFmt('Ø{dia}: counted holes are gone', { dia: round2(m.diameter) }, lang)
+          : trFmt('Ø{dia}: says {declared}x, found {actual}', { dia: round2(m.diameter), declared: m.declared, actual: m.actual }, lang),
+      );
+      return {
+        key: 'holeCountMismatch' as const,
+        title: trUi('Hole counts', lang),
+        explanation: holeMismatches.length > 0
+          ? trFmt('{list}. Check or update the dimension text before export — this warning can be skipped.', { list: details.join('; ') }, lang)
+          : trUi('All explicit hole counts match the holes in the drawing.', lang),
+        count: holeMismatches.length,
+        entityIds: holeIds,
+        points: [],
+        ...(anyFixable ? { fix: 'fixHoleCounts' as const, fixLabel: trUi('Update hole counts', lang) } : {}),
+      };
+    })(),
     {
       key: 'unlinkedDims',
       title: trUi('Dimensions left behind', lang),
@@ -464,6 +502,25 @@ export function runPreExportCheck(doc: CadDocument, lang: AppLanguage = 'en'): P
       entityIds: hiddenIds,
       points: [],
     },
+    (() => {
+      // Dimensional constraints (DCHORIZ, DCVERT, DCDISTANCE, DCRADIUS, DCANGLE, Auto-Dim) only show as badges on
+      // screen. Without a linked dimension (as SKETCHDIM makes) PDF, DXF and DWG leave them out (skitsemaal-eksport-01).
+      const lost = unexportedSketchDimensions(doc);
+      const ids = [...new Set(lost.flatMap((c) => c.entityIds))].filter((id) => doc.entities.some((e) => e.id === id));
+      return {
+        key: 'unexportedSketchDims' as const,
+        title: trUi('Sketch dimensions not in export', lang),
+        explanation: lost.length === 0
+          ? trUi('Every sketch dimension is a drawing dimension, so PDF, DXF and DWG show it.', lang)
+          : lost.length === 1
+            ? trUi('1 sketch dimension only shows on screen and is left out of PDF, DXF and DWG.', lang)
+            : trFmt('{count} sketch dimensions only show on screen and are left out of PDF, DXF and DWG.', { count: lost.length }, lang),
+        count: lost.length,
+        entityIds: ids,
+        points: [],
+        ...(lost.length > 0 ? { fix: 'showSketchDims' as const, fixLabel: trUi('Show sketch dimensions as dimensions', lang) } : {}),
+      };
+    })(),
     (() => {
       const badSheets: string[] = [];
       let badCount = 0;
@@ -525,7 +582,7 @@ export function getPreExportCheck(doc: CadDocument, lang: AppLanguage = 'en'): r
 }
 
 /** Apply one PREEXPORTAUDIT fix. Returns the new document and a plain-language log line. */
-export function applyPreflightFix(doc: CadDocument, fix: PreflightFix, plan?: AuditPlan): { doc: CadDocument; log: string; changed: number } {
+export function applyPreflightFix(doc: CadDocument, fix: CorePreflightFix, plan?: AuditPlan): { doc: CadDocument; log: string; changed: number } {
   switch (fix) {
     case 'audit': {
       const res = applyAuditPlan(plan ?? planAudit(doc));
@@ -561,6 +618,10 @@ export function applyPreflightFix(doc: CadDocument, fix: PreflightFix, plan?: Au
       // Dimensions on locked layers stay where they are; only unlocked ones are moved around them.
       const res = resolveDimensionCollisions(doc, undefined, (d) => !isEntityLocked(d, doc));
       return { doc: res.doc, changed: res.adjustedCount, log: `Moved ${res.adjustedCount} overlapping dimension text(s) apart.` };
+    }
+    case 'fixHoleCounts': {
+      const res = applyHoleCountFixes(doc);
+      return { doc: res.doc, changed: res.changed, log: `Updated ${res.changed} hole count callout(s) to match the drawing.` };
     }
     case 'deleteStackedCopies': {
       const extra = new Set(countDrawingObjects(doc).duplicates.flatMap((d) => d.extraIds).filter((id) => { const e = doc.entities.find((x) => x.id === id); return !e || !isEntityLocked(e, doc); }));
