@@ -245,6 +245,29 @@ describe('Council R1 — one hidden-layer state, click-to-pick, arrange & page-s
     expect(isPristineDefaultLayout({ ...d.layouts[0], drawingNumber: 'A-101' })).toBe(false);
   });
 
+  it('follows a drawing reordered after the set was opened, keeping other drawings and titles in place', () => {
+    const doc = createBlankDocument('Atlas', 'mm');
+    doc.layouts = ['Cover', 'Plan', 'Section', 'Site', 'Detail'].map((name, i) =>
+      ({ ...doc.layouts[0], id: String(i), name, autoName: false }));
+    const set = createSheetSetProject('Atlas', [
+      { fileName: 'Atlas.f2d', doc }, { fileName: 'Other.f2d', doc: createBlankDocument('Other', 'mm') },
+    ]);
+    set.sheets[2].sheetTitle = 'Custom section';
+    const other = set.sheets.pop()!;
+    set.sheets.splice(2, 0, other);
+    const moved = { ...doc, layouts: [0, 2, 1, 3, 4].map(i => doc.layouts[i]) };
+    refreshSheetSetDocument(set, 'Atlas.f2d', moved, doc);
+    expect(set.sheets[2]).toBe(other);
+    expect(set.sheets[1]).toMatchObject({ sheetNumber: 'A-002', layoutName: 'Section', sheetTitle: 'Custom section' });
+    expect(set.sheets[3].layoutName).toBe('Plan');
+    refreshSheetSetDocument(set, 'Atlas.f2d', doc, moved);
+    expect(set.sheets[1].layoutName).toBe('Plan');
+    // A deliberately different set order and an omitted sheet survive later moves.
+    set.sheets = [set.sheets[3], set.sheets[0], other, set.sheets[1], set.sheets[5]];
+    refreshSheetSetDocument(set, 'Atlas.f2d', moved, doc);
+    expect(set.sheets.map(s => s.layoutName)).toEqual(['Section', 'Cover', other.layoutName, 'Plan', 'Detail']);
+  });
+
   it('re-sync keeps the user order and removed sheets, and appends only new sheets', () => {
     const d0 = createBlankDocument('Anneks', 'mm');
     const d1: CadDocument = { ...d0, layouts: [{ ...d0.layouts[0], name: 'Plan' }, { ...d0.layouts[1], name: 'Snit' }] };

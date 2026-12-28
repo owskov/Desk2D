@@ -44,9 +44,12 @@
         "Przełączaj pomoce rysunkowe (SIATKA, SKOK, ORTO, BIEGUN, OSNAP, OTRACK, DYN, LWT, ISO) i przełączaj między obszarem modelu a układami obszaru papieru na dolnym Pasku stanu."
       ],
       "tips": [
-        "Ctrl+1 pokazuje lub ukrywa Właściwości; układ paneli (strona, przypięcie lub autoukrywanie) jest zapamiętywany na tym komputerze.",
+        "Ctrl+1 pokazuje lub ukrywa Właściwości i przenosi fokus klawiatury do panelu przy otwarciu; układ paneli (strona, przypięty lub autoukrywanie) jest zapamiętywany na tym komputerze.",
+        "Użyj klawiszy strzałek, Home i End do poruszania się między kartami wstążki, otwartymi kartami rysunków oraz otwartymi menu Plik i paska stanu; naciśnij Esc, aby zamknąć menu i przywrócić fokus na przycisk.",
         "Naciśnij Enter lub Spację w stanie bezczynności, aby powtórzyć ostatnie polecenie CAD.",
-        "Naciśnij Esc w dowolnym momencie, aby anulować aktywne polecenie lub wyczyścić bieżące zaznaczenie."
+        "Naciśnij strzałkę w górę w wierszu poleceń, aby po kolei wracać do wcześniejszych poleceń (w trakcie polecenia do wcześniejszych odpowiedzi, np. punktów). Strzałka w dół idzie z powrotem i przywraca to, co właśnie wpisywano.",
+        "Naciśnij Esc w dowolnym momencie, aby anulować aktywne polecenie lub wyczyścić bieżące zaznaczenie.",
+        "Ustawienia (⚙ Ustawienia lub OPTIONS) mają trzy opcje sposobu pracy: Zachowaj zaznaczenie po poleceniu (PERSISTSEL) pozostawia obiekty zaznaczone po Przesuń, Skaluj i podobnych poleceniach; Cofnij zmienia tylko rysunek (GRANULARUNDO) zachowuje widok, bieżącą warstwę i lokalizację względem obiektów przy cofaniu; Rozmiar punktu (PDSIZE) określa, jak duże są rysowane punkty. Możesz też wpisać PDSIZE, PERSISTSEL lub GRANULARUNDO; dwa ostatnie mówią, czy są teraz włączone, czy wyłączone"
       ]
     },
     "new-open-save": {
@@ -166,6 +169,7 @@
         "Kliknij dowolny obiekt bezpośrednio, aby go zaznaczyć. Przytrzymaj Shift podczas klikania, aby dodać lub usunąć obiekty z zaznaczenia.",
         "Kliknij puste miejsce i przeciągnij od lewej do prawej, aby utworzyć niebieskie Okno (zaznacza tylko obiekty mieszczące się całkowicie wewnątrz ramki).",
         "Kliknij puste miejsce i przeciągnij od prawej do lewej, aby utworzyć zielone okno Przecinające (zaznacza obiekty wewnątrz ramki i stykające się z nią).",
+        "W kroku, w którym wybiera się jeden obiekt, na przykład w FILLET, CHAMFER, OFFSET, TRIM lub EXTEND, zamiast klikać wpisz L dla ostatniego obiektu, P dla poprzedniego wyboru albo x,y dla punktu na obiekcie. ALL jest tam odrzucane z podaniem powodu, bo krok wymaga jednego obiektu. Jeśli polecenie ma własną opcję z tą samą literą, ona ma pierwszeństwo: w FILLET P to Polilinia, w OFFSET L to Warstwa, a w LENGTHEN P to Procent.",
         "Użyj QSELECT, aby filtrować obiekty według typu, warstwy lub koloru.",
         "Użyj SELECTSIMILAR, aby automatycznie zaznaczyć pasujące obiekty.",
         "Użyj GROUP, aby trzymać powiązane obiekty razem (UNGROUP rozdziela grupę). Nowa grupa otrzymuje numer albo nazwę wpisaną po GROUP (GROUP Sofa). Właściwości pokazują nazwę i liczbę obiektów i tam można zmienić nazwę. Aby zaznaczyć tylko jeden obiekt z zaznaczonej grupy, kliknij go ponownie lub kliknij dwukrotnie.",
@@ -200,7 +204,7 @@
         "Współrzędne bezwzględne: wpisz X,Y (na przykład 100,50), aby wstawić punkt względem początku układu (0,0).",
         "Współrzędne względne: poprzedź znakiem @ (na przykład @50,25), aby odmierzyć od poprzedniego punktu.",
         "Współrzędne biegunowe: wpisz @odległość<kąt w stopniach przeciwnie do ruchu wskazówek zegara (na przykład @120<45).",
-        "Bezpośrednie wprowadzanie odległości: skieruj kursor wzdłuż linii pomocniczej Orto lub Biegunowej, wpisz pojedynczą liczbę (na przykład 250) i naciśnij Enter.",
+        "Bezpośrednie wprowadzanie odległości: ustaw kursor wzdłuż linii prowadzącej Orto, Biegunowej lub OTrack, wpisz jedną liczbę (np. 60 lub 250) i naciśnij Enter — także dla środka CIRCLE oraz pierwszego punktu poleceń rysowania.",
         "Przecinek w wierszu poleceń: domyślnie przecinek rozdziela x i y, więc 12,5 oznacza punkt x=12, y=5 (dla liczby wpisz 12.5). W Ustawieniach możesz wybrać Separator dziesiętny (12,5): wtedy 12,5 jest liczbą, a punkt wpisuje się jako 10,5;20. Gdy pierwszy raz wpiszesz 12,5 tam, gdzie oczekiwana jest jedna liczba, Desk2D pyta z wstępnie wybraną opcją Separator dziesiętny (Enter używa 12,5; Esc zachowuje tekst). Gdy wybrane jest Rozdziela x i y, para z przecinkiem jest odrzucana ze wskazówką na krokach przyjmujących tylko jedną liczbę. @ i < działają w obu trybach; skrypty, LISP i polecenia AI zawsze czytają przecinek jako x,y.",
         "Ułamki na rysunkach w calach i stopach: 6-3/4 i 6 3/4 to 6,75, a 3/4 to 0,75, również w 14-1/2,-1, @6-3/4<0, @1-1/2,2-1/4 oraz w polach liczbowych Właściwości i okien dialogowych. W wierszu poleceń spacja kończy wprowadzanie jak Enter w każdej jednostce, więc wpisuj ułamki z łącznikiem, np. 6-3/4 lub 14-1/2,-1 (spacja działa także w polu przy kursorze i przy wklejaniu). Jeśli przypadkowo naciśniesz spację między liczbą całkowitą a ułamkiem w calach lub stopach, Desk2D zatrzyma ułamek, zostawi tekst w wierszu i pokaże, jak cofnąć i wpisać go z łącznikiem (naciśnij Enter ponownie, aby użyć ułamka bez zmian). Na rysunkach w calach i stopach wpisz 16\", 1', 1'4\". Na rysunkach w milimetrach 100-3/4 oznacza 100 minus 3/4 (wpisz 100+3/4, aby uzyskać 100,75). Historia poleceń pokazuje, jakiej liczby użyto.",
         "Kąty są w stopniach i są odczytywane tak samo w każdej jednostce rysunku: 45-1/2 to 45 minus 1/2 = 44,5 (wpisz 45+1/2, aby uzyskać 45,5) w wierszu poleceń, przy kursorze, w @10<45-1/2 i w skryptach, a historia poleceń to pokazuje. Pola kąta we Właściwościach i oknach dialogowych nie przyjmują 45-1/2; wpisz 44,5. Nie ma blokady kąta za pomocą <45: wpisz długość i kąt razem (@10<45).",
@@ -244,8 +248,8 @@
       ],
       "steps": [
         "Naciśnij F3 (lub kliknij OSNAP na Pasku stanu), aby przełączyć lokalizację względem obiektów 2D. Kliknij strzałkę (▾) obok OSNAP, aby włączyć lub wyłączyć poszczególne tryby (END, MID, CEN, QUA, INT, PER, TAN, EXT, PAR, INS, NOD, NEA).",
-        "Naciśnij F8 dla trybu ORTHO (blokuje ruch do 0°/90°/180°/270°) lub F10 dla śledzenia POLAR z konfigurowalnym przyrostem kątowym (15°, 30°, 45°, 90°).",
-        "Naciśnij F11 dla OTRACK, aby najechać na istniejące punkty charakterystyczne i uzyskać tymczasowe linie wyrównania.",
+        "Naciśnij F8 dla ORTHO (blokuje ruch do 0°/90°/180°/270°) lub F10 dla śledzenia POLAR z wybieranym krokiem (15°, 30°, 45°, 90°). Włączone przyciski na pasku stanu mają pełne wypełnienie, każde przełączenie zapisuje krótką linię w historii (także gdy ORTHO wyłącza POLAR lub odwrotnie), a menu paska stanu zamykają się po Esc, kliknięciu poza nimi lub uruchomieniu polecenia.",
+        "Naciśnij F11 dla OTRACK, wskaż punkty lokalizacji, aby uzyskać tymczasowe linie wyrównania, przesuń kursor wzdłuż linii, wpisz odległość i naciśnij Enter, aby ustawić punkt (np. środek CIRCLE lub początek LINE).",
         "Naciśnij F7, aby przełączyć widoczność siatki, oraz F9 dla skoku siatki.",
         "Naciśnij F5 (lub Ctrl+E / ISOPLANE), aby włączyć tryb izometryczny i przełączać płaszczyzny Górna, Prawa i Lewa.",
         "Włącz ISODRAFT i wybierz Izookrąg (I) w ELLIPSE. Wskaż środek i podaj promień lub wybierz średnicę (D). F5 zmienia płaszczyznę podczas rysowania."
@@ -280,9 +284,9 @@
         "punkt"
       ],
       "steps": [
-        "LINE (L) rysuje pojedyncze odcinki linii; PLINE (PL) rysuje ciągłą wielosegmentową polilinię obsługującą segmenty łukowe i stałą szerokość.",
+        "LINE (L) rysuje pojedyncze odcinki; PLINE (PL) rysuje jedną ciągłą polilinię z linii i łuków. Po pierwszym punkcie Szerokość (W) lub Półszerokość (H) ustala szerokość początkową i końcową kolejnych segmentów (szeroka strzałka: W 2 2, a potem W 6 0 na grot). Łuk (A) rysuje łuki przedłużające linię; w trybie łuku Promień (R), Środek (CE), Kąt (AN) i Drugi punkt (S) określają następny łuk. U usuwa ostatni segment.",
         "CIRCLE (C) obsługuje metody Środek-Promień, Średnica, 2P, 3P i TTR; ARC (A) rysuje łuki kołowe 3-punktowe lub oparte na środku.",
-        "RECTANG (REC) wyświetla pola Szerokość i Wysokość przy kursorze po wskazaniu pierwszego narożnika (Tab przełącza pole, Enter rysuje, wartości bez znaku podążają za kursorem, a minus określa kierunek); POLYGON (POL), ELLIPSE (EL) i SPLINE tworzą zamknięte profile i gładkie krzywe NURBS.",
+        "RECTANG (REC) wyświetla pola Szerokość i Wysokość przy kursorze po wskazaniu pierwszego narożnika (Tab przełącza pole, Enter rysuje, wartości bez znaku podążają za kursorem, a minus określa kierunek); POLYGON (POL), ELLIPSE (EL) i SPLINE tworzą zamknięte profile i gładkie krzywe NURBS. ELLIPSE zaczyna od środka; wpisz E, aby zacząć od końca osi, lub A dla łuku eliptycznego, który potem pyta o kąt początkowy i końcowy.",
         "SPLINECV rysuje splajny poprzez wskazywanie wierzchołków kontrolnych.",
         "HATCH (H, BH) wypełnia zamknięte obwiednie standardowymi wzorami CAD (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX itd.) i zachowuje asocjatywność po przesunięciu obwiedni. Po usunięciu części obwiedni złożonej lub skopiowaniu tylko jej części razem z kreskowaniem kreskowanie zachowuje kształt. Tylko ta obwiednia traci powiązanie. OOPS przywraca powiązanie wraz z usuniętymi częściami. W ustawieniach HATCH wyszukaj nazwę w grupie Materiały budowlane. Przy domyślnej skali i kącie zerowym wełna mineralna dopasowuje się do prostokątnych warstw o grubości do 600 mm i długości co najmniej dwukrotnie większej. Jeśli wybrana skala jest zbyt gęsta dla dużego obszaru, wzór jest wyświetlany równomiernie rozrzedzony na całej powierzchni przy zachowaniu wybranej skali, a HATCH proponuje odpowiednią skalę.",
         "HATCHLEAKS (Wstaw › Wypełnienia i regiony › Przerwy kresk.) oznacza otwarte przerwy obwiedni bezpośrednio na rysunku wraz z ich rozmiarem w jednostce rysunku i pozwala przechodzić do kolejnych ze zbliżeniem; wolne końce, takie jak linie osiowe, są pomijane, a przy aktywnym zaznaczeniu sprawdzane jest tylko ono. Naciśnij Esc, edytuj rysunek lub uruchom inne polecenie, aby ukryć znaczniki.",
@@ -362,7 +366,14 @@
         "oops",
         "uzgodnij właściwości",
         "usuń duplikaty",
-        "pedit"
+        "pedit",
+        "kolejność rysowania",
+        "draworder",
+        "na wierzch",
+        "na spód",
+        "za",
+        "nad",
+        "pod"
       ],
       "steps": [
         "Przekształcaj zaznaczone obiekty poleceniami MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) i STRETCH (S). MIRROR, COPY i ROTATE z kopiowaniem pokazują, ile kopii dokładnie pokrywa się z istniejącymi obiektami na tej samej warstwie. Kopie pozostają na rysunku do chwili cofnięcia operacji klawiszami Ctrl+Z.",
@@ -375,9 +386,10 @@
         "Twórz równoległą geometrię poleceniem OFFSET (O) — kopie trafiają domyślnie na warstwę źródłową (w razie potrzeby przełącz na Bieżąca warstwa w wierszu poleceń; wybór jest zapamiętywany) — lub powtarzalne kopie poleceniem ARRAY (Prostokątny, Biegunowy lub Ścieżkowy). W ARRAY polecenie Cofnij, Ctrl+Z lub U cofa zmiany w panelu, a następnie usuwa zaznaczenie. Zamknij panel, aby cofnąć wcześniejsze działania. OFFSET i SYMOFFSET wyświetlają żółte ostrzeżenie, gdy po jednej stronie brakuje miejsca lub gdy strona dzieli się na kilka części.",
         "Zaznacz dowolny obiekt w stanie bezczynności, aby wyświetlić niebieskie uchwyty; kliknij uchwyt, aby bezpośrednio rozciągnąć końce, środki lub promienie.",
         "Użyj MATCHPROP (MA), aby skopiować warstwę/kolor/rodzaj linii między obiektami, oraz OVERKILL, aby usunąć nakładające się duplikaty linii.",
+        "Wybierz, który obiekt leży na wierzchu, za pomocą Kolejności rysowania (DRAWORDER): zaznacz obiekty, kliknij prawym przyciskiem i wybierz Przenieś na wierzch, Przenieś na spód, Połóż nad obiektami… lub Połóż pod obiektami…, albo kliknij Start → Modyfikuj → Kolejność rysowania. Przy Nad i Pod kliknij obiekty do porównania i naciśnij Enter. Przykład: zaznacz kreskowanie zasłaniające tekst i wybierz Przenieś na spód.",
         "ERASE (E) działa w obie strony: najpierw zaznacz obiekty i naciśnij Delete lub ERASE, albo najpierw uruchom ERASE, klikaj lub przeciągnij ramkę okna/przecinającą, aby dodać obiekty (przytrzymaj Shift podczas klikania lub przeciągania ramki, aby usunąć z wyboru), a potem naciśnij Enter, kliknij prawym przyciskiem lub kliknij Usuń, aby usunąć je razem w jednym kroku Cofnij (Esc anuluje). Użyj OOPS, aby przywrócić ostatnio usunięte obiekty. Po użyciu PURGE polecenie OOPS przywraca również brakujące bloki i warstwy. Jeśli blok o tej samej nazwie ma inną zawartość, przywrócony blok otrzymuje nową nazwę.",
         "Ctrl+V i Wklej w menu prawego przycisku umieszczają skopiowane obiekty przy kursorze z przyciąganiem do obiektów: kliknij lub wpisz x,y dla lewego dolnego narożnika kopii albo naciśnij Esc, aby niczego nie wklejać. PASTEORIG wkleja obiekty skopiowane w innym rysunku we współrzędnych, z których zostały skopiowane. Wklejone wymiary używają formatu rysunku docelowego. UNITSWITCH przelicza rozmiary i tolerancje. Sprawdź ręcznie wpisane teksty. W ustawieniach przelicz cały rysunek. Po użyciu SCALE dopasuj tylko rozmiary.",
-        "FILLET i CHAMFER działają też na prostokącie lub zamkniętej polilinii: wskaż dwie jej krawędzie, aby zaokrąglić lub sfazować narożnik między nimi (promień 0 przywraca ostry narożnik).",
+        "FILLET i CHAMFER działają też na prostokącie lub zamkniętej polilinii: wskaż dwie jej krawędzie, aby zaokrąglić lub sfazować narożnik między nimi (promień 0 przywraca ostry narożnik). FILLETRAD z liczbą ustawia promień kolejnych FILLET; wybierz zamiast tego łuk zaokrąglenia, aby zmienić tylko ten łuk.",
         "FILLET zaokrągla także między linią a okręgiem, dwoma łukami, łukiem a okręgiem oraz dwoma okręgami (okręgi nie są przycinane; linie i łuki są przycinane lub wydłużane do punktu styczności).",
         "Obiekty na zablokowanych warstwach nie są zmieniane. Jeśli wszystko, co wybrano, leży na zablokowanej warstwie, polecenie podaje nazwę warstwy i proponuje jej odblokowanie; jeśli zablokowane są tylko niektóre obiekty, działa na pozostałych i podaje, ile pominęło.",
         "W poleceniu SCALE wybierz Odniesienie (R), aby wpisać starą długość lub wskazać dwa punkty do jej zmierzenia (w tym punkt bazowy), a następnie wpisz nową długość, kliknij od punktu bazowego lub wybierz Punkty (P), aby zmierzyć nową długość między dwoma punktami. Cofnij (U lub Ctrl+Z) cofa o jeden krok wewnątrz polecenia."
@@ -535,7 +547,8 @@
         "Eksport DXF i DWG zachowuje otwory MLINE jako stałą geometrię ścian. Zachowuj projekt Desk2D .f2d, aby utrzymać powiązanie między ścianą a drzwiami lub oknem.",
         "Start -> Rzut -> Powierzchnia i nazwa (ROOMTAG): wpisz nazwę pomieszczenia i kliknij wewnątrz albo zaznacz najpierw zamknięty obrys pomieszczenia i wpisz nazwę. Nazwa i pole powierzchni używają tej samej czytelnej wysokości na papierze we wszystkich pomieszczeniach według skali rysunku (w wąskich pomieszczeniach tekst jest łamany lub przenoszony na zewnątrz z linią odniesienia zamiast zmniejszany) i są umieszczane na warstwie A-ROOM. Klikaj dalej, aby opisać kolejne pomieszczenia. Przy automatycznym wykrywaniu widoczne elementy wewnątrz, np. słup, mogą zmniejszyć zmierzone pole. Ukryj warstwy mebli i wzorów posadzek, aby wykluczyć je z detekcji. Aby zmierzyć pełne pole zamkniętego obrysu, zaznacz go i wybierz Użyj pola obrysu przed wpisaniem nazwy. Wąskie otwory drzwiowe do 1200 mm (przeliczone na jednostkę rysunku) są zamykane w obliczeniach bez dodawania linii, dzięki czemu sąsiednie pokoje nie są po cichu dołączane; komunikat podaje szerokość i oferuje jedno kliknięcie (Uwzględnij sąsiedni pokój), aby zmierzyć łącznie. Szerokie lub niejednoznaczne otwory (np. otwarta kuchnia lub kilka otworów do tego samego pokoju) mierzą cały obszar i informują o otworze; użyj Szerokość otworu (W), aby zmienić limit.",
         "Opis -> Połącz przewód (WIRECONNECT): końcówki zacisków podświetlają się pod kursorem; kliknij pierwszy zacisk, potem drugi. Przerywany podgląd pokazuje trasę. Jeden zacisk może łączyć się z wieloma innymi. Jeśli dwa zaciski mają już wspólny przewód, narzędzie pokazuje jego numer i pozwala wybrać inny drugi zacisk. Przewody otrzymują unikalne numery (W001 …) widoczne na rysunku. Trafiają na bieżącą warstwę, gdy ustawisz jako bieżącą własną warstwę, na przykład Przewody; w przeciwnym razie na warstwę E-WIRE, a historia podaje, na którą. Symbole elektryczne są oznaczane automatycznie (F1, S1, H1 …); styk umieszczony po cewce przekaźnika otrzymuje oznaczenie cewki (K1). Numery zacisków (A1-A2, 13-14) są pokazane przy pinach i obracają się oraz odbijają razem z symbolem; zmień zaciski styku w Właściwości › Atrybuty bloku, na przykład na 23-24. Nowe numery przewodów mają wysokość oznaczeń symboli i są umieszczane z dala od symboli i innych numerów; numery, które już są na rysunku, pozostają bez zmian.",
-        "Opis -> Lista przewodów (WIREREPORT) wyświetla wszystkie przewody w tabeli z oznaczeniami, umożliwia pobranie pliku CSV lub wstawienie tabeli na rysunek (kliknij miejsce wstawienia). Kliknij ✎ obok numeru (lub kliknij dwukrotnie numer), aby wpisać numer, według którego elektryk łączy przewody; rysunek od razu go pokazuje, a ten sam numer na dwóch przewodach daje ostrzeżenie, nie zakaz. Przenumeruj (AUTOWIRENUM) numeruje przewody w kolejności rysunku i zachowuje numery ustawione przez Ciebie; podaje, ile zostaje, a Ponumeruj wszystkie przewody numeruje każdy przewód od nowa. Jedno Ctrl+Z to cofa."
+        "Opis -> Lista przewodów (WIREREPORT) wyświetla wszystkie przewody w tabeli z oznaczeniami, umożliwia pobranie pliku CSV lub wstawienie tabeli na rysunek (kliknij miejsce wstawienia). Kliknij ✎ obok numeru (lub kliknij dwukrotnie numer), aby wpisać numer, według którego elektryk łączy przewody; rysunek od razu go pokazuje, a ten sam numer na dwóch przewodach daje ostrzeżenie, nie zakaz. Przenumeruj (AUTOWIRENUM) numeruje przewody w kolejności rysunku i zachowuje numery ustawione przez Ciebie; podaje, ile zostaje, a Ponumeruj wszystkie przewody numeruje każdy przewód od nowa. Jedno Ctrl+Z to cofa.",
+        "Opis → Okablowanie → Utwórz szynę (MAKERAIL) · Połącz przewód (WIRECONNECT). Nazwij linię lub narysuj szynę dwoma kliknięciami. Użyj MAKERAIL, aby zmienić nazwę. Kliknij szynę i styk w dowolnej kolejności. Pełna kropka oznacza połączenie. Samo przecięcie nie tworzy połączenia. Lista przewodów pokazuje najpierw szynę."
       ],
       "tips": [
         "Wpisanie innego polecenia, gdy Otwór w ścianie lub Połącz przewód oczekuje na kliknięcie, po prostu kończy narzędzie i uruchamia nowe polecenie. W Etykiecie pomieszczenia wpisywany tekst jest nazwą pomieszczenia — najpierw naciśnij Enter lub Esc.",
@@ -584,7 +597,7 @@
         "Opis → Rysunek roboczy dopasowuje kompletną część do arkusza. Zacznij w obszarze modelu, opcjonalnie zaznaczając kontur i wszystkie otwory. Sprawdź podgląd i ostrzeżenia, wybierz lokalny profil arkusza lub wpisz materiał i tolerancję, a następnie wybierz Utwórz arkusz. Użyj Drukuj dla PDF lub Zapisz jako dla DXF. Cofnij usuwa jednocześnie arkusz i nowe wymiary.",
         "Tryb Auto używa tabeli otworów dla gęsto rozmieszczonych pozycji i zaokrąglonych końców bez prostych krawędzi odniesienia. Wirtualny lewy dolny róg to narożnik prostokąta otaczającego. Bazę obróbczą potwierdź osobno. Wiersze P podążają za zamkniętym schodkowym konturem. Otwory podłużne podają szerokość × długość całkowitą i kąt od osi X. Ścięcia pokazują boki poziomy × pionowy względem pierwotnego narożnika. Po edycji zaktualizuj tabele.",
         "Rysunek roboczy → Asystent rysunku porównuje model z poprzednio otwartą kartą. Wybierz do dziesięciu przykładowych kart, aby zasugerować wspólne ustawienia prezentacji. Przejrzyj je, wybierz Użyj sugerowanego stylu i zapisz nazwany profil do ponownego użycia. Normy są podpowiedziami do lokalnej weryfikacji. Specyfikacje i bazy odniesienia zweryfikuj z konstruktorem.",
-        "Szablon firmowy i odniesienia sterują ramką, językiem arkusza, uwagą oraz stylem wymiarowania. Wybrany początek XY wymusza tabelę ze znakowanymi odsunięciami wzdłuż osi rysunku. Wiersze P podążają kolejno za wierzchołkami konturu. Para wierszy B podaje końce linii na warstwie gięcia. Informacje o gięciu sprawdź osobno. Sugestie detali używają współrzędnych modelu.",
+        "Szablon firmowy i odniesienia sterują ramką, językiem arkusza, uwagą oraz stylem wymiarowania. Wybrany początek XY wymusza tabelę ze znakowanymi odsunięciami wzdłuż osi rysunku. Wiersze P podążają kolejno za wierzchołkami konturu. Każda linia na warstwie gięcia ma jeden wiersz B: odległość od krawędzi odniesienia, początek i koniec oraz długość. Podaj kierunek, kąt i promień wewnętrzny w sekcji Linie gięcia; pusta wartość jest oznaczona jako ?. Naddatek na gięcie nie jest obliczany. Sugestie detali używają współrzędnych modelu.",
         "Opis → Otwory (BOLTHOLES) dodaje w jednym kroku znaczniki środka i okrąg podziałowy do układu otworów. Przy układzie śrub opcja Oba rysuje okrąg podziałowy przez środki otworów, promieniową oś przez każdy otwór oraz poziomą i pionową oś główną przez środek, jak na rysunku technicznym. Znaczniki środka stawiają zwykły krzyżyk na każdym otworze. Kilka układów w jednym zaznaczeniu, na przykład dwa kołnierze, otrzymuje każdy własny okrąg podziałowy i osie. Najpierw zaznacz otwory albo uruchom narzędzie, kliknij otwory lub przeciągnij ramkę i naciśnij Enter. Podgląd pokazuje wynik: wybierz Oba, Znaczniki środka lub Okrąg podziałowy, kliknij otwór, aby go dodać lub usunąć, i naciśnij Enter, aby zastosować. Otwór centralny w środku nie jest brany pod uwagę przy okręgu podziałowym. Jeśli otwory nie leżą na jednym okręgu, narzędzie wskazuje odbiegający otwór i nie dodaje okręgu. Wszystko trafia na warstwę CENTER, a Ctrl+Z cofa to w jednym kroku.",
         "Twórz wymiary asocjatywne poleceniami DIMLINEAR (DLI), DIMALIGNED (DAL), DIMANGULAR (DAN), DIMRADIUS (DRA), DIMDIAMETER (DDI) oraz DIMORDINATE (DOR). W poleceniu DIMANGULAR kliknij dwie linie (także segmenty polilinii, linie w blokach lub linie, które się nie stykają) i wskaż wybrany obszar dla kąta poniżej 180°, kliknij łuk, aby zmierzyć jego kąt, albo kliknij narożnik z przyciąganiem (lub naciśnij Enter) dla trybu trzypunktowego, również powyżej 180°, z wyraźnym podglądem wartości. DIMDIAMETER i DIMRADIUS mierzą także okrągłe otwory, zakrzywione krawędzie zewnętrzne oraz zaokrąglone narożniki regionów (również po zapisaniu i ponownym otwarciu w .f2d, DXF lub DWG), z OSNAP Centrum i Kwadrant na otworze.",
         "Wybierz wymiary przed lub po DIMEDIT → O. Podaj kierunek, wskaż dwa punkty lub wybierz oś (30°, 90°, 150°). P przywraca prostopadłe linie pomocnicze.",
@@ -789,7 +802,8 @@
       "tips": [
         "Każdy eksport pokazuje, co zapisał (pliki, rozmiary, wersję DWG) — nic nie pobiera się po cichu.",
         "Otwórz plik .dwt lub .f2dt poleceniem Otwórz, aby rozpocząć nowy rysunek na podstawie szablonu.",
-        "Drukuj ramkę przy każdej rzutni w Arkuszach decyduje, czy ramka wokół widoku trafia do PDF i na wydruk. Nowe rzutnie zaczynają z wyłączoną ramką. Arkusze zapisane wcześniej i otrzymane pliki DXF lub DWG zachowują ramkę, chyba że leży na warstwie, która się nie drukuje, np. DEFPOINTS. Zawartość rzutni drukuje się zawsze, a na ekranie ramka nadal jest widoczna, więc można ją zaznaczyć."
+        "Drukuj ramkę przy każdej rzutni w Arkuszach decyduje, czy ramka wokół widoku trafia do PDF i na wydruk. Nowe rzutnie zaczynają z wyłączoną ramką. Arkusze zapisane wcześniej i otrzymane pliki DXF lub DWG zachowują ramkę, chyba że leży na warstwie, która się nie drukuje, np. DEFPOINTS. Zawartość rzutni drukuje się zawsze, a na ekranie ramka nadal jest widoczna, więc można ją zaznaczyć.",
+        "Usuń zaznaczenie opcji Drukuj ramkę arkusza w ustawieniach strony lub wydruku, aby pominąć zewnętrzną ramkę bez zmiany tabelki rysunkowej, marginesów ani skali."
       ]
     },
     "scripting-automation": {
@@ -1281,7 +1295,7 @@
         "Przeglądaj listę strzałkami ↑/↓ (lub Poprzedni/Następny) i porównuj Przed/Po obok siebie lub suwakiem; usunięte obiekty są pokazane przerywaną linią w kolorze kategorii, a czerwone kropki oznaczają otwarte kontury.",
         "Wpisz uwagę w kolumnie Notatka, odznacz Zapisz dla plików do pominięcia i użyj Wyjątków, aby wyłączyć lub włączyć regułę tylko dla jednego pliku.",
         "W sekcji Reguły i wyjście wybierz profil, włączaj/wyłączaj reguły, ustaw Warstwy do zachowania / Dodatkowo usuwaj warstwy / kolory, łączenie konturów i wyjście (DXF R12 lub R2000, jedna warstwa i kolor); zapisz własny profil.",
-        "Naciśnij Save (Zapisz), aby pobrać archiwum ZIP z wyczyszczonymi plikami DXF z przyrostkiem _laser. Wypakuj je do folderu docelowego. Opcjonalny raport CSV/JSON zawiera wykaz usuniętych elementów dla każdego pliku.",
+        "Zapisz jeden DXF bezpośrednio z przyrostkiem _laser. Wiele plików lub raport CSV/JSON tworzą ZIP. Nad listą przełącz zaznaczenie na cały rysunek. Po zastosowaniu zmian na rysunku zapisz z paska wyników DXF do lasera bez nieużywanych bloków i warstw.",
         "Jeśli plik ma błędną deklarację jednostek, a jego współrzędne już wyrażają milimetry, wybierz Popraw jednostki źródłowe na mm w Wyjątkach dla tego pliku.",
         "Kliknij Zastosuj do rysunku na otwartym rysunku, aby usunąć oczyszczone obiekty w jednym kroku Cofnij (Ctrl+Z), lub na dodanym pliku wsadowym, aby dodać jego oczyszczoną geometrię do otwartego rysunku w jednym kroku Cofnij. Zaznaczone pliki, których nie można zapisać, są wymienione z powodem przed i po Zapisz."
       ],
@@ -1884,7 +1898,7 @@
       ]
     },
     "Ctrl+1": {
-      "action": "Pokaż / ukryj Właściwości",
+      "action": "Pokaż / ukryj Właściwości (przenosi fokus do Właściwości przy otwarciu)",
       "context": "Panele",
       "keywords": [
         "właściwości",
@@ -1951,6 +1965,17 @@
         "przecinające",
         "zaznacz",
         "ramka"
+      ]
+    },
+    "Arrow Keys / Home / End": {
+      "action": "Nawigacja po kartach wstążki, kartach rysunków i otwartych menu",
+      "context": "Nawigacja",
+      "keywords": [
+        "klawiatura",
+        "karty",
+        "menu",
+        "strzałki",
+        "dostępność"
       ]
     }
   },

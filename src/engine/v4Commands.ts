@@ -259,11 +259,12 @@ export function tryStartV4Command(
           },
         };
       }
+      // A number first sets the radius of the next FILLET, as the FILLETRAD setting does (K6, tegn-pline-ellipse-01).
       return {
         nextState: {
           name: 'FILLETRAD',
           step: 0,
-          prompt: 'FILLETRAD: Pick a remembered smart fillet arc to update its radius:',
+          prompt: `FILLETRAD: Type a radius for the next FILLET <${doc.settings.filletRadius}>, or pick a fillet arc to change its radius:`,
           options: [],
           points: [],
         },
@@ -328,7 +329,7 @@ export function tryStartV4Command(
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, settings: { ...d.settings, persistentSelection: next } }),
-        logs: [next ? 'PERSISTSEL: Rhino-style persistent selection is now ON.' : 'PERSISTSEL: Rhino-style persistent selection is now OFF.'],
+        logs: [next ? 'PERSISTSEL: Now ON. Objects stay selected after Move, Scale and similar commands.' : 'PERSISTSEL: Now OFF. The selection is cleared after Move, Scale and similar commands.'],
       };
     }
 
@@ -380,7 +381,7 @@ export function tryStartV4Command(
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, settings: { ...d.settings, granularUndo: next } }),
-        logs: [next ? 'GRANULARUNDO: Undo/Redo preserves camera, active layer & OSNAP.' : 'GRANULARUNDO: Undo/Redo reverts camera, active layer & OSNAP.'],
+        logs: [next ? 'GRANULARUNDO: Now ON. Undo and Redo change only the drawing and keep your view, current layer and object snap.' : 'GRANULARUNDO: Now OFF. Undo and Redo also bring back the view, current layer and object snap.'],
       };
     }
 
@@ -688,6 +689,7 @@ export function tryStartV4Command(
     // --- FR-042 / FR-044: Smart wall openings, room tags & electrical wires (symbolDomainCommands.ts) ---
     case 'WALLOPENING':
     case 'ROOMTAG':
+    case 'MAKERAIL':
     case 'WIRECONNECT':
     case 'AUTOWIRENUM':
     case 'WIREREPORT':
@@ -1000,6 +1002,7 @@ export function tryHandleV4CommandPoint(
 
     case 'WALLOPENING':
     case 'ROOMTAG':
+    case 'MAKERAIL':
     case 'WIRECONNECT':
     case 'WIREREPORT':
       return handleSymbolDomainPoint(state, worldPt, doc, pickTol);
@@ -1090,12 +1093,27 @@ export function tryHandleV4CommandInput(
     }
 
     case 'FILLETRAD': {
+      if (state.step === 0) {
+        const trimmed = rawInput.trim();
+        if (trimmed === '') return null;
+        const r = parseCommandNumber(trimmed);
+        if (r === null || !Number.isFinite(r) || r < 0) {
+          return { nextState: state, logs: ['FILLETRAD: Type a radius (0 or more) for the next FILLET, or pick a fillet arc.'] };
+        }
+        return {
+          nextState: null,
+          docPatch: (d) => ({ ...d, settings: { ...d.settings, filletRadius: r } }),
+          logs: [historyLine('FILLETRAD: The next FILLET uses radius {radius}. No arc was changed.', { radius: r })],
+        };
+      }
       if (state.step === 1 && state.entityIds?.[0]) {
         const trimmed = rawInput.trim();
         const parsedR = trimmed === '' ? null : parseCommandNumber(trimmed);
         const newR = parsedR === null ? Number.NaN : parsedR;
         if (!Number.isFinite(newR) || newR < 0) return { nextState: state, logs: ['FILLETRAD: Enter a non-negative radius.'] };
         const fid = state.entityIds[0];
+        const picked = doc.entities.find((x) => x.id === fid);
+        const oldRadius = picked?.type === 'arc' ? Number(picked.radius.toFixed(6)) : undefined;
         const resolvePairFast = (a: CadEntity, b: CadEntity, inc: boolean): [number, number] =>
           resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, inc);
         const check = updateSmartFilletRadius(doc, fid, newR, resolvePairFast);
@@ -1132,7 +1150,12 @@ export function tryHandleV4CommandInput(
           nextState: null,
           docPatch: check.updated ? (d) => updateSmartFilletRadius(d, fid, newR, resolvePairFast).doc : undefined,
           pushUndo: check.updated,
-          logs: [check.updated ? historyLine('FILLETRAD: Updated smart fillet radius to {radius}.', { radius: newR }) : 'FILLETRAD: Could not rebuild fillet with that radius.'],
+          // Say what changed: this arc only, not the radius of the next FILLET (K6, tegn-pline-ellipse-01).
+          logs: [check.updated
+            ? historyLine('FILLETRAD: The picked arc now has radius {radius} (was {old}). The next FILLET still uses {next}.', {
+              radius: newR, old: oldRadius ?? newR, next: doc.settings.filletRadius,
+            })
+            : 'FILLETRAD: Could not rebuild fillet with that radius.'],
         };
       }
       return null;

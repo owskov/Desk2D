@@ -126,6 +126,8 @@ function LaserNestNotice({ data, sheetsOnly, onChange }: { data: DrawingSourceDa
 
 /** What Apply to Drawing leaves for the user to check: selected and shown after the studio closes. */
 export interface LaserCleanupLeftovers {
+  /** Use the approved paths and format for the result bar. Null means no writable path. */
+  cleanedCopy?: { format: string; download: () => void } | null;
   /** Drawing ids of the open contours and overlapping objects (after the apply). */
   ids: string[];
   /** Free ends of the open contours. */
@@ -342,7 +344,7 @@ function LaserLayerPlan({
   engraveText: LaserEngraveTextChoice;
   chooseEngraveText: (choice: LaserEngraveTextChoice) => void;
 }) {
-  const { lang } = useUiI18n();
+  const { lang, tr } = useUiI18n();
   const view = useMemo(
     () => laserLayerPlanView(items.flatMap((it) => (it.result?.res ? [it.result.res.layerPlan] : [])), out, removedLayers),
     [items, out, removedLayers],
@@ -366,6 +368,7 @@ function LaserLayerPlan({
         {view.engrave.length > 0 && <span data-testid="laser-plan-engrave">{lcText(LC_STUDIO.planEngrave, lang, { layers: names(view.engrave) })}</span>}
         {view.bend.length > 0 && <span data-testid="laser-plan-bend">{lcText(LC_STUDIO.planBend, lang, { layers: names(view.bend) })}</span>}
         {view.removed.length > 0 && <span data-testid="laser-plan-removed">{lcText(LC_STUDIO.planRemoved, lang, { layers: names(view.removed) })}</span>}
+        {view.rows.some(r => r.plotBlocked) && <span data-testid="laser-plan-plot">{lcText(LC_STUDIO.plotFirst, lang)}</span>}
       </div>
       {view.rows.filter((r) => unknown.has(r.key)).map((r) => (
         <div key={r.key} className="laser-plan-unknown" data-testid="laser-plan-unknown" data-layer={r.name}>
@@ -408,7 +411,9 @@ function LaserLayerPlan({
           {view.rows.map((r) => (
             <li key={r.key} data-testid="laser-plan-row" data-layer={r.name}>
               <span title={r.name}>{r.name}</span>
-              <LayerRoleButtons name={r.name} layerKey={r.key} role={r.role} choose={choose} />
+              {r.plotBlocked && r.role === null && !r.bend
+                ? <span>{tr('Plot off')}</span>
+                : <LayerRoleButtons name={r.name} layerKey={r.key} role={r.role} choose={choose} />}
             </li>
           ))}
         </ul>
@@ -548,9 +553,21 @@ const CORRECT_UNITS = 'correct-source-units-mm';
 const BEND_CHOICE = '_bendChoice';
 /** Per-file choice for the bend notes that go with kept bend lines ('keep' is the default, 'remove'). */
 const BEND_NOTES = '_bendNotes';
+const PLOT_PERMISSION = '_allowPlotOff:';
 
 /** Undecided objects on a bend layer: Save and Apply wait for the user's choice. */
 const bendChoicePending = (r: LaserCleanupResult | undefined): boolean => Boolean(r && r.uncertainBends.length > 0 && r.uncertainChoice === null);
+
+function canWriteCleaned(r: LaserCleanupResult | undefined, { format }: LaserOutputOptions) {
+  return Boolean(r?.kept.some(e => laserWritable(e, format)) ||
+    r?.engraveItems?.some(b => laserWritable(b.entity, format) || b.entity.type === 'mtext'));
+}
+
+function cleanedDxf(item: BatchItem<LaserItemResult>, result: LaserCleanupResult, output: LaserOutputOptions) {
+  const stem = batchItemOutputName(item).replace(/\.[^.]+$/, '');
+  const { text } = writeLaserDxf(result, output, stem);
+  return { fileName: `${stem}_laser.dxf`, bytes: new TextEncoder().encode(text), mimeType: 'application/dxf' };
+}
 
 function withCorrectedUnits(doc: CadDocument): CadDocument {
   const { unsupportedSourceUnits: _reason, unsupportedSourceUnitsCode: _code, importUnitsNote: _note, ...settings } = doc.settings;
@@ -644,10 +661,17 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
   };
 
   // ---- initial source: the open drawing (or the selection when noun-first) ----
-  const initialSources = useMemo<BatchSource[]>(() => {
-    if (doc.entities.length === 0) return [];
-    const selected = new Set(selectedIds.size > 0 ? doc.entities.filter((e) => selectedIds.has(e.id)).map((e) => e.id) : []);
-    const label = selected.size > 0
+  const [wholeDrawing, setWholeDrawing] = usePanelState(false);
+  const [snapshot] = useState(() => ({
+    doc, picked: new Set(doc.entities.filter(e => selectedIds.has(e.id)).map(e => e.id)),
+  }));
+  const drawingSource = useMemo<Extract<BatchSource, { kind: 'custom' }> | undefined>(() => {
+    const { doc, picked } = snapshot;
+    if (doc.entities.length === 0) return;
+    // Explicitly choosing all also includes originals after nesting. Keep the
+    // same duplicate-cut warning as if the user selected everything on canvas.
+    const selected = wholeDrawing ? new Set(doc.entities.map(e => e.id)) : picked;
+    const label = selected.size > 0 && !wholeDrawing
       ? trFmt('Selection ({v0}) — {v1}', { v0: selected.size, v1: doc.name }, lang)
       : trFmt('Current drawing — {v0}', { v0: doc.name }, lang);
     const data: DrawingSourceData = {
@@ -658,10 +682,9 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       tagsMissing: laserNestTagsMissing(doc),
     };
     // The list says »Current drawing — Tegning1«; the saved file is named after the drawing (Tegning1_laser.dxf).
-    return [{ kind: 'custom', label, outputName: `${doc.name || 'Drawing1'}.dxf`, data }];
-    // The studio snapshots the drawing when it opens.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    return { kind: 'custom', label, outputName: `${doc.name || 'Drawing1'}.dxf`, data };
+  }, [snapshot, wholeDrawing, lang]);
+  const initialSources = drawingSource ? [drawingSource] : [];
 
   const profileRef = useRef(profile);
   profileRef.current = profile;
@@ -711,6 +734,8 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       overrides: item.overrides,
       scopeIds: scope,
       removedLayerKeys: removedLayersRef.current,
+      includePlotOffKeys: new Set(Object.keys(item.fields).filter(k => k.startsWith(PLOT_PERMISSION) && item.fields[k] === 'yes')
+        .map(k => k.slice(PLOT_PERMISSION.length))),
       layerChoices: layerChoicesRef.current,
       engraveText: engraveTextRef.current,
       uncertainBends: item.fields[BEND_CHOICE] === 'bend' || item.fields[BEND_CHOICE] === 'cut' ? item.fields[BEND_CHOICE] : undefined,
@@ -769,7 +794,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
   // Only what changes the cleanup result: saving the same settings as a named profile (new id/name,
   // builtIn false) must not re-process the batch and wipe the review marks.
   // The language too: warnings are written in it when a file is processed.
-  const configKey = `${laserCleanupConfigKey(profile, removedLayers, layerChoices, engraveText)}|${lang}|${nestSheetsOnly ? 'sheets' : 'whole'}`;
+  const configKey = `${laserCleanupConfigKey(profile, removedLayers, layerChoices, engraveText)}|${lang}|${nestSheetsOnly ? 'sheets' : 'whole'}|${wholeDrawing}`;
 
   const operation = useMemo<BatchOperation<LaserItemResult>>(
     () => ({
@@ -785,6 +810,8 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       outputExt: '.dxf',
       defaultSuffix: '_laser',
       downloadOnly: true,
+      directSingleFileDownload: 'default',
+      drawingSource,
       configKey,
       // Layer name / colour only change the written file: no re-processing, but earlier saves are outdated.
       outputKey: JSON.stringify(profile.output),
@@ -802,11 +829,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       columns,
       itemVerb: 'cleaned',
       // Only when the chosen DXF version can hold at least one kept object.
-      canSave: (item) =>
-        Boolean(
-          item.result?.res?.kept.some((e) => laserWritable(e, profile.output.format)) ||
-            item.result?.res?.engraveItems?.some((b) => laserWritable(b.entity, profile.output.format) || b.entity.type === 'mtext'),
-        ),
+      canSave: (item) => canWriteCleaned(item.result?.res, profile.output),
       // A line that may be a bend line or a cut is never saved until the user has said which (K1).
       saveBlocker: (item) => (bendChoicePending(item.result?.res) ? lcText(LC_STUDIO.uncertainBlocker, lang) : null),
       onRemoveItems: (ids) => {
@@ -814,6 +837,16 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       },
       // The layer overview and Batch layers never take more than part of the pane: the file list keeps its rows.
       renderListTools: (items, selected) => <div className="laser-list-tools">
+        {snapshot.picked.size > 0 && snapshot.picked.size < snapshot.doc.entities.length && selected?.source.kind === 'custom' && (
+          <div className="file-action-notice warning" data-testid="laser-scope">
+            <span role="status">{lcText(LC_STUDIO.scope, lang, {
+              picked: wholeDrawing ? snapshot.doc.entities.length : snapshot.picked.size, total: snapshot.doc.entities.length,
+            })}</span>{' '}
+            <button type="button" className="mini-btn" data-testid="laser-use-all" onClick={() => setWholeDrawing(!wholeDrawing)}>
+              {wholeDrawing ? tr('Selection') : tr('Whole drawing')}
+            </button>
+          </div>
+        )}
         {selected?.source.kind === 'custom' && (
           <LaserNestNotice data={selected.source.data as DrawingSourceData} sheetsOnly={nestSheetsOnly} onChange={setNestSheetsOnly} />
         )}
@@ -856,6 +889,20 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
             {item.result.input && <div data-testid="laser-file-check">
               {tr("In the file:")} {renderHistoryText(cutPathSummary(item.result.input), lang)}
             </div>}
+            {r.plotOffLayers.length > 0 && (
+              <div className="laser-bend-choice" data-testid="laser-plot-off" role="group" aria-labelledby="laser-plot-permission">
+                <strong id="laser-plot-permission">{lcText(LC_STUDIO.allowPlotOff, lang)}</strong>
+                {r.plotOffLayers.map(name => {
+                  const key = PLOT_PERMISSION + name.toLowerCase();
+                  return (
+                    <label key={key}>
+                      <input type="checkbox" checked={item.fields[key] === 'yes'}
+                        onChange={e => api.setFields({ [key]: e.target.checked ? 'yes' : undefined })} /> {name}
+                    </label>
+                  );
+                })}
+              </div>
+            )}
             {activeLayer !== null && <div role="status">{selectedLayer
               ? lcText(selectedLayer.path ? LC_STUDIO.layerHighlighted : LC_STUDIO.layerNoGeometry, lang, { name: selectedLayer.name })
               : lcText(LC_STUDIO.layerNotUsed, lang)}</div>}
@@ -965,8 +1012,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       buildOutput: (item) => {
         if (!item.result?.res) return null;
         if (item.result.res.kept.length === 0 && (item.result.res.engraveItems?.length ?? 0) === 0) return null;
-        const { text } = writeLaserDxf(item.result.res, profile.output, batchItemOutputName(item).replace(/\.[^.]+$/, ''));
-        return { fileName: item.fileName, bytes: new TextEncoder().encode(text), mimeType: 'application/dxf' };
+        return cleanedDxf(item, item.result.res, profile.output);
       },
       reportFields: (item) => {
         if (!item.result?.res) return {};
@@ -984,6 +1030,8 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
           cutLayers: r.layerPlan.filter((l) => l.cut > 0).map((l) => l.name).join(', '),
           unknownCutLayers: r.layerPlan.filter((l) => l.cut > 0 && !l.byName).map((l) => l.name).join(', '),
           leftOutLayers: r.layerPlan.filter((l) => l.cut + l.engrave + l.bend === 0 && l.removed > 0).map((l) => l.name).join(', '),
+          plotOffLayers: r.plotOffLayers.join(', '),
+          allowedPlotOffLayers: r.plotOffLayers.filter(name => item.fields[PLOT_PERMISSION + name.toLowerCase()] === 'yes').join(', '),
           uncertainBendObjects: r.uncertainBends.length,
           uncertainBendChoice: r.uncertainChoice ?? (r.uncertainBends.length > 0 ? 'undecided' : ''),
           removedTotal: r.removedTotal,
@@ -1000,7 +1048,9 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
         canApply: (item) => {
           const r = item.result?.res;
           if (!r || bendChoicePending(r)) return false;
-          if (item.source.kind !== 'custom') return r.kept.length > 0 || r.bendLines.length > 0 || (r.engraveItems?.length ?? 0) > 0;
+          const hasOutput = r.kept.length > 0 || r.bendLines.length > 0 || (r.engraveItems?.length ?? 0) > 0;
+          if (item.source.kind !== 'custom') return hasOutput;
+          if (r.plotOffLayers.length && !hasOutput) return false;
           return (
             r.removedTotal > 0 ||
             Boolean([...(r.bendLines ?? []), ...(r.bendNotes ?? []), ...(r.engraveItems ?? [])].some((b) => b.entity.layer !== b.layer)) ||
@@ -1014,6 +1064,16 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
           const r = item.result.res;
           const unitCorrection = item.overrides[CORRECT_UNITS] && doc.settings.unsupportedSourceUnits;
           const bridgeOnly = r.joinedCreated.filter((e) => e.type === 'line').length;
+          // Apply keeps the drawing's Plot settings. Exporting that whole drawing would
+          // lose the per-file permission and could add paths outside the selection.
+          const needsScopedCopy = r.plotOffLayers.length > 0 || doc.layers.some(layer => layer.printable === false);
+          const cleanedCopy = !needsScopedCopy ? undefined : !canWriteCleaned(r, profile.output) ? null : {
+            format: profile.output.format,
+            download: () => {
+              const file = cleanedDxf(item, r, profile.output);
+              onDownload(new Blob([file.bytes], { type: file.mimeType }), file.fileName);
+            },
+          };
           if (item.source.kind !== 'custom') {
             const srcDoc = parsedCache.current.get(item.id)?.doc;
             if (!srcDoc) return false;
@@ -1030,7 +1090,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
                 overlaps: r.overlaps,
                 selected: false,
               }),
-              { ids: [], openEnds: [] },
+              { ids: [], openEnds: [], cleanedCopy },
             );
             return;
           }
@@ -1054,7 +1114,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
               overlaps: r.overlaps,
               selected: ids.length > 0,
             }),
-            { ids, openEnds: r.preview.openEnds },
+            { ids, openEnds: r.preview.openEnds, cleanedCopy },
           );
           // The studio closes itself when Apply discards no other batch work.
         },

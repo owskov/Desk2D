@@ -134,7 +134,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     primaryCommands: [
       'LINE', 'PLINE', 'CIRCLE', 'DONUT', 'XLINE', 'RAY', 'MOVE', 'TRIM', 'BREAK', 'OFFSET',
       'DIMLINEAR', 'TEXT', 'HATCH', 'BLOCK', 'INSERT', 'LAYER',
-      'PLOT', 'EXPORTALLPDF', 'BATCHEXPORT', 'STDPART', 'GEAR', 'SVGIMPORT', 'IMAGECLIP',
+      'PLOT', 'EXPORTALLPDF', 'BATCHEXPORT', 'STDPART', 'GEAR', 'SVGIMPORT', 'IMAGECLIP', 'DRAWORDER',
     ],
     ribbonTabs: ['home', 'insert', 'annotate', 'view', 'tools', 'output'],
   },
@@ -230,9 +230,9 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     approvedAt: '2026-12-08',
     flowDoc: 'test-lab/e2e/08-groups/symbol_library.mjs',
     commands: [
-      'SCALEBAR', 'NORTHARROW', 'TOOLPALETTES', 'WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'AUTOWIRENUM', 'WIREREPORT',
+      'SCALEBAR', 'NORTHARROW', 'TOOLPALETTES', 'WALLOPENING', 'ROOMTAG', 'MAKERAIL', 'WIRECONNECT', 'AUTOWIRENUM', 'WIREREPORT',
     ],
-    primaryCommands: ['TOOLPALETTES', 'SCALEBAR', 'NORTHARROW', 'WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'WIREREPORT', 'AUTOWIRENUM'],
+    primaryCommands: ['TOOLPALETTES', 'SCALEBAR', 'NORTHARROW', 'WALLOPENING', 'ROOMTAG', 'MAKERAIL', 'WIRECONNECT', 'WIREREPORT', 'AUTOWIRENUM'],
     // Home › Floor Plan (Door / Window, Wall Opening, Room Tag), Insert › Symbol Library, Annotate › Wiring
     ribbonTabs: ['home', 'insert', 'annotate'],
   },

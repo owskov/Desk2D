@@ -4,20 +4,26 @@ import type { RecentEntry } from '@core/recentDrawings';
 
 /** "Today 10:42", "Yesterday 09:10" or a date, in the user's language. */
 /** `inSentence`: the relative day stays lower-case inside a sentence (»gemt i dag 14.24«). */
-export function recentTimeText(ms: number, lang: AppLanguage, now = Date.now(), inSentence = false): string {
+export function recentTimeText(ms: number, lang: AppLanguage, now = Date.now(), inSentence = false, timeStyle: 'short' | 'medium' = 'short'): string {
   try {
     const tag = appLanguageTag(lang);
-    const time = new Intl.DateTimeFormat(tag, { timeStyle: 'short' }).format(new Date(ms));
+    const time = new Intl.DateTimeFormat(tag, { timeStyle }).format(new Date(ms));
     const day = (t: number) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
     const diff = Math.round((day(now) - day(ms)) / 86_400_000);
     if (diff === 0 || diff === 1) {
       const word = new Intl.RelativeTimeFormat(tag, { numeric: 'auto' }).format(-diff, 'day');
       return (inSentence ? word : word.charAt(0).toLocaleUpperCase(tag) + word.slice(1)) + ' ' + time;
     }
-    return new Intl.DateTimeFormat(tag, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(ms));
+    return new Intl.DateTimeFormat(tag, { dateStyle: 'medium', timeStyle }).format(new Date(ms));
   } catch {
     return new Date(ms).toLocaleString();
   }
+}
+
+/** Only the comparison needs second precision. Keep the recent list compact. */
+export function recentComparisonTimes(copy: number, file: number, lang: AppLanguage, now = Date.now()) {
+  const format = (ms: number) => recentTimeText(ms, lang, now, true, 'medium');
+  return { time: format(copy), fileTime: format(file) };
 }
 
 /** Where the drawing went, in plain words. */

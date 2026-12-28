@@ -16,6 +16,7 @@ import {
 } from './featureRegistry';
 import { SCRIPTING_HELP_ARTICLES } from './helpScripting';
 import { HELP_COMMAND_VIDEO_SPECS, HELP_TASK_VIDEO_SPECS, HELP_WORKFLOW_VIDEO_SPECS } from './helpVideoCatalog';
+import { foldSearchText, foldSearchVariants } from './helpButtons';
 import { type AppLanguage, getLoadedHelpLocale, trFmt, trUi } from './i18n';
 
 export type HelpArticleCategory =
@@ -142,7 +143,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     categoryLabel: HELP_CATEGORY_LABELS['getting-started'],
     title: 'Workspace Overview & Getting Started',
     summary: 'Learn the main areas of the 2D CAD workspace: Ribbon tabs, drawing tabs, canvas, Properties, Layers, Command Line, and Status Bar.',
-    keywords: ['start', 'overview', 'workspace', 'ribbon', 'ui', 'interface', 'beginner', 'intro', 'tabs', 'command line'],
+    keywords: ['start', 'overview', 'workspace', 'ribbon', 'ui', 'interface', 'beginner', 'intro', 'tabs', 'command line', 'keep selected', 'keep selection', 'point size'],
     steps: [
       'Use the top Quick Access bar to create a new blank drawing (+ New), open a DWG/DXF/F2D file, save, export DWG/PDF, or undo/redo.',
       'Switch Ribbon tabs (Home, Insert, Annotate, Parametric, View, Tools, Power Edit, Output) to access all 2D drafting tools, or type any command or alias directly in the bottom Command Line.',
@@ -152,9 +153,12 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Toggle drafting aids (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) and switch between Model Space and Paper Space layouts along the bottom Status Bar.',
     ],
     tips: [
-      'Ctrl+1 shows or hides Properties; your panel layout (side, pinned or auto-hide) is remembered on this computer.',
+      'Ctrl+1 shows or hides Properties and moves keyboard focus into the panel when opening; your panel layout (side, pinned or auto-hide) is remembered on this computer.',
+      'Use Arrow keys, Home, and End to move between Ribbon tabs, open Drawing Tabs, and open File or Status Bar menus; press Esc to close a menu and return focus to its button.',
       'Press Enter or Spacebar when idle to repeat your last CAD command.',
+      'Press Up on the Command Line to go back through your earlier commands one at a time (inside a command it goes through your earlier answers, such as points). Down goes forward again and brings back what you were typing.',
       'Press Esc at any time to cancel the active command or clear the current selection.',
+      'Settings (⚙ Settings or OPTIONS) has three choices for how you work: Keep objects selected after a command (PERSISTSEL) leaves objects selected after Move, Scale and similar commands; Undo changes only the drawing (GRANULARUNDO) keeps your view, current layer and object snap when you undo; Point size (PDSIZE) sets how big points are drawn. You can also type PDSIZE, PERSISTSEL or GRANULARUNDO, and the last two say whether they are now on or off.',
     ],
     relatedCommands: ['LINE', 'UNITS', 'LAYER', 'PROPERTIES', 'ZOOM'],
   },
@@ -228,6 +232,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Click any entity directly to select it. Hold Shift while clicking to add or remove items from the selection.',
       'Click empty space and drag Left-to-Right for a blue Window box (selects only objects completely inside the box).',
       'Click empty space and drag Right-to-Left for a green Crossing box (selects objects inside or touching the box).',
+      'At a step that picks one object, for example in FILLET, CHAMFER, OFFSET, TRIM or EXTEND, type L for the last object, P for the previous selection or x,y for a point on the object, instead of clicking. ALL is refused there with a reason, because the step needs one object. Where the command has its own option with the same letter, the option wins: FILLET P is Polyline, OFFSET L is Layer and LENGTHEN P is Percent.',
       'Use QSELECT to filter entities by type, layer, or color.',
       'Use SELECTSIMILAR to select matching objects automatically.',
       'Use GROUP to keep related objects together (UNGROUP takes the group apart). A new group gets a number, or the name you type after GROUP (GROUP Sofa); Properties shows the name and the number of objects, and you can change the name there. To select one object of a selected group, click it again or double-click it.',
@@ -250,7 +255,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Absolute coordinates: type X,Y (for example 100,50) to place a point relative to the origin (0,0).',
       'Relative coordinates: prefix with @ (for example @50,25) to measure from the previous point.',
       'Polar coordinates: type @distance<angle in degrees CCW (for example @120<45).',
-      'Direct Distance Entry: point the cursor along an Ortho or Polar guide and type a single number (for example 250) then press Enter.',
+      'Direct Distance Entry: point the cursor along an Ortho, Polar, or OTrack alignment guide and type a single number (for example 60 or 250), then press Enter — including for the center of CIRCLE and the first point of draw commands.',
       'Comma on the command line: by default a comma separates x and y, so 12,5 is the point x=12, y=5 (type 12.5 for a number). In Settings you can choose Decimal mark (12,5) instead: then 12,5 is a number and a point is typed 10,5;20. The first time you type 12,5 where one number is expected, Desk2D asks with Decimal mark pre-selected (Enter uses 12.5; Esc keeps the text). When Separates x and y is chosen, a comma-pair is refused with a hint on steps that only accept one number. @ and < work with both choices; scripts, LISP and AI commands always read a comma as x,y.',
       'Fractions in inch and foot drawings: 6-3/4 and 6 3/4 are 6.75 and 3/4 is 0.75, also in 14-1/2,-1, @6-3/4<0, @1-1/2,2-1/4 and in the number fields of Properties and dialogs. On the command line Space ends the input like Enter in every unit, so type fractions with a hyphen such as 6-3/4 or 14-1/2,-1 (a space also works in the field at the cursor and when pasting). If you accidentally press Space between a whole number and a fraction in inches or feet, Desk2D stops the fraction, keeps your text on the line and shows how to undo and write it with a hyphen (press Enter again to use the fraction as typed). In inch and foot drawings, use 16", 1\', 1\'4". In millimetre drawings 100-3/4 is 100 minus 3/4 (type 100+3/4 for 100.75). The command history says which number was used.',
       'Angles are degrees and read the same way in every drawing unit: 45-1/2 is 45 minus 1/2 = 44.5 (type 45+1/2 for 45.5) on the command line, at the cursor, in @10<45-1/2 and in scripts, and the command history says so. The angle fields of Properties and dialogs do not take 45-1/2; type 44.5. There is no angle lock with <45: type the length and the angle together (@10<45).',
@@ -271,8 +276,8 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['osnap', 'snap', 'endpoint', 'midpoint', 'center', 'quadrant', 'intersection', 'perpendicular', 'tangent', 'nearest', 'insertion', 'extension', 'parallel', 'ortho', 'polar', 'otrack', 'grid', 'isometric', 'isoplane', 'isocircle', 'isodraft', 'f3', 'f7', 'f8', 'f9', 'f10', 'f11'],
     steps: [
       'Press F3 (or click OSNAP in the Status Bar) to toggle 2D Object Snaps. Click the caret (▾) beside OSNAP to enable or disable individual snap modes (END, MID, CEN, QUA, INT, PER, TAN, EXT, PAR, INS, NOD, NEA).',
-      'Press F8 for ORTHO (locks movement to 0°/90°/180°/270°) or F10 for POLAR tracking at configurable increments (15°, 30°, 45°, 90°).',
-      'Press F11 for OTRACK to hover over existing snap points and acquire temporary alignment projection lines.',
+      'Press F8 for ORTHO (locks movement to 0°/90°/180°/270°) or F10 for POLAR tracking at configurable increments (15°, 30°, 45°, 90°). Active status bar toggles are highlighted with a solid fill, each switch logs one short line (including when ORTHO turns off POLAR or vice versa), and status bar menus close on Esc, clicking outside, or starting a command.',
+      'Press F11 for OTRACK to hover over existing snap points and acquire temporary alignment guides — move along a guide, type a distance and press Enter to place a point (such as a CIRCLE center or LINE start) at that exact offset.',
       'Press F7 to toggle the visual grid and F9 for Grid Snap.',
       'Press F5 (or Ctrl+E / ISOPLANE) to toggle Isometric Snap and cycle between Top, Right, and Left isoplanes.',
       'Turn on ISODRAFT, then choose Isocircle (I) in ELLIPSE. Pick the center, then enter a radius or choose diameter (D). F5 changes the plane before placement.',
@@ -290,9 +295,9 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     summary: 'Create technical geometry with standard 2D CAD commands and aliases.',
     keywords: ['draw', 'line', 'polyline', 'pline', 'circle', 'arc', 'rectangle', 'rectang', 'polygon', 'ellipse', 'spline', 'hatch', 'hatchleaks', 'gap', 'leak', 'gradient', 'mline', 'wipeout', 'revcloud', 'donut', 'xline', 'ray', 'point'],
     steps: [
-      'LINE (L) draws individual line segments; PLINE (PL) draws a continuous multi-segment polyline supporting arc bulges and constant width.',
+      'LINE (L) draws individual line segments; PLINE (PL) draws one connected polyline of lines and arcs. After the first point, Width (W) or Halfwidth (H) sets the start and end width of the next segments (a wide arrow: W 2 2, then W 6 0 for the head). Arc (A) draws arcs that continue the line; in arc mode Radius (R), Center (CE), Angle (AN) and Second pt (S) shape the next arc. U removes the last segment.',
       'CIRCLE (C) supports Center-Radius, Diameter, 2P, 3P, and TTR; ARC (A) draws 3-point or center-based circular arcs.',
-      'RECTANG (REC), POLYGON (POL), ELLIPSE (EL), and SPLINE create closed profiles and smooth NURBS curves. In RECTANG, Width and Height fields appear at the cursor after the first corner (Tab switches fields, Enter draws, unsigned values follow the cursor, minus sets the direction).',
+      'RECTANG (REC), POLYGON (POL), ELLIPSE (EL), and SPLINE create closed profiles and smooth NURBS curves. In RECTANG, Width and Height fields appear at the cursor after the first corner (Tab switches fields, Enter draws, unsigned values follow the cursor, minus sets the direction). ELLIPSE starts from the center; type E to start from one end of an axis, or A for an elliptical arc that then asks for a start and an end angle.',
       'SPLINECV draws splines by placing control vertices.',
       'HATCH (H, BH) fills closed boundaries with standard CAD patterns (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) and stays associative when boundaries move. If you erase part of a multi-piece boundary or copy only part of it with the hatch, the hatch keeps its shape and only that boundary loses its link. OOPS restores the link with the erased pieces. In HATCH settings, search Building materials by name. At the default scale and zero angle, mineral wool fits a rectangular layer up to 600 mm thick and at least twice as long as it is thick. If a chosen scale is too dense for a large area, the pattern is shown uniformly thinned across the full area while keeping your chosen scale, and HATCH suggests a fitting scale.',
       'HATCHLEAKS (Insert › Fills & Regions › Hatch Leaks) marks open boundary gaps directly on the canvas with each gap size in the drawing unit and lets you step through them with zoom; free ends such as centre lines are ignored, and if objects are selected only the selection is checked. Press Esc, edit the drawing or start another command to clear the marks.',
@@ -337,7 +342,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     categoryLabel: HELP_CATEGORY_LABELS['editing'],
     title: 'Modifying Geometry: Move, Copy, Trim, Extend, Fillet, Offset, Array & Grips',
     summary: 'Edit existing drawings quickly with full CAD modify commands and live grip dragging.',
-    keywords: ['edit', 'modify', 'move', 'copy', 'rotate', 'mirror', 'scale', 'stretch', 'trim', 'extend', 'fillet', 'chamfer', 'offset', 'break', 'join', 'explode', 'array', 'grip', 'grips', 'erase', 'oops', 'matchprop', 'overkill', 'pedit'],
+    keywords: ['edit', 'modify', 'move', 'copy', 'rotate', 'mirror', 'scale', 'stretch', 'trim', 'extend', 'fillet', 'chamfer', 'offset', 'break', 'join', 'explode', 'array', 'grip', 'grips', 'erase', 'oops', 'matchprop', 'overkill', 'pedit', 'draw order', 'draworder', 'front', 'back', 'behind', 'above', 'under', 'fill behind text', 'hatch behind text', 'covers text'],
     steps: [
       'Transform selected objects with MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL), and STRETCH (S). MIRROR, COPY and ROTATE with Copy report how many copies lie exactly on top of existing objects on the same layer. The copies stay in the drawing until you undo the operation with Ctrl+Z.',
       'In TRIM and EXTEND, all visible objects are cutting edges or boundaries right away — click a segment or open end (or type x,y) to edit immediately. Use Pick boundary (B) to limit the next edit to one chosen edge, or drag across segments in TRIM to trim several in one Undo step.',
@@ -349,14 +354,15 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       "Create parallel geometry with OFFSET (O) — copies go on the source object's layer by default (switch to Current layer on the command line if needed; your choice is remembered) — or make patterned copies with ARRAY (Rectangular, Polar, or Path). In ARRAY, Undo, Ctrl+Z or U steps back through panel changes and then clears the selection. Close the panel to undo earlier work. OFFSET and SYMOFFSET show a yellow warning if a side has no room or splits into several parts.",
       'Select any entity when idle to reveal blue Grips; click a grip to stretch endpoints, centers, or radii directly.',
       'Use MATCHPROP (MA) to copy layer/color/linetype between objects and OVERKILL to remove duplicate overlapping lines.',
+      'Choose which object lies on top with Draw Order (DRAWORDER): select the objects, right-click and choose Bring to Front, Send to Back, Bring Above Objects… or Send Under Objects…, or click Home → Modify → Draw Order. Above and Under ask you to click the objects to compare with, then press Enter. Example: select a hatch that covers a text and choose Send to Back.',
       'ERASE (E) works both ways: select objects first and press Delete or ERASE, or start ERASE first, click or drag a window/crossing box to add objects (hold Shift while clicking or dragging a box to remove), then press Enter, right-click, or click Erase to delete them together in one Undo step (Esc cancels). Use OOPS to restore the last erased objects. After PURGE, OOPS also restores missing blocks and layers. If a block name is in use for different content, the restored block gets a new name.',
       'Ctrl+V and right-click Paste put the copied objects on the cursor with object snap: click or type x,y for the lower-left corner of the copy, or press Esc to paste nothing. PASTEORIG pastes objects copied in another drawing at the coordinates they were copied from. Pasted dimensions use the receiving drawing’s format. UNITSWITCH converts sizes and tolerances. Check any text you typed yourself. In Settings, convert the whole drawing, or match sizes only if you already used SCALE.',
-      'FILLET and CHAMFER also work on a rectangle or closed polyline: pick two of its edges to round or bevel the corner between them (radius 0 makes it sharp again).',
+      'FILLET and CHAMFER also work on a rectangle or closed polyline: pick two of its edges to round or bevel the corner between them (radius 0 makes it sharp again). FILLETRAD with a number sets the radius of the next FILLET; pick a fillet arc instead to change only that arc.',
       'FILLET also rounds between a line and a circle, two arcs, an arc and a circle, or two circles (circles are not trimmed; lines and arcs are trimmed or extended to the tangent point).',
       'Objects on locked layers are not changed. If everything you chose is on a locked layer, the command names the layer and offers to unlock it; if only some objects are locked, it works on the rest and says how many it skipped.',
       'In SCALE, choose Reference (R) to type the old length or click two points to measure it (including the base point), then type the new length, click from the base point, or choose Points (P) to measure the new length between two points. Undo (U or Ctrl+Z) steps back inside the command.',
     ],
-    relatedCommands: ['MOVE', 'COPY', 'TRIM', 'EXTEND', 'BREAK', 'DIVIDE', 'FILLET', 'OFFSET', 'ARRAY', 'OVERKILL', 'MATCHPROP', 'PASTEORIG'],
+    relatedCommands: ['MOVE', 'COPY', 'TRIM', 'EXTEND', 'BREAK', 'DIVIDE', 'FILLET', 'OFFSET', 'ARRAY', 'OVERKILL', 'MATCHPROP', 'PASTEORIG', 'DRAWORDER'],
   },
   {
     id: 'layers-properties',
@@ -443,6 +449,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Home -> Floor Plan -> Room Area Tag (ROOMTAG): type a room name and click inside the room, or select a closed room outline first and type its name. Narrow door openings up to 1200 mm (converted to the drawing unit) are closed in the area calculation without adding lines, so neighboring rooms are not included silently; the answer names the opening width and offers one click (Include next room) to measure across it. Wide or ambiguous openings (such as an open-plan kitchen-living passage or multiple openings to the same room) measure the whole area and note the opening; use Opening width (W) to adjust the limit. The name and area use the same readable paper height across all rooms at the drawing’s scale (wrapping or moving outside with a leader when a room is narrow, instead of shrinking) and are placed on layer A-ROOM. Keep clicking to tag more rooms. With automatic detection, visible boundary geometry such as a drawn column can reduce the measured area. Hide furniture and floor-pattern layers to exclude their geometry from detection. To measure the full area enclosed by a closed outline, select it and choose Use outline area before typing the name.',
       'Annotate -> Connect Wire (WIRECONNECT): pin ends light up under the cursor; click the first pin, then the second. A dashed preview shows the route. A pin can connect to several different pins. If the two pins already share a wire, the tool shows its number and lets you pick a different second pin. Wires get unique numbers (W001 …) shown on the drawing. They go on the current layer when you have made a layer of your own current, for example Wires; otherwise on layer E-WIRE, and the history says which. Electrical symbols are designated automatically (F1, S1, H1 …); a contact placed after a relay coil gets the coil\'s designation (K1). Terminal numbers (A1-A2, 13-14) are shown at the pins and turn and mirror with the symbol; change a contact\'s terminals in Properties › Block Attributes, for example to 23-24. New wire numbers are as tall as the symbols\' designations and sit clear of symbols and other numbers; numbers already on a drawing stay as they are.',
       'Annotate -> Wire List (WIREREPORT) shows every wire in a table with designations, lets you download a CSV, or places the list as a table on the drawing (click where it goes). Click ✎ next to a number (or double-click the number) to type the number the electrician wires by; the drawing shows it at once, and the same number on two wires gives a warning, not a refusal. Renumber (AUTOWIRENUM) numbers the wires in drawing order and keeps the numbers you set yourself; it says how many are kept, and Renumber all wires numbers every wire again. One Ctrl+Z undoes it.',
+      'Annotate → Wires → Make Rail (MAKERAIL) · Connect Wire (WIRECONNECT). Name a line or draw a rail with two clicks. Run MAKERAIL again to rename it. Click a rail and a pin in either order. A filled dot marks a connection. A crossing alone does not connect. The wire list shows the rail first.',
     ],
     tips: [
       'Typing another command while Wall Opening or Connect Wire waits simply finishes the tool and starts the new command. In Room Tag, typed text is the room name: press Enter or Esc first.',
@@ -451,7 +458,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Right after Create Block, the bar under the command line offers Save to My Blocks. One click saves the new block there, with no dialog. Desk2D only asks when My Blocks already has a different block with the same name.',
       'To use a block from another drawing, open Insert Block and choose Fetch blocks from a file…. Pick a DWG, DXF or .f2d file, tick the blocks you want and fetch them. The blocks inside them, their fields and layers come along, at the right size for this drawing\'s unit. Your drawing stays open, nothing is placed yet, and one Undo removes the fetched blocks. Then choose Place on Canvas →.',
     ],
-    relatedCommands: ['TOOLPALETTES', 'SCALEBAR', 'NORTHARROW', 'WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'WIREREPORT', 'AUTOWIRENUM', 'MLINE'],
+    relatedCommands: ['TOOLPALETTES', 'SCALEBAR', 'NORTHARROW', 'WALLOPENING', 'ROOMTAG', 'MAKERAIL', 'WIRECONNECT', 'WIREREPORT', 'AUTOWIRENUM', 'MLINE'],
   },
   {
     id: 'dimensions-annotation',
@@ -468,7 +475,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Annotate → Working Drawing fits a complete part to a sheet. Start in Model, optionally selecting the outline and all holes. Check the preview and warnings, choose a local sheet profile or enter the material and tolerance, then choose Create sheet. Use Plot for PDF or Save As for DXF. Undo removes the sheet and new dimensions together.',
       'Auto uses a hole table for crowded positions and curved ends without straight reference edges. A virtual lower left is the corner of the bounding box. Confirm the machining datum separately. P rows follow a closed stepped outline. Slots show width × total length and angle from X. Clips show horizontal × vertical legs at the original corner. Update tables after edits.',
       'Working Drawing → Drawing assistant compares the model with a previous open tab. Select up to ten example tabs to suggest common presentation settings. Review them, choose Use suggested style and save a named profile for reuse. Standards are prompts for local checks. Verify specifications and datum references with the designer.',
-      'Company template and references controls the frame, sheet language, note and dimension style. A chosen XY origin forces a table using signed offsets along the drawing axes. P rows follow outline vertices in order. A pair of B rows gives endpoints of a line on a bend layer. Verify bend information separately. Detail suggestions use Model coordinates.',
+      'Company template and references controls the frame, sheet language, note and dimension style. A chosen XY origin forces a table using signed offsets along the drawing axes. P rows follow outline vertices in order. Each line on a bend layer gets one B row: its distance from the reference edge, where it starts and ends, and its length. Enter direction, angle and inside radius under Bend lines; an empty value prints as ?. Bend allowance is not calculated. Detail suggestions use Model coordinates.',
       'Annotate → Bolt Holes (BOLTHOLES) adds center marks and a pitch circle to a hole pattern in one step. On a bolt pattern, Both draws the pitch circle through the hole centers, a radial centerline through each hole and a horizontal and a vertical main centerline through the center, as on a technical drawing. Center marks puts a plain cross on each hole. Several patterns in one selection, for example two flanges, each get their own pitch circle and centerlines. Select the holes first, or start the tool and click the holes or drag a box, then press Enter. The preview shows the result: choose Both, Center marks or Pitch circle, click a hole to add or remove it, and press Enter to apply. A center bore in the middle is left out of the pitch circle. When the holes are not on one circle, the tool says which hole is off and adds no pitch circle. Everything goes on the CENTER layer, and Ctrl+Z undoes it in one step.',
       'Create associative dimensions with DIMLINEAR (DLI), DIMALIGNED (DAL), DIMANGULAR (DAN), DIMRADIUS (DRA), DIMDIAMETER (DDI), and DIMORDINATE (DOR). For DIMANGULAR, click two lines (including polyline segments, lines in blocks, or lines that do not touch) and move the cursor into the quadrant you want for an angle under 180°, click an arc to measure the arc angle, or click a corner with snap (or press Enter) to use three points including angles over 180° with a clear live value preview. DIMDIAMETER and DIMRADIUS also measure round holes, curved outer edges and rounded corners of regions (including after saving and reopening in .f2d, DXF or DWG), with Center and Quadrant OSNAP on the hole.',
       'Select dimensions before or after DIMEDIT → O. Enter a direction, pick two points or choose an axis (30°, 90°, 150°). P restores perpendicular lines.',
@@ -589,6 +596,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Every export shows what it wrote (files, sizes, DWG version) — nothing downloads silently.',
       'Open a .dwt or .f2dt with Open to start a new drawing from the template.',
       'Print border next to each viewport in Sheets decides whether the frame around the view is in the PDF and the print. New viewports start with it off. Sheets saved earlier and received DXF or DWG files keep their frame, unless it is on a layer that does not print, such as DEFPOINTS. What the viewport shows always prints, and on screen the frame stays visible so you can still pick it.',
+      'In Page Setup or Plot, clear Print sheet border to omit the outer frame without changing the title block, margins or scale.',
     ],
     relatedCommands: ['LAYOUT', 'MVIEW', 'VPLAYER', 'PAGESETUP', 'PLOTSTYLE', 'PUBLISH', 'SHEETSET', 'ETRANSMIT', 'TEMPLATE', 'SAVEGIT', 'DWGOUTMODERN', 'LAYERSTATE'],
   },
@@ -911,7 +919,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Browse the list with ↑/↓ (or Prev/Next) and compare Before/After side by side or with the slider; removed objects are shown dashed in colour per category, red dots mark open contours.',
       'Type a note in the Note column, untick Save for files you want to skip, and use Exceptions to switch a rule off or on for one file only.',
       'Under Rules & Output choose a profile, switch rules on/off, set Keep layers / Also remove layers / colours, contour joining and output (DXF R12 or R2000, one layer and colour); save your own profile.',
-      'Press Save to download a ZIP containing the cleaned DXFs with the _laser suffix. Extract it to your output folder. The optional CSV/JSON report lists what was removed from each file.',
+      'Save one DXF directly with the _laser suffix. Multiple files or a CSV/JSON report use ZIP. Switch from Selection to Whole drawing above the list. After Apply to Drawing, save a laser DXF without unused blocks and layers from the result bar.',
       'If a file has the wrong unit declaration and its coordinates already represent millimetres, choose Correct source units to mm in Exceptions for that file.',
       'Click Apply to Drawing on the open drawing to remove the cleaned objects in one Undo step (Ctrl+Z), or on an uploaded batch file to add its cleaned geometry to the open drawing in one Undo step. Any ticked files that cannot be saved are listed with their reason both before and after Save.',
     ],
@@ -1774,7 +1782,8 @@ export const HELP_SHORTCUTS: readonly HelpShortcut[] = [
   { keys: 'Delete', action: 'Erase Selected Entities', context: 'Edit', keywords: ['delete', 'erase', 'remove'] },
   { keys: 'Esc', action: 'Cancel Active Command / Clear Selection', context: 'Global', keywords: ['cancel', 'escape', 'stop', 'clear'] },
   { keys: 'Esc (in a side panel)', action: 'Close That Panel (QuickCalc, Layers, Properties); a Running Command Keeps Going', context: 'Panels', keywords: ['close', 'panel', 'escape', 'quickcalc', 'layers', 'properties'] },
-  { keys: 'Ctrl+1', action: 'Show / Hide Properties', context: 'Panels', keywords: ['properties', 'panel', 'inspector'] },
+  { keys: 'Ctrl+1', action: 'Show / Hide Properties (focuses Properties when opening)', context: 'Panels', keywords: ['properties', 'panel', 'inspector'] },
+  { keys: 'Arrow Keys / Home / End', action: 'Navigate Ribbon tabs, Drawing tabs, and open menus', context: 'Navigation', keywords: ['keyboard', 'tabs', 'menu', 'arrow', 'accessibility'] },
   { keys: 'Enter / Space', action: 'Confirm Input or Repeat Last Command', context: 'Command Line', keywords: ['confirm', 'repeat', 'enter', 'space'] },
   { keys: 'Scroll Wheel', action: 'Zoom In / Out Around Cursor', context: 'Mouse', keywords: ['zoom', 'wheel', 'mouse'] },
   { keys: 'Middle Mouse Drag', action: 'Pan Viewport Smoothly', context: 'Mouse', keywords: ['pan', 'move', 'middle', 'mouse'] },
@@ -2034,30 +2043,31 @@ export function getVideosForHelpArticle(
   return getVisibleHelpVideos(showPreviewFeatures, lang).filter((v) => v.articleIds.includes(articleId));
 }
 
-// Turkish dotted and dotless i fold together after lowercasing, so ızgara, Izgara and İzometrik find their entries.
-const foldTurkish = (text: string): string => text.replace(/\u0307/g, '').replace(/ı/g, 'i');
-
 function scoreTokens(
   tokens: string[],
   weightedFields: Array<{ text: string; weight: number }>,
-  fold?: (text: string) => string,
+  fold: (text: string) => string = foldSearchText,
 ): number {
   if (tokens.length === 0) return 1;
-  if (fold) {
-    tokens = tokens.map(fold);
-    weightedFields = weightedFields.map((field) => ({ ...field, text: fold(field.text) }));
-  }
+  tokens = tokens.map(fold).filter(Boolean);
+  if (tokens.length === 0) return 1;
+  const expanded = weightedFields.map((field) => ({
+    variants: fold === foldSearchText ? foldSearchVariants(field.text) : [fold(field.text)],
+    weight: field.weight,
+  }));
   let total = 0;
   for (const tok of tokens) {
     let bestForToken = 0;
-    for (const field of weightedFields) {
-      if (!field.text) continue;
-      if (field.text === tok) {
-        bestForToken = Math.max(bestForToken, field.weight * 3);
-      } else if (field.text.startsWith(tok)) {
-        bestForToken = Math.max(bestForToken, field.weight * 2);
-      } else if (field.text.includes(tok)) {
-        bestForToken = Math.max(bestForToken, field.weight);
+    for (const field of expanded) {
+      for (const text of field.variants) {
+        if (!text) continue;
+        if (text === tok) {
+          bestForToken = Math.max(bestForToken, field.weight * 3);
+        } else if (text.startsWith(tok)) {
+          bestForToken = Math.max(bestForToken, field.weight * 2);
+        } else if (text.includes(tok)) {
+          bestForToken = Math.max(bestForToken, field.weight);
+        }
       }
     }
     if (bestForToken === 0) return 0; // All search words must match (AND search)
@@ -2104,7 +2114,7 @@ export function searchHelpContent(
     };
   }
 
-  const fold = lang === 'tr' ? foldTurkish : undefined;
+  const fold = foldSearchText;
   const scoredArticles: Array<{ item: HelpArticle; score: number }> = [];
   for (const art of helpArticles) {
     const score = scoreTokens(tokens, [

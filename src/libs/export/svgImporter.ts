@@ -1,5 +1,7 @@
+import { CASCADED, cssStatements, SvgStyleRules, visibilityValue, DISPLAY_WARNING, UNRESOLVED_DISPLAY } from './svgDisplay';
 import { clipOpenPolylineToLoops, paintedLoops } from './pdfImporter';
 import { solid } from './solidImport';
+import { parseOpacity, unresolvedOpacity } from './svgOpacity';
 import {
   booleanLoops2D,
   sampleArc,
@@ -47,6 +49,8 @@ import { svgCapEm } from './svgExporter';
  */
 
 export interface SvgImportOptions {
+  /** Browser SVG language decisions, also passed to the CAD worker (which has no DOM). */
+  languageMatches?: ReadonlyMap<string, boolean>;
   /** Pixels per inch for files without a physical size (px or plain numbers). Default 96. */
   dpi?: number;
   /** Fixed drawing units per SVG user unit (overrides the file's own size and the dpi). */
@@ -215,11 +219,13 @@ function parseInlineStyle(styleStr: string | undefined): Record<string, string> 
   const out: Record<string, string> = Object.create(null) as Record<string, string>;
   if (!styleStr) return out;
   let fontImportant = false;
-  for (const decl of inlineDeclarations(styleStr)) {
+  for (const decl of cssStatements(styleStr)) {
     const colon = decl.indexOf(':');
     if (colon <= 0) continue;
     const k = decl.slice(0, colon).trim().toLowerCase();
     const v = decl.slice(colon + 1).trim();
+    // Paint and visibility are resolved against embedded rules at traversal time.
+    if (CASCADED.test(k)) continue;
     if (k === 'font-size') {
       // Relative translations use the winning size on this element or its
       // ancestors. Ignore invalid overrides before applying CSS priority.
@@ -349,11 +355,80 @@ function sanitizeColor(raw: string | undefined): string | null {
 // ---------------------------------------------------------------- element tree
 
 interface SvgNode {
+  parent?: SvgNode;
+  selectorTag?: string;
   tag: string;
   attrs: Record<string, string>;
   children: SvgNode[];
+  /** Resolve a switch once even when many use instances reference it. */
+  selected?: SvgNode | null;
+  condition?: boolean | null;
   /** Raw content of a <text> element. */
   inner?: string;
+}
+
+// navigator.language can differ from the language used to draw an SVG. Ask the
+// renderer about each distinct list once, in a single layout. Only set a language
+// attribute on synthetic shapes. Never attach markup or references from the file.
+export function svgLanguageMatches(text: string): Map<string, boolean> | undefined {
+  if (typeof document === 'undefined' || text.length > 10_000_000 || !text.includes('systemLanguage')) return;
+  const matches = new Map<string, boolean>();
+  const tests = new Map<string, SVGSwitchElement>();
+  const ns = 'http://www.w3.org/2000/svg';
+  let host: HTMLElement | undefined;
+  try {
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('width', '0');
+    svg.setAttribute('height', '0');
+    for (const attr of text.matchAll(/\ssystemLanguage\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) {
+      const raw = attr[1] ?? attr[2];
+      if (raw.length > 4096) continue;
+      const language = decodeXmlEntities(raw);
+      if (!language.trim() || tests.has(language)) continue;
+      const test = document.createElementNS(ns, 'switch');
+      const first = document.createElementNS(ns, 'rect');
+      first.setAttribute('width', '1');
+      first.setAttribute('height', '1');
+      const fallback = first.cloneNode() as SVGRectElement;
+      fallback.setAttribute('x', '2');
+      first.setAttribute('systemLanguage', language);
+      test.append(first, fallback);
+      svg.append(test);
+      tests.set(language, test);
+      // Bound the extra DOM work on untrusted input. Unmeasured lists stay unknown.
+      if (tests.size === 256) break;
+    }
+    if (!tests.size) return matches;
+    host = document.createElement('div');
+    host.style.position = 'absolute';
+    host.attachShadow({ mode: 'closed' }).append(svg);
+    document.body.append(host);
+    for (const [language, test] of tests) {
+      const box = test.getBBox();
+      if (box.width === 1 && (box.x === 0 || box.x === 2)) matches.set(language, box.x === 0);
+    }
+  } catch {
+    // Missing layout support is not evidence that the fallback should be drawn.
+    matches.clear();
+  } finally {
+    host?.remove();
+  }
+  return matches;
+}
+
+function svgCondition(
+  { requiredExtensions, systemLanguage }: SvgNode['attrs'], matches?: ReadonlyMap<string, boolean>,
+): boolean | null {
+  if (requiredExtensions !== undefined && !requiredExtensions.trim().split(/\s+/).every(
+    ext => ext === 'http://www.w3.org/1999/xhtml' || ext === 'http://www.w3.org/1998/Math/MathML',
+  )) return false;
+  if (systemLanguage === undefined) return true;
+  if (!systemLanguage.trim()) return false;
+  if (matches) return matches.get(systemLanguage) ?? null;
+  // Headless callers have only the runtime locale.
+  const primary = globalThis.navigator?.language?.split('-', 1)[0].toLowerCase();
+  if (!primary) return null;
+  return systemLanguage.split(',').some(tag => tag.trim().split('-', 1)[0].toLowerCase() === primary);
 }
 
 /** Index of the `>` that ends the tag starting after `from`, skipping quoted attribute values. */
@@ -382,6 +457,8 @@ function parseSvgTree(text: string, skipped: SvgSkippedCounts, warnings: string[
   const root: SvgNode = { tag: '#root', attrs: Object.create(null) as Record<string, string>, children: [] };
   const stack: SvgNode[] = [root];
   const ids = new Map<string, SvgNode>();
+  const styleRules = new SvgStyleRules();
+  let inertDepth = 0;
   const n = text.length;
   let cursor = 0;
   let count = 0;
@@ -423,6 +500,7 @@ function parseSvgTree(text: string, skipped: SvgSkippedCounts, warnings: string[
       for (let i = stack.length - 1; i > 0; i--) {
         if (stack[i].tag === tag) {
           stack.length = i;
+          if (i < inertDepth) inertDepth = 0;
           break;
         }
       }
@@ -434,6 +512,7 @@ function parseSvgTree(text: string, skipped: SvgSkippedCounts, warnings: string[
     }
     const node: SvgNode = { tag, attrs: parseAttrs(spaceIdx < 0 ? '' : body.slice(spaceIdx + 1)), children: [] };
     if (unitless && (LENGTH_WITH_UNIT.test(body) || STYLE_LENGTH_WITH_UNIT.test(node.attrs.style ?? ''))) unitless = false;
+    if (stack.length > 1) node.parent = stack[stack.length - 1];
     stack[stack.length - 1].children.push(node);
     const id = node.attrs.id;
     if (id && !ids.has(id)) ids.set(id, node);
@@ -443,6 +522,11 @@ function parseSvgTree(text: string, skipped: SvgSkippedCounts, warnings: string[
       const re = new RegExp(`</(?:svg:)?${tag}\\s*>`, 'gi');
       re.lastIndex = cursor;
       const m = re.exec(text);
+      if (tag === 'style' && m && !inertDepth && (!node.attrs.type || /^text\/css$/i.test(node.attrs.type.trim()))) {
+        const raw = text.slice(cursor, m.index).trim();
+        const css = raw.startsWith('<![CDATA[') && raw.endsWith(']]>') ? raw.slice(9, -3) : decodeXmlEntities(raw);
+        styleRules.add(css, node.attrs.media?.trim());
+      }
       cursor = m ? m.index + m[0].length : n;
     } else if (tag === 'text') {
       const re = /<\/(?:svg:)?text\s*>/gi;
@@ -453,9 +537,10 @@ function parseSvgTree(text: string, skipped: SvgSkippedCounts, warnings: string[
       cursor = m ? m.index + m[0].length : n;
     } else {
       stack.push(node);
+      if (!inertDepth && (tag === 'metadata' || tag === 'foreignobject')) inertDepth = stack.length;
     }
   }
-  return { root, ids, unitless };
+  return { root, ids, unitless, styleRules };
 }
 
 // ---------------------------------------------------------------- path data
@@ -1063,8 +1148,27 @@ const namedPaint: Record<string, string> = {
 };
 function opacity(value: string | undefined, inherited: number) {
   if (value === undefined) return inherited;
-  const n = value.endsWith('%') ? Number(value.slice(0, -1)) / 100 : Number(value);
-  return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : inherited;
+  value = value.trim();
+  if (!value) return inherited;
+  if (value.toLowerCase() === 'initial') return 1;
+  const n = parseOpacity(value);
+  if (n === unresolvedOpacity) {
+    throw new Error('Cannot determine SVG opacity safely. Replace the expression with a number or percentage before importing.');
+  }
+  return n ?? inherited;
+}
+
+// Split only the three channels. A calculated alpha can contain spaces,
+// commas and division signs of its own.
+function rgbPaint(value: string) {
+  const body = value.slice(value.indexOf('(') + 1, -1).trim();
+  const parts = /^([^\s,/]+)\s*,\s*([^\s,/]+)\s*,\s*([^\s,/]+)(?:\s*,\s*([\s\S]+))?$/.exec(body)
+    ?? /^([^\s,/]+)\s+([^\s,/]+)\s+([^\s,/]+)(?:\s*\/\s*([\s\S]+))?$/.exec(body);
+  if (!parts) return;
+  const channels = parts.slice(1, 4).map(v => v.endsWith('%') ? Number(v.slice(0, -1)) * 255 / 100 : Number(v));
+  if (!channels.every(Number.isFinite)) return;
+  const alpha = parts[4] === undefined ? 1 : opacity(parts[4], NaN);
+  if (Number.isFinite(alpha)) return { channels, alpha };
 }
 
 function paintColor(raw: string, current: string): string | null {
@@ -1076,24 +1180,21 @@ function paintColor(raw: string, current: string): string | null {
   if (/^#[0-9a-f]{8}$/.test(s)) return s.slice(0, 7);
   if (/^#[0-9a-f]{4}$/.test(s)) return paintColor(s.slice(0, 4), current);
   if (/^#[0-9a-f]{3}$/.test(s)) return '#' + s.slice(1).split('').map(v => v + v).join('');
-  const rgb = /^rgba?\(([^)]+)\)$/.exec(s);
-  if (rgb) {
-    const channels = rgb[1].trim().split(/[,\s/]+/).slice(0, 3).map(v => v.endsWith('%') ? Number(v.slice(0, -1)) * 255 / 100 : Number(v));
-    if (channels.length === 3 && channels.every(Number.isFinite)) {
-      return '#' + channels.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
-    }
+  if (/^rgba?\(/.test(s) && s.endsWith(')')) {
+    const rgb = rgbPaint(s);
+    if (rgb) return '#' + rgb.channels.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
   }
   return sanitizeColor(s);
 }
 
-function paintAlpha(value: string) {
+function paintAlpha(value: string, current: string) {
   if (value.length === 7 && value[0] === '#') return 1;
+  value = value.trim();
+  if (/^currentcolor$/i.test(value)) value = current.trim();
+  if (/^transparent$/i.test(value)) return 0;
   if (/^#[0-9a-f]{8}$/i.test(value)) return parseInt(value.slice(7), 16) / 255;
   if (/^#[0-9a-f]{4}$/i.test(value)) return parseInt(value[4], 16) / 15;
-  if (/^rgba?\(/i.test(value)) {
-    const parts = value.slice(value.indexOf('(') + 1, -1).trim().split(/[,\s/]+/);
-    if (parts.length === 4) return opacity(parts[3], 1);
-  }
+  if (/^rgba?\(/i.test(value) && value.endsWith(')')) return rgbPaint(value)?.alpha ?? 1;
   return 1;
 }
 
@@ -1102,6 +1203,7 @@ interface Paint {
   fill: string;
   current: string;
   opacity: number;
+  ownOpacity: number;
   fillOpacity: number;
   strokeOpacity: number;
   paintWidth: string;
@@ -1111,13 +1213,22 @@ interface Paint {
 function paints(parent: Paint, attrs: SvgNode['attrs'], style: SvgNode['attrs']): Paint {
   const prop = (k: string) => {
     const value = style[k] ?? attrs[k];
-    return value === 'inherit' ? undefined : value;
+    if (value === 'inherit' || value === 'unset' || value === 'revert') return undefined;
+    if (value === 'initial') {
+      if (k === 'stroke') return 'none';
+      if (k === 'fill' || k === 'color') return 'black';
+      if (k === 'stroke-width') return '1';
+    }
+    return value;
   };
+  const value = style.opacity ?? attrs.opacity;
+  const ownOpacity = value?.toLowerCase() === 'inherit' ? parent.ownOpacity : opacity(value, 1);
   return {
     stroke: prop('stroke') ?? parent.stroke,
     fill: prop('fill') ?? parent.fill,
     current: prop('color') ?? parent.current,
-    opacity: parent.opacity * opacity(prop('opacity'), 1),
+    ownOpacity,
+    opacity: parent.opacity * ownOpacity,
     fillOpacity: opacity(prop('fill-opacity'), parent.fillOpacity),
     strokeOpacity: opacity(prop('stroke-opacity'), parent.strokeOpacity),
     paintWidth: prop('stroke-width') ?? parent.paintWidth,
@@ -1150,11 +1261,50 @@ function contour(e: CadEntity, reverse: boolean): Point2D[] {
 const hidesOverflow = (attrs: SvgNode['attrs'], style: SvgNode['attrs']) =>
   (style.overflow ?? attrs.overflow)?.trim().toLowerCase() === 'hidden';
 
+interface ClipTarget {
+  regions: Point2D[][][];
+  loopCount: number;
+}
+
+// Each child has already applied its own clip rule. Flattening the regions here
+// would make the even-odd stroke and hatch clippers cancel overlapping siblings.
+function unionClipRegions(regions: Point2D[][][]): Point2D[][] | null {
+  // Merge pairs so a long list of separate shapes doesn't repeatedly rebuild
+  // the entire prefix. Keep the vertex budget on intermediate results too.
+  while (regions.length) {
+    let vertices = 0;
+    for (const region of regions) {
+      for (const loop of region) vertices += loop.length;
+    }
+    if (vertices > 2000) return null;
+    if (regions.length === 1) return regions[0];
+    const next: Point2D[][][] = [];
+    for (let i = 0; i < regions.length; i += 2) {
+      const other = regions[i + 1];
+      next.push(other ? booleanLoops2D(regions[i], other, 'union') : regions[i]);
+    }
+    regions = next;
+  }
+  return [];
+}
+
+function visibilityHidden(value: string | undefined, inherited: boolean): boolean {
+  switch (visibilityValue(value ?? '')) {
+    case 'visible':
+    case 'initial': return false;
+    case 'hidden':
+    case 'collapse': return true;
+    default: return inherited;
+  }
+}
+
 interface WalkCtx extends Paint {
+  inSwitch?: boolean;
+  hidden: boolean;
   /** Intersection of explicit hidden SVG viewports in final CAD coordinates. */
   viewport?: Point2D[];
   clip?: Point2D[][];
-  clipTarget?: Point2D[][];
+  clipTarget?: ClipTarget;
   /** Keep the placement conventions of older unitless drawings. */
   unitless: boolean;
   /** True when 1 user unit scales with 25.4 / dpi (not fixed by a physical viewBox). */
@@ -1235,51 +1385,64 @@ function cssGroupMatrix(value: string, ctx: WalkCtx, dpi: number): Matrix2D | un
   return matrix;
 }
 
-// A semicolon ends a declaration only at the top level. Keep strings intact
-// and separate tokens across comments so "trans/**/form" cannot become a key.
-function* inlineDeclarations(style: string): Generator<string> {
-  const closers: string[] = [];
-  let quote = '', prefix = '', start = 0;
-  for (let i = 0; i < style.length; i++) {
-    const c = style[i];
-    if (c === '\\') { i++; continue; }
-    if (quote) {
-      if (c === quote || c === '\n' || c === '\r' || c === '\f') quote = '';
-      continue;
-    }
-    if (c === '"' || c === "'") { quote = c; continue; }
-    if (c === '/' && style[i + 1] === '*') {
-      prefix += style.slice(start, i) + ' ';
-      const end = style.indexOf('*/', i + 2);
-      start = end < 0 ? style.length : end + 2;
-      i = start - 1;
-      continue;
-    }
-    if (c === '(' || c === '[' || c === '{') {
-      closers.push(c === '(' ? ')' : c === '[' ? ']' : '}');
-    } else if (c === closers[closers.length - 1]) {
-      closers.pop();
-    } else if (c === ';' && !closers.length) {
-      yield prefix + style.slice(start, i);
-      prefix = '';
-      start = i + 1;
-    }
+// SVG groups use the current viewport as their default transform reference box.
+// A single coordinate centres the other axis. Only presentation attributes
+// accept non-zero unitless lengths.
+function groupOrigin(value: string, ctx: WalkCtx, dpi: number, attribute = false): Point2D | undefined {
+  const parts = value.trim().toLowerCase().split(/\s+/, 4);
+  if (parts.length > 3) return;
+  const length = (s: string, horizontal: boolean) => {
+    const token = /^([+-]?(?:\d+|\d*\.\d+)(?:e[+-]?\d+)?)(%|mm|cm|in|pt|pc|px|em|ex)?$/.exec(s);
+    if (!token || (!attribute && !token[2] && Number(token[1]) !== 0)) throw INVALID_LENGTH;
+    return resolveLength(s, horizontal ? ctx.width : ctx.height, horizontal ? ctx.widthPhysical : ctx.heightPhysical,
+      ctx.fontSize ?? INITIAL_EM, ctx.fontSizePhysical, ctx.dpiCoupled, dpi).value;
+  };
+  const z = parts[2];
+  let [x, y = 'center'] = parts;
+  if (parts.length === 1 && (x === 'initial' || x === 'unset')) x = 'center';
+  if (x === 'top' || x === 'bottom' || y === 'left' || y === 'right') {
+    if (!/^(top|bottom|center)$/.test(x) || !/^(left|right|center)$/.test(y)) return;
+    [x, y] = [y, x];
   }
-  yield prefix + style.slice(start);
+  try {
+    // The third coordinate has no effect on a 2D matrix, but must be a length.
+    if (z !== undefined && (z.endsWith('%') || !Number.isFinite(length(z, true)))) return;
+    const horizontal = x === 'left' ? '0' : x === 'center' ? '50%' : x === 'right' ? '100%' : x;
+    const vertical = y === 'top' ? '0' : y === 'center' ? '50%' : y === 'bottom' ? '100%' : y;
+    return pt(length(horizontal, true), length(vertical, false));
+  } catch (error) {
+    if (error !== INVALID_LENGTH) throw error;
+    return;
+  }
 }
 
-function inlineGroupTransform(style: string, ctx: WalkCtx, dpi: number, fontSize?: string): Matrix2D | undefined {
+function groupTransform(attrs: Record<string, string>, ctx: WalkCtx, dpi: number, fontSize?: string): Matrix2D | undefined {
+  const style = attrs.style ?? '';
   let selected: Matrix2D | undefined;
   let important = false;
-  if (fontSize && /(?:em|ex)\b/i.test(style)) {
+  let originImportant = false;
+  const attrOrigin = attrs['transform-origin'];
+  if (fontSize && (/(?:em|ex)\b/i.test(style) || (attrOrigin && /(?:em|ex)\b/i.test(attrOrigin)))) {
     const font = computedFontSize(fontSize, ctx.fontSize, ctx.fontSizePhysical, ctx.dpiCoupled, dpi);
     ctx = { ...ctx, fontSize: font.value, fontSizePhysical: font.physical };
   }
-  for (const decl of inlineDeclarations(style)) {
+  let origin = attrOrigin ? groupOrigin(attrOrigin, ctx, dpi, true) : undefined;
+  for (const decl of cssStatements(style)) {
     const colon = decl.indexOf(':');
-    if (colon < 0 || decl.slice(0, colon).trim().toLowerCase() !== 'transform') continue;
+    if (colon < 0) continue;
+    const key = decl.slice(0, colon).trim().toLowerCase();
+    if (key !== 'transform' && key !== 'transform-origin') continue;
     const value = decl.slice(colon + 1).trim();
     const plain = value.replace(/!\s*important$/i, '').trimEnd();
+    if (key === 'transform-origin') {
+      if (originImportant && plain === value) continue;
+      const point = groupOrigin(plain, ctx, dpi);
+      if (point) {
+        origin = point;
+        originImportant = plain !== value;
+      }
+      continue;
+    }
     if (!plain || (important && plain === value)) continue;
     const matrix = cssGroupMatrix(plain, ctx, dpi);
     if (matrix) {
@@ -1287,7 +1450,13 @@ function inlineGroupTransform(style: string, ctx: WalkCtx, dpi: number, fontSize
       important = plain !== value;
     }
   }
-  return selected;
+  const matrix = selected ?? (attrs.transform ? parseSvgTransform(attrs.transform) : undefined);
+  if (!matrix || !origin || (!origin.x && !origin.y)) return matrix;
+  // Apply the pivot once to the complete local list, before the parent matrix.
+  const { x, y } = origin;
+  const e = matrix.e + (1 - matrix.a) * x - matrix.c * y;
+  const f = matrix.f + (1 - matrix.d) * y - matrix.b * x;
+  return Number.isFinite(e) && Number.isFinite(f) ? { ...matrix, e, f } : matrix;
 }
 
 function resolveStrokeWidth(raw: string | undefined, ctx: WalkCtx, dpi: number): { value: number | undefined; physical: boolean } {
@@ -1305,6 +1474,8 @@ export function importSvgToCadDocument(
   name = 'SVG Import',
   options: SvgImportOptions = {},
 ): SvgImportResult {
+  const languageMatches = options.languageMatches ?? svgLanguageMatches(svgText);
+  if (languageMatches) options = { ...options, languageMatches };
   if (options.widthMm !== undefined && options.widthMm > 0 && options.scale === undefined) {
     const { widthMm, ...rest } = options;
     const first = importSvgCore(svgText, name, rest);
@@ -1317,6 +1488,18 @@ export function importSvgToCadDocument(
 }
 
 function importSvgCore(svgText: string, name: string, options: SvgImportOptions): SvgImportResult {
+  try {
+    return readSvg(svgText, name, options);
+  } catch (error) {
+    if (error !== UNRESOLVED_DISPLAY) throw error;
+    return {
+      doc: createBlankDocument(name, options.targetUnits ?? 'mm'), entityCount: 0, layersCreated: [], warnings: [DISPLAY_WARNING],
+      sizeMm: { width: 0, height: 0 }, physical: false, dpi: options.dpi ?? 96, skipped: emptySkipped(), fillCount: 0, textCount: 0,
+    };
+  }
+}
+
+function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgImportResult {
   const warnings: string[] = [];
   const skipped = emptySkipped();
   const dpi = options.dpi && options.dpi > 0 ? options.dpi : 96;
@@ -1356,7 +1539,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
     return clean;
   };
 
-  const { root, ids, unitless } = parseSvgTree(svgText, skipped, warnings);
+  const { root, ids, unitless, styleRules } = parseSvgTree(svgText, skipped, warnings);
   const svgNode = findRootSvg(root);
   const svgAttrs = svgNode?.attrs ?? null;
   const vp = svgViewport(svgAttrs, dpi, options.scale !== undefined);
@@ -1408,6 +1591,8 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
 
   const plainNumber = (v: string) => /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(v) && Number.isFinite(Number(v));
   const emptyStyle = parseInlineStyle(undefined);
+  const resolvedStyle = (node: SvgNode) =>
+    styleRules.resolve(node, node.attrs.style ? parseInlineStyle(node.attrs.style) : emptyStyle);
   const drawing = new Bounds();
   let bounds = drawing;
   let fillCount = 0;
@@ -1570,9 +1755,9 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
   // this one paint operation, never to the next element on the same layer.
   const paintShape = (ctx: WalkCtx, shapes: CadEntity[], box: Bounds, props: Props) => {
     const color = paintColor(ctx.fill, ctx.current);
-    const alpha = ctx.opacity * ctx.fillOpacity * paintAlpha(ctx.fill);
+    const alpha = ctx.opacity * ctx.fillOpacity * paintAlpha(ctx.fill, ctx.current);
     const stroke = paintColor(ctx.stroke, ctx.current);
-    const drawStroke = stroke && ctx.strokeOpacity * paintAlpha(ctx.stroke) > 0 && parseFloat(ctx.paintWidth) !== 0;
+    const drawStroke = stroke && ctx.strokeOpacity * paintAlpha(ctx.stroke, ctx.current) > 0 && parseFloat(ctx.paintWidth) !== 0;
     const clip = ctx.clip;
     const viewport = ctx.viewport;
     const strokeShape = viewport ? (e: CadEntity) => clipStroke(e, viewport) : commit;
@@ -1594,8 +1779,11 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
     const extend = (pts: Point2D[]) => { for (const p of pts) drawing.add(p.x, p.y); };
     if (ctx.clipTarget) {
       const loops = paintedLoops(raw, ctx.rule);
-      if (loops && ctx.clipTarget.length + loops.length <= 256) ctx.clipTarget.push(...loops);
-      else skipped.clipPaths++;
+      if (!loops) skipped.clipPaths++;
+      else if (loops.length) {
+        ctx.clipTarget.loopCount += loops.length;
+        if (ctx.clipTarget.loopCount <= 256) ctx.clipTarget.regions.push(loops);
+      }
       return;
     }
     if (isUrl(ctx.fill) && alpha > 0) skipped.gradients++;
@@ -1632,9 +1820,29 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
     }
   };
 
+  const warnUnresolved = (inSwitch: boolean) => {
+    const msg = inSwitch
+      ? 'SVG <switch> content could not be resolved and was skipped. Check the source before cutting.'
+      : 'SVG language could not be resolved. Affected content was skipped. Check the source before cutting.';
+    if (!warnings.includes(msg)) warnings.push(msg);
+  };
+
+  const condition = (node: SvgNode, inSwitch: boolean) => {
+    if (node.condition === undefined) node.condition = svgCondition(node.attrs, options.languageMatches);
+    if (node.condition === null) warnUnresolved(inSwitch);
+    else if (node.attrs.systemLanguage && !options.languageMatches) {
+      const msg = `SVG ${inSwitch ? '<switch>' : 'systemLanguage'} used the runtime language without a renderer. Verify the selected geometry before cutting.`;
+      if (!warnings.includes(msg)) warnings.push(msg);
+    }
+    return node.condition;
+  };
+
   // A malformed coordinate must never turn into a plausible point at the origin.
   // Stop just this element (including dependent children), leaving siblings importable.
   const walk = (node: SvgNode, ctx: WalkCtx): void => {
+    // Root and referenced viewports can enter here without visiting the
+    // container. No child can override a fully transparent composite.
+    if (!ctx.opacity) return;
     for (let i = 0; i < node.children.length; i++) {
       if (stopped) return;
       try {
@@ -1649,7 +1857,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
   const visitNode = (
     node: SvgNode,
     parent: WalkCtx,
-    viewportOverride?: { w?: ResolvedLength; h?: ResolvedLength; symbol: boolean },
+    viewportOverride?: { w?: ResolvedLength; h?: ResolvedLength },
     next?: SvgNode,
   ): void => {
     if (stopped) return;
@@ -1660,28 +1868,34 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
     }
     const { tag, attrs } = node;
     if (NOT_DRAWN_TAGS.has(tag)) return;
+    const inSwitch = tag === 'switch' || !!parent.inSwitch;
+    // Outside a switch the condition gates only this subtree, never its siblings.
+    if ((inSwitch || attrs.systemLanguage !== undefined) && !condition(node, inSwitch)) return;
     if (tag === 'foreignobject') {
       skipped.foreignObjects++;
       return;
     }
-    const style = attrs.style ? parseInlineStyle(attrs.style) : emptyStyle;
-    const groupMat = tag === 'g' && attrs.style && /transform/i.test(attrs.style)
-      ? inlineGroupTransform(attrs.style, parent, dpi, style['font-size'] ?? attrs['font-size']) : undefined;
-    const localMat = groupMat ?? (attrs.transform ? parseSvgTransform(attrs.transform) : undefined);
+    const style = resolvedStyle(node);
+    const localMat = tag === 'g' && (attrs['transform-origin'] || (attrs.style && /transform/i.test(attrs.style)))
+      ? groupTransform(attrs, parent, dpi, style['font-size'] ?? attrs['font-size'])
+      : attrs.transform ? parseSvgTransform(attrs.transform) : undefined;
     let mat = localMat ? matMultiply(parent.matrix, localMat) : parent.matrix;
-    const display = (style.display ?? attrs.display)?.trim().toLowerCase();
-    if (display === 'none') return;
+    if (styleRules.hidden(node, style)) return;
+    // Unlike display:none, visibility is inherited and a descendant can override it.
+    // Filter hidden leaves before the fast path for solid rectangles.
+    const hidden = visibilityHidden(style.visibility ?? attrs.visibility, parent.hidden);
+    if (hidden && tag !== 'g' && tag !== 'a' && tag !== 'svg' && tag !== 'switch' && tag !== 'use') return;
 
     // Many plotted files consist of tens of thousands of simple paint cells.
     // Avoid constructing an intermediate stroke and re-sampling it as a fill.
     if (tag === 'rect' && node !== pageRect && !options.outlinesOnly && !parent.viewport && !parent.clip && !parent.clipTarget &&
-        !attrs.style && !attrs.rx && !attrs.ry && !attrs.mask && !attrs['clip-path'] && !attrs.visibility &&
+        style === emptyStyle && !attrs.rx && !attrs.ry && !attrs.mask && !attrs['clip-path'] && !attrs.visibility &&
         !attrs.opacity && !attrs['fill-opacity'] && !attrs.color && isNone(attrs.stroke ?? parent.stroke) &&
         !attrs['stroke-width'] && !attrs['font-size'] && !parent.dpiCoupled && !parent.hasDpiTransform &&
         plainNumber(attrs.x ?? '0') && plainNumber(attrs.y ?? '0') && plainNumber(attrs.width) && plainNumber(attrs.height) &&
-        parent.fillOpacity > 0) {
+        parent.opacity * parent.fillOpacity > 0) {
       const color = paintColor(attrs.fill ?? parent.fill, parent.current);
-      if (color && color !== '#ffffff' && paintAlpha(attrs.fill ?? parent.fill) === 1) {
+      if (color && color !== '#ffffff' && paintAlpha(attrs.fill ?? parent.fill, parent.current) === 1) {
         const x = Number(attrs.x ?? 0), y = Number(attrs.y ?? 0);
         const w = Number(attrs.width), h = Number(attrs.height);
         if (!(w > 0 && h > 0) || mat.a * mat.d === mat.b * mat.c || !reserveBudget(4)) return;
@@ -1694,7 +1908,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
       }
     }
     const paint = paints(parent, attrs, style);
-    if (!paint.opacity || (style.visibility ?? attrs.visibility) === 'hidden') return;
+    if (!paint.opacity) return;
     // Skip only explicitly identified glyph outlines. Unmarked artwork may
     // be a part, regardless of how small it is or how much it resembles text.
     if (!options.outlinesOnly && (tag === 'path' || tag === 'use') && !isNone(paint.fill) &&
@@ -1702,7 +1916,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
       skipped.glyphs++;
       return;
     }
-    const strokeAlpha = paint.opacity * paint.strokeOpacity * paintAlpha(paint.stroke);
+    const strokeAlpha = paint.opacity * paint.strokeOpacity * paintAlpha(paint.stroke, paint.current);
     const resolvedColor = paintColor(paint.stroke, paint.current) ?? paintColor(paint.fill, paint.current) ?? parent.color;
     let layer = parent.layer;
     if (tag === 'g' && !parent.clipTarget && !parent.inUse && (attrs['inkscape:label'] || attrs['data-layer'] || attrs.id)) {
@@ -1713,6 +1927,8 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
     const font = computedFontSize(rawFontSize, parent.fontSize, parent.fontSizePhysical, parent.dpiCoupled, dpi);
     const ctx: WalkCtx = {
       ...parent,
+      inSwitch,
+      hidden,
       hasDpiTransform: parent.hasDpiTransform || (parent.dpiCoupled && !!localMat && (localMat.e !== 0 || localMat.f !== 0)),
       matrix: mat,
       layer,
@@ -1752,10 +1968,12 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
       const ref = /^url\(\s*#([^\s)]+)\s*\)$/.exec(clip);
       const target = ref && ids.get(ref[1]);
       if (target && target.tag === 'clippath' && target.attrs.clipPathUnits !== 'objectBoundingBox') {
-        const loops: Point2D[][] = [];
-        walk(target, { ...ctx, clipTarget: loops, matrix: matMultiply(mat, parseSvgTransform(target.attrs.transform)),
+        const clipTarget: ClipTarget = { regions: [], loopCount: 0 };
+        // The clip definition does not inherit visibility from its consumer.
+        walk(target, { ...ctx, hidden: false, clipTarget, matrix: matMultiply(mat, parseSvgTransform(target.attrs.transform)),
           rule: target.attrs['clip-rule'] === 'evenodd' ? 'evenodd' : 'nonzero' });
-        if (loops.reduce((n, loop) => n + loop.length, 0) > 2000) { skipped.clipPaths++; return; }
+        const loops = clipTarget.loopCount <= 256 ? unionClipRegions(clipTarget.regions) : null;
+        if (!loops) { skipped.clipPaths++; return; }
         ctx.clip = parent.clip ? booleanLoops2D(parent.clip, loops, 'intersect') : loops;
         if (!ctx.clip.length) return;
       } else skipped.clipPaths++;
@@ -1778,6 +1996,10 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
         return;
       }
     }
+    if ((options.outlinesOnly || tag === 'text') && !ctx.clipTarget &&
+        (isNone(paint.stroke) || !strokeAlpha || parseFloat(paint.paintWidth) === 0) &&
+        (tag === 'line' || isNone(paint.fill) || !paint.fillOpacity || !paintAlpha(paint.fill, paint.current)) &&
+        ['path', 'polygon', 'polyline', 'rect', 'circle', 'ellipse', 'line', 'text'].includes(tag)) return;
     if (['path', 'polygon', 'polyline', 'rect', 'circle', 'ellipse', 'line'].includes(tag)) {
       const strokeOnly = options.outlinesOnly || (!ctx.clip && !ctx.clipTarget && isNone(paint.fill) &&
         !isNone(paint.stroke) && strokeAlpha && parseFloat(paint.paintWidth) !== 0);
@@ -1803,9 +2025,23 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
     switch (tag) {
       case 'g':
       case 'a':
-      case 'switch':
         walk(node, ctx);
         return;
+      case 'switch': {
+        // Selection precedes painting. A hidden or empty match still consumes the
+        // choice. Keep the full tree indexed so explicit references remain valid.
+        if (node.selected === undefined) {
+          node.selected = null;
+          for (const child of node.children) {
+            const matches = condition(child, true);
+            if (matches === false) continue;
+            if (matches) node.selected = child;
+            break;
+          }
+        }
+        if (node.selected) visitNode(node.selected, ctx);
+        return;
+      }
       case 'svg': {
         const x = xLength(attrs.x), y = yLength(attrs.y);
         const w = viewportOverride?.w ?? (attrs.width === undefined || attrs.width === 'auto'
@@ -1817,7 +2053,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
         if (!x.physical || !y.physical) ctx.hasDpiTransform = true;
         // The viewport is in parent units, before viewBox alignment or scaling.
         // A visible child still inherits any clipping imposed by its ancestors.
-        if (!viewportOverride?.symbol && hidesOverflow(attrs, style)) {
+        if (hidesOverflow(attrs, style)) {
           if (!(w.value > 0 && h.value > 0) || mat.a * mat.d === mat.b * mat.c) return;
           const frame = [pt(0, 0), pt(w.value, 0), pt(w.value, h.value), pt(0, h.value)].map(p => toCad(p, mat));
           ctx.viewport = parent.viewport ? booleanLoops2D([parent.viewport], [frame], 'intersect')[0] : frame;
@@ -1879,8 +2115,9 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
           // The instance establishes a viewport. Resolve its dimensions with the use element's own font.
           const overrideW = attrs.width !== undefined && attrs.width !== 'auto' ? xLength(attrs.width) : undefined;
           const overrideH = attrs.height !== undefined && attrs.height !== 'auto' ? yLength(attrs.height) : undefined;
-          const targetStyle = ctx.unitless && target.attrs.style ? parseInlineStyle(target.attrs.style) : emptyStyle;
-          if (ctx.unitless && !(target.tag === 'svg' && hidesOverflow(target.attrs, targetStyle))) {
+          const targetStyle = ctx.unitless ? resolvedStyle(target) : emptyStyle;
+          if (ctx.unitless && !hidesOverflow(target.attrs, targetStyle)) {
+            if (styleRules.hidden(target, targetStyle)) return;
             // Unitless instances historically applied the referenced transform inside the viewBox.
             const box = viewBox(target.attrs);
             const w = overrideW ?? xLength(target.attrs.width);
@@ -1889,6 +2126,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
             const tMat = parseSvgTransform(target.attrs.transform);
             walk(target, {
               ...inner,
+              hidden: visibilityHidden(targetStyle.visibility ?? target.attrs.visibility, inner.hidden),
               dpiCoupled: box && w.value > 0 && h.value > 0 ? (inner.dpiCoupled && !(w.physical && h.physical)) : inner.dpiCoupled,
               hasDpiTransform: inner.hasDpiTransform || (inner.dpiCoupled && (tMat.e !== 0 || tMat.f !== 0)),
               matrix: matMultiply(viewport, tMat),
@@ -1896,7 +2134,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
               ...paints(inner, target.attrs, targetStyle),
             });
           } else {
-            visitNode({ ...target, tag: 'svg' }, inner, { w: overrideW, h: overrideH, symbol: target.tag === 'symbol' });
+            visitNode({ ...target, tag: 'svg', selectorTag: target.tag }, inner, { w: overrideW, h: overrideH });
           }
         } else {
           visitNode(target, inner);
@@ -1971,6 +2209,10 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
         return;
       }
       default:
+        if (inSwitch) {
+          warnUnresolved(true);
+          return;
+        }
         // Unknown containers (e.g. editor-specific groups) may still hold drawing elements.
         walk(node, ctx);
 
@@ -2134,10 +2376,11 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
   };
 
   const rootCtx: WalkCtx = {
+    hidden: false,
     unitless,
     dpiCoupled: vp.dpiCoupled,
     hasDpiTransform: false,
-    current: 'black', stroke: 'none', rule: 'nonzero', opacity: 1, fillOpacity: 1, strokeOpacity: 1, paintWidth: '1',
+    current: 'black', stroke: 'none', rule: 'nonzero', opacity: 1, ownOpacity: 1, fillOpacity: 1, strokeOpacity: 1, paintWidth: '1',
     matrix: matIdentity(),
     width: vp.vbW || NaN,
     height: vp.vbH || NaN,
@@ -2153,14 +2396,15 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
     useChain: [],
   };
   if (svgNode) {
-    const rootStyle = parseInlineStyle(svgAttrs?.style);
+    const rootStyle = resolvedStyle(svgNode);
     try {
       if (vp.invalid) throw INVALID_LENGTH;
       rootCtx.fontSize = vp.fontSize;
       const rootMat = parseSvgTransform(svgAttrs?.transform);
       const rootSw = resolveStrokeWidth(rootStyle['stroke-width'] ?? svgAttrs?.['stroke-width'], rootCtx, dpi);
-      walk(svgNode, {
+      if (!styleRules.hidden(svgNode, rootStyle)) walk(svgNode, {
         ...rootCtx,
+        hidden: visibilityHidden(rootStyle.visibility ?? svgNode.attrs.visibility, false),
         hasDpiTransform: vp.dpiCoupled && (rootMat.e !== 0 || rootMat.f !== 0),
         matrix: rootMat,
         color: sanitizeColor(rootStyle.stroke) ?? sanitizeColor(svgAttrs?.stroke) ?? 'BYLAYER',

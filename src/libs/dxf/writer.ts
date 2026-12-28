@@ -1,3 +1,4 @@
+import { railMarks } from '@core/wireRails';
 import { withLoadedReferences, exchangeLosses, isHatchSource, customPattern, hatchSources, mlineRecord, patternRecord, wipeoutRecord } from '@core/cadExchangeGeometry';
 import { withModelSizes, hasPaperHeight, PAPER_HEIGHT_APP, validPaperHeight } from '@core/paperHeight';
 import { toleranceFrameText, toleranceStyleName } from '@core/gdtFrameText';
@@ -9,11 +10,12 @@ import { formatUi, trBi, tUi, type AppLanguage } from '@core/i18n';
 import { describeTitleFieldIssue, isStoredUserSheetTitle, titleFieldIssues, withFileTitleBlocks } from '@core/titleBlockFile';
 import { arcLengthPrimitives } from '@export/arcLengthDimension';
 import { emitPaperSpaceViewports } from './paperSpaceWriter';
+import { solidAlpha } from './solidAlpha';
 import { withViewportBorderLayer } from '@core/paperSheet';
 import { boundXrefChild, originalFont } from '@core/cadExchange';
 import { XREF_BLOCK_CLIPS, XREF_INSERT_XDATA, xrefsToBlocks } from '@core/xrefExchange';
 import { blockClipLossSentence, xrefBlocksNote } from '@export/saveNotice';
-import { blockPinsXdataStrings, wireConnectionsLostOnSave, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, wireNetXdataStrings, wireNetRoles } from '@core/wireNetExchange';
+import { railXdata, blockPinsXdataStrings, wireConnectionsLostOnSave, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, wireNetXdataStrings, wireNetRoles } from '@core/wireNetExchange';
 import { planProductionExchange, sheetDrawingForExchange } from '@cam/productionExchange';
 import { planArrayExchange, type ArrayExchangePlan } from '@core/arrayExchange';
 import { pdfUnderlaysInDrawing, withoutPdfUnderlays } from '@core/pdfUnderlayExchange';
@@ -45,6 +47,7 @@ import {
   Point2D,
   pointInsideAllPolygons,
   polarPoint,
+  polylineHasVertexWidths,
   RAD2DEG,
   rotatePoint,
   sampleArcWithClipIntersections,
@@ -1163,10 +1166,16 @@ function writeCommonProps(b: DxfBuilder, e: CadEntity, ownerHandle: string, inPa
   if (e.ltscale !== 1) {
     b.pair(48, e.ltscale);
   }
-  if (e.visible === false) {
+  const fillAlpha = e.type === 'hatch' && e.pattern === 'SOLID'
+    ? solidAlpha(e.solidOpacity ?? 1, e.transparency ?? 0) : undefined;
+  // Some readers ignore transparency. Keep the loops, with the native
+  // invisible flag as well as a zero alpha for fully transparent solids.
+  if (e.visible === false || fillAlpha === 0) {
     b.pair(60, 1);
   }
-  if (e.transparency !== undefined && Number.isFinite(e.transparency) && e.transparency > 0) {
+  if (fillAlpha !== undefined) {
+    if (fillAlpha < 255) b.pair(440, 0x02000000 | fillAlpha);
+  } else if (e.transparency !== undefined && Number.isFinite(e.transparency) && e.transparency > 0) {
     const alpha = Math.round(Math.max(0, Math.min(1, 1 - e.transparency)) * 255);
     b.pair(440, 0x02000000 | alpha);
   }
@@ -1746,7 +1755,9 @@ function* writeEntity(
       b.pair(100, 'AcDbPolyline');
       b.pair(90, e.vertices.length);
       b.pair(70, e.closed ? 1 : 0);
-      if (e.width) b.pair(43, e.width);
+      // One width for the whole polyline is the constant width (43); tapered segments write 40/41 per vertex.
+      const vertexWidths = polylineHasVertexWidths(e);
+      if (e.width && !vertexWidths) b.pair(43, e.width);
       let vertexIndex = 0;
       for (const v of e.vertices) {
         if (++vertexIndex % 2048 === 0) yield;
@@ -1754,6 +1765,10 @@ function* writeEntity(
         // Rounding their bulges changes the arc centres and can invalidate the saved path.
         b.pair(10, e.camKerf ? String(v.x) : v.x);
         b.pair(20, e.camKerf ? String(v.y) : v.y);
+        if (vertexWidths) {
+          b.pair(40, v.startWidth ?? e.width ?? 0);
+          b.pair(41, v.endWidth ?? e.width ?? 0);
+        }
         if (v.bulge && (e.camKerf || Math.abs(v.bulge) > 1e-7)) {
           b.pair(42, e.camKerf ? String(v.bulge) : v.bulge);
         }
@@ -2331,6 +2346,9 @@ function* writeEntity(
         }
       }
       b.pair(98, 0);
+      if (e.pattern === 'SOLID' && ((e.solidOpacity ?? 1) < 1 || e.transparency)) {
+        emitDesk2dXdata(b, 'SOLID_ALPHA', [e.solidOpacity ?? 1, e.transparency ?? 0]);
+      }
       break;
     }
 
@@ -3283,13 +3301,14 @@ function* buildDxfSteps(
   // Associative arrays (dwg-moenster-advarsel-01): kept as XDATA on their own objects.
   const arrayTags = dxfArrayPlan(doc).tags;
   const production = dxfProductionPlan(doc).tags;
-  for (const e of doc.entities) {
+  const marks = railMarks(doc);
+  for (const e of marks.length ? [...doc.entities, ...marks] : doc.entities) {
     const records = entitiesBuilder.records;
     const written = production.has(e.id) ? withoutStrokeTag(e) : e;
     const link = handleSeq.hatchLinks?.get(e);
     if (written !== e && link) handleSeq.hatchLinks!.set(written, link);
     yield* writeEntity(entitiesBuilder, written, doc, modelSpaceRecHandle, [], anonDimBlocks, false, styleTable, 0, { space: 'model' }, anonSpaceBlocks);
-    const tag = arrayTags.get(e.id) ?? production.get(e.id);
+    const tag = railXdata(e) ?? arrayTags.get(e.id) ?? production.get(e.id);
     // The XDATA ends the object's own record: only for an object written as exactly one record without other Desk2D data.
     if (tag && entitiesBuilder.records === records + 1 && entitiesBuilder.desk2dRecord <= records) {
       entitiesBuilder.pair(1001, DESK2D_APPID);

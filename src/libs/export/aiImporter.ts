@@ -862,6 +862,7 @@ export async function importAiToCadDocument(
   if (head.includes('%PDF-')) {
     const res = await importPdfToCadDocument(bytes, fileName, {
       outlinesOnly: true,
+      retainHiddenLayers: true,
       curveToleranceMm: options?.curveToleranceMm ?? DEFAULT_CURVE_TOLERANCE_MM,
       recognizeArcsAndCircles: options?.recognizeArcsAndCircles ?? true,
       defaultGeometryLayer: options?.defaultGeometryLayer ?? AI_DEFAULT_GEOMETRY_LAYER,

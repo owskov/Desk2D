@@ -55,6 +55,15 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
           <line x1="9" y1="12" x2="15" y2="12" stroke={accent} />
         </svg>
       );
+    case 'MAKERAIL':
+      return (
+        <svg {...s}>
+          <path d="M2 6h20" strokeWidth="3" />
+          <path d="M7 6v14m10-14v9" />
+          <circle cx="7" cy="6" r="2.5" fill={accent} />
+          <circle cx="17" cy="6" r="2.5" fill={accent} />
+        </svg>
+      );
     case 'WIRECONNECT':
       return (
         <svg {...s}>
@@ -384,6 +393,15 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
       return (
         <svg {...s}>
           <path d="M18 6 L6 18 M6 6 L18 18" stroke="#f87171" strokeWidth="2.1" />
+        </svg>
+      );
+    // Draw order: a back sheet (dashed) partly covered by the front sheet (filled), with an up arrow.
+    case 'DRAWORDER':
+      return (
+        <svg {...s}>
+          <rect x="3" y="3" width="11" height="11" rx="1" strokeDasharray="2 2" />
+          <rect x="9" y="9" width="11" height="11" rx="1" stroke={accent} fill={accent} fillOpacity="0.25" />
+          <path d="M5 21v-4M3.5 18.5 5 17l1.5 1.5" stroke={hi} />
         </svg>
       );
     case 'MATCHPROP':

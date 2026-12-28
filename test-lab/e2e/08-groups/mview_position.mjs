@@ -73,6 +73,50 @@ export default {
   title: 'Paper viewport preview and committed frame in screen coordinates',
   commands: ['MVIEW'],
   async run(ctx) {
+    await ctx.recordStep('Sheet navigation', 'Long sheet names', 'Keep both pinned controls usable', async () => {
+      const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1000, height: 700 } });
+      try {
+        await ctx.startBlankViaRibbon(page);
+        const layouts = [1, 2, 3].map(n => ({
+          id: 'floor' + n, name: `Floor ${n} - mechanical services and ventilation - issue for construction`,
+          paperEntities: [], viewports: [],
+        }));
+        const document = { name: 'Floors', entities: [], constraints: [], layouts, settings: { units: 'mm' } };
+        await page.getByTestId('file-open-input').setInputFiles({
+          name: 'Floors.f2d', mimeType: 'application/json',
+          buffer: Buffer.from(JSON.stringify({ format: 'Free2dCad', schemaVersion: 4, document })),
+        });
+        const tab = page.getByTestId('space-tab-' + layouts[1].name);
+        await tab.waitFor();
+        const model = page.getByTestId('space-tab-model');
+        const add = page.getByTestId('sheet-add');
+        await model.focus();
+        await page.keyboard.press('Tab');
+        await page.keyboard.press('Tab');
+        await ctx.waitRaf(page);
+        assert(await tab.evaluate(el => el.matches(':focus-visible')));
+        for (const button of [model, tab, add]) {
+          assert(await button.evaluate(el => {
+            const r = el.getBoundingClientRect();
+            return [r.left + 1, r.right - 1].every(x => el.contains(document.elementFromPoint(x, r.top + r.height / 2)));
+          }), 'A sheet control is covered');
+        }
+        await page.keyboard.press('Enter');
+        await ctx.waitRaf(page);
+        assert(await tab.evaluate(el => el.classList.contains('active')));
+        await model.click();
+        await ctx.waitRaf(page);
+        assert(await model.evaluate(el => el.classList.contains('active')));
+        await add.click();
+        await ctx.waitRaf(page);
+        assert.equal((await ctx.getActiveDoc(page)).layouts.length, layouts.length + 1);
+        assert.deepEqual(guards.telemetry.pageErrors, []);
+        assert.deepEqual(guards.telemetry.consoleErrors, []);
+        return 'Focused sheet, Model and Add sheet all respond';
+      } finally {
+        await context.close();
+      }
+    });
     const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 720 } });
     try {
       await ctx.recordStep('Sheet scale and navigation', 'Model → + → viewport', 'Paper placement', async () => {

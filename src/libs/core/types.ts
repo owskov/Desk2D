@@ -142,15 +142,28 @@ export interface SectionStyle {
 }
 
 export interface WirePinRef {
+  kind?: never;
   insertId: string;
   pinId: string;
 }
+
+export interface WireRailRef {
+  kind: 'rail';
+  railKey: string;
+  /** Fraction along the directed LINE, measured from p1. */
+  t: number;
+  pinId?: never;
+  insertId?: never;
+}
+
+export type WireEndpoint = WirePinRef | WireRailRef;
 
 export interface WireNet {
   id: string;
   wireNumber: string;
   entityId: string;
-  from: WirePinRef;
+  /** A rail connection always stores its rail first, regardless of click order. */
+  from: WireEndpoint;
   to: WirePinRef;
   signalName?: string;
   gauge?: string;
@@ -392,7 +405,7 @@ export interface DrawingSettings {
   hatchGapTolerance?: number;
   /** Hatch island detection mode (FR-014) */
   hatchIslandMode?: 'normal' | 'outer' | 'ignore';
-  /** Rhino-style persistent selection across chained commands (FR-008) */
+  /** PERSISTSEL: objects stay selected after Move, Scale and similar commands (FR-008) */
   persistentSelection?: boolean;
   /** Granular Undo/Redo: preserve camera, active layer & OSNAP when undoing (FR-012) */
   granularUndo?: boolean;
@@ -611,6 +624,7 @@ export interface FilletMemoryMeta {
 }
 
 export interface LineEntity extends BaseEntity {
+  rail?: { key: string; name: string };
   type: 'line';
   p1: Point2D;
   p2: Point2D;
@@ -873,7 +887,9 @@ export interface DimensionAssocRef {
   /** Fraction along a straight wall extended to the original corner before a relief. */
   wallFraction?: number;
   entityId: string;
-  pointRole: 'p1' | 'p2' | 'center' | 'start' | 'end' | 'vertex' | 'rim' | 'edge';
+  pointRole: 'p1' | 'p2' | 'center' | 'start' | 'end' | 'vertex' | 'rim' | 'edge' | 'jamb';
+  /** Unstretched block coordinates of a jamb corner or its projection onto the wall face. */
+  jambPoint?: Point2D;
   /** Optional loop index for multi-loop entities such as `region` */
   loopIndex?: number;
   vertexIndex?: number;
@@ -1554,6 +1570,10 @@ export interface LayoutConfig {
   templateScale?: number;
   monochrome: boolean;
   showTitleBlock: boolean;
+  /** Outer sheet frame only. Omitted on older sheets, which follow the automatic title-area rule. */
+  showSheetBorder?: boolean;
+  /** Show the sheet position as n/N in the title block label, above the paper format. */
+  sheetFraction?: boolean;
   /**
    * papirrum-skriv: objects the user drew on the sheet lie in the strip of Desk2D's title block. They are notes, not a
    * title block of the sheet's own, so Desk2D's title block stays while `showTitleBlock` is on.

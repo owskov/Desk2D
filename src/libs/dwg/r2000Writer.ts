@@ -1,3 +1,4 @@
+import { railMarks } from '@core/wireRails';
 import { withModelSizes, hasPaperHeight, PAPER_HEIGHT_APP, validPaperHeight } from '@core/paperHeight';
 import { DESK2D_TEXT_CAP_APPID, lineSpacingToDxfFactor, TABLE_TITLE_ROW, TABLE_TITLE_SCALE, tableTextBaseline } from '@core/textMetrics';
 import { resolveTableNameCase } from '@core/tableNames';
@@ -104,7 +105,7 @@ import { toleranceFrameText, toleranceStyleName } from '@core/gdtFrameText';
 import { blockHasSpaceDependentField, evaluateFieldText, type FieldEvalContext } from '@scripting/index';
 import { arcLengthPrimitives } from '@export/arcLengthDimension';
 import { dimensionDstyleEntries } from '@dxf/writer';
-import { WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, wireNetRoles, wireNetXdataStrings } from '@core/wireNetExchange';
+import { railXdata, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, wireNetRoles, wireNetXdataStrings } from '@core/wireNetExchange';
 import { XREF_LAYER_SEPARATOR, XREF_UNSAFE_NAME, xrefCopyKey, xrefFileForFile, xrefFileMeta, xrefHelperLayer, xrefXdataChunks } from '@core/xrefExchange';
 import { tableNameKey } from '@core/tableNames';
 import { isHostSharedLayer } from '@core/xrefLayers';
@@ -670,7 +671,7 @@ type PrimBody =
   | { k: 'circle'; c: Point2D; r: number }
   | { k: 'arc'; c: Point2D; r: number; a0: number; a1: number }
   | { k: 'point'; p: Point2D; ang: number }
-  | { k: 'lwpoly'; v: ReadonlyArray<{ x: number; y: number; bulge?: number }>; closed: boolean; width: number; eed?: EedBlock[] }
+  | { k: 'lwpoly'; v: ReadonlyArray<{ x: number; y: number; bulge?: number; startWidth?: number; endWidth?: number }>; closed: boolean; width: number; eed?: EedBlock[] }
   | { k: 'text'; t: TextSpec; eed?: EedBlock[] }
   | { k: 'mtext'; p: Point2D; h: number; w: number; rot: number; text: string; spacing: number; style: number; lines: number }
   | { k: 'ellipse'; c: Point2D; major: Point2D; ratio: number; s: number; e: number }
@@ -1491,14 +1492,18 @@ class R2000Builder {
     const roles = wireNetRoles(doc);
     /** Model-space objects written as exactly one object of the file. */
     const single = new Map<string, Prim>();
-    for (const e of doc.entities) {
+    const marks = railMarks(doc);
+    for (const e of marks.length ? [...doc.entities, ...marks] : doc.entities) {
       const start = this.modelSpace.prims.length;
       this.lowerTop(this.modelSpace.prims, e);
       // A wire or pipe connection (FR-044) is kept on the wire and its number, so Desk2D can restore it on open.
       const net = roles.wires.get(e.id), label = roles.labels.get(e.id);
       const prim = this.modelSpace.prims.length === start + 1 ? this.modelSpace.prims[start] : undefined;
       if (prim) single.set(e.id, prim);
-      if (net && prim?.k === 'lwpoly') {
+      const tag = railXdata(e);
+      if (tag && prim) {
+        prim.eed = [...(prim.eed ?? []), eedStrings(this.H_APPID_DESK2D, tag)];
+      } else if (net && prim?.k === 'lwpoly') {
         const chunks = wireNetXdataStrings(net, prim.v);
         if (chunks.length) prim.eed = [eedStrings(this.H_APPID_DESK2D, [WIRE_NET_XDATA_TAG, ...chunks])];
       } else if (label && prim?.k === 'text') {
@@ -1775,7 +1780,7 @@ class R2000Builder {
   private pushPolyline(
     out: Prim[],
     sty: Sty,
-    verts: ReadonlyArray<{ x: number; y: number; bulge?: number }>,
+    verts: ReadonlyArray<{ x: number; y: number; bulge?: number; startWidth?: number; endWidth?: number }>,
     closed: boolean,
     width = 0,
   ): void {
@@ -2003,7 +2008,7 @@ class R2000Builder {
       }
       case 'hatch': {
         const custom = customPattern(doc, e);
-        if (e.pattern !== 'SOLID' && (!e.customPatternName || custom) && e.loops.length && e.loops.every(loop => loop.length >= 3)) {
+        if ((e.pattern !== 'SOLID' || 'railMark' in e) && (!e.customPatternName || custom) && e.loops.length && e.loops.every(loop => loop.length >= 3)) {
           out.push({ k: 'hatch', sty, entity: e, custom });
           return;
         }
@@ -3453,7 +3458,7 @@ class R2000Builder {
         w.BD(0);
         w.P3BD(0, 0, 1);
         w.TV(prim.custom?.name.toUpperCase() ?? e.pattern);
-        w.B(0); // patterned
+        w.B(e.pattern === 'SOLID' ? 1 : 0);
         w.B(prim.refs ? 1 : 0);
         w.BL(e.loops.length);
         for (const [index, loop] of e.loops.entries()) {
@@ -3469,18 +3474,20 @@ class R2000Builder {
         }
         w.BS(e.islandMode === 'outer' ? 1 : e.islandMode === 'ignore' ? 2 : 0);
         w.BS(prim.custom || isMaterial(e.pattern) ? 2 : 1);
-        w.BD(angle * Math.PI / 180);
-        w.BD(scale);
-        w.B(0);
-        w.BS(lines.length);
-        for (const line of lines) {
-          w.BD(line.radians);
-          w.BD(line.x);
-          w.BD(line.y);
-          w.BD(line.dx);
-          w.BD(line.dy);
-          w.BS(line.dash.length);
-          for (const d of line.dash) w.BD(d);
+        if (e.pattern !== 'SOLID') {
+          w.BD(angle * Math.PI / 180);
+          w.BD(scale);
+          w.B(0);
+          w.BS(lines.length);
+          for (const line of lines) {
+            w.BD(line.radians);
+            w.BD(line.x);
+            w.BD(line.y);
+            w.BD(line.dx);
+            w.BD(line.dy);
+            w.BS(line.dash.length);
+            for (const d of line.dash) w.BD(d);
+          }
         }
         w.BL(0); // seed points
         this.entityHandles(ctx, sty, entmode, owner, prev, next);
@@ -3536,11 +3543,14 @@ class R2000Builder {
         const w = ctx.w;
         const v = prim.v;
         const hasBulge = v.some((p) => p.bulge !== undefined && Math.abs(p.bulge) > 1e-12);
-        const flag = (prim.closed ? 0x200 : 0) | (prim.width > 0 ? 4 : 0) | (hasBulge ? 16 : 0);
+        // Start and end width per segment (flag 32) replace the constant width (flag 4), as AutoCAD writes them.
+        const hasWidths = v.some((p) => p.startWidth !== undefined || p.endWidth !== undefined);
+        const flag = (prim.closed ? 0x200 : 0) | (prim.width > 0 && !hasWidths ? 4 : 0) | (hasBulge ? 16 : 0) | (hasWidths ? 32 : 0);
         w.BS(flag);
         if (flag & 4) w.BD(prim.width);
         w.BL(v.length);
         if (flag & 16) w.BL(v.length);
+        if (flag & 32) w.BL(v.length);
         w.RD(v[0].x);
         w.RD(v[0].y);
         for (let i = 1; i < v.length; i++) {
@@ -3548,6 +3558,12 @@ class R2000Builder {
           w.DD(v[i].y, v[i - 1].y);
         }
         if (flag & 16) for (const p of v) w.BD(p.bulge ?? 0);
+        if (flag & 32) {
+          for (const p of v) {
+            w.BD(p.startWidth ?? prim.width);
+            w.BD(p.endWidth ?? prim.width);
+          }
+        }
         this.entityHandles(ctx, sty, entmode, owner, prev, next);
         this.finish(handle, w);
         return;

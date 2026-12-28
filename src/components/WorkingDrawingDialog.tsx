@@ -2,8 +2,8 @@ import { usePanelState } from './panelUndo';
 import { PlotPreview } from './PlotPreview';
 import { useStudioWindow } from './StudioWindow';
 import React, {useCallback,useMemo,useState,useSyncExternalStore} from 'react';
-import {createWorkingDrawing,defaultSheet,denominators,papers,scaleLabel,workingSheetId} from '@core/workingDrawing';
-import {readSheetProfiles,storeSheetProfile} from '@core/sheetProfiles';
+import {createWorkingDrawing,defaultSheet,denominators,papers,scaleLabel,workingSheetId,type BendSpec} from '@core/workingDrawing';
+import {initialSheetLanguage,readSheetProfiles,rememberSheetLanguage,storeSheetProfile} from '@core/sheetProfiles';
 import {drawingBaseName} from '@core/paperSheet';
 import {getRasterImageReadyRev,renderPlotPreview,subscribeRasterImageReady} from '../libs/renderer/canvasRenderer';
 import type {CadDocument} from '@core/types';
@@ -50,11 +50,28 @@ export function WorkingDrawingDialog({doc,otherDocs,otherTabIds,selectedIds,onCl
     return Object.hasOwn(options,value)?options[value]:value;
   };
   const [profiles,setProfiles]=useState(readSheetProfiles);
-  const [profile,setProfile]=usePanelState({...defaultSheet,precision:doc.dimStyle.precision});
+  const [profile,setProfile]=usePanelState(()=>({...defaultSheet,precision:doc.dimStyle.precision,language:initialSheetLanguage(lang)}));
   const [name,setName]=useState('');
   const [message,setMessage]=useState('');
   const [fields,setFields]=usePanelState({title:drawingBaseName(doc.name.split(/[\\/]/).pop()||''),drawingNumber:'',revision:''});
   const [all,setAll]=usePanelState(!selectedIds.size);
+  // What the user typed per bend line, keyed by the line's ID. Only valid values reach the sheet.
+  const [bendInput,setBendInput]=usePanelState<Record<string,{direction:''|'up'|'down';angle:string;radius:string}>>({});
+  const {bendSpecs,bendErrors}=useMemo(()=>{
+    const specs:Record<string,BendSpec>={}, errors:Record<string,('angle'|'radius')[]>={};
+    const number=(s:string)=>s.trim()===''?undefined:Number(s.trim().replace(',','.'));
+    for(const [id,v] of Object.entries(bendInput)) {
+      const spec:BendSpec={}, bad:('angle'|'radius')[]=[];
+      if(v.direction)spec.direction=v.direction;
+      const angle=number(v.angle), radius=number(v.radius);
+      if(angle!==undefined){ if(Number.isFinite(angle) && angle>0 && angle<=180)spec.angle=angle; else bad.push('angle'); }
+      if(radius!==undefined){ if(Number.isFinite(radius) && radius>=0)spec.innerRadius=radius; else bad.push('radius'); }
+      specs[id]=spec;
+      if(bad.length)errors[id]=bad;
+    }
+    return {bendSpecs:specs,bendErrors:errors};
+  },[bendInput]);
+  const bendInvalid=Object.keys(bendErrors).length>0;
   const [examples,setExamples]=useState<string[]>([]);
   const [previous,setPrevious]=useState('');
   const keyOf=(i:number)=>otherTabIds?.[i]??String(i);
@@ -68,13 +85,14 @@ export function WorkingDrawingDialog({doc,otherDocs,otherTabIds,selectedIds,onCl
   const existing=doc.layouts.find(l=>l.id.startsWith(workingSheetId));
   const check=useMemo(()=>reviewDrawing(doc,profile.standards,existing),[doc,profile.standards,existing]);
   const studio=useStudioWindow('workingDrawing');
-  const rasterImageRev=useSyncExternalStore(subscribeRasterImageReady,getRasterImageReadyRev);
+  const rasterImageRev=useSyncExternalStore(subscribeRasterImageReady,getRasterImageReadyRev,getRasterImageReadyRev);
   const plan=useMemo<ReturnType<typeof createWorkingDrawing> | {doc?:undefined;error:string}>(()=>{
     try {
       if(activeBeditBlock || doc.activeTraceId) return {error:tr('Close the block or trace editor first.')};
-      return createWorkingDrawing(doc,{...profile,...fields},all?undefined:selectedIds);
+      return createWorkingDrawing(doc,{...profile,...fields,bends:bendSpecs},all?undefined:selectedIds);
     } catch(err) { return {error:display((err as Error).message)}; }
-  },[doc,profile,fields,selectedIds,all,activeBeditBlock,tr]);
+  },[doc,profile,fields,bendSpecs,selectedIds,all,activeBeditBlock,tr]);
+  const bendLines=plan.doc?plan.report.reference.bendLines:[];
   const layout=existing??(plan.doc?plan.layout:undefined);
   const draw=useCallback((ctx:CanvasRenderingContext2D,w:number,h:number)=>{
     if(layout)renderPlotPreview(ctx,w,h,plan.doc??doc,layout);
@@ -87,7 +105,7 @@ export function WorkingDrawingDialog({doc,otherDocs,otherTabIds,selectedIds,onCl
     } catch(err){setMessage(err instanceof DOMException?tr('Cannot save profiles on this device.'):display((err as Error).message));}
   };
   const submit=()=>{
-    if(!plan.doc)return;
+    if(!plan.doc || bendInvalid)return;
     onCommitDoc(current=>current===doc?plan.doc:current,true,{onOutcome:applied=>{
       if(!applied){ setMessage(tr('Drawing changed. Check the preview and try again.')); return; }
       onLog([tr('Working drawing created. Review the sheet, then use Plot for PDF or Save As for DXF.'),...plan.report.warnings.map(display)]);
@@ -95,7 +113,10 @@ export function WorkingDrawingDialog({doc,otherDocs,otherTabIds,selectedIds,onCl
     }});
   };
   const select=(key:keyof typeof profile,values:readonly (string|number)[])=>(
-    <label>{styleLabel[key]}<select value={profile[key]} onChange={e=>setProfile({...profile,[key]:typeof profile[key]==='number'?Number(e.target.value):e.target.value})}>
+    <label>{styleLabel[key]}<select value={profile[key]} onChange={e=>{
+      if(key==='language')rememberSheetLanguage(e.target.value);
+      setProfile({...profile,[key]:typeof profile[key]==='number'?Number(e.target.value):e.target.value});
+    }}>
       {values.map(v=><option key={v} value={v}>{optionLabel(key,v)}</option>)}
     </select></label>);
   return <>
@@ -108,7 +129,7 @@ export function WorkingDrawingDialog({doc,otherDocs,otherTabIds,selectedIds,onCl
           <option value="part">{tr("Selection (")}{selectedIds.size})</option><option value="all">{tr("Whole model")}</option></select></label>}
         <label>{tr("Sheet profile","workingDrawing")}<select value={profiles.some(p=>p.name===name)?name:''} onChange={e=>{
           const p=profiles.find(item=>item.name===e.target.value);
-          setProfile(p?.settings??defaultSheet);setName(p?.name??'');setMessage('');
+          setProfile(p?.settings??{...defaultSheet,language:initialSheetLanguage(lang)});setName(p?.name??'');setMessage('');
         }}><option value="">{tr("Default")}</option>{profiles.map(p=><option key={p.name}>{p.name}</option>)}</select></label>
         <div className="sheet-fields">
           {select('paper',['auto',...papers])}{select('orientation',['auto','landscape','portrait'])}
@@ -119,6 +140,28 @@ export function WorkingDrawingDialog({doc,otherDocs,otherTabIds,selectedIds,onCl
           <label>{tr("Material")}<input placeholder={tr("Unspecified")} value={profile.material} onChange={e=>setProfile({...profile,material:e.target.value})}/></label>
           <label>{tr("Tolerance")}<input placeholder={tr("Unspecified")} value={profile.tolerance} onChange={e=>setProfile({...profile,tolerance:e.target.value})}/></label>
         </div>
+        {bendLines.length>0 && <details open className="sheet-bends"><summary>{tr("Bend lines")} ({bendLines.length})</summary>
+          <p>{tr("Enter direction, angle and inside radius for each bend. Empty values print as ? on the sheet. Nothing is guessed.")}</p>
+          {bendLines.map(b=>{
+            const v=bendInput[b.id]??{direction:'' as const,angle:'',radius:''};
+            const set=(patch:Partial<typeof v>)=>setBendInput({...bendInput,[b.id]:{...v,...patch}});
+            const bad=bendErrors[b.id]??[];
+            return <div key={b.id} className="sheet-bend" role="group" aria-label={b.ref}>
+              <strong>{b.ref} · {tr("Length")} {+b.length.toFixed(profile.precision)} {doc.settings.units}</strong>
+              <label>{tr("Direction")}<select value={v.direction} onChange={e=>set({direction:e.target.value as typeof v.direction})}>
+                <option value="">{tr("Unspecified")}</option><option value="up">{tr("Bend up")}</option><option value="down">{tr("Bend down")}</option>
+              </select></label>
+              <label>{tr("Angle (°)")}<input inputMode="decimal" value={v.angle} placeholder="?" aria-invalid={bad.includes('angle')||undefined}
+                onChange={e=>set({angle:e.target.value})}/></label>
+              <label>{tr("Inside radius")} ({doc.settings.units})<input inputMode="decimal" value={v.radius} placeholder="?" aria-invalid={bad.includes('radius')||undefined}
+                onChange={e=>set({radius:e.target.value})}/></label>
+              {bad.length>0 && <div role="alert">
+                {bad.includes('angle') && <div>{tr('A bend angle must be more than 0 and at most 180 degrees.')}</div>}
+                {bad.includes('radius') && <div>{tr('A bend inside radius must be 0 or more.')}</div>}
+              </div>}
+            </div>;
+          })}
+        </details>}
         <details><summary>{tr("Drawing assistant")}</summary>
           <label>{tr("Compare with previous revision")}<select value={previous} onChange={e=>setPrevious(e.target.value)}>
             <option value="">{tr("None")}</option>
@@ -196,6 +239,6 @@ export function WorkingDrawingDialog({doc,otherDocs,otherTabIds,selectedIds,onCl
       </div>
     </div>
     <div className="modal-footer"><button className="btn-secondary" onClick={onClose}>{tr("Cancel")}</button>
-      {plan.doc && <button className="btn-primary" onClick={submit}>{tr("Create sheet")}</button>}</div>
+      {plan.doc && <button className="btn-primary" disabled={bendInvalid} onClick={submit}>{tr("Create sheet")}</button>}</div>
   </>;
 }

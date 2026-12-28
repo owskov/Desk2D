@@ -97,6 +97,10 @@ export interface HelpPlaceContext {
   hiddenTabs?: readonly RibbonTabId[];
   /** Window narrower than 1400 px: some groups fold into a slide-out. */
   narrow?: boolean;
+  /** Whether File ▾ → Restore previous version… is currently shown in the File menu. */
+  hasDrawingVersions?: boolean;
+  /** Whether File ▾ → Restore Autosave is currently shown in the File menu. */
+  hasAutosave?: boolean;
 }
 
 function inMode(p: HelpPlace, preview: boolean): boolean {
@@ -334,11 +338,63 @@ export interface HelpFunctionSearchWithPreview extends HelpFunctionSearch {
   top: HelpFunctionHit | null;
 }
 
-const ASCII_RE = /^[\x00-\x7f]*$/;
-const norm = (s: string) =>
-  (ASCII_RE.test(s) ? s.toLowerCase() : s.toLowerCase().normalize('NFC'))
+/**
+ * Diacritic- and case-folding normalizer shared by F1 Help function search and full-text Help search.
+ * Handles Turkish dotted/dotless i, Polish ł, Nordic ø/æ, German ß, French œ, and Unicode combining marks.
+ */
+export function foldSearchText(s: string): string {
+  return s
+    .toLocaleLowerCase()
+    .replace(/ı/g, 'i')
+    .replace(/ł/g, 'l')
+    .replace(/ø/g, 'o')
+    .replace(/æ/g, 'ae')
+    .replace(/œ/g, 'oe')
+    .replace(/ß/g, 'ss')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
     .replace(/[\s,/]+/g, ' ')
     .trim();
+}
+
+/**
+ * All folded search variants of `s`:
+ * - primary: diacritics stripped (`ä→a, ö→o, ü→u, ø→o, æ→ae, ß→ss, ł→l, ı→i`)
+ * - Nordic `æ→a` (matches `malsatning`, `beskjare`)
+ * - German/Nordic ASCII digraphs `ä→ae, ö→oe, ü→ue, ø→oe` (matches `rueckgaengig`, `loeschen`, `flaeche`, `oeffnen`, `groesse`)
+ */
+export function foldSearchVariants(s: string): string[] {
+  const main = foldSearchText(s);
+  const out = [main];
+  if (/[æÆ]/.test(s)) {
+    const v = foldSearchText(s.replace(/[æÆ]/g, 'a'));
+    if (v && !out.includes(v)) out.push(v);
+  }
+  if (/[äöüÄÖÜøØ]/.test(s)) {
+    const v = foldSearchText(
+      s.replace(/[äÄ]/g, 'ae').replace(/[öÖøØ]/g, 'oe').replace(/[üÜ]/g, 'ue'),
+    );
+    if (v && !out.includes(v)) out.push(v);
+  }
+  return out;
+}
+
+const CJK_RE = /[\u4e00-\u9fff]/;
+
+function hasCjk(s: string): boolean {
+  return CJK_RE.test(s);
+}
+
+/** Safe stem-prefix overlap for European verb/noun inflections (e.g. skraffera/skraffering, zeichnen/zeichnet). */
+function sharesStem(a: string, b: string): boolean {
+  if (a.length < 5 || b.length < 5 || hasCjk(a) || hasCjk(b)) return false;
+  if (Math.abs(a.length - b.length) > 3) return false;
+  const minLen = Math.min(a.length, b.length);
+  const maxLen = Math.max(a.length, b.length);
+  let i = 0;
+  while (i < minLen && a.charCodeAt(i) === b.charCodeAt(i)) i++;
+  return i >= 5 && i >= Math.ceil(maxLen * 0.72);
+}
 
 const exactRank = (exact?: 'name' | 'alias'): number => (exact === 'name' ? 2 : exact === 'alias' ? 1 : 0);
 
@@ -375,9 +431,9 @@ function getIndexedFunctions(fns: readonly HelpFunction[], lang: AppLanguage): I
     const rawFields: Array<[string, number]> = [
       [fn.id, 12],
       ...previousCommandLabels(fn.id, lang).map((label): [string, number] => [label, 10]),
-      ...(fn.command?.aliases ?? []).map((a): [string, number] => [a, 11]),
-      ...labels.map((l): [string, number] => [l, 10]),
-      [fn.name, 9],
+      ...(fn.command?.aliases ?? []).map((a): [string, number] => [a, lang === 'en' ? 11 : 9.5]),
+      ...labels.map((l): [string, number] => [l, 12]),
+      [fn.name, 11],
       [en?.label ?? '', 6],
       ...groups.map((g): [string, number] => [g, 4]),
       [fn.description, 3],
@@ -385,14 +441,15 @@ function getIndexedFunctions(fns: readonly HelpFunction[], lang: AppLanguage): I
     ];
     const fields: IndexedField[] = [];
     for (const [raw, w] of rawFields) {
-      const text = norm(raw);
-      if (!text) continue;
-      fields.push({
-        text,
-        spaceWords: text.split(' '),
-        words: text.split(/[ -]/).map((word) => word.replace(/\.+$/, '')),
-        w,
-      });
+      for (const text of foldSearchVariants(raw)) {
+        if (!text) continue;
+        fields.push({
+          text,
+          spaceWords: text.split(' '),
+          words: text.split(/[ -]/).map((word) => word.replace(/\.+$/, '')),
+          w,
+        });
+      }
     }
     return {
       fn,
@@ -411,13 +468,22 @@ function fieldScoreIndexed(tokens: string[], fields: readonly IndexedField[]): {
   let matched = 0;
   for (const tok of tokens) {
     let best = 0;
+    const tokCjk = hasCjk(tok);
     for (const { text, spaceWords, words, w } of fields) {
       if (text === tok) best = Math.max(best, w * 3);
+      else if (!text.includes(' ') && text.startsWith(tok)) best = Math.max(best, w * 2.6);
+      else if (!text.includes(' ') && tok.length >= 5 && text.length >= 5 && Math.abs(text.length - tok.length) <= 1 && text.slice(0, -1) === tok.slice(0, -1)) {
+        best = Math.max(best, w * 2.5);
+      }
       else if (spaceWords.includes(tok)) best = Math.max(best, w * 2.4);
       else if (text.startsWith(tok) || spaceWords.some((word) => word.startsWith(tok))) best = Math.max(best, w * 2);
+      else if (tokCjk && !text.includes(' ') && text.length >= 1 && tok.includes(text)) {
+        best = Math.max(best, w * (text.length >= 2 ? 2.2 : 1.3));
+      }
       else if (tok.length >= 3 && text.includes(tok)) best = Math.max(best, w);
       // A shortened button name (»Laser-oprydn.«) still matches the whole word the user types.
       else if (tok.length >= 6 && words.some((word) => word.length >= 5 && tok.startsWith(word))) best = Math.max(best, w * 1.2);
+      else if (words.some((word) => sharesStem(tok, word))) best = Math.max(best, w * 1.4);
     }
     if (best > 0) matched += 1;
     score += best;
@@ -425,39 +491,67 @@ function fieldScoreIndexed(tokens: string[], fields: readonly IndexedField[]): {
   return { score, matched };
 }
 
-const normalizedEverydayCache = new Map<AppLanguage, ReadonlyArray<readonly [string, string, readonly string[]]>>();
+const normalizedEverydayCache = new Map<AppLanguage, ReadonlyArray<readonly [string[], string, readonly string[]]>>();
 
-function getNormalizedEveryday(lang: AppLanguage): ReadonlyArray<readonly [string, string, readonly string[]]> {
+function getNormalizedEveryday(lang: AppLanguage): ReadonlyArray<readonly [string[], string, readonly string[]]> {
   let cached = normalizedEverydayCache.get(lang);
   if (!cached) {
-    cached = (HELP_EVERYDAY_WORDS[lang] ?? []).map(([phraseRaw, cmds]) => [norm(phraseRaw), phraseRaw, cmds] as const);
+    cached = (HELP_EVERYDAY_WORDS[lang] ?? []).map(([phraseRaw, cmds]) => [foldSearchVariants(phraseRaw).filter(Boolean), phraseRaw, cmds] as const);
     normalizedEverydayCache.set(lang, cached);
   }
   return cached;
 }
 
 /** Everyday phrases for `lang` (and English, which many users type anyway). */
-function everydayScores(query: string, lang: AppLanguage): Map<string, { score: number; phrase: string }> {
-  const out = new Map<string, { score: number; phrase: string }>();
-  const q = norm(query);
-  if (!q) return out;
-  const lists: Array<[ReadonlyArray<readonly [string, string, readonly string[]]>, number]> = [[getNormalizedEveryday(lang), 1]];
+function everydayScores(query: string, lang: AppLanguage): Map<string, { score: number; phrase: string; hits: number }> {
+  const out = new Map<string, { score: number; phrase: string; hits: number }>();
+  const queryForms = foldSearchVariants(query).filter(Boolean);
+  if (queryForms.length === 0) return out;
+  const lists: Array<[ReadonlyArray<readonly [string[], string, readonly string[]]>, number]> = [[getNormalizedEveryday(lang), 1]];
   if (lang !== 'en') lists.push([getNormalizedEveryday('en'), 0.6]);
   for (const [list, factor] of lists) {
-    for (const [phrase, phraseRaw, cmds] of list) {
+    for (const [phraseForms, phraseRaw, cmds] of list) {
+      const phraseCjk = hasCjk(phraseForms[0] ?? '');
       let base = 0;
-      if (phrase === q) base = 1000;
-      else if (` ${q} `.includes(` ${phrase} `)) base = 500 + phrase.length;
-      else if (q.length >= 3 && phrase.startsWith(q)) base = 300;
+      for (const qf of queryForms) {
+        for (const phrase of phraseForms) {
+          if (phrase === qf) base = Math.max(base, 1000);
+          else if (` ${qf} `.includes(` ${phrase} `)) base = Math.max(base, 500 + phrase.length * 4);
+          else if (phraseCjk && qf.includes(phrase)) base = Math.max(base, 500 + phrase.length * 12);
+          else if (qf.length >= 3 && phrase.startsWith(qf)) base = Math.max(base, 300);
+          else if (!phrase.includes(' ') && qf.split(' ').some((tok) => sharesStem(tok, phrase))) {
+            base = Math.max(base, 340 + phrase.length);
+          }
+        }
+      }
       if (!base) continue;
       cmds.forEach((cmd, rank) => {
         const s = (base - rank * 25) * factor;
         const prev = out.get(cmd);
-        if (!prev || prev.score < s) out.set(cmd, { score: s, phrase: phraseRaw });
+        if (!prev) {
+          out.set(cmd, { score: s, phrase: phraseRaw, hits: 1 });
+        } else if (base >= 1000) {
+          if (prev.score < s) out.set(cmd, { score: s, phrase: phraseRaw, hits: prev.hits + 1 });
+        } else {
+          // Multi-word queries (e.g. "PDF skala A4 liggande") accumulate distinct matching phrases.
+          const bestScore = Math.max(prev.score, s);
+          const bonus = Math.min(prev.score, s) * 0.45;
+          out.set(cmd, {
+            score: bestScore + bonus,
+            phrase: s > prev.score ? phraseRaw : prev.phrase,
+            hits: prev.hits + 1,
+          });
+        }
       });
     }
   }
   return out;
+}
+
+const CONSTRAINT_QUERY_RE = /\b(constraint|constraints|parametric|binding|binder|abhangig|restric|contrainte|vincol|beperk|wiazan|villkor|betingelse|kisitla|dc[a-z]+|gc[a-z]+)|约束|参数/i;
+
+function isParametricConstraintCommand(fn: HelpFunction): boolean {
+  return fn.id === 'CONSTRAINTINFER' || fn.id.startsWith('DC') || fn.id.startsWith('GC');
 }
 
 /**
@@ -466,10 +560,11 @@ function everydayScores(query: string, lang: AppLanguage): Map<string, { score: 
  * and description. All words must match; if none do, the functions that match most words are shown instead.
  */
 export function searchHelpFunctions(query: string, fns: readonly HelpFunction[], ctx: HelpPlaceContext): HelpFunctionSearch {
-  const qTrim = query.trim();
-  const tokens = norm(qTrim).split(' ').filter(Boolean);
+  const foldedQuery = foldSearchText(query);
+  const tokens = foldedQuery.split(' ').filter(Boolean);
   if (tokens.length === 0) return { best: null, alternatives: [], more: [] };
-  const qUpper = qTrim.toUpperCase();
+  const wantsConstraint = CONSTRAINT_QUERY_RE.test(foldedQuery);
+  const qUpper = query.trim().toUpperCase();
   const everyday = everydayScores(query, ctx.lang);
   const indexed = getIndexedFunctions(fns, ctx.lang);
   const scored: Array<HelpFunctionHit & { matched: number }> = [];
@@ -482,9 +577,10 @@ export function searchHelpFunctions(query: string, fns: readonly HelpFunction[],
     const { score, matched } = fieldScoreIndexed(tokens, item.fields);
     const ev = everyday.get(item.fn.id);
     if (!ev && matched === 0 && !exact) continue;
+    const damp = !exact && !wantsConstraint && isParametricConstraintCommand(item.fn) ? 0.45 : 1;
     scored.push({
       fn: item.fn,
-      score: (ev?.score ?? 0) + score + item.placeBonus,
+      score: (ev?.score ?? 0) + score * damp + item.placeBonus,
       matched: ev || exact ? tokens.length : matched,
       everyday: ev?.phrase,
       exact,
@@ -553,11 +649,20 @@ export function searchHelpFunctionsWithPreview(
   };
 }
 
-/** Explanation when the button cannot be shown right now (hidden tab, Preview, narrow window), else null. */
-export function placeAvailability(fn: HelpFunction, ctx: HelpPlaceContext): { kind: 'hidden-tab'; tab: RibbonTabId } | { kind: 'context' } | { kind: 'command-only' } | null {
+/** Explanation when the button cannot be shown right now (hidden tab, Preview, narrow window, conditional File menu item), else null. */
+export function placeAvailability(
+  fn: HelpFunction,
+  ctx: HelpPlaceContext,
+): { kind: 'hidden-tab'; tab: RibbonTabId } | { kind: 'context' } | { kind: 'command-only' } | { kind: 'conditional-unavailable'; reason: 'versions' | 'autosave' } | null {
   if (fn.places.length === 0 && fn.hiddenPlaces[0]?.tab) return { kind: 'hidden-tab', tab: fn.hiddenPlaces[0].tab };
   if (fn.places.length === 0) return { kind: 'command-only' };
   if (fn.places[0].at === 'context') return { kind: 'context' };
+  if (fn.places[0].at === 'file' && fn.places[0].cmd === 'VERSIONS' && ctx.hasDrawingVersions === false) {
+    return { kind: 'conditional-unavailable', reason: 'versions' };
+  }
+  if (fn.places[0].at === 'file' && fn.places[0].cmd === 'AUTOSAVERESTORE' && ctx.hasAutosave === false) {
+    return { kind: 'conditional-unavailable', reason: 'autosave' };
+  }
   return null;
 }
 

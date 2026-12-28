@@ -46,6 +46,7 @@ import {
   HatchPatternName, HATCH_PATTERNS,
   midpoint,
   normalizeAngle,
+  normalizePolylineWidths,
   Point2D,
   PolylineVertex,
   sampleArc,
@@ -96,7 +97,7 @@ import { restoreWblockData } from './wblockConstraints';
 import { parseArrayXdata, restoreArraysFromFile, type ArrayFileTag } from '@core/arrayExchange';
 import { paperEntitiesToMm, paperUnitMm } from '../dxf/paperUnits';
 import { carryGuessedSheetPaper, noteGuessedSheetPaper, paperFromMediaName } from '../dxf/sheetPaper';
-import { parseWireNetXdata, restoreWireNets, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, type WireNetXdata } from '@core/wireNetExchange';
+import { noteRailData, parseWireNetXdata, restoreWireNets, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, type WireNetXdata } from '@core/wireNetExchange';
 import { getTableRecord, putTableRecord, resolveTableNameCase } from '@core/tableNames';
 import { emptyOpenReplacements, noteHatchPattern, noteLinetype, noteSolidFill, type OpenReplacements } from '@core/openReplacements';
 import { applyFileObjects } from '@core/fileObjects';
@@ -156,6 +157,10 @@ export function detectDwgVersion(bytes: Uint8Array): string {
 }
 
 /** The Desk2D linetype for a DWG name; a name it does not have is counted for the note on opening. */
+/** A polyline vertex width from LibreDWG, or undefined when the file has none. */
+const dwgVertexWidth = (w: unknown): number | undefined =>
+  typeof w === 'number' && Number.isFinite(w) ? Math.max(0, w) : undefined;
+
 function mapLinetype(raw?: string, onLayer = false): LinetypeName {
   const mapped = mapDwgLinetype(raw);
   if (dwgReplaced && raw) noteLinetype(dwgReplaced, raw, mapped, onLayer);
@@ -457,7 +462,10 @@ const dwgArrayTags = new WeakMap<CadEntity, ArrayFileTag>();
 
 function noteDwgModelXdata(ent: CadEntity, xdata: unknown): void {
   const strings = desk2dXdataStrings(xdata);
-  if (strings) noteProductionData(ent, strings);
+  if (strings) {
+    noteRailData(ent, strings);
+    noteProductionData(ent, strings);
+  }
   const tag = strings?.length ? parseArrayXdata(strings) : undefined;
   if (tag) dwgArrayTags.set(ent, tag);
 }
@@ -725,13 +733,21 @@ function convertDwgEntity(
     case 'LWPOLYLINE': {
       const e = ent as DwgLWPolylineEntity;
       if (!e.vertices || e.vertices.length < 2) return [];
-      const vertices: PolylineVertex[] = e.vertices.map((v) => ({
-        x: ocsX(v.x),
-        y: v.y,
-        ...(v.bulge && Math.abs(v.bulge) > 1e-7 ? { bulge: flipOcsX ? -v.bulge : v.bulge } : {}),
-      }));
-      const vertWidth = (e.vertices as any[]).find((v) => v.startWidth && v.startWidth > 0)?.startWidth;
-      const resolvedWidth = e.constantWidth && e.constantWidth > 0 ? e.constantWidth : vertWidth;
+      const constW = e.constantWidth && e.constantWidth > 0 ? e.constantWidth : undefined;
+      // Start and end width per segment win over the constant width, as in AutoCAD.
+      const widths = normalizePolylineWidths(e.vertices.map((v) => {
+        const raw = v as { startWidth?: number; endWidth?: number };
+        return {
+          x: ocsX(v.x),
+          y: v.y,
+          ...(v.bulge && Math.abs(v.bulge) > 1e-7 ? { bulge: flipOcsX ? -v.bulge : v.bulge } : {}),
+          ...(dwgVertexWidth(raw.startWidth) !== undefined || dwgVertexWidth(raw.endWidth) !== undefined
+            ? { startWidth: dwgVertexWidth(raw.startWidth) ?? constW ?? 0, endWidth: dwgVertexWidth(raw.endWidth) ?? constW ?? 0 }
+            : {}),
+        };
+      }), false, constW);
+      const vertices: PolylineVertex[] = widths.vertices;
+      const resolvedWidth = widths.width;
       // In LibreDWG's DwgLWPolylineEntity, bit 0x200 (512) is CLOSED (bit 0x01 is HAS_EXTRUSION!)
       const flag = e.flag ?? 0;
       const isClosed = (flag & 512) !== 0;
@@ -756,19 +772,22 @@ function convertDwgEntity(
         return (vf & 16) === 0 && !((vf & 128) !== 0 && (vf & 64) === 0);
       });
       if (filteredVerts.length < 2) return [];
-      const vertices: PolylineVertex[] = filteredVerts.map((v: any) => ({
+      const closed2d = ((e.flag ?? 0) & 1) === 1;
+      const widths = normalizePolylineWidths(filteredVerts.map((v: any) => ({
         x: is2d ? ocsX(v.x ?? 0) : (v.x ?? 0),
         y: v.y ?? 0,
         ...(v.bulge && Math.abs(v.bulge) > 1e-7 ? { bulge: is2d && flipOcsX ? -v.bulge : v.bulge } : {}),
-      }));
-      const vertWidth = filteredVerts.find((v) => v.startWidth && v.startWidth > 0)?.startWidth;
-      const resolvedWidth = e.startWidth && e.startWidth > 0 ? e.startWidth : vertWidth;
+        startWidth: dwgVertexWidth(v.startWidth) ?? dwgVertexWidth(e.startWidth) ?? 0,
+        endWidth: dwgVertexWidth(v.endWidth) ?? dwgVertexWidth(e.endWidth) ?? 0,
+      })), closed2d, undefined);
+      const vertices: PolylineVertex[] = widths.vertices;
+      const resolvedWidth = widths.width;
       return [
         {
           ...base,
           type: 'polyline',
           vertices,
-          closed: ((e.flag ?? 0) & 1) === 1,
+          closed: closed2d,
           width: resolvedWidth && resolvedWidth > 0 ? resolvedWidth : undefined,
         },
       ];

@@ -44,9 +44,12 @@
         "Activez ou désactivez les aides au dessin (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) et basculez entre l'Espace objet et les présentations de l'Espace papier depuis la Barre d'état en bas."
       ],
       "tips": [
-        "Ctrl+1 affiche ou masque le panneau Propriétés ; la disposition de vos panneaux (côté, épinglé ou masquage automatique) est mémorisée sur cet ordinateur.",
+        "Ctrl+1 affiche ou masque Propriétés et déplace le focus clavier dans le panneau à l’ouverture ; votre disposition de panneaux (côté, épinglé ou masquage automatique) est mémorisée sur cet ordinateur.",
+        "Utilisez les touches fléchées, Début et Fin pour naviguer entre les onglets du ruban, les onglets de dessin ouverts et les menus Fichier ou de la barre d’état ; appuyez sur Esc pour fermer un menu et ramener le focus sur son bouton.",
         "Appuyez sur Enter ou sur la barre d'espace lorsqu'aucune commande n'est active pour répéter la dernière commande CAO.",
-        "Appuyez sur Esc à tout moment pour annuler la commande active ou effacer la sélection en cours."
+        "Appuyez sur Flèche haut dans la ligne de commande pour revenir une à une sur vos commandes précédentes (dans une commande, sur vos réponses précédentes, comme des points). Flèche bas revient en avant et rétablit ce que vous étiez en train de taper.",
+        "Appuyez sur Esc à tout moment pour annuler la commande active ou effacer la sélection en cours.",
+        "Les Paramètres (⚙ Paramètres ou OPTIONS) offrent trois choix sur votre façon de travailler : Garder les objets sélectionnés après une commande (PERSISTSEL) laisse les objets sélectionnés après Déplacer, Échelle et commandes semblables ; Annuler ne change que le dessin (GRANULARUNDO) garde votre vue, le calque courant et l’accrochage aux objets quand vous annulez ; Taille des points (PDSIZE) fixe la taille d’affichage des points. Vous pouvez aussi taper PDSIZE, PERSISTSEL ou GRANULARUNDO ; les deux derniers indiquent s’ils sont maintenant activés ou désactivés."
       ]
     },
     "new-open-save": {
@@ -168,6 +171,7 @@
         "Cliquez directement sur une entité pour la sélectionner. Maintenez Shift en cliquant pour ajouter ou retirer des éléments de la sélection.",
         "Cliquez dans une zone vide et faites glisser de gauche à droite pour tracer un cadre de sélection Fenêtre bleu (sélectionne uniquement les objets entièrement inclus dans le cadre).",
         "Cliquez dans une zone vide et faites glisser de droite à gauche pour tracer un cadre de sélection Capture vert (sélectionne les objets inclus dans le cadre ou coupés par celui-ci).",
+        "À une étape où vous choisissez un objet, par exemple dans FILLET, CHAMFER, OFFSET, TRIM ou EXTEND, tapez L pour le dernier objet, P pour la sélection précédente ou x,y pour un point sur l’objet, au lieu de cliquer. ALL y est refusé avec une raison, car l’étape demande un seul objet. Si la commande a sa propre option avec la même lettre, l’option l’emporte : dans FILLET P est Polyligne, dans OFFSET L est Calque et dans LENGTHEN P est Pourcentage.",
         "Utilisez QSELECT pour filtrer les entités par type, calque ou couleur.",
         "Utilisez SELECTSIMILAR pour sélectionner automatiquement les objets similaires.",
         "Utilisez GROUP pour garder ensemble des objets liés (UNGROUP défait le groupe). Un nouveau groupe reçoit un numéro, ou le nom que vous tapez après GROUP (GROUP Canapé). Propriétés affiche le nom et le nombre d’objets, et vous pouvez y modifier le nom. Pour sélectionner un seul objet d’un groupe sélectionné, cliquez dessus à nouveau ou double-cliquez dessus.",
@@ -204,7 +208,7 @@
         "Coordonnées absolues : saisissez X,Y (par exemple 100,50) pour placer un point par rapport à l'origine (0,0).",
         "Coordonnées relatives : préfixez avec @ (par exemple @50,25) pour mesurer depuis le point précédent.",
         "Coordonnées polaires : saisissez @distance<angle en degrés dans le sens antihoraire (par exemple @120<45).",
-        "Saisie directe de distance : orientez le curseur le long d'un guide Ortho ou Polaire, saisissez une valeur unique (par exemple 250), puis appuyez sur Enter.",
+        "Saisie directe de distance : placez le curseur le long d’un guide Ortho, Polaire ou OTrack, saisissez un nombre (par exemple 60 ou 250) puis appuyez sur Entrée — y compris pour le centre de CIRCLE et le premier point des commandes de dessin.",
         "Virgule dans la ligne de commande : par défaut une virgule sépare x et y, donc 12,5 est le point x=12, y=5 (saisissez 12.5 pour un nombre). Dans les Paramètres, vous pouvez choisir Séparateur décimal (12,5) : 12,5 devient un nombre et un point se saisit 10,5;20. La première fois que vous saisissez 12,5 lorsqu'un nombre est attendu, Desk2D pose la question avec Séparateur décimal présélectionné (Entrée utilise 12,5 ; Échap conserve le texte). Lorsque Sépare x et y est choisi, une paire avec virgule est refusée avec une indication sur les étapes n'acceptant qu'un seul nombre. @ et < fonctionnent avec les deux choix ; les scripts, LISP et commandes IA lisent toujours la virgule comme x,y.",
         "Fractions dans les dessins en pouces et en pieds : 6-3/4 et 6 3/4 valent 6,75 et 3/4 vaut 0,75, y compris dans 14-1/2,-1, @6-3/4<0, @1-1/2,2-1/4 et dans les champs numériques de Propriétés et des boîtes de dialogue. Dans la ligne de commande, Espace termine la saisie comme Enter dans toutes les unités ; saisissez donc les fractions avec un tiret, par exemple 6-3/4 ou 14-1/2,-1 (une espace fonctionne aussi dans le champ près du curseur et lors d'un collage). Si vous appuyez par erreur sur Espace entre un entier et une fraction en pouces ou en pieds, Desk2D retient la fraction, laisse le texte dans la ligne et indique comment annuler et saisir avec un tiret (appuyez de nouveau sur Enter pour utiliser la fraction telle quelle). Dans les dessins en pouces et en pieds, saisissez 16\", 1', 1'4\". Dans les dessins en millimètres, 100-3/4 vaut 100 moins 3/4 (saisissez 100+3/4 pour 100,75). L'historique des commandes indique quel nombre a été utilisé.",
         "Les angles sont en degrés et se lisent de la même façon dans toutes les unités de dessin : 45-1/2 vaut 45 moins 1/2 = 44,5 (saisissez 45+1/2 pour 45,5) sur la ligne de commande, au curseur, dans @10<45-1/2 et dans les scripts, et l’historique des commandes l’indique. Les champs d’angle des Propriétés et des boîtes de dialogue n’acceptent pas 45-1/2 ; saisissez 44,5. Il n’existe pas de verrouillage d’angle avec <45 : saisissez la longueur et l’angle ensemble (@10<45).",
@@ -251,8 +255,8 @@
       ],
       "steps": [
         "Appuyez sur F3 (ou cliquez sur OSNAP dans la Barre d'état) pour activer ou désactiver l'accrochage aux objets 2D. Cliquez sur la flèche (▾) à côté d'OSNAP pour activer ou désactiver chaque mode d'accrochage (END, MID, CEN, QUA, INT, PER, TAN, EXT, PAR, INS, NOD, NEA).",
-        "Appuyez sur F8 pour ORTHO (verrouille le déplacement sur 0°/90°/180°/270°) ou sur F10 pour le repérage POLAR selon des incréments configurables (15°, 30°, 45°, 90°).",
-        "Appuyez sur F11 pour OTRACK afin de survoler des points d'accrochage existants et d'acquérir des lignes de projection d'alignement temporaires.",
+        "Appuyez sur F8 pour ORTHO (verrouille le déplacement à 0°/90°/180°/270°) ou F10 pour le repérage POLAR par pas configurables (15°, 30°, 45°, 90°). Les boutons actifs de la barre d’état ont un remplissage plein, chaque bascule écrit une courte ligne dans l’historique (y compris quand ORTHO désactive POLAR ou inversement) et les menus se ferment avec Échap, un clic extérieur ou le lancement d’une commande.",
+        "Appuyez sur F11 pour OTRACK afin de survoler des points d’accrochage et afficher des guides d’alignement ; déplacez le curseur le long du guide, saisissez une distance et appuyez sur Entrée pour placer le point exact (par exemple le centre de CIRCLE ou le départ de LINE).",
         "Appuyez sur F7 pour afficher ou masquer la grille visuelle et sur F9 pour l'accrochage à la grille.",
         "Appuyez sur F5 (ou Ctrl+E / ISOPLANE) pour activer le mode Isométrique et alterner entre les plans isométriques Dessus, Droite et Gauche.",
         "Activez ISODRAFT puis choisissez Isocercle (I) dans ELLIPSE. Choisissez le centre puis indiquez le rayon ou choisissez le diamètre (D). F5 change le plan en cours de tracé."
@@ -296,9 +300,9 @@
         "point"
       ],
       "steps": [
-        "LINE (L) trace des segments de ligne individuels ; PLINE (PL) trace une polyligne continue à plusieurs segments prenant en charge les arcs (renflements) et une largeur constante.",
+        "LINE (L) dessine des segments de ligne isolés ; PLINE (PL) dessine une polyligne continue de lignes et d'arcs. Après le premier point, Largeur (W) ou Demi-largeur (H) fixe la largeur de départ et de fin des segments suivants (une flèche large : W 2 2, puis W 6 0 pour la pointe). Arc (A) dessine des arcs qui prolongent la ligne ; en mode arc, Rayon (R), Centre (CE), Angle (AN) et Deuxième point (S) définissent l'arc suivant. U retire le dernier segment.",
         "CIRCLE (C) prend en charge Centre-Rayon, Diamètre, 2P, 3P et TTR ; ARC (A) trace des arcs circulaires par 3 points ou par centre.",
-        "RECTANG (REC) affiche les champs Largeur et Hauteur près du curseur après le premier coin (Tab change de champ, Entrée trace, les valeurs sans signe suivent le curseur et le signe moins fixe le sens) ; POLYGON (POL), ELLIPSE (EL) et SPLINE créent des profils fermés et des courbes NURBS lisses.",
+        "RECTANG (REC) affiche les champs Largeur et Hauteur près du curseur après le premier coin (Tab change de champ, Entrée trace, les valeurs sans signe suivent le curseur et le signe moins fixe le sens) ; POLYGON (POL), ELLIPSE (EL) et SPLINE créent des profils fermés et des courbes NURBS lisses. ELLIPSE part du centre ; tapez E pour partir d'une extrémité d'axe, ou A pour un arc elliptique qui demande ensuite l'angle de départ et l'angle de fin.",
         "SPLINECV trace des splines en plaçant des sommets de contrôle.",
         "HATCH (H, BH) remplit des contours fermés avec des motifs CAO standard (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) et reste associatif lorsque les contours sont déplacés. Si vous effacez une partie d’un contour composé ou en copiez seulement une partie avec les hachures, celles-ci conservent leur forme. Seul ce contour perd son lien. OOPS rétablit le lien en restaurant les parties effacées. Dans les paramètres de HATCH, recherchez un nom sous Matériaux de construction. À l’échelle par défaut et à angle nul, la laine minérale s’adapte aux couches rectangulaires de 600 mm d’épaisseur maximum et de longueur au moins double. Si l'échelle choisie est trop dense pour une grande zone, le motif est affiché allégé de manière uniforme sur toute la zone tout en conservant votre échelle choisie, et HATCH suggère une échelle adaptée.",
         "HATCHLEAKS (Insertion › Remplissages et régions › Écarts hach.) marque les écarts ouverts du contour directement sur le dessin avec leur taille dans l’unité du dessin et vous permet de les parcourir avec zoom ; les extrémités libres comme les traits d’axe sont ignorées, et si des objets sont sélectionnés, seule la sélection est vérifiée. Appuyez sur Échap, modifiez le dessin ou lancez une autre commande pour effacer les repères.",
@@ -403,7 +407,14 @@
         "matchprop",
         "épurer doublons",
         "overkill",
-        "pedit"
+        "pedit",
+        "ordre de tracé",
+        "draworder",
+        "premier plan",
+        "arrière-plan",
+        "derrière",
+        "au-dessus",
+        "sous"
       ],
       "steps": [
         "Transformez les objets sélectionnés avec MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) et STRETCH (S). MIRROR, COPY et ROTATE avec copie indiquent combien de copies se superposent exactement à des objets existants sur le même calque. Les copies restent dans le dessin tant que vous n’annulez pas l’opération avec Ctrl+Z.",
@@ -416,9 +427,10 @@
         "Créez des géométries parallèles avec OFFSET (O) — les copies sont placées sur le calque source par défaut (passez à Calque courant dans la ligne de commande si besoin ; votre choix est mémorisé) — ou créez des répétitions avec ARRAY (Réseau rectangulaire, polaire ou le long d'une trajectoire). Dans ARRAY, Annuler, Ctrl+Z ou U annule les modifications du panneau puis efface la sélection. Fermez le panneau pour annuler le travail précédent. OFFSET et SYMOFFSET affichent un avertissement jaune si un côté manque de place ou se divise en plusieurs parties.",
         "Sélectionnez n'importe quelle entité au repos pour faire apparaître les poignées bleues ; cliquez sur une poignée pour étirer directement des extrémités, centres ou rayons.",
         "Utilisez MATCHPROP (MA) pour copier le calque, la couleur et le type de ligne d'un objet à un autre, et OVERKILL (Épurer doublons) pour supprimer les lignes superposées en double.",
+        "Choisissez quel objet est au-dessus avec Ordre de tracé (DRAWORDER) : sélectionnez les objets, faites un clic droit et choisissez Mettre au premier plan, Mettre à l’arrière-plan, Placer au-dessus d’objets… ou Placer sous des objets…, ou cliquez sur Début → Modifier → Ordre de tracé. Au-dessus et Sous vous demandent de cliquer sur les objets de référence, puis d’appuyer sur Enter. Exemple : sélectionnez une hachure qui couvre un texte et choisissez Mettre à l’arrière-plan.",
         "ERASE (E) fonctionne dans les deux sens : sélectionnez d’abord des objets puis appuyez sur Delete ou ERASE, ou lancez d’abord ERASE, cliquez ou tracez une fenêtre/capture pour ajouter des objets (maintenez Shift en cliquant ou en traçant un cadre pour retirer), puis appuyez sur Enter, faites un clic droit ou cliquez sur Effacer pour les supprimer ensemble en une seule étape Annuler (Esc annule). Utilisez OOPS pour restaurer les derniers objets effacés. Après PURGE, OOPS restaure aussi les blocs et les calques manquants. Si un bloc du même nom a un contenu différent, le bloc restauré reçoit un nouveau nom.",
         "Ctrl+V et Coller dans le menu contextuel placent les objets copiés sur le curseur avec l'accrochage aux objets : cliquez ou tapez x,y pour le coin inférieur gauche de la copie, ou appuyez sur Esc pour ne rien coller. PASTEORIG colle les objets copiés dans un autre dessin aux coordonnées d'où ils ont été copiés. Les cotes collées utilisent le format du dessin de destination. UNITSWITCH convertit les tailles et les tolérances. Vérifiez les textes saisis manuellement. Dans les paramètres, convertissez tout le dessin. Si vous avez déjà utilisé SCALE, adaptez uniquement les tailles.",
-        "FILLET et CHAMFER fonctionnent aussi sur un rectangle ou une polyligne fermée : choisissez deux de ses côtés pour arrondir ou chanfreiner le coin entre eux (un rayon de 0 le rend de nouveau vif).",
+        "FILLET et CHAMFER fonctionnent aussi sur un rectangle ou une polyligne fermée : choisissez deux de ses côtés pour arrondir ou chanfreiner le coin entre eux (un rayon de 0 le rend de nouveau vif). FILLETRAD suivi d'un nombre fixe le rayon des prochains FILLET ; choisissez plutôt un arc de raccord pour ne changer que cet arc.",
         "FILLET crée aussi un raccord entre une ligne et un cercle, deux arcs, un arc et un cercle ou deux cercles (les cercles ne sont pas ajustés ; les lignes et les arcs sont ajustés ou prolongés jusqu’au point de tangence).",
         "Les objets sur des calques verrouillés ne sont pas modifiés. Si tout ce que vous avez choisi est sur un calque verrouillé, la commande nomme le calque et propose de le déverrouiller ; si seuls certains objets sont verrouillés, elle traite les autres et indique combien elle en a ignoré.",
         "Dans SCALE, choisissez Référence (R) pour saisir l’ancienne longueur ou cliquer deux points pour la mesurer (y compris le point de base), puis saisissez la nouvelle longueur, cliquez depuis le point de base ou choisissez Points (P) pour mesurer la nouvelle longueur entre deux points. Annuler (U ou Ctrl+Z) revient d’une étape dans la commande."
@@ -584,7 +596,8 @@
         "Les exports DXF et DWG conservent les ouvertures MLINE sous forme de géométrie de mur fixe. Conservez un projet Desk2D .f2d pour préserver le lien associatif entre le mur et sa porte ou fenêtre.",
         "Début → Plan d'étage → Surface et nom (ROOMTAG) : saisissez un nom de pièce et cliquez à l'intérieur de la pièce, ou sélectionnez d'abord un contour de pièce fermé puis saisissez son nom. Le nom et l'aire utilisent la même hauteur lisible sur papier dans toutes les pièces selon l'échelle du dessin (avec retour à la ligne ou déplacement à l'extérieur avec ligne de repère si la pièce est étroite, au lieu d'être réduits) et sont placés sur le calque A-ROOM. Continuez de cliquer pour étiqueter d'autres pièces. Avec la détection automatique, une géométrie de contour visible telle qu'un poteau dessiné peut réduire l'aire mesurée. Masquez les calques de mobilier et de motif de sol pour exclure leur géométrie de la détection. Pour mesurer l'aire totale délimitée par un contour fermé, sélectionnez-le et choisissez Utiliser l'aire du contour avant de saisir le nom. Les ouvertures de porte étroites jusqu’à 1200 mm (converties dans l’unité du dessin) sont fermées dans le calcul sans ajouter de lignes, afin de ne pas inclure la pièce voisine sans prévenir ; la réponse indique la largeur et propose un clic (Inclure la pièce voisine) pour mesurer au-delà. Les ouvertures larges ou ambiguës (cuisine ouverte ou plusieurs ouvertures vers la même pièce) mesurent toute la surface et signalent l’ouverture ; utilisez Largeur d’ouverture (W) pour ajuster la limite.",
         "Annoter → Connecter un fil (WIRECONNECT) : les extrémités de broches s'illuminent sous le curseur ; cliquez sur la première broche, puis sur la seconde. Un aperçu en pointillés montre le tracé. Une broche peut se connecter à plusieurs broches différentes. Si les deux broches partagent déjà un fil, l'outil affiche son numéro et vous permet de choisir une autre seconde broche. Les fils reçoivent des numéros uniques (W001 …) affichés sur le dessin. Ils vont sur le calque courant quand vous avez rendu courant un calque à vous, par exemple Fils ; sinon sur le calque E-WIRE, et l’historique indique lequel. Les symboles électriques sont repérés automatiquement (F1, S1, H1 …) ; un contact placé après une bobine de relais reçoit le repère de la bobine (K1). Les numéros de borne (A1-A2, 13-14) sont affichés aux broches et tournent et se reflètent avec le symbole ; modifiez les bornes d’un contact dans Propriétés › Attributs de bloc, par exemple en 23-24. Les nouveaux numéros de fil ont la hauteur des repères des symboles et se placent à l’écart des symboles et des autres numéros ; les numéros déjà présents sur un dessin restent tels quels.",
-        "Annoter → Liste des fils (WIREREPORT) affiche chaque fil dans un tableau avec les repères, permet de télécharger un CSV ou de placer la liste en tableau sur le dessin (cliquez son emplacement). Cliquez sur ✎ à côté d’un numéro (ou double-cliquez sur le numéro) pour saisir le numéro selon lequel l’électricien câble ; le dessin l’affiche aussitôt, et le même numéro sur deux fils donne un avertissement, pas un refus. Renuméroter (AUTOWIRENUM) numérote les fils dans l’ordre du dessin et garde les numéros que vous avez définis vous-même ; il indique combien sont conservés, et Renuméroter tous les fils renumérote chaque fil. Un Ctrl+Z l’annule."
+        "Annoter → Liste des fils (WIREREPORT) affiche chaque fil dans un tableau avec les repères, permet de télécharger un CSV ou de placer la liste en tableau sur le dessin (cliquez son emplacement). Cliquez sur ✎ à côté d’un numéro (ou double-cliquez sur le numéro) pour saisir le numéro selon lequel l’électricien câble ; le dessin l’affiche aussitôt, et le même numéro sur deux fils donne un avertissement, pas un refus. Renuméroter (AUTOWIRENUM) numérote les fils dans l’ordre du dessin et garde les numéros que vous avez définis vous-même ; il indique combien sont conservés, et Renuméroter tous les fils renumérote chaque fil. Un Ctrl+Z l’annule.",
+        "Annoter → Fils → Créer une barre (MAKERAIL) · Connecter un fil (WIRECONNECT). Nommez une ligne ou tracez une barre en deux clics. MAKERAIL permet aussi de la renommer. Cliquez sur la barre et la borne dans l’ordre voulu. Un point plein indique une connexion. Un simple croisement ne crée aucun contact. La barre figure en premier dans la liste."
       ],
       "tips": [
         "Saisir une autre commande pendant qu'Ouverture de mur ou Connecter un fil attend termine simplement l'outil et lance la nouvelle commande. Dans Étiquette de pièce, le texte saisi correspond au nom de la pièce : appuyez d'abord sur Enter ou Esc.",
@@ -639,7 +652,7 @@
         "Annoter → Dessin d'exécution ajuste une pièce complète sur une feuille. Démarrez dans l'Espace objet, en sélectionnant éventuellement le contour et tous les perçages. Vérifiez l'aperçu et les avertissements, choisissez un profil de feuille local ou saisissez le matériau et la tolérance, puis choisissez Créer la feuille. Utilisez Tracer (PLOT) pour le PDF ou Enregistrer sous pour le DXF. Annuler supprime conjointement la feuille et les nouvelles cotes.",
         "Le mode Auto utilise un tableau de perçages pour les positions denses et les extrémités courbes dépourvues de bords de référence droits. Un coin inférieur gauche virtuel correspond au coin de la boîte englobante ; confirmez la référence d'usinage séparément. Les lignes P suivent un contour fermé en gradins. Les oblongs indiquent largeur × longueur totale et angle par rapport à X. Les découpes d'angle indiquent les branches horizontale × verticale au coin d'origine. Mettez à jour les tableaux après modification.",
         "Plan d'exécution → Assistant de mise en plan compare le modèle avec un onglet ouvert précédent. Sélectionnez jusqu'à dix onglets d'exemple pour suggérer des réglages de présentation communs. Vérifiez-les, choisissez Utiliser le style suggéré et enregistrez un profil nommé réutilisable. Les normes servent de repères pour les contrôles locaux ; validez les spécifications et références avec le concepteur.",
-        "Gabarit d'entreprise et références contrôle le cadre, la langue de la feuille, la note et le style de cote. Une origine XY choisie force un tableau avec des décalages signés le long des axes du dessin. Les lignes P suivent les sommets du contour dans l'ordre. Une paire de lignes B donne les extrémités d'une ligne sur un calque de pliage ; vérifiez les informations de pliage séparément. Les suggestions de détail utilisent les coordonnées de l'Espace objet.",
+        "Gabarit d'entreprise et références contrôle le cadre, la langue de la feuille, la note et le style de cote. Une origine XY choisie force un tableau avec des décalages signés le long des axes du dessin. Les lignes P suivent les sommets du contour dans l'ordre. Chaque ligne d'un calque de pliage reçoit une ligne B : sa distance au bord de référence, son début et sa fin, et sa longueur. Saisissez le sens, l'angle et le rayon intérieur sous Lignes de pliage ; une valeur vide apparaît comme ?. La perte au pli n'est pas calculée. Les suggestions de détail utilisent les coordonnées de l'Espace objet.",
         "Annoter → Trous (BOLTHOLES) ajoute des marques centrales et un cercle de perçage à un motif de trous en une seule étape. Sur un motif de boulons, Les deux trace le cercle de perçage par les centres des trous, un axe radial par chaque trou et un axe principal horizontal et un vertical par le centre, comme sur un dessin technique. Marques centrales place une simple croix sur chaque trou. Plusieurs motifs dans une même sélection, par exemple deux brides, reçoivent chacun leur propre cercle de perçage et leurs axes. Sélectionnez d’abord les trous, ou lancez l’outil, cliquez sur les trous ou tracez un cadre, puis appuyez sur Entrée. L’aperçu montre le résultat : choisissez Les deux, Marques centrales ou Cercle de perçage, cliquez sur un trou pour l’ajouter ou le retirer, puis appuyez sur Entrée pour appliquer. Un alésage central est exclu du cercle de perçage. Si les trous ne sont pas sur un même cercle, l’outil indique le trou décalé et n’ajoute pas de cercle. Tout est placé sur le calque CENTER, et Ctrl+Z annule l’ensemble en une seule étape.",
         "Créez des cotes associatives avec DIMLINEAR (DLI), DIMALIGNED (DAL), DIMANGULAR (DAN), DIMRADIUS (DRA), DIMDIAMETER (DDI) et DIMORDINATE (DOR). Avec DIMANGULAR, cliquez sur deux lignes (y compris des segments de polyligne, des lignes dans un bloc ou des lignes qui ne se touchent pas) et placez le curseur dans le secteur souhaité pour un angle inférieur à 180°, cliquez sur un arc pour mesurer son angle, ou cliquez sur un sommet avec accrochage (ou appuyez sur Entrée) pour le mode à trois points, y compris au-delà de 180°, avec un aperçu clair de la valeur. DIMDIAMETER et DIMRADIUS mesurent aussi les trous ronds, les contours courbés et les coins arrondis des régions (y compris après enregistrement et réouverture en .f2d, DXF ou DWG), avec OSNAP Centre et Quadrant sur le trou.",
         "Sélectionnez les cotes avant ou après DIMEDIT → O. Indiquez une direction, deux points ou un axe (30°, 90°, 150°). P rétablit les lignes perpendiculaires.",
@@ -856,7 +869,8 @@
       "tips": [
         "Chaque export affiche ce qu'il a généré (fichiers, tailles, version DWG) — rien n'est téléchargé silencieusement.",
         "Ouvrez un fichier .dwt ou .f2dt avec Ouvrir pour démarrer un nouveau dessin à partir du gabarit.",
-        "Imprimer le cadre, à côté de chaque fenêtre de présentation dans Feuilles, décide si le cadre de la vue figure dans le PDF et à l'impression. Les nouvelles fenêtres de présentation démarrent sans cadre. Les feuilles enregistrées avant et les fichiers DXF ou DWG reçus gardent leur cadre, sauf s'il est sur un calque qui ne s'imprime pas, comme DEFPOINTS. Le contenu de la fenêtre s'imprime toujours, et à l'écran le cadre reste visible pour que vous puissiez encore le sélectionner."
+        "Imprimer le cadre, à côté de chaque fenêtre de présentation dans Feuilles, décide si le cadre de la vue figure dans le PDF et à l'impression. Les nouvelles fenêtres de présentation démarrent sans cadre. Les feuilles enregistrées avant et les fichiers DXF ou DWG reçus gardent leur cadre, sauf s'il est sur un calque qui ne s'imprime pas, comme DEFPOINTS. Le contenu de la fenêtre s'imprime toujours, et à l'écran le cadre reste visible pour que vous puissiez encore le sélectionner.",
+        "Décochez Imprimer le cadre de la feuille dans la mise en page ou le tracé pour retirer le cadre extérieur sans modifier le cartouche, les marges ni l’échelle."
       ]
     },
     "scripting-automation": {
@@ -1375,7 +1389,7 @@
         "Parcourez la liste avec ↑/↓ (ou Préc./Suiv.) et comparez Avant/Après côte à côte ou avec le curseur ; les objets supprimés apparaissent en pointillés colorés par catégorie et des points rouges signalent les contours ouverts.",
         "Saisissez une note dans la colonne Note, décochez Enregistrer pour ignorer un fichier et utilisez Exceptions pour activer ou désactiver une règle pour un seul fichier.",
         "Sous Règles et sortie, choisissez un profil, activez/désactivez les règles, définissez les calques à conserver / à supprimer également / couleurs, la jonction de contours et la sortie (DXF R12 ou R2000, un seul calque et une couleur) ; enregistrez votre propre profil.",
-        "Cliquez sur Save (Enregistrer) pour télécharger une archive ZIP contenant les DXF nettoyés avec le suffixe _laser. Extrayez-la dans votre dossier de sortie. Le rapport CSV/JSON facultatif détaille ce qui a été supprimé dans chaque fichier.",
+        "Enregistrez un DXF directement avec le suffixe _laser. Plusieurs fichiers ou un rapport CSV/JSON donnent une archive ZIP. Au-dessus de la liste, passez de la sélection au dessin entier. Après application au dessin, enregistrez un DXF laser sans blocs ni calques inutilisés depuis la barre de résultats.",
         "Si un fichier déclare une mauvaise unité alors que ses coordonnées sont déjà en millimètres, choisissez Corriger les unités source en mm dans Exceptions pour ce fichier.",
         "Cliquez sur Appliquer au dessin sur le dessin ouvert pour supprimer les objets nettoyés en une étape d’Annuler (Ctrl+Z), ou sur un fichier importé du lot pour ajouter sa géométrie nettoyée au dessin ouvert en une étape d’Annuler. Les fichiers cochés qui ne peuvent pas être enregistrés sont indiqués avec leur motif avant et après Enregistrer."
       ],
@@ -1993,7 +2007,7 @@
       ]
     },
     "Ctrl+1": {
-      "action": "Afficher / masquer Propriétés",
+      "action": "Afficher / masquer Propriétés (place le focus dans Propriétés à l’ouverture)",
       "context": "Panneaux",
       "keywords": [
         "propriétés",
@@ -2058,6 +2072,17 @@
         "capture",
         "sélection",
         "zone"
+      ]
+    },
+    "Arrow Keys / Home / End": {
+      "action": "Naviguer entre les onglets du ruban, les onglets de dessin et les menus ouverts",
+      "context": "Navigation",
+      "keywords": [
+        "clavier",
+        "onglets",
+        "menu",
+        "flèches",
+        "accessibilité"
       ]
     }
   },

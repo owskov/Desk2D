@@ -218,7 +218,27 @@ const PLINE_STEP = /^PLINE (Specify next point|Specify arc endpoint) \[[^\]]*\](
 
 // The English [Arc/Close/Undo] list shows each key as the first letter. A translated word does not, e.g. Danish
 // "Luk" closes with C, and L is the Line toggle (#322). So translated prompts name each key: "Luk (C)".
+// The steps after a PLINE Width, Halfwidth or arc choice (tegn-pline-ellipse-01); the value stays as written.
+const PLINE_ASKS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/^PLINE Specify starting width <(.*)>:$/, 'PLINE Specify starting width <{value}>:'],
+  [/^PLINE Specify ending width <(.*)>:$/, 'PLINE Specify ending width <{value}>:'],
+  [/^PLINE Specify starting half-width <(.*)>:$/, 'PLINE Specify starting half-width <{value}>:'],
+  [/^PLINE Specify ending half-width <(.*)>:$/, 'PLINE Specify ending half-width <{value}>:'],
+  [/^PLINE Specify endpoint of arc \(R=(.*)\):$/, 'PLINE Specify endpoint of arc (R={value}):'],
+  [/^PLINE Specify endpoint of arc \(angle=(.*)°\):$/, 'PLINE Specify endpoint of arc (angle={value}°):'],
+  [/^PLINE Specify radius of arc:$/, 'PLINE Specify radius of arc:'],
+  [/^PLINE Specify center point of arc:$/, 'PLINE Specify center point of arc:'],
+  [/^PLINE Specify endpoint of arc, or type the included angle:$/, 'PLINE Specify endpoint of arc, or type the included angle:'],
+  [/^PLINE Specify included angle:$/, 'PLINE Specify included angle:'],
+  [/^PLINE Specify second point on arc:$/, 'PLINE Specify second point on arc:'],
+  [/^PLINE Specify end point of arc:$/, 'PLINE Specify end point of arc:'],
+];
+
 function polylinePrompt(prompt: string, options: readonly CommandChoice[] | undefined, lang: AppLanguage): string | null {
+  for (const [re, key] of PLINE_ASKS) {
+    const m = re.exec(prompt);
+    if (m) return trFmt(key, { value: m[1] ?? '' }, lang);
+  }
   const step = PLINE_STEP.exec(prompt);
   if (!step || !options?.length) return null;
   const choices = options.map((opt) => `${commandChoiceLabel(opt, 'PLINE', lang)} (${opt.keyword})`).join(', ');
@@ -1145,7 +1165,10 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
   if (rectangle) return trFmt('RECTANG created ({size}).', { size: rectangle[1] }, lang);
   const layer = /^Created layer "(.+)"\.$/.exec(line);
   if (layer) return trFmt('Created layer "{name}".', { name: layer[1] }, lang);
-  if (line === '*Cancel*' || line === 'Settings: Preview / Experimental Features ENABLED.' ||
+  if (line === 'Select one unlocked horizontal or vertical line in model space.' ||
+      line === 'Click a pin or a rail. Enter or Esc finishes.' || line === 'Click a symbol pin. Esc cancels.' ||
+      line === 'No clear route. Pick another point on the rail or press Esc.' ||
+      line === '*Cancel*' || line === 'Settings: Preview / Experimental Features ENABLED.' ||
       line === 'Settings: Preview / Experimental Features DISABLED (showing verified Core 2D Drafting UI only).') {
     return trUi(line, lang);
   }
