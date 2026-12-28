@@ -687,8 +687,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
 
   const scrollButton = (side: 'left' | 'right') => {
     const left = side === 'left';
-    const label = left ? (da ? 'Rul båndet til venstre' : 'Scroll ribbon left')
-      : (da ? 'Rul båndet til højre' : 'Scroll ribbon right');
+    const label = left ? tr('Scroll ribbon left') : tr('Scroll ribbon right');
     return (
       <button type="button" className="home-scroll" data-testid={'home-scroll-' + side}
         aria-label={label} title={label} aria-disabled={!scrollEdges[side]}
@@ -1089,7 +1088,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <ToolBtn cmd="ERASE" label="Erase" />
                 </div>
               </div>
-              <RibbonSlideOut title={tr("Modify · Calibrate Scale")} testId="ribbon-powerscale" hint={da ? 'Vælg to punkter, og angiv den faktiske afstand mellem dem' : 'Pick two points and enter their true distance'}>
+              <RibbonSlideOut title={tr("Modify · Calibrate Scale")} testId="ribbon-powerscale" hint={tr('Pick two points and enter their true distance')}>
                 <ToolBtn cmd="CALIBRATE" label="Calibrate Scale" icon="SCALE" title="Scale selected objects using two reference points and a known distance (CALIBRATE)" />
               </RibbonSlideOut>
             </div>
