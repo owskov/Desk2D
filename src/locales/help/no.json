@@ -1451,7 +1451,10 @@
         "ISOPROJECT projiserer 2D-geometri til isometriske, dimetriske, kabinett-, kavalér- eller sylindriske visninger med eksakt sirkel-til-ellipse-konvertering.",
         "STDPART / GEAR setter inn parametriske ISO-/DIN-bolter, muttere, skiver, hull og evolvent-tannhjul. HEA · HEB · IPE · UPN · SHS · RHS · CHS. Velg stålprofil og størrelse i STDPART. For rør er det siste tallet godstykkelsen. EN 10210 og EN 10219 bruker ulike hjørneradier. Plasser midten på tegningen, roter med R og klikk igjen for å sette inn en kopi. Avslutt med Esc eller Enter.",
         "LANGUAGE bytter brukergrensesnittet til neste av de 13 språkene mens alle internasjonale CAD-kommandoer forblir aktive.",
-        "Et bilde fra IMAGEATTACH vises dempet på skjermen, slik at strekene du tegner oppå, fortsatt synes. Vil du se et foto eller en logo i full styrke, slik det skrives ut, merker du det og fjerner haken i Vis som underlag i Egenskaper."
+        "Et bilde fra IMAGEATTACH vises dempet på skjermen, slik at strekene du tegner oppå, fortsatt synes. Vil du se et foto eller en logo i full styrke, slik det skrives ut, merker du det og fjerner haken i Vis som underlag i Egenskaper.",
+        "IMAGEATTACH (Sett inn › Bilde) henger bildet ved markøren. Klikk der hjørnet skal være (OSNAP på), og dra eller skriv bredden; Enter beholder den foreslåtte størrelsen. A = vinkel, S = skala, R = +90°, Esc avbryter. Bilder som velges eller dras inn sammen, plasseres etter hverandre. Uten mus skriver du x,y og en bredde, eller trykker Enter to ganger for midten av visningen.",
+        "PDFATTACH plasserer PDF-siden på samme måte: den henger ved markøren i riktig størrelse, du klikker hjørnet og drar eller skriver bredden. Etter Image Clip eller PDF Clip sitter grepene og den blå rammen på den beskårne kanten.",
+        "IMPORTPOINTS viser de fem første leste punktene med nummer, X, Y og Z og skilletegnet som ble funnet. Ser kolonnene feil ut, velg et annet skilletegn (også loddrett strek, skråstrek eller et annet tegn) eller et annet koordinatformat; listen oppdateres med en gang."
       ]
     },
     "linked-iso-views": {

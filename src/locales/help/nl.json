@@ -1484,7 +1484,10 @@
         "ISOPROJECT projecteert 2D-geometrie naar Isometrische, Dimetrische, Kabinet-, Cavalieri- of Cilinderprojecties met exacte cirkel-naar-ellips-conversie.",
         "STDPART / GEAR voegt parametrische ISO/DIN-bouten, moeren, ringen, gaten en evolvente rechte tandwielen in. HEA · HEB · IPE · UPN · SHS · RHS · CHS. Kies in STDPART een staalprofiel en de maat. Bij kokers en buizen is het laatste getal de wanddikte. EN 10210 en EN 10219 gebruiken verschillende hoekstralen. Plaats het midden op de tekening, draai met R en klik opnieuw voor een kopie. Sluit af met Esc of Enter.",
         "LANGUAGE schakelt de gebruikersinterface naar de volgende van de 13 talen, terwijl alle internationale CAD-opdrachten actief blijven.",
-        "Een afbeelding uit IMAGEATTACH wordt gedimd getoond, zodat de lijnen die je erop tekent zichtbaar blijven. Wil je een foto of logo op volle sterkte zien, zoals het wordt afgedrukt, selecteer het dan en zet Tonen als onderlegger uit in Eigenschappen."
+        "Een afbeelding uit IMAGEATTACH wordt gedimd getoond, zodat de lijnen die je erop tekent zichtbaar blijven. Wil je een foto of logo op volle sterkte zien, zoals het wordt afgedrukt, selecteer het dan en zet Tonen als onderlegger uit in Eigenschappen.",
+        "IMAGEATTACH (Invoegen › Afbeelding) hangt de afbeelding aan de cursor. Klik waar de hoek komt (OSNAP aan) en sleep of typ de breedte; Enter houdt de voorgestelde grootte aan. A = hoek, S = schaal, R = +90°, Esc annuleert. Afbeeldingen die samen worden gekozen of neergezet, worden na elkaar geplaatst. Zonder muis typt u x,y en een breedte, of drukt u twee keer op Enter voor het midden van het beeld.",
+        "PDFATTACH plaatst de PDF-pagina op dezelfde manier: hij hangt op ware grootte aan de cursor, je klikt de hoek en sleept of typt de breedte. Na Image Clip of PDF Clip zitten de grips en het blauwe kader op de bijgesneden rand.",
+        "IMPORTPOINTS toont de eerste vijf gelezen punten met nummer, X, Y en Z en het gevonden scheidingsteken. Zien de kolommen er verkeerd uit, kies dan een ander scheidingsteken (ook verticale streep, schuine streep of een ander teken) of een andere coördinaatindeling; de lijst wordt meteen bijgewerkt."
       ]
     },
     "linked-iso-views": {

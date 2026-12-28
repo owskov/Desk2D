@@ -1423,7 +1423,10 @@
         "ISOPROJECT proyecta geometría 2D en vistas Isométrica, Dimétrica, Gabinete, Caballera o Cilíndrica con conversión exacta de círculo a elipse.",
         "STDPART / GEAR inserta tornillos, tuercas, arandelas, taladros ISO/DIN paramétricos y engranajes rectos evolventes. HEA · HEB · IPE · UPN · SHS · RHS · CHS. Elija un perfil de acero y su tamaño en STDPART. En los tubos, la última cifra indica el espesor de pared. EN 10210 y EN 10219 usan radios de esquina distintos. Sitúe el centro en el dibujo, gire con R y vuelva a hacer clic para colocar otra copia. Termine con Esc o Enter.",
         "LANGUAGE cambia el idioma de la interfaz manteniendo siempre activos todos los comandos internacionales de CAD.",
-        "Una imagen de IMAGEATTACH se muestra atenuada en pantalla para que las líneas que dibuje encima sigan visibles. Para ver una foto o un logotipo con toda su intensidad, tal como se imprime, selecciónela y desactive Mostrar como calco subyacente en Propiedades."
+        "Una imagen de IMAGEATTACH se muestra atenuada en pantalla para que las líneas que dibuje encima sigan visibles. Para ver una foto o un logotipo con toda su intensidad, tal como se imprime, selecciónela y desactive Mostrar como calco subyacente en Propiedades.",
+        "IMAGEATTACH (Insertar › Imagen) deja la imagen en el cursor. Haga clic donde va la esquina (OSNAP activado) y arrastre o escriba el ancho; Enter mantiene el tamaño propuesto. A = ángulo, S = escala, R = +90°, Esc cancela. Las imágenes elegidas o arrastradas juntas se colocan una tras otra. Sin ratón, escriba x,y y un ancho, o pulse Enter dos veces para el centro de la vista.",
+        "PDFATTACH coloca la página PDF de la misma forma: queda en el cursor a tamaño real, usted hace clic en la esquina y arrastra o escribe el ancho. Después de Image Clip o PDF Clip, los pinzamientos y el marco azul están en el borde recortado.",
+        "IMPORTPOINTS muestra los cinco primeros puntos leídos con número, X, Y y Z y el delimitador encontrado. Si las columnas parecen incorrectas, elija otro delimitador (también barra vertical, barra u otro carácter) u otro formato de coordenadas; la lista se actualiza al instante."
       ]
     },
     "linked-iso-views": {

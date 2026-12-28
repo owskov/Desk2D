@@ -105,6 +105,7 @@
   "app.history::PDFIMPORT: Used page {page} of {count} at {scale} ({units}). Check a known length with DIST; Calibrate Scale (CALIBRATE) corrects it.": "PDFIMPORT : page {page} sur {count} utilisée à {scale} ({units}). Vérifiez une longueur connue avec DIST ; Calibrer l'échelle (CALIBRATE) la corrige.",
   "app.history::PDFIMPORT: Used {count} pages side by side at {scale} ({units}). Check a known length with DIST; Calibrate Scale (CALIBRATE) corrects it.": "PDFIMPORT : {count} pages côte à côte utilisées à {scale} ({units}). Vérifiez une longueur connue avec DIST ; Calibrer l'échelle (CALIBRATE) la corrige.",
   "app.history::PDFIMPORT: {file} was not imported (cancelled).": "PDFIMPORT : {file} n'a pas été importé (annulé).",
+  "Attached {file} as an underlay. To give it its true size, click Calibrate Scale and pick two points whose distance you know.": "{file} est joint comme calque sous-jacent. Pour lui donner sa taille réelle, cliquez sur Calibrer l'échelle et choisissez deux points dont vous connaissez la distance.",
   "Attached {file} as an underlay at paper size (1:1). To give it its true size, click Calibrate Scale and pick two points whose distance you know.": "{file} est joint comme calque sous-jacent à la taille du papier (1:1). Pour lui donner sa taille réelle, cliquez sur Calibrer l'échelle et choisissez deux points dont vous connaissez la distance.",
   "Calibrate Scale": "Calibrer l'échelle",
   "Calibrate Scale…": "Calibrer l'échelle…",
@@ -12442,5 +12443,18 @@
   "cmd.history::SIMPLIFYCURVES: Type a tolerance greater than 0 in drawing units (e.g. 0.1), or press Enter to apply.": "SIMPLIFYCURVES : Tapez une tolérance supérieure à 0 en unités du dessin (p. ex. 0.1) ou appuyez sur Enter pour appliquer.",
   "prompt.simplifycurves.pointsWithin": "{v0} → {v1} points à {t0} {t1} près. Tapez une autre tolérance ou appuyez sur Enter pour appliquer :",
   "prompt.simplifycurves.nothingWithin": "Rien à retirer à {t0} {t1} près. Tapez une tolérance plus grande ou appuyez sur Enter pour terminer :",
-  "cmd.history::SIMPLIFYCURVES: Bumps larger than {tolerance} {unit} remain, so the line is not smooth yet. A tolerance of {hint} {unit} gives {after} points — the line may then move up to {hint} {unit}.": "SIMPLIFYCURVES : Des bosses de plus de {tolerance} {unit} subsistent, la ligne n'est donc pas encore lisse. Une tolérance de {hint} {unit} donne {after} points — la ligne peut alors se déplacer jusqu'à {hint} {unit}."
+  "cmd.history::SIMPLIFYCURVES: Bumps larger than {tolerance} {unit} remain, so the line is not smooth yet. A tolerance of {hint} {unit} gives {after} points — the line may then move up to {hint} {unit}.": "SIMPLIFYCURVES : Des bosses de plus de {tolerance} {unit} subsistent, la ligne n'est donc pas encore lisse. Une tolérance de {hint} {unit} donne {after} points — la ligne peut alors se déplacer jusqu'à {hint} {unit}.",
+  "prompt.underlay.corner": "Cliquez à l’emplacement du coin de \"{t0}\" (OSNAP activé) ou tapez x,y · Enter = milieu de la vue · Esc pour annuler :",
+  "prompt.underlay.width": "Faites glisser ou tapez la largeur de \"{t0}\" <{v0}> · Enter la garde · Esc pour annuler :",
+  "cmd.history::{cmd}: \"{input}\" is not a point. Type x,y (e.g. 100,50), or click the corner.": "{cmd} : \"{input}\" n’est pas un point. Tapez x,y (p. ex. 100,50) ou cliquez sur le coin.",
+  "cmd.history::{cmd}: \"{input}\" is not a width. Type a number (e.g. 250), or press Enter to keep {width}.": "{cmd} : \"{input}\" n’est pas une largeur. Tapez un nombre (p. ex. 250) ou appuyez sur Enter pour garder {width}.",
+  "Tab": "Tabulation",
+  "Spaces": "Espaces",
+  "Other character…": "Autre caractère…",
+  "Other character": "Autre caractère",
+  "Delimiter used: {name}": "Délimiteur utilisé : {name}",
+  "Delimiter found: {name}": "Délimiteur trouvé : {name}",
+  "Points read: {count}": "Points lus : {count}",
+  "No points could be read. Each line needs an X and a Y number. Choose the delimiter and the coordinate format that match the file.": "Aucun point n’a pu être lu. Chaque ligne doit contenir un nombre X et un nombre Y. Choisissez le délimiteur et le format de coordonnées qui correspondent au fichier.",
+  "Point no.": "N° de point"
 }

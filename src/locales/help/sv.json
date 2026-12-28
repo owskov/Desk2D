@@ -1460,7 +1460,10 @@
         "ISOPROJECT projicerar 2D-geometri till isometriska, dimetriska, kabinett-, kavaljer- eller cylindriska vyer med exakt omvandling från cirkel till ellips.",
         "STDPART / GEAR infogar parametriska ISO/DIN-skruvar, muttrar, brickor, hål och cylindriska evolventkugghjul. HEA · HEB · IPE · UPN · SHS · RHS · CHS. Välj stålprofil och storlek i STDPART. För rör anger det sista talet godstjockleken. EN 10210 och EN 10219 använder olika hörnradier. Placera mitten på ritningen, rotera med R och klicka igen för en kopia. Avsluta med Esc eller Enter.",
         "LANGUAGE växlar gränssnittsspråk samtidigt som alla internationella CAD-kommandon förblir aktiva.",
-        "En bild från IMAGEATTACH visas nedtonad på skärmen så att linjerna du ritar ovanpå syns. Vill du se ett foto eller en logotyp i full styrka, som den skrivs ut, markerar du den och avmarkerar Visa som underlägg i Egenskaper."
+        "En bild från IMAGEATTACH visas nedtonad på skärmen så att linjerna du ritar ovanpå syns. Vill du se ett foto eller en logotyp i full styrka, som den skrivs ut, markerar du den och avmarkerar Visa som underlägg i Egenskaper.",
+        "IMAGEATTACH (Infoga › Bild) hänger bilden vid markören. Klicka där hörnet ska sitta (OSNAP på) och dra eller skriv bredden; Enter behåller den föreslagna storleken. A = vinkel, S = skala, R = +90°, Esc avbryter. Bilder som väljs eller dras in tillsammans placeras efter varandra. Utan mus skriver du x,y och en bredd, eller trycker Enter två gånger för mitten av vyn.",
+        "PDFATTACH placerar PDF-sidan på samma sätt: den hänger vid markören i verklig storlek, du klickar hörnet och drar eller skriver bredden. Efter Image Clip eller PDF Clip sitter greppen och den blå ramen på den beskurna kanten.",
+        "IMPORTPOINTS visar de fem första lästa punkterna med nummer, X, Y och Z samt den hittade avgränsaren. Ser kolumnerna fel ut, välj en annan avgränsare (även lodstreck, snedstreck eller ett annat tecken) eller ett annat koordinatformat; listan uppdateras direkt."
       ]
     },
     "linked-iso-views": {

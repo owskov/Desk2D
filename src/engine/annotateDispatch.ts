@@ -29,6 +29,7 @@ import {
   handleStrokeFontInput,
   handleWorksheetFilterInput,
 } from './annotateDataFlows';
+import { handleUnderlayInput, handleUnderlayPoint, underlayPlacementPreview } from './underlayPlacement';
 
 // ---------------------------------------------------------------------------------------------
 // Dispatchers (called by commandRunner before the generic handlers)
@@ -37,6 +38,7 @@ import {
 export function tryHandleAnnotatePoint(state: ActiveCommandState, worldPt: Point2D, doc: CadDocument, pickTol: number): CommandActionResult | null {
   if (state.pointModifier) return null;
   if (state.name === PLACE_ENTITIES_CMD) return handlePlaceEntitiesPoint(state, worldPt, doc);
+  if (state.underlay) return handleUnderlayPoint(state, worldPt, doc);
   if (state.name === PASTE_PLACE_CMD) return handlePastePlacePoint(state, worldPt);
   if (state.name === BOLTHOLES_CMD && state.step === 0) return boltHolesPoint(state, worldPt, doc, pickTol);
   if (state.name === 'QDIM' && state.step === 1) return handleQdimPoint(state, worldPt, doc);
@@ -49,6 +51,7 @@ export function tryHandleAnnotateInput(state: ActiveCommandState, rawInput: stri
   if (state.name === 'SMARTDIM' && state.step === 0) return smartDimInput(state, rawInput, doc);
   if (state.name === BOLTHOLES_CMD && state.step === 0) return boltHolesInput(state, rawInput, doc);
   if (state.name === PLACE_ENTITIES_CMD) return handlePlaceEntitiesInput(state, rawInput, doc, cursorWorld);
+  if (state.underlay) return handleUnderlayInput(state, rawInput, doc, cursorWorld);
   if (state.name === PASTE_PLACE_CMD) return handlePastePlaceInput(state, rawInput, doc, cursorWorld);
   if (state.name === 'QDIM' && state.step === 1) return handleQdimInput(state, rawInput, doc, cursorWorld);
   if (state.name === 'DIMINSPECT' && state.step === 1) return handleDimInspectInput(state, rawInput, doc);
@@ -73,6 +76,7 @@ export function tryComputeAnnotatePreview(state: ActiveCommandState, cursor: Poi
   if (state.name === BOLTHOLES_CMD && state.step === 0) return boltHolesPreview(state);
   if (state.name === 'SMARTDIM' && state.step === 0) return computeDimAutoSpacePreview(state);
   if (state.name === PLACE_ENTITIES_CMD) return computePlaceEntitiesPreview(state, cursor, doc);
+  if (state.underlay) return underlayPlacementPreview(state, cursor, doc);
   if (state.name === PASTE_PLACE_CMD) return computePastePlacePreview(state, cursor);
   if (state.name === 'QDIM' && state.step === 1) return computeQdimPreview(state, cursor, doc);
   if (state.name === 'MLEADERALIGN' && state.step === 1) return computeMleaderAlignPreview(state, cursor, doc);

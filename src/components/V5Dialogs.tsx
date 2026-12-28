@@ -57,6 +57,7 @@ import {
   StandardPartKind,
 } from '@niche/index';
 import { useUiI18n } from './UiLanguageContext';
+import { PointsDelimiterField, PointsImportPreview, pointsDelimiterOption } from './PointsImportPreview';
 import { resolveSheetSetOutput, type SheetSetBlockSession } from './v5SheetSetPdf';
 
 export type V5StudioTab = 'trace' | 'points' | 'sheetset' | 'stdpart';
@@ -397,7 +398,10 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
   const [ptsMode, setPtsMode] = usePanelState<AsciiPointImportMode>('points-and-labels');
   const [ptsScale, setPtsScale] = usePanelState(1);
   const [ptsLayer, setPtsLayer] = useState('SURVEY_POINTS');
-  const parsedPts = useMemo(() => parseAsciiPoints(ptsText, { format: ptsFormat, scale: ptsScale }), [ptsText, ptsFormat, ptsScale]);
+  const [ptsDelim, setPtsDelim] = usePanelState('auto');
+  const [ptsDelimOther, setPtsDelimOther] = useState('');
+  const ptsDelimiter = pointsDelimiterOption(ptsDelim, ptsDelimOther);
+  const parsedPts = useMemo(() => parseAsciiPoints(ptsText, { format: ptsFormat, scale: ptsScale, delimiter: ptsDelimiter }), [ptsText, ptsFormat, ptsScale, ptsDelimiter]);
 
   // --- GAP-09: Multi-file Sheet Set Manager state ---
   // The current drawing stays LIVE in the set: edits made after the studio opened are re-synced.
@@ -766,6 +770,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                     <option value="penzd">{tr("PENZD (Pt#, Easting→X, Northing→Y, Z, Desc)")}</option>
                   </select>
                 </label>
+                <PointsDelimiterField choice={ptsDelim} other={ptsDelimOther} onChoice={setPtsDelim} onOther={setPtsDelimOther} />
                 <label>
                   {tr("Create Entities As")}
                   <select value={ptsMode} onChange={(e) => setPtsMode(e.target.value as AsciiPointImportMode)}>
@@ -790,6 +795,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
               {parsedPts.warnings.length > 0 && (
                 <div style={{ fontSize: 12, color: 'var(--amber)' }}>{parsedPts.warnings.join(' ')}</div>
               )}
+              <PointsImportPreview parsed={parsedPts} chosen={ptsDelimiter !== 'auto'} />
               <label>
                 {tr("Coordinate Data (CSV / TSV / Whitespace)")}
                 <textarea rows={6} value={ptsText} onChange={(e) => setPtsText(e.target.value)} style={{ fontFamily: 'monospace', width: '100%' }} />

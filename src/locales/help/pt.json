@@ -1449,7 +1449,10 @@
         "ISOPROJECT projeta geometria 2D em vistas Isométrica, Dimétrica, Gabinete, Cavaleira ou Cilíndrica com conversão exata de círculos em elipses.",
         "STDPART / GEAR insere parafusos, porcas, arruelas, furos e engrenagens cilíndricas de dentes retos evolventes paramétricos conforme normas ISO/DIN. HEA · HEB · IPE · UPN · SHS · RHS · CHS. Em STDPART, escolha o perfil de aço e as dimensões. Nos tubos, o último número indica a espessura da parede. As normas EN 10210 e EN 10219 usam raios de canto diferentes. Posicione o centro no desenho, rode com R e clique novamente para colocar uma cópia. Termine com Esc ou Enter.",
         "LANGUAGE alterna o idioma principal da interface mantendo todos os comandos CAD internacionais ativos.",
-        "Uma imagem do IMAGEATTACH aparece atenuada na tela para que as linhas que você desenha por cima continuem visíveis. Para ver uma foto ou um logotipo com intensidade total, como será impresso, selecione-o e desmarque Mostrar como fundo em Propriedades."
+        "Uma imagem do IMAGEATTACH aparece atenuada na tela para que as linhas que você desenha por cima continuem visíveis. Para ver uma foto ou um logotipo com intensidade total, como será impresso, selecione-o e desmarque Mostrar como fundo em Propriedades.",
+        "IMAGEATTACH (Inserir › Imagem) prende a imagem ao cursor. Clique onde fica o canto (OSNAP ligado) e arraste ou digite a largura; Enter mantém o tamanho proposto. A = ângulo, S = escala, R = +90°, Esc cancela. As imagens escolhidas ou arrastadas juntas são colocadas uma após a outra. Sem mouse, digite x,y e uma largura, ou pressione Enter duas vezes para o centro da vista.",
+        "PDFATTACH coloca a página PDF da mesma forma: ela fica no cursor em tamanho real, você clica no canto e arrasta ou digita a largura. Depois de Image Clip ou PDF Clip, as alças e a moldura azul ficam na borda recortada.",
+        "IMPORTPOINTS mostra os cinco primeiros pontos lidos com número, X, Y e Z e o delimitador encontrado. Se as colunas parecerem erradas, escolha outro delimitador (também barra vertical, barra ou outro caractere) ou outro formato de coordenadas; a lista é atualizada na hora."
       ]
     },
     "linked-iso-views": {
