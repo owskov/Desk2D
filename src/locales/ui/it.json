@@ -12649,5 +12649,13 @@
   "DONUT: Enter outside diameter or press Enter for {value}.": "DONUT: Inserisci il diametro esterno o premi Enter per {value}.",
   "DONUT: Inside diameter must be 0 or greater.": "DONUT: Il diametro interno deve essere 0 o maggiore.",
   "DONUT: Outside diameter must be greater than 0.": "DONUT: Il diametro esterno deve essere maggiore di 0.",
-  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Il diametro esterno deve essere almeno pari al diametro interno ({value})."
+  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Il diametro esterno deve essere almeno pari al diametro interno ({value}).",
+  "Sheet index →": "Elenco fogli →",
+  "Sheet number (1/5)": "Numero foglio (1/5)",
+  "Place sheet index in": "Posiziona elenco in",
+  "Place a copy on the sheet at 1:1. Replace it after changing the set.": "Posiziona una copia in scala 1:1 sul foglio. Sostituiscila dopo aver modificato il gruppo.",
+  "Place index on {sheet} →": "Posiziona elenco su {sheet} →",
+  "Click to place the top-left corner. Esc cancels.": "Fai clic per posizionare l’angolo superiore sinistro. Esc per annullare.",
+  "Exit Trace before placing the index.": "Esci da Traccia prima di posizionare l’elenco.",
+  "Select a sheet.": "Seleziona un foglio."
 }

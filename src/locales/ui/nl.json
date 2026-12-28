@@ -12649,5 +12649,13 @@
   "DONUT: Enter outside diameter or press Enter for {value}.": "DONUT: Voer de buitendiameter in of druk op Enter voor {value}.",
   "DONUT: Inside diameter must be 0 or greater.": "DONUT: De binnendiameter moet 0 of groter zijn.",
   "DONUT: Outside diameter must be greater than 0.": "DONUT: De buitendiameter moet groter zijn dan 0.",
-  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: De buitendiameter moet minstens gelijk zijn aan de binnendiameter ({value})."
+  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: De buitendiameter moet minstens gelijk zijn aan de binnendiameter ({value}).",
+  "Sheet index →": "Tekeningenlijst →",
+  "Sheet number (1/5)": "Bladnummer (1/5)",
+  "Place sheet index in": "Tekeningenlijst plaatsen in",
+  "Place a copy on the sheet at 1:1. Replace it after changing the set.": "Plaats een kopie op schaal 1:1 op het blad. Vervang de kopie als de set wijzigt.",
+  "Place index on {sheet} →": "Lijst op {sheet} plaatsen →",
+  "Click to place the top-left corner. Esc cancels.": "Klik om de linkerbovenhoek te plaatsen. Esc om te annuleren.",
+  "Exit Trace before placing the index.": "Sluit Trace af voordat u de lijst plaatst.",
+  "Select a sheet.": "Selecteer een blad."
 }

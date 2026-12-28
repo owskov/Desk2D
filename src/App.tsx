@@ -18658,21 +18658,21 @@ export const App: React.FC = () => {
           onStartPlaceSymbol={(block, displayName, scale, rotDeg) => {
             handleStartPlaceSymbol(block, displayName, scale, rotDeg, 'v5Studio');
           }}
-          onStartPlaceSheetIndex={(label, entities, anchor, logTemplate) => {
+          onStartPlaceSheetIndex={(label, entities, anchor, logTemplate, destination) => {
             if (doc.activeTraceId) {
-              return 'A review TRACE is active, so the drawing is protected. Exit Trace (View › Review Trace) and try again.';
+              return trBi('Exit Trace before placing the index.', 'Afslut sporing, før du placerer tegningslisten.', uiLang);
             }
-            if (doc.activeSpace !== 'model') {
+            if (destination !== 'model' && !doc.layouts.some(l => l.id === destination)) {
+              return trBi('Select a sheet.', 'Vælg et ark.', uiLang);
+            }
+            if (doc.activeSpace !== destination) {
               setSelectedIds(new Set());
-              commitDocChange((d) => ({ ...d, activeSpace: 'model' }), false);
+              commitDocChange((d) => ({ ...d, activeSpace: destination }), false);
             }
-            const nextPlace = createPlaceEntitiesState(label, entities, anchor, logTemplate, uiLang);
+            const nextPlace = createPlaceEntitiesState(label, entities, anchor, logTemplate, uiLang, destination);
             pendingWorkflowDoneRef.current = { cmdName: nextPlace.name, workflowId: 'v5Studio' };
             setActiveCommand(nextPlace);
-            const sheetName = doc.layouts.find((l) => l.id === doc.activeSpace)?.name;
-            appendLogs([
-              `${label}: ${sheetName ? `Switched to Model Space (click the "${sheetName}" tab to go back). ` : ''}Click on the canvas where it should go (live preview & OSNAP, Esc to cancel).`,
-            ]);
+            appendLogs([trBi('Click to place the top-left corner. Esc cancels.', 'Klik for at placere øverste venstre hjørne. Esc annullerer.', uiLang)]);
             return true;
           }}
           onApplyDoc={(updater, logMsg, nextSel, revealTrace) => {

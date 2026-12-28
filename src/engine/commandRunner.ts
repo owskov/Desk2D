@@ -536,6 +536,8 @@ export interface ActiveCommandState {
   /** PLACEENTITIES: prepared annotation entities that follow the cursor as a ghost until clicked.
    *  PLACEENTS (sheets): ready-made entities for one-shot canvas placement (e.g. Sheet Set Index Table). */
   pendingEntities?: CadEntity[];
+  /** A sheet index must never land in another space if the user switches tabs mid-command. */
+  placementSpace?: string;
   /** ROOMTAG: openings closed for the last room (green) and where the last click found the room open (amber). */
   roomTagMarks?: { closed: Array<[Point2D, Point2D]>; gaps: Array<[Point2D, Point2D]>; ends: Point2D[] };
   previewDimStyles?: Pick<CadDocument, 'dimStyle' | 'dimStyles'>;

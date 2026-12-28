@@ -12717,5 +12717,13 @@
   "DONUT: Enter outside diameter or press Enter for {value}.": "DONUT：输入外径，或按 Enter 使用 {value}。",
   "DONUT: Inside diameter must be 0 or greater.": "DONUT：内径必须大于或等于 0。",
   "DONUT: Outside diameter must be greater than 0.": "DONUT：外径必须大于 0。",
-  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT：外径不能小于内径（{value}）。"
+  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT：外径不能小于内径（{value}）。",
+  "Sheet index →": "图纸目录 →",
+  "Sheet number (1/5)": "图纸编号 (1/5)",
+  "Place sheet index in": "图纸目录放置位置",
+  "Place a copy on the sheet at 1:1. Replace it after changing the set.": "在图纸上按 1:1 放置副本。更改图纸集后请替换副本。",
+  "Place index on {sheet} →": "将目录放在 {sheet} 上 →",
+  "Click to place the top-left corner. Esc cancels.": "单击以放置左上角。按 Esc 取消。",
+  "Exit Trace before placing the index.": "请先退出跟踪模式，再放置目录。",
+  "Select a sheet.": "请选择图纸。"
 }

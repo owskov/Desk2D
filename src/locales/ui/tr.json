@@ -12716,5 +12716,13 @@
   "DONUT: Enter outside diameter or press Enter for {value}.": "DONUT: Dış çapı girin veya {value} için Enter tuşuna basın.",
   "DONUT: Inside diameter must be 0 or greater.": "DONUT: İç çap 0 veya daha büyük olmalıdır.",
   "DONUT: Outside diameter must be greater than 0.": "DONUT: Dış çap 0’dan büyük olmalıdır.",
-  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Dış çap en az iç çap ({value}) kadar olmalıdır."
+  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Dış çap en az iç çap ({value}) kadar olmalıdır.",
+  "Sheet index →": "Pafta listesi →",
+  "Sheet number (1/5)": "Pafta numarası (1/5)",
+  "Place sheet index in": "Pafta listesinin konumu",
+  "Place a copy on the sheet at 1:1. Replace it after changing the set.": "Paftaya 1:1 ölçeğinde bir kopya yerleştirin. Seti değiştirirseniz kopyayı yenileyin.",
+  "Place index on {sheet} →": "Listeyi {sheet} üzerine yerleştir →",
+  "Click to place the top-left corner. Esc cancels.": "Sol üst köşeyi yerleştirmek için tıklayın. Esc ile iptal edin.",
+  "Exit Trace before placing the index.": "Listeyi yerleştirmeden önce İz modundan çıkın.",
+  "Select a sheet.": "Bir pafta seçin."
 }

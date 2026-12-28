@@ -1001,7 +1001,12 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
               <input type="checkbox" checked={activeLayout.monochrome} onChange={(e) => updateLayout(activeLayout.id, (l) => ({ ...l, monochrome: e.target.checked }))} />
               {t('Black & white', 'Sort/hvid')}
             </label>
-            <span />
+            <label className="check-inline">
+              <input type="checkbox" data-testid="sheets-fraction" disabled={!activeLayout.showTitleBlock}
+                checked={!!activeLayout.sheetFraction}
+                onChange={(e) => updateLayout(activeLayout.id, (l) => ({ ...l, sheetFraction: e.target.checked || undefined }))} />
+              {t('Sheet number (1/5)', 'Arknummer (1/5)')}
+            </label>
             <label>
               {t('Title', 'Titel')}
               <CommitTextInput
@@ -1152,6 +1157,18 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
         )}
       </div>
       <div className="modal-footer">
+        {onRunCommand && (
+          <button type="button" className="btn-secondary" data-testid="sheets-index"
+            onClick={() => {
+              if (activeLayout && activeLayout.id !== doc.activeSpace) {
+                onCommitDoc(d => ({ ...d, activeSpace: activeLayout.id }), false);
+              }
+              onClose();
+              onRunCommand('SHEETSET');
+            }}>
+            {t('Sheet index →', 'Tegningsliste →')}
+          </button>
+        )}
         {section === 'publish' && (
           <PdfExportButton
             source={sourceDoc} lang={uiLang} data-testid="sheets-publish-btn"

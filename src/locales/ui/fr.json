@@ -12649,5 +12649,13 @@
   "DONUT: Enter outside diameter or press Enter for {value}.": "DONUT : Saisissez le diamètre extérieur ou appuyez sur Enter pour {value}.",
   "DONUT: Inside diameter must be 0 or greater.": "DONUT : Le diamètre intérieur doit être supérieur ou égal à 0.",
   "DONUT: Outside diameter must be greater than 0.": "DONUT : Le diamètre extérieur doit être supérieur à 0.",
-  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT : Le diamètre extérieur doit être au moins égal au diamètre intérieur ({value})."
+  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT : Le diamètre extérieur doit être au moins égal au diamètre intérieur ({value}).",
+  "Sheet index →": "Liste des feuilles →",
+  "Sheet number (1/5)": "Numéro de feuille (1/5)",
+  "Place sheet index in": "Placer la liste dans",
+  "Place a copy on the sheet at 1:1. Replace it after changing the set.": "Placez une copie à 1:1 sur la feuille. Remplacez-la après toute modification du jeu.",
+  "Place index on {sheet} →": "Placer la liste sur {sheet} →",
+  "Click to place the top-left corner. Esc cancels.": "Cliquez pour placer le coin supérieur gauche. Échap pour annuler.",
+  "Exit Trace before placing the index.": "Quittez le mode Trace avant de placer la liste.",
+  "Select a sheet.": "Sélectionnez une feuille."
 }

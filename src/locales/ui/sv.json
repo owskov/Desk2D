@@ -12649,5 +12649,13 @@
   "DONUT: Enter outside diameter or press Enter for {value}.": "DONUT: Ange ytterdiameter eller tryck Enter för {value}.",
   "DONUT: Inside diameter must be 0 or greater.": "DONUT: Innerdiametern måste vara 0 eller större.",
   "DONUT: Outside diameter must be greater than 0.": "DONUT: Ytterdiametern måste vara större än 0.",
-  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Ytterdiametern måste vara minst lika stor som innerdiametern ({value})."
+  "DONUT: Outside diameter must be at least the inside diameter ({value}).": "DONUT: Ytterdiametern måste vara minst lika stor som innerdiametern ({value}).",
+  "Sheet index →": "Ritningslista →",
+  "Sheet number (1/5)": "Bladnummer (1/5)",
+  "Place sheet index in": "Placera ritningslistan i",
+  "Place a copy on the sheet at 1:1. Replace it after changing the set.": "Placera en kopia på bladet i 1:1. Ersätt den om du ändrar uppsättningen.",
+  "Place index on {sheet} →": "Placera listan på {sheet} →",
+  "Click to place the top-left corner. Esc cancels.": "Klicka för att placera det övre vänstra hörnet. Esc avbryter.",
+  "Exit Trace before placing the index.": "Avsluta spårning innan du placerar ritningslistan.",
+  "Select a sheet.": "Välj ett blad."
 }
