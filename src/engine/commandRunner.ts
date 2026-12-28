@@ -120,6 +120,7 @@ import {
   defaultTextHeightForUnits,
   createCenterMark,
   createId,
+  createJoggedRadiusDim,
   detectEnclosedBoundary,
   detectEnclosedLoops,
   detectEnclosedLoopsWithGapTol,
@@ -377,6 +378,7 @@ import {
   tryStartEngraveCommand,
 } from './engraveCommands';
 import { tryComputeAnnotatePreview, tryComputeCursorFreeAnnotatePreview, tryHandleAnnotateInput, tryHandleAnnotatePoint } from './annotateDispatch';
+import type { UnderlayPlacement } from './underlayPlacement';
 import type { PastePlacement } from './pastePlacement';
 import {
   tryComputeBlockXrefPreview,
@@ -436,6 +438,8 @@ export interface CommandUndoProgress {
 export interface CommandUndoEntry {
   before: CommandUndoProgress;
   after: CommandUndoProgress;
+  /** How many items this step made for the done line (FILLET Polyline rounds several corners in one step). Default 1. */
+  count?: number;
 }
 
 export interface CommandStepUndoEntry<T = ActiveCommandState> {
@@ -485,6 +489,8 @@ export interface ActiveCommandState {
   numbers?: number[];
   /** Started from a `.scr` script, AutoLISP or an AI script: no extra confirmation steps (SIMPLIFYCURVES applies at once). */
   fromScript?: boolean;
+  /** DIMRADIUS / DIMDIAMETER: the picked arc's extent (radians, counter-clockwise) for the extension arc (maal-hjaelpebue). */
+  arcExtent?: { start: number; end: number };
   /** LAYMRG: the layers being merged away and, once chosen, the layer that stays (layerMergeCommand.ts). */
   layerMerge?: { sources: string[]; target?: string };
   /** Pending text content for TEXT/LEADER */
@@ -521,6 +527,8 @@ export interface ActiveCommandState {
    * the last ones typed), and whether the value box asks for them at each further copy.
    */
   blockValues?: { values: Record<string, string>; ask: boolean };
+  /** IMAGEATTACH / PDFATTACH: the picture or PDF on the cursor and the files still to place (underlayPlacement.ts). */
+  underlay?: UnderlayPlacement;
   /** Payload for Block Editor / Attributes / XREF canvas flows (blockXrefCommands.ts). */
   blockXref?: BlockXrefPayload;
   /** PLACEENTITIES: prepared annotation entities that follow the cursor as a ghost until clicked.
@@ -1575,6 +1583,8 @@ export interface CommandActionResult {
   amendsLastStep?: boolean;
   /** Descriptive label recorded on the Undo stack so Ctrl+Z / UNDO reports what was undone. */
   undoLabel?: string;
+  /** How many items this committed step counts as on the done line (e.g. corners rounded by FILLET Polyline). Default 1. */
+  stepCount?: number;
   /** Structured post-action feedback for the Outcome Strip and PASS 2 canvas flash. */
   outcome?: CommandActionOutcome;
   /** True when the result came from in-command step undo so undo tracking never pushes it back onto stepUndoStack. */
@@ -2508,7 +2518,11 @@ function shouldMirrorAssociatedDim(e: DimensionEntity, d: CadDocument, ids: Read
     case 'radius':
     case 'diameter':
     case 'jogged':
-      return inSet(e.assocRef1) && (!e.assocRef2 || inSet(e.assocRef2));
+      return (
+        inSet(e.assocRef1) &&
+        (!e.assocRef2 || inSet(e.assocRef2)) &&
+        (!e.holeCountRefs?.length || e.holeCountRefs.every((id) => ids.has(id)))
+      );
     case 'arcLength':
       return Boolean(e.p3) && inSet(e.assocRef1) && inSet(e.assocRef2) && inSet(e.assocRef3);
     default:
@@ -4653,6 +4667,11 @@ export function cursorValueKind(state: ActiveCommandState | null | undefined): C
   if (state.name === 'MLINE' && state.mode === 'WAIT_W') return 'width';
   if (state.name === 'SLOT' && (state.mode === 'WAIT_W' || state.mode === 'WAIT_W_ARC')) return 'width';
   if (state.name === 'SPIRAL' && state.mode === 'TURNS') return 'count';
+  if ((state.name === 'IMAGEATTACH' || state.name === 'PDFATTACH') && state.underlay) {
+    if (state.mode === 'ROTATE_INPUT') return 'angle';
+    if (state.mode === 'SCALE_INPUT') return 'factor';
+    if (state.step === 1) return 'width';
+  }
   return null;
 }
 
@@ -5513,7 +5532,10 @@ export function commandEscapeSummary(state: ActiveCommandState | null): string |
   const n = state.commandUndoHistory?.length ?? 0;
   if (n <= 0) return null;
   switch (state.name) {
-    case 'FILLET': return `FILLET: Done (${n} ${n === 1 ? 'corner' : 'corners'} rounded).`;
+    case 'FILLET': {
+      const corners = state.commandUndoHistory!.reduce((sum, e) => sum + (e.count ?? 1), 0);
+      return `FILLET: Done (${corners} ${corners === 1 ? 'corner' : 'corners'} rounded).`;
+    }
     case 'CHAMFER': return `CHAMFER: Done (${n} ${n === 1 ? 'corner' : 'corners'} chamfered).`;
     case 'OFFSET':
     case 'SYMOFFSET': return `${state.name}: Done (${n} ${n === 1 ? 'offset' : 'offsets'} created).`;
@@ -5573,6 +5595,7 @@ function withCommandUndoTracking(prevState: ActiveCommandState, res: CommandActi
     const entry: CommandUndoEntry = {
       before: captureCommandProgress(prevState),
       after: captureCommandProgress(next),
+      ...(res.stepCount !== undefined && res.stepCount !== 1 ? { count: res.stepCount } : {}),
     };
     const nextHistory = prevUndo ? [...prevUndo, entry] : [entry];
     // Repeating tools that stay anchored at step > 0 (COPY base point, RAY start, MATCHPROP source)
@@ -6036,7 +6059,8 @@ function handleCommandPointInner(
   const sheetPt = tryHandleSheetCommandPoint(state, worldPt, doc);
   if (sheetPt) return sheetPt;
   // Interactive Symbol & Block Canvas Placement (click to stamp, OSNAP + live ghost preview!)
-  if (state.name === 'PLACEBLOCK') {
+  // While FROM or M2P is building the point, the shared modifier handling below takes the click first.
+  if (state.name === 'PLACEBLOCK' && !state.pointModifier) {
     if (doc.activeSpace !== 'model') {
       return { nextState: null, logs: ['PLACEBLOCK: Switch to Model Space before placing blocks or symbols.'] };
     }
@@ -6129,6 +6153,8 @@ function handleCommandPointInner(
       };
     };
     const placed = placement ? cutPlacedOpening(addCopy(doc), placement) : undefined;
+    // Where the copy really is (on a wall: on its centre line), for the message and for the next @dx,dy.
+    const at = placement?.ins.position ?? worldPt;
     return {
       nextState: {
         ...state,
@@ -6136,7 +6162,7 @@ function handleCommandPointInner(
         blockValues,
         mode: askNow ? PLACEBLOCK_FIELD_VALUES : 'PLACE',
         entityIds: askNow ? [ins.id] : undefined,
-        basePoint: worldPt,
+        basePoint: at,
         prompt: placeBlockPrompt(blockName, sx, sy, rotDeg, placedCount),
       },
       docPatch: (d) => {
@@ -6147,7 +6173,7 @@ function handleCommandPointInner(
       selection: new Set([ins.id]),
       ...(placed?.failed
         ? { logs: [historyLine('Symbol placed. No opening cut. Check the wall or use Wall Opening.', {})] }
-        : { logs: [`PLACEBLOCK: Placed "${siteBlockLabel(blockName)}"${designator ? ` ${designator}` : ''} at (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}), rot ${displayNorthAngle(blockName, placedAngle)}°, scale ${formatScaleLabel(sx, sy)}.`] }),
+        : { logs: [`PLACEBLOCK: Placed "${siteBlockLabel(blockName)}"${designator ? ` ${designator}` : ''} at (${at.x.toFixed(2)}, ${at.y.toFixed(2)}), rot ${displayNorthAngle(blockName, placedAngle)}°, scale ${formatScaleLabel(sx, sy)}.`] }),
     };
   }
 
@@ -7796,6 +7822,7 @@ function handleCommandPointInner(
           nextState: filletFirstPick(state, radius),
           docPatch: applyFilletPoly,
           pushUndo: true,
+          stepCount: sharpZero ? sharpZero.sharpened : refillet!.rounded,
           logs: [
             sharpZero
               ? `FILLET (Polyline): Made ${sharpZero.sharpened} rounded corner(s) sharp` +
@@ -8386,7 +8413,7 @@ function handleCommandPointInner(
       const stretchDoc = (d: CadDocument): CadDocument => {
         const stretched: CadDocument = {
           ...d,
-          entities: d.entities.map((e) => (move.ids.has(e.id) && isEntityVisible(e, d) && !isEntityLocked(e, d) ? stretchEntity(e, box, delta) : e)),
+          entities: d.entities.map((e) => (move.ids.has(e.id) && isEntityVisible(e, d) && !isEntityLocked(e, d) ? stretchEntity(e, box, delta, d) : e)),
         };
         return trackUnlinkedDimensionsInPatch(d, rerouteConnectedWires(healSmartWallOpenings(stretched).doc).doc, 'STRETCH');
       };
@@ -8852,6 +8879,7 @@ function handleCommandPointInner(
             mode: hit.targetKind,
             entityIds: hit.entityId ? [hit.entityId] : [],
             numbers: hit.segment !== undefined ? [hit.segment] : undefined,
+            arcExtent: hit.arcExtent,
             points: [hit.center, rimPt],
             basePoint: hit.center,
             prompt: `${state.name} Specify dimension label location:`,
@@ -8868,6 +8896,8 @@ function handleCommandPointInner(
         p2: state.points[1],
         textPos: worldPt,
         ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}),
+        // The picked arc's extent: an arc in a block gives no binding, so the dimension keeps it (maal-hjaelpebue-02).
+        ...(state.arcExtent ? { arcExtent: state.arcExtent } : {}),
       };
       const ent = curveDimensionBinding(rawDim, doc, state, 'radial');
       return {
@@ -10353,8 +10383,10 @@ function handleCommandInputInner(
     return { nextState: state, logs: [`${state.name}: Click objects, type x,y / ALL / L / P / W / C, then press Enter.`] };
   }
 
-  // Interactive Symbol & Block Canvas Placement keyboard / chip options
-  if (state.name === 'PLACEBLOCK') {
+  // Interactive Symbol & Block Canvas Placement keyboard / chip options. FROM and M2P (and the points they ask for) go to
+  // the shared point modifiers below, so a door can be placed by a measured point (vaeg-doer-maal-01).
+  if (state.name === 'PLACEBLOCK' && !state.pointModifier &&
+    !((state.mode ?? 'PLACE') === 'PLACE' && (upper === 'FROM' || upper === 'M2P' || upper === 'MTP'))) {
     if (doc.activeSpace !== 'model') {
       return { nextState: null, logs: ['PLACEBLOCK: Switch to Model Space before placing blocks or symbols.'] };
     }
@@ -12824,7 +12856,7 @@ export function computeCommandPreview(
         for (const e of doc.entities) {
           if (ids && !ids.has(e.id)) continue;
           if (isEntityVisible(e, doc) && !isEntityLocked(e, doc)) {
-            const st = stretchEntity(e, box, delta);
+            const st = stretchEntity(e, box, delta, doc);
             if (st !== e) entities.push(st);
           }
         }
@@ -12924,6 +12956,7 @@ export function computeCommandPreview(
           p1: state.points[0],
           p2: state.points[1],
           textPos: cursor,
+          ...(state.arcExtent ? { arcExtent: state.arcExtent } : {}),
         });
       }
       break;
@@ -13000,6 +13033,22 @@ export function computeCommandPreview(
           p2: state.points[1],
           p3: state.points[2],
           textPos: cursor,
+        });
+      }
+      break;
+
+    case 'DIMJOGGED':
+      if (state.points.length >= 2) {
+        const [center, rim] = state.points;
+        const jogCenter = state.points.length >= 3 ? state.points[2] : cursor;
+        const textPos =
+          state.points.length >= 3
+            ? cursor
+            : { x: (rim.x + cursor.x) * 0.5, y: (rim.y + cursor.y) * 0.5 };
+        const previewDim = createJoggedRadiusDim(doc, center, rim, jogCenter, textPos);
+        entities.push({
+          ...base(),
+          ...previewDim,
         });
       }
       break;

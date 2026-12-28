@@ -5,7 +5,7 @@ export default {
   title: 'Trace a dimensioned line drawing into editable geometry',
   commands: ['IMAGETRACE'],
   async run(ctx) {
-    const { assert, recordStep, getActiveDoc, waitRaf, clickRibbonTab } = ctx;
+    const { assert, recordStep, getActiveDoc, waitRaf, clickRibbonTab, submitCli } = ctx;
     const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 720 }, enablePreview: false });
     try {
       const setup = page.locator('.quick-setup');
@@ -30,6 +30,9 @@ export default {
           return canvas.toDataURL().split(',')[1];
         });
         await chooser.setFiles({ name: 'plate.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+        await page.waitForFunction((cmd) => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === cmd, 'IMAGEATTACH', { timeout: 15000 });
+        await submitCli(page, '');
+        await submitCli(page, '');
         await page.waitForFunction(() => document.body.innerText.includes('plate.png'));
         await clickRibbonTab(page, 'Insert');
         await tool('IMAGETRACE');
