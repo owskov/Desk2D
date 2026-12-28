@@ -18672,7 +18672,7 @@ export const App: React.FC = () => {
             const nextPlace = createPlaceEntitiesState(label, entities, anchor, logTemplate, uiLang, destination);
             pendingWorkflowDoneRef.current = { cmdName: nextPlace.name, workflowId: 'v5Studio' };
             setActiveCommand(nextPlace);
-            appendLogs([trBi('Click to place the top-left corner. Esc cancels.', 'Klik for at placere øverste venstre hjørne. Esc annullerer.', uiLang)]);
+            appendLogs(['Click to place the top-left corner. Esc cancels.']);
             return true;
           }}
           onApplyDoc={(updater, logMsg, nextSel, revealTrace) => {

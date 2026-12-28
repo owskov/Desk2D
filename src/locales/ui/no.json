@@ -12655,7 +12655,7 @@
   "Place sheet index in": "Plasser tegningslisten i",
   "Place a copy on the sheet at 1:1. Replace it after changing the set.": "Plasser en kopi på arket i 1:1. Bytt den ut når du endrer settet.",
   "Place index on {sheet} →": "Plasser liste på {sheet} →",
-  "Click to place the top-left corner. Esc cancels.": "Klikk for å plassere øvre venstre hjørne. Esc avbryter.",
+  "app.history::Click to place the top-left corner. Esc cancels.": "Klikk for å plassere øvre venstre hjørne. Esc avbryter.",
   "Exit Trace before placing the index.": "Avslutt sporing før du plasserer tegningslisten.",
   "Select a sheet.": "Velg et ark."
 }

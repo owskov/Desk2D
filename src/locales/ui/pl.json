@@ -12655,7 +12655,7 @@
   "Place sheet index in": "Umieść spis w",
   "Place a copy on the sheet at 1:1. Replace it after changing the set.": "Umieść kopię na arkuszu w skali 1:1. Po zmianie zestawu zastąp kopię nową.",
   "Place index on {sheet} →": "Umieść spis na {sheet} →",
-  "Click to place the top-left corner. Esc cancels.": "Kliknij, aby umieścić lewy górny róg. Esc anuluje.",
+  "app.history::Click to place the top-left corner. Esc cancels.": "Kliknij, aby umieścić lewy górny róg. Esc anuluje.",
   "Exit Trace before placing the index.": "Przed umieszczeniem spisu zakończ śledzenie.",
   "Select a sheet.": "Wybierz arkusz."
 }

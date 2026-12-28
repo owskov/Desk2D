@@ -12655,7 +12655,7 @@
   "Place sheet index in": "Placer la liste dans",
   "Place a copy on the sheet at 1:1. Replace it after changing the set.": "Placez une copie à 1:1 sur la feuille. Remplacez-la après toute modification du jeu.",
   "Place index on {sheet} →": "Placer la liste sur {sheet} →",
-  "Click to place the top-left corner. Esc cancels.": "Cliquez pour placer le coin supérieur gauche. Échap pour annuler.",
+  "app.history::Click to place the top-left corner. Esc cancels.": "Cliquez pour placer le coin supérieur gauche. Esc pour annuler.",
   "Exit Trace before placing the index.": "Quittez le mode Trace avant de placer la liste.",
   "Select a sheet.": "Sélectionnez une feuille."
 }
