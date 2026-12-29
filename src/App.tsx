@@ -2566,8 +2566,7 @@ export const App: React.FC = () => {
   // Drawing tab the Illustrator → Laser studio was opened on: "Back to the studio" returns to it.
   const [aiLaserTabId, setAiLaserTabId] = useState<string | null>(null);
   const [aiLaserNotice, setAiLaserNotice] = useState<{ id: number; text: string; resetApplied?: boolean } | null>(null);
-  // Opened from the Pre-Export Check's "Clean up in Laser Studio…": the user chose the drawing, so Laser-Heal loads it
-  // straight away instead of only suggesting it (laser-heal-ux-01).
+  // Audit & Fix and Pre-Export Check explicitly choose the drawing instead of merely suggesting it.
   const [aiLaserLoadDrawing, setAiLaserLoadDrawing] = useState(false);
   const returnToAiLaserTab = () => {
     if (aiLaserTabId === null || aiLaserTabId === currentTabIdRef.current) return;
@@ -10408,7 +10407,8 @@ export const App: React.FC = () => {
   const audit = commandOutcome?.audit;
   const auditWithCleanup = commandOutcome && audit?.counts && (audit.counts.doubles || audit.counts.gaps)
     && commandOutcome.tabId === currentTab.tabId && commandOutcome.auditEntities === doc.entities
-    && !activeCommand && !doc.activeTraceId && isCommandVisibleInUi('AILASER', showPreviewFeatures)
+    // A parked studio would resume its existing batch, possibly on a different drawing.
+    && !aiLaserParked && !activeCommand && !doc.activeTraceId && isCommandVisibleInUi('AILASER', showPreviewFeatures)
     ? {
         ...commandOutcome,
         extraAction: {
@@ -10418,6 +10418,7 @@ export const App: React.FC = () => {
           onClick: () => {
             setCommandOutcome(null);
             setSelectedIds(new Set(audit.scopeIds ?? []));
+            setAiLaserLoadDrawing(true);
             openModal('aiToLaser');
           },
         },

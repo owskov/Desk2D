@@ -1429,24 +1429,51 @@ export default {
         await zoomExtents();
         await clickRibbonTab(page, 'Tools');
         const original = JSON.stringify((await getActiveDoc(page)).entities);
+        const cleanup = page.getByTestId('audit-cleanup');
+        const audit = async () => {
+          await clickRibbonTool(page, /^Audit & Fix$/i);
+          await cleanup.waitFor({ state: 'visible', timeout: 10000 });
+        };
+        await audit();
+        await switchTab(/NestedKitchen/);
+        assert(!await cleanup.isVisible(), 'Audit followed a tab switch');
+        await switchTab(/TwoPlates/);
+        assert(!await cleanup.isVisible(), 'An old audit reappeared on return');
         for (const n of [2, 1]) {
           if (n === 1) {
             await waitForMeasuredCanvas(page);
             await windowSelect(-3, 43, 63, -3);
             assert((await summary()).selectionIds.length === 5, 'Expected one plate including both copies');
           }
-          await clickRibbonTool(page, /^Audit & Fix$/i);
+          const selection = (await summary()).selectionIds.sort();
+          await audit();
           const bar = page.getByTestId('command-outcome-bar');
           const msg = (await bar.innerText()).replace(/\s+/g, ' ');
           assert(msg.includes('File structure') && msg.includes(`Double paths: ${n} · Small gaps: ${n} · Open ends: 0`), msg);
-          await page.getByTestId('audit-cleanup').click();
+          await cleanup.click();
+          const rows = page.getByTestId('bfs-row');
+          await rows.first().waitFor({ state: 'visible', timeout: 10000 });
+          assert(await rows.count() === 1 && (await rows.innerText()).includes(n === 2 ? 'Current drawing' : 'Selection (5)'), 'Expected only the audited source');
           const check = (await page.getByTestId('ailaser-file-check').innerText({ timeout: 10000 })).replace(/\s+/g, ' ');
-          assert(check.includes(`0 open ends · ${n} small gaps · ${n} double paths`), check);
+          assert(check === `In the file now: 0 loose line ends · ${n} small gaps · ${n} doubled lines`, check);
           await capture(`audit-laser-${n}`);
           await page.keyboard.press('Escape');
           await page.getByTestId('batch-file-studio').waitFor({ state: 'hidden', timeout: 4000 });
           assert(JSON.stringify((await getActiveDoc(page)).entities) === original, 'Preview changed the drawing');
+          assert(JSON.stringify((await summary()).selectionIds.sort()) === JSON.stringify(selection), 'Preview changed the selection');
+          if (n === 2) {
+            await clickRibbonTool(page, /^Laser Studio$/i);
+            await page.getByTestId('ailaser-suggest-load').waitFor({ state: 'visible', timeout: 10000 });
+            assert(await rows.count() === 0, 'An ordinary opening reused the audited drawing');
+            await page.keyboard.press('Escape');
+            await noModal();
+          }
         }
+        await audit();
+        await page.keyboard.press('Delete');
+        await waitRaf(page);
+        assert((await getActiveDoc(page)).entities.length === 5, 'Expected one remaining plate');
+        assert(!await cleanup.isVisible(), 'The edited drawing still offers a stale audit');
         return 'Two plates, then one selected plate. Matching counts, no change on Escape.';
       });
 
