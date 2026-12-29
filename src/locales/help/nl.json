@@ -1956,7 +1956,7 @@
     },
     "Esc (in a side panel)": {
       "keys": "Esc (in een zijpaneel)",
-      "action": "Dat paneel sluiten (QuickCalc, Lagen, Eigenschappen); een lopende opdracht gaat door",
+      "action": "Sluit het actieve paneel zonder de lopende opdracht te stoppen. Gebruik Ctrl+1 na het bewerken van een veld in Eigenschappen.",
       "context": "Panelen",
       "keywords": [
         "sluiten",

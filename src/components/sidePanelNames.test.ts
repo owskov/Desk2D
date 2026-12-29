@@ -39,7 +39,7 @@ describe('QuickCalc has one name', () => {
   });
 });
 
-describe('every side panel ✕ says the same', () => {
+describe('side panel close shortcuts', () => {
   it('uses dockCloseTitle in Layers, Properties, the tool panels and the Symbol Library', () => {
     for (const src of [layersSrc, propsSrc, toolDockSrc, symbolsSrc]) expect(src).toMatch(/title=\{dockCloseTitle\(/);
     expect(toolDockSrc).not.toContain('Close tool panel (Esc)');
@@ -60,8 +60,24 @@ describe('every side panel ✕ says the same', () => {
     }
     // User Test R1 bug 2: the ✕ says where Esc closes the panel (Esc in the drawing cancels the command).
     expect(dockCloseTitle('QuickCalc', 'en')).toBe('Close QuickCalc (Esc in the panel)');
-    expect(dockCloseTitle('Egenskaber', 'da', 'Ctrl+1')).toBe('Luk Egenskaber (Esc i panelet · Ctrl+1)');
+    expect(dockCloseTitle('Egenskaber', 'da', 'Ctrl+1 efter feltredigering')).toBe('Luk Egenskaber (Ctrl+1 efter feltredigering)');
     for (const lang of LANGS) expect(LOCALES[lang]['Esc in the panel'], lang).toMatch(/\bEsc\b/);
+  });
+
+  it('distinguishes finishing an edit from closing Properties in every language', () => {
+    const close = 'Ctrl+1 after editing a field';
+    const edit = 'Tab applies the value and moves to the next field. Enter applies it and moves to the command line. Esc cancels the edit.';
+    expect(propsSrc).toContain(`tr('${close}')`);
+    expect(propsSrc).toContain(`tr('${edit}')`);
+    for (const lang of LANGS) {
+      const dict = LOCALES[lang];
+      expect(dict[close], lang).toContain('Ctrl+1');
+      expect(dict[edit], lang).toMatch(/Tab.*Enter.*Esc/);
+      if (lang !== 'en') {
+        expect(dict[close], lang).not.toBe(close);
+        expect(dict[edit], lang).not.toBe(edit);
+      }
+    }
   });
 });
 
@@ -76,6 +92,7 @@ describe('one ✕ and one Esc rule', () => {
     expect(toolDockSrc).toMatch(/className="dock-close tool-dock-close"/);
   });
   it('lists Esc in a side panel and Ctrl+1 in the Shortcuts', () => {
+    for (const lang of LANGS) expect(HELP[lang].shortcuts['Esc (in a side panel)'].action, lang).toContain('Ctrl+1');
     for (const lang of LANGS) for (const keys of ['Esc (in a side panel)', 'Ctrl+1']) {
       expect(HELP[lang].shortcuts[keys]?.action, `${lang}: ${keys}`).toBeTruthy();
     }

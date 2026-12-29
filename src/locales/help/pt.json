@@ -1931,7 +1931,7 @@
     },
     "Esc (in a side panel)": {
       "keys": "Esc (em um painel lateral)",
-      "action": "Fechar esse painel (QuickCalc, Camadas, Propriedades); um comando em andamento continua",
+      "action": "Feche o painel ativo sem interromper o comando em execução. Após editar um campo em Propriedades, use Ctrl+1.",
       "context": "Painéis",
       "keywords": [
         "fechar",

@@ -1955,7 +1955,7 @@
     },
     "Esc (in a side panel)": {
       "keys": "Esc (i en sidopanel)",
-      "action": "Stäng den panelen (QuickCalc, Lager, Egenskaper); ett kommando som körs fortsätter",
+      "action": "Stäng panelen som har fokus utan att avbryta det pågående kommandot. Använd Ctrl+1 när du har redigerat ett fält i Egenskaper.",
       "context": "Paneler",
       "keywords": [
         "stäng",

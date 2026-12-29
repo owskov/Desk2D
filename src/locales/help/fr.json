@@ -2000,7 +2000,7 @@
     },
     "Esc (in a side panel)": {
       "keys": "Esc (dans un panneau latéral)",
-      "action": "Fermer ce panneau (Calcul rapide, Calques, Propriétés) ; une commande en cours continue",
+      "action": "Fermer le panneau actif sans interrompre la commande en cours. Après avoir modifié un champ dans Propriétés, appuyez sur Ctrl+1.",
       "context": "Panneaux",
       "keywords": [
         "fermer",

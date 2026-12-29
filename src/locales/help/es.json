@@ -1909,7 +1909,7 @@
     },
     "Esc (in a side panel)": {
       "keys": "Esc (en un panel lateral)",
-      "action": "Cerrar ese panel (CalcRáp, Capas, Propiedades); un comando en curso continúa",
+      "action": "Cierra el panel activo sin interrumpir el comando en curso. Tras editar un campo en Propiedades, usa Ctrl+1.",
       "context": "Paneles",
       "keywords": [
         "cerrar",
