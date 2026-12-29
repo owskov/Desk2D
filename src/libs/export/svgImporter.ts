@@ -126,6 +126,7 @@ const NOT_DRAWN_TAGS = new Set([
 const RAW_TEXT_TAGS = new Set(['script', 'style']);
 const MAX_NODES = 400_000;
 const MAX_USE_DEPTH = 16;
+const MAX_CLIP_DEPTH = 16;
 const MAX_ELEMENT_VISITS = 400_000;
 
 const emptySkipped = (): SvgSkippedCounts => ({
@@ -224,7 +225,7 @@ function parseInlineStyle(styleStr: string | undefined): Record<string, string> 
     if (colon <= 0) continue;
     const k = decl.slice(0, colon).trim().toLowerCase();
     const v = decl.slice(colon + 1).trim();
-    // Paint and visibility are resolved against embedded rules at traversal time.
+    // Resolve these properties against embedded rules at traversal time.
     if (CASCADED.test(k)) continue;
     if (k === 'font-size') {
       // Relative translations use the winning size on this element or its
@@ -1416,41 +1417,41 @@ function groupOrigin(value: string, ctx: WalkCtx, dpi: number, attribute = false
   }
 }
 
-function groupTransform(attrs: Record<string, string>, ctx: WalkCtx, dpi: number, fontSize?: string): Matrix2D | undefined {
-  const style = attrs.style ?? '';
-  let selected: Matrix2D | undefined;
-  let important = false;
-  let originImportant = false;
-  const attrOrigin = attrs['transform-origin'];
-  if (fontSize && (/(?:em|ex)\b/i.test(style) || (attrOrigin && /(?:em|ex)\b/i.test(attrOrigin)))) {
+function groupStyle(node: SvgNode, base: Record<string, string>, rules: SvgStyleRules, ctx: WalkCtx, dpi: number) {
+  const { attrs } = node;
+  let fontSize: string | undefined = base['font-size'] ?? attrs['font-size'];
+  const resolveFont = (value: string) => {
+    if (!fontSize || !/(?:em|ex)\b/i.test(value)) return;
     const font = computedFontSize(fontSize, ctx.fontSize, ctx.fontSizePhysical, ctx.dpiCoupled, dpi);
     ctx = { ...ctx, fontSize: font.value, fontSizePhysical: font.physical };
-  }
-  let origin = attrOrigin ? groupOrigin(attrOrigin, ctx, dpi, true) : undefined;
-  for (const decl of cssStatements(style)) {
-    const colon = decl.indexOf(':');
-    if (colon < 0) continue;
-    const key = decl.slice(0, colon).trim().toLowerCase();
-    if (key !== 'transform' && key !== 'transform-origin') continue;
-    const value = decl.slice(colon + 1).trim();
-    const plain = value.replace(/!\s*important$/i, '').trimEnd();
-    if (key === 'transform-origin') {
-      if (originImportant && plain === value) continue;
-      const point = groupOrigin(plain, ctx, dpi);
-      if (point) {
-        origin = point;
-        originImportant = plain !== value;
-      }
-      continue;
+    fontSize = undefined;
+  };
+  let origin: Point2D | undefined;
+  let matrix: Matrix2D | undefined;
+  // Only a valid higher-priority declaration replaces the previous winner.
+  // Resolve the two properties separately before composing the group once.
+  const style = rules.resolve(node, base, (property, value) => {
+    resolveFont(value);
+    if (property === 'transform-origin') {
+      const point = groupOrigin(value, ctx, dpi);
+      if (!point) return false;
+      origin = point;
+    } else {
+      const parsed = cssGroupMatrix(value, ctx, dpi);
+      if (!parsed) return false;
+      matrix = parsed;
     }
-    if (!plain || (important && plain === value)) continue;
-    const matrix = cssGroupMatrix(plain, ctx, dpi);
-    if (matrix) {
-      selected = matrix;
-      important = plain !== value;
-    }
+    return true;
+  });
+  if (!origin && attrs['transform-origin']) {
+    resolveFont(attrs['transform-origin']);
+    origin = groupOrigin(attrs['transform-origin'], ctx, dpi, true);
   }
-  const matrix = selected ?? (attrs.transform ? parseSvgTransform(attrs.transform) : undefined);
+  if (!matrix && attrs.transform) matrix = parseSvgTransform(attrs.transform);
+  return { style, matrix: aroundOrigin(matrix, origin) };
+}
+
+function aroundOrigin(matrix?: Matrix2D, origin?: Point2D): Matrix2D | undefined {
   if (!matrix || !origin || (!origin.x && !origin.y)) return matrix;
   // Apply the pivot once to the complete local list, before the parent matrix.
   const { x, y } = origin;
@@ -1754,10 +1755,12 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
   // Collect a complete compound path before painting it. The holes belong to
   // this one paint operation, never to the next element on the same layer.
   const paintShape = (ctx: WalkCtx, shapes: CadEntity[], box: Bounds, props: Props) => {
-    const color = paintColor(ctx.fill, ctx.current);
-    const alpha = ctx.opacity * ctx.fillOpacity * paintAlpha(ctx.fill, ctx.current);
+    const fill = options.outlinesOnly ? 'none' : ctx.fill;
+    const color = paintColor(fill, ctx.current);
+    const alpha = ctx.opacity * ctx.fillOpacity * paintAlpha(fill, ctx.current);
     const stroke = paintColor(ctx.stroke, ctx.current);
-    const drawStroke = stroke && ctx.strokeOpacity * paintAlpha(ctx.stroke, ctx.current) > 0 && parseFloat(ctx.paintWidth) !== 0;
+    const drawStroke = options.outlinesOnly ||
+      (stroke && ctx.strokeOpacity * paintAlpha(ctx.stroke, ctx.current) > 0 && parseFloat(ctx.paintWidth) !== 0);
     const clip = ctx.clip;
     const viewport = ctx.viewport;
     const strokeShape = viewport ? (e: CadEntity) => clipStroke(e, viewport) : commit;
@@ -1778,7 +1781,7 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
     }
     const extend = (pts: Point2D[]) => { for (const p of pts) drawing.add(p.x, p.y); };
     if (ctx.clipTarget) {
-      const loops = paintedLoops(raw, ctx.rule);
+      const loops = paintedLoops(raw, ctx.rule, clip);
       if (!loops) skipped.clipPaths++;
       else if (loops.length) {
         ctx.clipTarget.loopCount += loops.length;
@@ -1786,8 +1789,8 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
       }
       return;
     }
-    if (isUrl(ctx.fill) && alpha > 0) skipped.gradients++;
-    else if (!isNone(ctx.fill) && alpha > 0) {
+    if (isUrl(fill) && alpha > 0) skipped.gradients++;
+    else if (!isNone(fill) && alpha > 0) {
       let loops = color && !stopped && !vertexTruncated ? paintedLoops(raw, ctx.rule, clip) : null;
       if (loops?.length && viewport) loops = booleanLoops2D(loops, [viewport], 'intersect');
       if (!loops || !color) skipped.fills++;
@@ -1803,7 +1806,7 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
         if (clip || viewport) loops.forEach(extend);
         else drawing.merge(box);
       }
-    } else if (alpha === 0 && !isNone(ctx.fill)) skipped.fills++;
+    } else if (alpha === 0 && !isNone(fill)) skipped.fills++;
     if (drawStroke) {
       if (!clip && !viewport) drawing.merge(box);
       for (let i = 0; i < shapes.length; i++) {
@@ -1854,6 +1857,44 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
     }
   };
 
+  // Track only the active reference path. Siblings can reuse the same clip
+  // definition in different coordinate systems.
+  const activeClips = new Set<SvgNode>();
+  const applyClip = (ctx: WalkCtx, clip: string | undefined): boolean => {
+    if (!clip || isNone(clip)) return true;
+    // Only CSS whitespace may precede the local fragment. Quotes must match.
+    const ref = /^url\([ \t\r\n\f]*(["']?)#([^\s"'()]+)\1[ \t\r\n\f]*\)$/i.exec(clip.trim());
+    const target = ref && ids.get(ref[2]);
+    if (!target || target.tag !== 'clippath' || target.attrs.clipPathUnits === 'objectBoundingBox') {
+      skipped.clipPaths++;
+      return !ctx.clipTarget;
+    }
+    if (activeClips.has(target) || activeClips.size >= MAX_CLIP_DEPTH) {
+      skipped.clipPaths++;
+      return false;
+    }
+    const clipTarget: ClipTarget = { regions: [], loopCount: 0 };
+    // Build the definition in the referencing element's space. Apply its
+    // consumer's inherited clip once, after uniting the clipped children.
+    const definition: WalkCtx = {
+      ...ctx, hidden: false, clip: undefined, clipTarget,
+      matrix: matMultiply(ctx.matrix, parseSvgTransform(target.attrs.transform)),
+      rule: target.attrs['clip-rule'] === 'evenodd' ? 'evenodd' : 'nonzero',
+    };
+    activeClips.add(target);
+    try {
+      if (!applyClip(definition, resolvedStyle(target)['clip-path'] ?? target.attrs['clip-path'])) return false;
+      walk(target, definition);
+    } finally {
+      activeClips.delete(target);
+    }
+    const loops = clipTarget.loopCount <= 256 ? unionClipRegions(clipTarget.regions) : null;
+    if (!loops) { skipped.clipPaths++; return false; }
+    if (!loops.length || stopped) return false;
+    ctx.clip = ctx.clip ? booleanLoops2D(ctx.clip, loops, 'intersect') : loops;
+    return ctx.clip.length > 0;
+  };
+
   const visitNode = (
     node: SvgNode,
     parent: WalkCtx,
@@ -1875,10 +1916,11 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
       skipped.foreignObjects++;
       return;
     }
-    const style = resolvedStyle(node);
-    const localMat = tag === 'g' && (attrs['transform-origin'] || (attrs.style && /transform/i.test(attrs.style)))
-      ? groupTransform(attrs, parent, dpi, style['font-size'] ?? attrs['font-size'])
-      : attrs.transform ? parseSvgTransform(attrs.transform) : undefined;
+    const group = tag === 'g' && (styleRules.hasTransforms || attrs['transform-origin'] || attrs.style)
+      ? groupStyle(node, attrs.style ? parseInlineStyle(attrs.style) : emptyStyle, styleRules, parent, dpi)
+      : undefined;
+    const style = group ? group.style : resolvedStyle(node);
+    const localMat = group ? group.matrix : attrs.transform ? parseSvgTransform(attrs.transform) : undefined;
     let mat = localMat ? matMultiply(parent.matrix, localMat) : parent.matrix;
     if (styleRules.hidden(node, style)) return;
     // Unlike display:none, visibility is inherited and a descendant can override it.
@@ -1963,21 +2005,7 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
     };
     const mask = style.mask ?? attrs.mask;
     if (mask && !isNone(mask)) skipped.masks++;
-    const clip = style['clip-path'] ?? attrs['clip-path'];
-    if (clip && !isNone(clip) && !ctx.clipTarget) {
-      const ref = /^url\(\s*#([^\s)]+)\s*\)$/.exec(clip);
-      const target = ref && ids.get(ref[1]);
-      if (target && target.tag === 'clippath' && target.attrs.clipPathUnits !== 'objectBoundingBox') {
-        const clipTarget: ClipTarget = { regions: [], loopCount: 0 };
-        // The clip definition does not inherit visibility from its consumer.
-        walk(target, { ...ctx, hidden: false, clipTarget, matrix: matMultiply(mat, parseSvgTransform(target.attrs.transform)),
-          rule: target.attrs['clip-rule'] === 'evenodd' ? 'evenodd' : 'nonzero' });
-        const loops = clipTarget.loopCount <= 256 ? unionClipRegions(clipTarget.regions) : null;
-        if (!loops) { skipped.clipPaths++; return; }
-        ctx.clip = parent.clip ? booleanLoops2D(parent.clip, loops, 'intersect') : loops;
-        if (!ctx.clip.length) return;
-      } else skipped.clipPaths++;
-    }
+    if (!applyClip(ctx, style['clip-path'] ?? attrs['clip-path'])) return;
     if (ctx.clipTarget && (attrs['clip-rule'] ?? style['clip-rule']) === 'evenodd') ctx.rule = 'evenodd';
     if (ctx.clipTarget && (tag === 'text' || tag === 'image')) return;
     if (!ctx.clipTarget && tag === 'rect' && !options.outlinesOnly && isNone(paint.stroke) &&
@@ -2001,8 +2029,8 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
         (tag === 'line' || isNone(paint.fill) || !paint.fillOpacity || !paintAlpha(paint.fill, paint.current)) &&
         ['path', 'polygon', 'polyline', 'rect', 'circle', 'ellipse', 'line', 'text'].includes(tag)) return;
     if (['path', 'polygon', 'polyline', 'rect', 'circle', 'ellipse', 'line'].includes(tag)) {
-      const strokeOnly = options.outlinesOnly || (!ctx.clip && !ctx.clipTarget && isNone(paint.fill) &&
-        !isNone(paint.stroke) && strokeAlpha && parseFloat(paint.paintWidth) !== 0);
+      const strokeOnly = !ctx.clip && !ctx.clipTarget && (options.outlinesOnly ||
+        (isNone(paint.fill) && !isNone(paint.stroke) && strokeAlpha && parseFloat(paint.paintWidth) !== 0));
       if (strokeOnly && !ctx.viewport) {
         drawShape(node, mat, props, ctx, xLength, yLength);
         return;

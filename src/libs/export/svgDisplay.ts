@@ -89,8 +89,8 @@ interface Declaration {
   important: boolean;
 }
 
-export const CASCADED = /^(display|visibility|opacity|fill-opacity|stroke-opacity|fill|stroke|color|stroke-width)$/;
-const AFFECTS_PAINT = /(?:display|visibility|opacity|fill|stroke(?:-width)?|color|\ball)\s*(?:\/\*\*\/\s*)*:|\\/i;
+export const CASCADED = /^(display|visibility|opacity|fill-opacity|stroke-opacity|fill|stroke|color|stroke-width|transform|transform-origin)$/;
+const AFFECTS_PAINT = /(?:display|visibility|opacity|fill|stroke(?:-width)?|color|transform(?:-origin)?|\ball)\s*(?:\/\*\*\/\s*)*:|\\/i;
 
 export function visibilityValue(value: string): string {
   const decoded = decodeName(value.trim()).toLowerCase();
@@ -103,6 +103,7 @@ export function visibilityValue(value: string): string {
 // only if they win, including the existing error for an unresolved expression.
 function declarations(style: string): Declaration[] {
   const values = new Map<string, Declaration>();
+  let transforms: Declaration[] | undefined;
   for (const decl of cssStatements(style)) {
     const colon = decl.indexOf(':');
     if (colon <= 0) continue;
@@ -114,6 +115,12 @@ function declarations(style: string): Declaration[] {
     const value = raw.replace(/!\s*important$/i, '').trimEnd();
     const important = value !== raw;
     if (!value || (!important && values.get(property)?.important)) continue;
+    // Lengths depend on the target group's viewport. Keep earlier candidates
+    // until we can validate an override in that context.
+    if (property === 'transform' || property === 'transform-origin') {
+      (transforms ??= []).push({ property, value, important });
+      continue;
+    }
     const keyword = /^(inherit|initial|unset|revert)$/i.test(value);
     if (/^revert-layer$/i.test(value)) throw UNRESOLVED_DISPLAY;
     if (property === 'display' || property === 'visibility') {
@@ -130,7 +137,7 @@ function declarations(style: string): Declaration[] {
     }
     values.set(property, { property, value: keyword ? value.toLowerCase() : value, important });
   }
-  return [...values.values()];
+  return transforms ? [...transforms, ...values.values()] : [...values.values()];
 }
 
 function selector(text: string) {
@@ -171,6 +178,7 @@ export class SvgStyleRules {
   private classes = new WeakMap<Element, Set<string>>();
   private order = 0;
   private budget = 4_000_000;
+  hasTransforms = false;
 
   add(css: string, media = '', depth = 0) {
     if (/^print$/i.test(media)) return;
@@ -198,6 +206,7 @@ export class SvgStyleRules {
       }
       const values = declarations(body);
       if (!values.length) continue;
+      if (values.some(d => d.property === 'transform' || d.property === 'transform-origin')) this.hasTransforms = true;
       if (head.length > 100_000) throw UNRESOLVED_DISPLAY;
       for (const item of head.split(',')) {
         if (this.order >= 50_000) throw UNRESOLVED_DISPLAY;
@@ -237,15 +246,22 @@ export class SvgStyleRules {
 
   // The importer falls back to presentation attributes for each property
   // with no CSS winner. Inline specificity cannot beat a sheet !important.
-  resolve(node: Element, base: Record<string, string>): Record<string, string> {
+  resolve(
+    node: Element,
+    base: Record<string, string>,
+    acceptTransform?: (property: 'transform' | 'transform-origin', value: string) => boolean,
+  ): Record<string, string> {
     const { attrs } = node;
     if (!this.rules.size && !attrs.style) return base;
     let best: Map<string, { priority: number; order: number; value: string }> | undefined;
     const apply = (values: Declaration[], specificity: number, order: number) => {
       for (const { property, value, important } of values) {
+        // Unlike paint, a rule can have multiple transform candidates per property.
+        if ((property === 'transform' || property === 'transform-origin') && --this.budget < 0) throw UNRESOLVED_DISPLAY;
         const priority = specificity + (important ? IMPORTANT : 0);
         const old = best?.get(property);
-        if (!old || priority > old.priority || (priority === old.priority && order > old.order)) {
+        if (!old || priority > old.priority || (priority === old.priority && order >= old.order)) {
+          if ((property === 'transform' || property === 'transform-origin') && !acceptTransform?.(property, value)) continue;
           (best ??= new Map()).set(property, { priority, order, value });
         }
       }
