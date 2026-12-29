@@ -2455,11 +2455,27 @@ body {
   border-radius: 3px;
   font-size: 10px;
 }
+/* Let long linetype names shrink before they push Plot out of the dock. */
+.layer-plot-row {
+  flex-wrap: wrap;
+}
+.layer-plot-row select {
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.layer-plot-row select + select {
+  flex: none;
+}
+.layer-plot-row .print-check + select {
+  flex-basis: 100%;
+}
 .print-check {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 3px;
   font-size: 10px;
+  white-space: nowrap;
   color: var(--text-dim);
 }
 

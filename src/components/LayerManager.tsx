@@ -381,7 +381,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                   </div>
                 </div>
 
-                <div className="layer-card-meta">
+                <div className="layer-card-meta layer-plot-row">
                   {(() => {
                     // Translated names with the code; a file's own name (FENCELINE1) shows as it is (stregtype-indgang-01 d).
                     const own = linetypeOwnName(layer.linetype, layer.linetypeName, doc.settings);
@@ -393,7 +393,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                           if (e.target.value.startsWith(OWN_LINETYPE_VALUE)) return;
                           onUpdateLayer(layer.name, { linetype: e.target.value as Exclude<LinetypeName, 'BYLAYER'>, linetypeName: undefined });
                         }}
-                        title={tr("Layer Linetype")}
+                        title={`${tr("Layer Linetype")}: ${own ?? linetypeOptionText(tr, layer.linetype)}`}
                         data-testid="layer-linetype-select"
                       >
                         {own && <option value={OWN_LINETYPE_VALUE + own}>{own}</option>}
