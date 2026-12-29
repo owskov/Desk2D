@@ -22,7 +22,7 @@ import { parseNumberExpr } from '../core/coords';
 import { TEXT_CHAR_WIDTH } from '../core/textMetrics';
 import { annotationLayerFor } from '../core/annotationLayer';
 import type { AppLanguage } from '../core/i18n';
-import { edgeOfRef, isSketchAngleDimension, polylineSegmentArc, syncAssociativeDimensions } from './associative';
+import { parallelWitnesses, edgeOfRef, isSketchAngleDimension, polylineSegmentArc, syncAssociativeDimensions } from './associative';
 import { polylineSegmentEnd, polylineSegmentStart } from './bulgeSegment';
 import { explainConstraintFailure } from './constraintHelpers';
 import { analyzeParametricDof, solveConstraintsSafe } from './dofAnalyzer';
@@ -62,7 +62,19 @@ export interface SketchRound {
 }
 
 /** What a sketch dimension measures. An angle keeps the sector the mouse chose as the sides of its two edges. */
+export interface SketchPoint {
+  entityId: string;
+  index: number;
+  p: Point2D;
+  ref: DimensionAssocRef;
+}
+
+export type SketchPair =
+  | { type: 'points'; a: SketchPoint; b: SketchPoint }
+  | { type: 'gap'; a: SketchEdge; b: SketchEdge };
+
 export type SketchTarget =
+  | SketchPair
   | { type: 'edge'; edge: SketchEdge; orient: SketchDimOrientation }
   | { type: 'round'; round: SketchRound; radial: SketchRadialKind }
   | { type: 'angle'; a: SketchEdge; b: SketchEdge; signs: [1 | -1, 1 | -1] };
@@ -278,7 +290,36 @@ const edgeRef = (edge: SketchEdge): DimensionAssocRef =>
 // Targets: what is measured, its dimension and its rule
 // ---------------------------------------------------------------------------------------------------------------
 
+export function sketchPoint(e: CadEntity, index: number): SketchPoint | null {
+  const entityId = e.id;
+  if (e.type === 'line' && (index === 0 || index === 1)) {
+    const pointRole = index === 0 ? 'p1' : 'p2';
+    return { entityId, index, p: e[pointRole], ref: { entityId, pointRole } };
+  }
+  if ((e.type === 'circle' || e.type === 'arc') && index === 2) {
+    return { entityId, index, p: e.center, ref: { entityId, pointRole: 'center' } };
+  }
+  const p = e.type === 'point' && index === 0 ? e.position : e.type === 'polyline' ? e.vertices[index] : null;
+  return p ? { entityId, index, p, ref: { entityId, pointRole: 'vertex', vertexIndex: index } } : null;
+}
+
+function pointOfRef(doc: CadDocument, ref?: DimensionAssocRef) {
+  const e = ref && doc.entities.find(x => x.id === ref.entityId);
+  if (!e || !ref) return null;
+  const index = ref.pointRole === 'p1' ? 0 : ref.pointRole === 'p2' ? 1 : ref.pointRole === 'center' ? 2 : ref.vertexIndex;
+  const point = index == null ? null : sketchPoint(e, index);
+  return point?.ref.pointRole === ref.pointRole ? point : null;
+}
+
+export function sketchPairGeometry(t: SketchPair) {
+  if (t.type === 'gap') return parallelWitnesses(t.a, t.b);
+  const p1 = t.a.p, p2 = t.b.p;
+  const distance = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+  return Number.isFinite(distance) && distance > EDGE_MIN_LENGTH ? { p1, p2, distance } : null;
+}
+
 export function sketchTargetKind(t: SketchTarget): SketchDimKind {
+  if (t.type === 'points' || t.type === 'gap') return 'distance';
   if (t.type === 'edge') return sketchDimConstraintKind(t.orient);
   if (t.type === 'round') return t.radial;
   return 'angle';
@@ -293,6 +334,14 @@ export function refreshSketchTarget(doc: CadDocument, t: SketchTarget): SketchTa
     const round = refreshSketchRound(doc, t.round);
     return round ? { ...t, round } : null;
   }
+  if (t.type === 'points') {
+    const a = pointOfRef(doc, t.a.ref), b = pointOfRef(doc, t.b.ref);
+    return a && b && sketchPairGeometry({ type: 'points', a, b }) ? { ...t, a, b } : null;
+  }
+  if (t.type === 'gap') {
+    const a = edgeFromAngleRef(doc, edgeRef(t.a)), b = edgeFromAngleRef(doc, edgeRef(t.b));
+    return a && b && parallelWitnesses(a, b) ? { ...t, a, b } : null;
+  }
   const a = refreshSketchEdge(doc, t.a);
   const b = refreshSketchEdge(doc, t.b);
   return a && b ? { ...t, a, b } : null;
@@ -302,6 +351,7 @@ export function refreshSketchTarget(doc: CadDocument, t: SketchTarget): SketchTa
 export function measureSketchTarget(t: SketchTarget): number {
   if (t.type === 'edge') return measureSketchEdge(t.edge, t.orient);
   if (t.type === 'round') return t.radial === 'diameter' ? t.round.radius * 2 : t.round.radius;
+  if (t.type === 'points' || t.type === 'gap') return sketchPairGeometry(t)?.distance ?? 0;
   return sketchAngleGeometry(t.a, t.b, t.signs)?.value ?? 0;
 }
 
@@ -309,6 +359,7 @@ export function measureSketchTarget(t: SketchTarget): number {
 export function sketchTargetAwayPoint(t: SketchTarget): Point2D {
   if (t.type === 'edge') return { x: (t.edge.p.x + t.edge.q.x) / 2, y: (t.edge.p.y + t.edge.q.y) / 2 };
   if (t.type === 'round') return t.round.center;
+  if (t.type === 'points' || t.type === 'gap') return t.a.p;
   return sketchAngleGeometry(t.a, t.b, t.signs)?.vertex ?? t.a.p;
 }
 
@@ -376,6 +427,15 @@ export function buildSketchTargetDimension(
       assocRef2: i === undefined ? { entityId, pointRole: 'rim', angle } : { entityId, pointRole: 'rim', vertexIndex: i, angle },
     };
   }
+  if (t.type === 'points' || t.type === 'gap') {
+    const pair = sketchPairGeometry(t);
+    if (!pair) return null;
+    return {
+      ...dimBase(doc, id), dimType: 'aligned', p1: { ...pair.p1 }, p2: { ...pair.p2 }, textPos: { ...placePt },
+      ...(t.type === 'points' ? { sketchPoints: true, assocRef1: t.a.ref, assocRef2: t.b.ref }
+        : { assocRef1: edgeRef(t.a), assocRef2: edgeRef(t.b) }),
+    };
+  }
   const g = sketchAngleGeometry(t.a, t.b, t.signs);
   if (!g) return null;
   const r = Math.max(Math.hypot(placePt.x - g.vertex.x, placePt.y - g.vertex.y), 1e-6);
@@ -422,6 +482,15 @@ export function buildSketchTargetConstraint(
   if (t.type === 'edge') return buildSketchConstraint(t.edge, t.orient, expression, dimensionId, id);
   const num = Number(expression);
   const value = Number.isFinite(num) ? { targetValue: num } : {};
+  if (t.type === 'points' || t.type === 'gap') {
+    const same = t.type === 'points' && t.a.entityId === t.b.entityId;
+    return {
+      id, category: 'dimensional', kind: 'distance', expression, ...value, dimensionId,
+      entityIds: same ? [t.a.entityId] : [t.a.entityId, t.b.entityId],
+      ...(t.type === 'gap' ? { parallelDistance: true, pointIndices: [t.a.i, t.b.i] }
+        : { pointIndices: [t.a.index, t.b.index] }),
+    };
+  }
   if (t.type === 'round') {
     const { entityId, i, j } = t.round;
     return {
@@ -525,6 +594,14 @@ function edgeFromAngleRef(doc: CadDocument, ref: DimensionAssocRef | undefined):
  * or curved polyline segment, or a sketch angle between two edges. Null for any other dimension.
  */
 export function sketchTargetFromDimension(doc: CadDocument, dim: DimensionEntity): SketchTarget | null {
+  if (dim.dimType === 'aligned' && dim.sketchPoints) {
+    const a = pointOfRef(doc, dim.assocRef1), b = pointOfRef(doc, dim.assocRef2);
+    return a && b ? { type: 'points', a, b } : null;
+  }
+  if (dim.dimType === 'aligned' && dim.assocRef1?.pointRole === 'edge' && dim.assocRef2?.pointRole === 'edge') {
+    const a = edgeFromAngleRef(doc, dim.assocRef1), b = edgeFromAngleRef(doc, dim.assocRef2);
+    return a && b && parallelWitnesses(a, b) ? { type: 'gap', a, b } : null;
+  }
   const edge = sketchEdgeFromDimension(doc, dim);
   if (edge) return { type: 'edge', edge: edge.edge, orient: edge.orient };
   if (dim.dimType === 'radius' || dim.dimType === 'diameter') {
@@ -958,7 +1035,7 @@ function solveKeepingCorners(
   }
   attempts.push({ d: doc, anchors: sketchAnchors(doc) });
   const linear = c.kind === 'distance' || c.kind === 'horizontalDist' || c.kind === 'verticalDist';
-  if (tilt && linear) {
+  if (tilt && linear && c.entityIds.length === 1) {
     for (const angle of [TILT, -TILT]) {
       const tilted = tiltEdge(doc, c, angle);
       if (tilted) attempts.push({ d: tilted, anchors: sketchAnchors(tilted) });
@@ -974,8 +1051,21 @@ function solveKeepingCorners(
       opened = true;
       continue;
     }
+    const result = syncAssociativeDimensions({ ...solved.doc, constraints });
+    if (c.kind === 'distance' && c.dimensionId) {
+      const dim = result.entities.find(e => e.id === c.dimensionId);
+      if (dim?.type === 'dimension' && (c.parallelDistance || dim.sketchPoints)) {
+        const pair = sketchTargetFromDimension(result, dim);
+        const value = evaluateSketchValue(result, c.expression ?? String(c.targetValue));
+        if (!pair || 'error' in value) continue;
+        const actual = measureSketchTarget(pair);
+        const shown = Math.hypot(dim.p2.x - dim.p1.x, dim.p2.y - dim.p1.y);
+        const tolerance = Math.max(1e-6, value.value * 1e-9);
+        if (!(actual > EDGE_MIN_LENGTH && Math.abs(actual - value.value) <= tolerance && Math.abs(shown - actual) <= tolerance)) continue;
+      }
+    }
     return {
-      doc: syncAssociativeDimensions({ ...solved.doc, constraints }),
+      doc: result,
       stretched: otherEdgesStretched(doc, solved.doc, plan.scope, plan.ownEdges),
     };
   }
@@ -1027,6 +1117,10 @@ export function applySketchTarget(
 ): SketchDimApplyResult {
   const lang = opts.lang;
   const live = refreshSketchTarget(doc, target);
+  if ((target.type === 'gap' || target.type === 'points') &&
+    doc.entities.some(e => (e.id === target.a.entityId || e.id === target.b.entityId) && isEntityLocked(e, doc))) {
+    return { doc, status: 'failed', message: paramMsg('sdLocked', undefined, lang) };
+  }
   if (!live) return { doc, status: 'failed', message: paramMsg('sdEdgeGone', undefined, lang) };
   const dim = buildSketchTargetDimension(doc, live, placePt, opts.dimId);
   if (!dim) return { doc, status: 'failed', message: paramMsg('sdParallel', undefined, lang) };
@@ -1082,7 +1176,7 @@ export function makeDimensionDriving(
   const dim = doc.entities.find((e): e is DimensionEntity => e.id === dimId && e.type === 'dimension');
   const source = dim ? sketchTargetFromDimension(doc, dim) : null;
   if (!dim || !source) return { doc, status: 'failed', message: paramMsg('sdNotEdgeDim', undefined, lang) };
-  const ids = source.type === 'angle' ? [source.a.entityId, source.b.entityId] : [source.type === 'edge' ? source.edge.entityId : source.round.entityId];
+  const ids = source.type !== 'round' && source.type !== 'edge' ? [source.a.entityId, source.b.entityId] : [source.type === 'edge' ? source.edge.entityId : source.round.entityId];
   if (ids.some((id) => {
     const target = doc.entities.find((e) => e.id === id);
     return target && isEntityLocked(target, doc);
@@ -1118,6 +1212,9 @@ export function trySketchDimensionValue(
 ): SketchDimApplyResult {
   const link = sketchDimensionConstraint(doc, dimId);
   if (!link) return makeDimensionDriving(doc, dimId, expression, lang);
+  if (doc.entities.some(e => (e.id === dimId || link.entityIds.includes(e.id)) && isEntityLocked(e, doc))) {
+    return { doc, status: 'failed', message: paramMsg('sdLocked', undefined, lang) };
+  }
   const evaluated = evaluateSketchValue(doc, expression, lang, link.kind as SketchDimKind);
   if ('error' in evaluated) return { doc, status: 'failed', message: evaluated.error };
   const expr = normalizeSketchExpression(expression);

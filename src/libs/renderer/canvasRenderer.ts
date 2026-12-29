@@ -2763,6 +2763,20 @@ function getCachedDof(doc: CadDocument): ParametricDofAnalysis | null {
   return getCachedParametricDof(doc);
 }
 
+// The screen-only marker follows the live rule. Printed and exported labels remain purely numeric.
+const drivingDimensionIds = new WeakMap<NonNullable<CadDocument['constraints']>, Set<string>>();
+function isDrivingDimension(doc: CadDocument, id: string): boolean {
+  const rules = doc.constraints;
+  if (!rules?.length) return false;
+  let ids = drivingDimensionIds.get(rules);
+  if (!ids) {
+    ids = new Set();
+    for (const rule of rules) if (rule.dimensionId) ids.add(rule.dimensionId);
+    drivingDimensionIds.set(rules, ids);
+  }
+  return ids.has(id);
+}
+
 type LabelRowMetrics = { width: number; left: number; right: number; ascent: number; descent: number };
 
 // Ink extent of one dimension label row around its centred origin. Rows with ⌒
@@ -3712,6 +3726,15 @@ function drawEntity(
         } else {
           ctx.translate(tp.x, tp.y);
           ctx.rotate(-g.textAngle);
+          if (!dc.plotCtx && !dc.isPaperSpace && !dc.ghost && !dc.monochrome && isDrivingDimension(doc, entity.id)) {
+            const left = measureDimLabelRow(ctx, wrappedLines[0] ?? '', fontSize).left;
+            ctx.save();
+            ctx.fillStyle = dc.theme === 'dark' ? '#67e8f9' : '#075985';
+            ctx.font = `bold 12px ${CAD_SANS}`;
+            ctx.textAlign = 'right';
+            ctx.fillText('ƒx', -left - 4, -(wrappedLines.length - 1) * lineStepPx);
+            ctx.restore();
+          }
           for (let li = 0; li < wrappedLines.length; li++) {
             drawDimLabelRow(ctx, wrappedLines[li], (li - (wrappedLines.length - 1)) * lineStepPx, fontSize);
           }

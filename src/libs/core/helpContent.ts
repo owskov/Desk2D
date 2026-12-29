@@ -712,10 +712,12 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     categoryLabel: HELP_CATEGORY_LABELS.drafting,
     title: 'Sketch Dimensions: Draw Roughly, Then Dimension (SKETCHDIM)',
     summary: 'Draw a rough outline, then click an edge, a circle, an arc or two lines, place the dimension and type the value: the dimension drives the geometry. Driven dimensions are shown in parentheses.',
-    keywords: ['sketch', 'sketchdim', 'driving', 'driven', 'dimension', 'inventor', 'parametric', 'length', 'radius', 'diameter', 'angle', 'reference'],
+    keywords: ['sketch', 'sketchdim', 'distance', 'parallel', 'points', 'driving', 'driven', 'dimension', 'inventor', 'parametric', 'length', 'radius', 'diameter', 'angle', 'reference'],
     steps: [
       'Turn on Show Preview / Experimental Features in Settings, open the Parametric tab and click Sketch Dim (or type SKETCHDIM).',
       'Draw the shape roughly first with LINE, PLINE, RECTANG, CIRCLE or ARC. The sizes do not need to be right.',
+      'Choose Point distance for two endpoints, polyline vertices, points or centres. Choose Parallel distance for the perpendicular gap between two parallel straight edges. Click each in turn, then click to place the dimension.',
+      'Driving dimensions show ƒx beside the value on the canvas. Ordinary dimensions have no marker. Reference dimensions show the value in parentheses.',
       'Length: click a line or a straight polyline edge. A dimension follows the cursor: click where the dimension line goes (OSNAP works). Aligned, Horizontal and Vertical on the command line switch what is measured.',
       'Radius or diameter: Click the centre or rim of a circle, an arc or a curved polyline segment. Click where the dimension goes. Radius and Diameter on the command line switch between R and Ø.',
       'Click a line, choose Angle, then click a second straight edge that is not parallel. Move into the desired angle and click to place it.',
@@ -724,7 +726,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Double-click a dimension later to type a new value. Ctrl+Z undoes one dimension or one change at a time. Select a dimension and press Delete to remove it together with its rule.',
     ],
     tips: [
-      'Select one line, circle or arc before you click Sketch Dim to go straight to placing its dimension. Select two lines to dimension the angle between them. Select one polyline to pick only its edges and arcs.',
+      'Select one line, circle or arc before you click Sketch Dim to go straight to placing its dimension. Select two parallel lines for their distance or two intersecting lines for their angle. Select one polyline to pick only its edges and arcs.',
       'A radius on a curved polyline segment keeps the segment\'s bend: the two end points move so the arc gets the new radius.',
       'DWG and DXF files get the solved geometry and the dimensions as ordinary dimensions. The driving rules are saved in .f2d.',
     ],

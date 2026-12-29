@@ -11,7 +11,7 @@ import type { Point2D } from '@geom/index';
 import type { CadDocument, CadEntity, DimensionEntity, ParametricConstraint } from '../core/types';
 import { computeDimensionGeometry } from '../core/entityOps';
 import type { AppLanguage } from '../core/i18n';
-import { syncAssociativeDimensions, syncAssociativeHatches } from './associative';
+import { edgeOfRef, parallelWitnesses, syncAssociativeDimensions, syncAssociativeHatches } from './associative';
 import { bulgeRadiusPerChord, polylineSegmentBulge, polylineSegmentEnd, polylineSegmentStart } from './bulgeSegment';
 import { explainConstraintFailure } from './constraintHelpers';
 import { solveConstraintsSafe } from './dofAnalyzer';
@@ -248,6 +248,11 @@ function measureActualConstraintGeometry(
   if (!e0) return null;
   const e1 = id1 ? entityMap.get(id1) : undefined;
   if (c.kind === 'distance' || c.kind === 'horizontalDist' || c.kind === 'verticalDist') {
+    if (c.parallelDistance) {
+      const a = edgeOfRef(e0, { entityId: id0, pointRole: 'edge', vertexIndex: c.pointIndices?.[0] });
+      const b = edgeOfRef(e1, { entityId: id1, pointRole: 'edge', vertexIndex: c.pointIndices?.[1] });
+      return a && b ? parallelWitnesses(a, b)?.distance ?? null : null;
+    }
     const pair = id1
       ? ([c.pointIndices?.[0] ?? defaultPtIndex(e0), c.pointIndices?.[1] ?? defaultPtIndex(e1)] as [number, number])
       : resolveSingleConstraintPointPair(e0, c.pointIndices?.[0], c.pointIndices?.[1]);

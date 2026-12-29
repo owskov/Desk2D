@@ -1580,6 +1580,23 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
           const kh = (kind: Parameters<typeof constraintKindName>[0]) => constraintKindHelp(kind, props.uiLang);
           return (
           <>
+            {feat('sketch_dimensions') && (
+              <div className="ribbon-group">
+                <div className="ribbon-group-body">
+                  <ToolBtn
+                    cmd="SKETCHDIM"
+                    label={L('Sketch Dim', 'Skitsemål')}
+                    icon="DIMALIGNED"
+                    large
+                    desc={L(
+                      'Drive the shape with distances between points or parallel lines, lengths, angles, radii and diameters. Double-click a value to edit it. Only driving dimensions show ƒx.',
+                      'Styr formen med afstand mellem punkter eller parallelle linjer, længde, vinkel, radius og diameter. Dobbeltklik på værdien for at ændre den. Kun styrende mål har ƒx.',
+                    )}
+                  />
+                </div>
+                <div className="ribbon-group-title">{L('Driving ƒx', 'Styrende ƒx')}</div>
+              </div>
+            )}
             <div className="ribbon-group">
               <div className="ribbon-group-body">
                 <RibbonHintButton
@@ -1665,18 +1682,6 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             </div>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
-                {feat('sketch_dimensions') && (
-                  <ToolBtn
-                    cmd="SKETCHDIM"
-                    label={L('Sketch Dim', 'Skitsemål')}
-                    icon="DIMALIGNED"
-                    large
-                    desc={L(
-                      'Click a line, polyline edge, circle or arc (or two lines for an angle), place the dimension and type the value: the geometry follows. Double-click the dimension later to change it.',
-                      'Klik på en linje, polylinjekant, cirkel eller bue (eller to linjer for en vinkel), placér målet, og skriv værdien: geometrien følger med. Dobbeltklik på målet senere for at ændre det.',
-                    )}
-                  />
-                )}
                 <div className="ribbon-col">
                   <ToolBtn cmd="DCDISTANCE" label={kn('distance')} icon="DIMLINEAR" desc={kh('distance')} />
                   <ToolBtn cmd="DCHORIZ" label={kn('horizontalDist')} icon="DIMLINEAR" desc={kh('horizontalDist')} />

@@ -802,6 +802,53 @@ export default {
         return 'corner closed at 60° with the second line still 40 long; fillet R10 → R20 trimmed both lines; length 70 moved the corner without turning; one Ctrl+Z each';
       });
 
+      await recordStep('Sketch Dim', 'Driving distances', 'Parallel gap, two points, Escape and Undo / Redo', async () => {
+        await key('Escape');
+        for (const input of ['ZOOM', 'W', '-30,350', '220,500']) await submitCli(page, input);
+        for (const [a, b] of [['0,400', '100,400'], ['10,430', '110,430'], ['130,400', '130,420'], ['160,460', '180,460']]) {
+          for (const input of ['LINE', a, b]) await submitCli(page, input);
+          await key('Escape');
+        }
+        const depth = (await state()).undoDepth;
+        const field = page.getByTestId('sketch-dim-place-box-input');
+        await startTool();
+        await page.locator('.cli-opt-chip', { hasText: /^Parallel distance$/ }).click();
+        await click(50, 400);
+        await click(130, 410);
+        await expectStep('PICK_GAP', 'Non-parallel second pick');
+        await click(50, 430);
+        await click(-12, 415);
+        assert(Number(await field.inputValue()) === 30 && await placeBox.isVisible(), 'The gap is 30, not the distance between endpoints');
+        await field.fill('45');
+        await key('Enter');
+        await expectStep('PICK', 'Gap applied');
+        const gap = dims(await getActiveDoc(page)).at(-1);
+        assert(near(lineLen(gap), 45) && gap.assocRef1.pointRole === 'edge', 'Gap dimension must follow both edges');
+        await page.locator('.cli-opt-chip', { hasText: /^Point distance$/ }).click();
+        await click(130, 420);
+        await click(160, 460);
+        await click(170, 425);
+        assert(Number(await field.inputValue()) === 50, 'Euclidean distance must be 50');
+        await key('Escape');
+        await expectStep('PICK', 'Esc cancels point dimension');
+        assert((await state()).undoDepth === depth + 1, 'Esc must not commit');
+        await page.locator('.cli-opt-chip', { hasText: /^Point distance$/ }).click();
+        await click(130, 420);
+        await click(160, 460);
+        await click(170, 425);
+        await field.fill('60');
+        await key('Enter');
+        await key('Escape');
+        const points = dims(await getActiveDoc(page)).at(-1);
+        assert(near(lineLen(points), 60) && points.sketchPoints, 'Point distance must drive geometry');
+        await key('Control+z');
+        assert(!entity(await getActiveDoc(page), points.id), 'Undo removes only the last dimension');
+        await key('Control+y');
+        assert(near(lineLen(entity(await getActiveDoc(page), points.id)), 60), 'Redo restores the point distance');
+        await capture('distances');
+        return 'Parallel gap 30 to 45, point distance 50 to 60, rejected skew, Escape, Undo and Redo';
+      });
+
       await recordStep('Sketch Dim', 'Command line in all 13 languages at 1280 px', 'Every step fits on one row (User Test R1 bug 1)', async () => {
         const langs = ['en', 'da', 'de', 'es', 'fr', 'it', 'nl', 'no', 'pl', 'pt', 'sv', 'tr', 'zh'];
         const lp = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 800 } });

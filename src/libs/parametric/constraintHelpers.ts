@@ -302,6 +302,7 @@ export function upsertParametricConstraint(
 
   let replaced: ParametricConstraint | undefined;
   const filtered = list.filter((c) => {
+    if (!!c.parallelDistance !== !!next.parallelDistance) return true;
     const exactSameKind = c.category === next.category && c.kind === next.kind;
     if (!samePointIndices(c.pointIndices, next.pointIndices)) {
       if (!implicitDistancePair || !singleTarget || !exactSameKind || !matchingSingleDistancePair(c, singleTarget, implicitDistancePair)) return true;

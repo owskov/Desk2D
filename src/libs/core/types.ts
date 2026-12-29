@@ -910,6 +910,8 @@ export interface DimensionEntity extends BaseEntity {
   extensionAngle?: number;
   /** A dimension taken from paper space into a block keeps its paper-only measurement until exploded. */
   blockPaperSpace?: boolean;
+  /** Explicit sketch point pair. Ordinary associative dimensions keep their normal edit flow. */
+  sketchPoints?: boolean;
   p1: Point2D; // linear/aligned start, angular vertex, circle/arc center
   p2: Point2D; // linear/aligned end, angular ray1 point, circle rim / arc start
   p3?: Point2D; // angular ray2 point, arcLength end point
@@ -1478,6 +1480,8 @@ export interface ParametricConstraint {
   parameterName?: string;
   expression?: string;
   targetValue?: number;
+  /** Distance normal to two parallel straight edges, indexed by segment start. */
+  parallelDistance?: boolean;
   /** Maps an angle measured at a joined corner back to the stored edge directions. */
   angleReference?: { direction: 1 | -1; offset: 0 | 180 };
   /**

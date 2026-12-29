@@ -329,6 +329,19 @@ export function evalConstraintEquations(
     case 'distance':
     case 'horizontalDist':
     case 'verticalDist': {
+      if (c.kind === 'distance' && c.parallelDistance) {
+        const a = readEdgeFromVars(id0, i0, undefined, layout, vars, entityMap);
+        const b = readEdgeFromVars(id1, i1, undefined, layout, vars, entityMap);
+        if (!a || !b || target === undefined) return null;
+        const dx = a.q.x - a.p.x, dy = a.q.y - a.p.y;
+        const length = Math.hypot(dx, dy);
+        if (!(length > 1e-9)) return null;
+        // Both ends must lie on the SAME offset line, even for an antiparallel selection.
+        const h = (p: { x: number; y: number }) => ((p.y - a.p.y) * dx - (p.x - a.p.x) * dy) / length;
+        const hp = h(b.p), hq = h(b.q);
+        const goal = hp + hq < 0 ? -target : target;
+        return [hp - goal, hq - goal];
+      }
       const indices = id1 ? [i0 ?? def0, i1 ?? def1] : resolveSingleConstraintPointPair(e0, i0, i1);
       if (!indices) return null;
       const p = readPtFromVars(id0, indices[0], layout, vars, entityMap);
@@ -955,6 +968,7 @@ function entityBaseDof(e: CadEntity): number {
 }
 
 function constraintDofCost(c: ParametricConstraint, ent?: CadEntity): number {
+  if (c.parallelDistance) return 2;
   switch (c.kind) {
     case 'fix':
       if (!c.pointIndices || c.pointIndices.length === 0) {
@@ -1061,6 +1075,7 @@ export function analyzeParametricDof(
     'angle',
   ]);
   const canonicalConstraintKey = (c: ParametricConstraint): string => {
+    if (c.parallelDistance) return 'gap:' + c.entityIds.map((id, i) => id + '#' + (c.pointIndices?.[i] ?? 0)).sort().join('|');
     const pts = c.pointIndices ?? [];
     if (c.entityIds.length === 1 && SINGLE_SEG_DEFAULT_KINDS.has(c.kind)) {
       const ent = entityMap.get(c.entityIds[0]);
