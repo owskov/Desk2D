@@ -182,7 +182,7 @@ describe('nesting-pladeoversigt-01 · Sheet Overview, Identical Grouping, PDF/CS
     expect(ov4.totalPlacedParts).toBe(13);
     expect(ov4.rows).toHaveLength(2);
     expect(ov4.rows[0].sheetCount).toBe(3);
-    expect(ov4.rows[0].sheetLabel).toContain('3 ×');
+    expect(ov4.rows[0].sheetLabel).toBe('Plade 1–3 (ens)');
     expect(ov4.rows[1].sheetCount).toBe(1);
     expect(ov4.materialTotals[0].sheetCount).toBe(4);
     expect(ov4.materialTotals[0].placedPartsCount).toBe(13);

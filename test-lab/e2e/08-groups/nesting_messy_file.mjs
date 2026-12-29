@@ -9,10 +9,28 @@
 //   2. Three plates inside a frame block: the frame is left out; two outlines with 0.30 / 0.35 mm gaps are closed
 //      for nesting in one click, then all three plates are parts with their holes. A 2 mm gap is too wide: after
 //      Show on Drawing and JOIN it is one open polyline, and the window still explains it and its loose discs.
-//   3. JOIN on the overlapping outline gives one closed 640 mm polyline, and a click on the word "Closed" in
-//      Properties toggles the box.
+//   3. JOIN gives a closed 640 mm outline. Clicking "Closed" twice opens it and asks how to close the 120 mm gap.
+//      Closing with a segment restores the original rectangle, including after saving and reopening it.
 
+import { readFile } from 'node:fs/promises';
 import { joinOverlapLines, messyBracketDrawing, platesInFrameDrawing } from '../../fixtures/messy-nesting-dxf.mjs';
+
+function checkOutline(assert, doc, closed, stage) {
+  const [pl] = doc.entities;
+  assert(doc.settings.units === 'mm' && doc.entities.length === 1 && pl.type === 'polyline', `${stage}: expected one polyline in mm`);
+  assert(pl.layer === 'KONTUR' && pl.closed === closed, `${stage}: layer=${pl.layer}, closed=${pl.closed}`);
+  const corners = [[0, 0], [200, 0], [200, 120], [0, 120]];
+  assert(pl.vertices.length === corners.length && pl.vertices.every(({ x, y, bulge = 0 }, i) =>
+    x === corners[i][0] && y === corners[i][1] && bulge === 0), `${stage}: expected the four original corners and straight edges`);
+  let length = 0;
+  for (let i = closed ? 0 : 1; i < pl.vertices.length; i++) {
+    const a = pl.vertices.at(i - 1);
+    const b = pl.vertices[i];
+    length += Math.hypot(b.x - a.x, b.y - a.y);
+  }
+  const expected = closed ? 640 : 520;
+  assert(Math.abs(length - expected) < 0.01, `${stage}: expected ${expected} mm, got ${length} mm`);
+}
 
 export default {
   id: 'nesting_messy_file',
@@ -256,8 +274,9 @@ export default {
         return `closed polyline, ${n} vertices, ${len.toFixed(2)} mm`;
       });
 
-      await recordStep('Properties: the word Closed', 'Select › Properties › click "Closed"', 'The label toggles the box', async () => {
+      await recordStep('Properties: the word Closed', 'Select › Properties › click "Closed" twice › Close with a segment', 'Open at 520 mm until the 120 mm segment is confirmed', async () => {
         const doc = await getActiveDoc(page);
+        checkOutline(assert, doc, true, 'JOIN');
         const id = doc.entities[0].id;
         if ((await summary()).selectionIds.join() !== id) {
           await page.keyboard.press('Control+A');
@@ -268,16 +287,42 @@ export default {
         await props.waitFor({ state: 'visible', timeout: 5000 });
         const label = props.locator('label', { hasText: /^Closed$/ }).first();
         const box = props.getByRole('checkbox', { name: 'Closed', exact: true });
+        const gap = props.getByTestId('props-close-gap');
+        const length = props.locator('.prop-kv').filter({ has: page.getByText('Length', { exact: true }) }).locator('strong');
         assert(await box.isChecked(), 'the joined polyline shows Closed');
         await label.click();
-        await page.waitForFunction(() => window.__DESK2D_TEST__ && true);
         await waitRaf(page);
         assert(!(await box.isChecked()), 'a click on the word clears the box');
-        assert((await getActiveDoc(page)).entities[0].closed === false, 'the polyline is open now');
+        checkOutline(assert, await getActiveDoc(page), false, 'first click');
+        assert(!(await gap.isVisible()), 'opening the outline must not ask how to close it');
         await label.click();
         await waitRaf(page);
-        assert(await box.isChecked() && (await getActiveDoc(page)).entities[0].closed === true, 'a second click closes it again');
-        return 'label click toggles Closed both ways';
+        const status = gap.getByRole('status');
+        assert(await status.isVisible() && (await status.innerText()) === 'Gap 120 mm', 'second click must show Gap 120 mm');
+        assert(!(await box.isChecked()), 'Closed must stay unchecked until a segment is chosen');
+        checkOutline(assert, await getActiveDoc(page), false, 'pending choice');
+        assert(await length.isVisible() && Number(await length.innerText()) === 520, 'Properties must still show 520 mm');
+        await gap.getByRole('button', { name: 'Close with a segment', exact: true }).click();
+        await waitRaf(page);
+        assert(!(await gap.isVisible()) && await box.isChecked(), 'confirming the segment must dismiss the choice and check Closed');
+        checkOutline(assert, await getActiveDoc(page), true, 'segment');
+        assert(await length.isVisible() && Number(await length.innerText()) === 640, 'Properties must show 640 mm after closing');
+        return 'Open at 520 mm, Gap 120 mm, closed with a segment at 640 mm';
+      });
+
+      await recordStep('Reopen the closed outline', 'Output › Save .f2d › Open', 'One closed 640 mm KONTUR rectangle with the same four corners', async () => {
+        await clickRibbonTab(page, 'Output');
+        const [file] = await Promise.all([
+          page.waitForEvent('download', { timeout: 10000 }),
+          page.locator('.cad-ribbon-strip').getByRole('button', { name: 'Save .f2d', exact: true }).click(),
+        ]);
+        const buffer = await readFile(await file.path());
+        checkOutline(assert, JSON.parse(buffer.toString('utf8')).document, true, 'saved F2D');
+        await page.getByTestId('file-open-input').setInputFiles({ name: 'closed-outline.f2d', mimeType: 'application/json', buffer });
+        await page.locator('.doc-tab.active[title^="closed-outline.f2d"]').waitFor({ timeout: 15000 });
+        await waitRaf(page);
+        checkOutline(assert, await getActiveDoc(page), true, 'reopened F2D');
+        return 'Reopened one closed KONTUR polyline, four corners, 640 mm';
       });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,

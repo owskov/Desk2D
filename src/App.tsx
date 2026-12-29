@@ -692,6 +692,8 @@ import { currentMyBlocks } from './components/useMyBlocks';
 import { applySave, entryFromDrawing, fetchUnits, insertConflicts, planBlockImport, planSave, prepareInsert, readMyBlocks, writeMyBlocks, type MyBlockEntry } from '@export/myBlocks';
 import { isToolPanelId, type ToolPanelId } from './components/ToolDock';
 import { QuickCalcPanel, ToolDockHost } from './components/Wave1ToolPanels';
+import { dispatchWorkerOrFallback } from '@core/workerPool';
+import { auditOutcome, cutPathCounts } from './libs/laser/auditCutPaths';
 import { CommandOutcomeBar, type CommandOutcomeAction, type CommandOutcomeBanner } from './components/CommandOutcomeBar';
 import {
   hasOutcomeDetailsTextSelection,
@@ -9736,6 +9738,7 @@ export const App: React.FC = () => {
         id,
         bounds,
         tabId: raw.tabId ?? currentTab.tabId,
+        auditEntities: raw.audit ? sourceDoc.entities : undefined,
       };
       setCommandOutcome(next);
       // Keep the measured gap and repair action when JOIN already has one.
@@ -10366,6 +10369,50 @@ export const App: React.FC = () => {
     }
   }, [commandOutcome, undoStack.length, doc.settings.units]);
 
+  // Keep the command line responsive on large files. A late reply cannot replace another
+  // result, follow a tab switch or reopen a dismissed notice.
+  useEffect(() => {
+    const audit = commandOutcome?.audit;
+    if (!audit || commandOutcome.tabId !== currentTab.tabId) return;
+    if (commandOutcome.auditEntities !== doc.entities) {
+      setCommandOutcome(null);
+      return;
+    }
+    if (audit.counts || audit.failed) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const finish = (result: typeof audit) => {
+      if (signal.aborted) return;
+      const next = auditOutcome(result);
+      setCommandOutcome(prev => prev === commandOutcome ? { ...prev, ...next } : prev);
+      appendLogs([next.summary]);
+    };
+    void dispatchWorkerOrFallback(
+      { kind: 'auditPaths', doc, scopeIds: audit.scopeIds },
+      () => cutPathCounts(doc, audit.scopeIds),
+      { signal, allowFallbackOnError: false },
+    ).then(({ result }) => finish({ ...audit, counts: result }), () => finish({ ...audit, failed: true }));
+    return () => controller.abort();
+  }, [commandOutcome, currentTab.tabId, doc.entities, appendLogs]);
+
+  const audit = commandOutcome?.audit;
+  const auditWithCleanup = commandOutcome && audit?.counts && (audit.counts.doubles || audit.counts.gaps)
+    && commandOutcome.tabId === currentTab.tabId && commandOutcome.auditEntities === doc.entities
+    && !activeCommand && !doc.activeTraceId && isCommandVisibleInUi('AILASER', showPreviewFeatures)
+    ? {
+        ...commandOutcome,
+        extraAction: {
+          label: trUi('Clean up in Laser Studio…', uiLang),
+          testId: 'audit-cleanup',
+          tone: 'primary' as const,
+          onClick: () => {
+            setCommandOutcome(null);
+            setSelectedIds(new Set(audit.scopeIds ?? []));
+            openModal('aiToLaser');
+          },
+        },
+      } : commandOutcome;
+
   // Clear stale outcome banners & transient flashes when switching tabs
   useEffect(() => {
     setCommandOutcome((prev) => (prev && prev.tabId && prev.tabId !== currentTab.tabId ? null : prev));
@@ -10959,6 +11006,7 @@ export const App: React.FC = () => {
               publishOutcome(
                 {
                   cmd: res.outcome.cmd,
+                  audit: res.outcome.audit,
                   summary: res.outcome.summary,
                   tone: res.outcome.tone ?? 'success',
                   scopeLabel: res.outcome.scope === 'selection' ? 'Selection' : res.outcome.scope === 'drawing' ? 'Whole drawing' : undefined,
@@ -11174,6 +11222,7 @@ export const App: React.FC = () => {
           publishOutcome(
             {
               cmd: res.outcome.cmd,
+              audit: res.outcome.audit,
               summary: res.outcome.summary,
               tone: res.outcome.tone ?? 'info',
               scopeLabel: res.outcome.scope === 'selection' ? 'Selection' : res.outcome.scope === 'drawing' ? 'Whole drawing' : undefined,
@@ -16903,7 +16952,7 @@ export const App: React.FC = () => {
                 />
               ) : null}
               <CommandOutcomeBar
-                outcome={commandOutcome}
+                outcome={auditWithCleanup}
                 dock={commandOutcome?.cmd === 'SMARTDIM' ? smartDimDock : null}
                 canUndoTop={Boolean(
                   commandOutcome &&

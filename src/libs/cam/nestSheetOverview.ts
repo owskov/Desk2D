@@ -9,27 +9,9 @@ import { looksLikeMaterialOrThicknessLayer } from './nestMaterials';
 import { nestLayerName } from './nestLeftOut';
 import { panelSize } from '@core/panelSize';
 import { nestSheetNumbers } from './nestSheetCut';
+import { csvDelimiterForLang, decimalMarkForLang, formatOverviewNumber } from './nestDecimal';
 
-const DECIMAL_COMMA_LANGS = new Set<AppLanguage>([
-  'da', 'de', 'es', 'fr', 'it', 'nl', 'no', 'pl', 'pt', 'sv', 'tr',
-]);
-
-/** Decimal mark for the active UI language (',' for EU/Nordic/TR/PL locales, '.' for EN/ZH). */
-export function decimalMarkForLang(lang: AppLanguage): ',' | '.' {
-  return DECIMAL_COMMA_LANGS.has(lang) ? ',' : '.';
-}
-
-/** Excel-native CSV field delimiter matching the UI language (';' for decimal-comma locales, ',' for EN/ZH). */
-export function csvDelimiterForLang(lang: AppLanguage): ';' | ',' {
-  return DECIMAL_COMMA_LANGS.has(lang) ? ';' : ',';
-}
-
-/** Format a finite number with fixed decimals and the language's decimal mark. */
-export function formatOverviewNumber(value: number, decimals: number, lang: AppLanguage): string {
-  const safe = Number.isFinite(value) ? value : 0;
-  const fixed = safe.toFixed(decimals);
-  return decimalMarkForLang(lang) === ',' ? fixed.replace('.', ',') : fixed;
-}
+export { csvDelimiterForLang, decimalMarkForLang, formatOverviewNumber } from './nestDecimal';
 
 /**
  * A part whose outline already holds the kerf (Box Maker): its finished size and its cut size, with the same numbers
@@ -52,6 +34,24 @@ export function formatOverviewArea(area: number, lang: AppLanguage): string {
   const safe = Number.isFinite(area) ? Math.max(0, area) : 0;
   const dec = safe > 0 && safe < 0.01 ? 4 : safe > 0 && safe < 0.1 ? 3 : 2;
   return formatOverviewNumber(safe, dec, lang);
+}
+
+/** Sheet numbers as short ranges: `[1, 2, 3, 4]` -> `1–4`, `[6, 7, 9]` -> `6–7, 9`. */
+export function formatSheetNumberList(numbers: readonly number[]): string {
+  const sorted = [...new Set(numbers)].sort((a, b) => a - b);
+  const parts: string[] = [];
+  for (let i = 0; i < sorted.length; ) {
+    let j = i;
+    while (j + 1 < sorted.length && sorted[j + 1] === sorted[j] + 1) j++;
+    parts.push(j > i ? `${sorted[i]}–${sorted[j]}` : String(sorted[i]));
+    i = j + 1;
+  }
+  return parts.join(', ');
+}
+
+/** Label of a row of identical sheets with their numbers, e.g. `Sheet 1–4 (identical)`. */
+export function identicalSheetsLabel(numbers: readonly number[], lang: AppLanguage): string {
+  return trFmt('Sheet {numbers} (identical)', { numbers: formatSheetNumberList(numbers) }, lang, 'nestOverview');
 }
 
 /** Dimensional precision matching NestingDialog and NestOverviewPdf. */
@@ -413,15 +413,15 @@ export interface NestOverviewPartEntry {
 export interface NestSheetOverviewRow {
   /** Stable key for React rendering & selection. */
   key: string;
-  /** Number of identical sheets collapsed into this row (1 for unique sheet, >1 e.g. 3 for "3 × Sheet 1"). */
+  /** Number of identical sheets collapsed into this row (1 for a unique sheet, >1 e.g. 3 for "Sheet 1–3 (identical)"). */
   sheetCount: number;
   /** Global 0-based `NestSheetSummary.sheetIndex` values belonging to this row. */
   sheetIndices: number[];
   /** Representative global 0-based sheet index shown when clicking / pressing Enter on this row. */
   representativeSheetIndex: number;
-  /** 1-based display sheet numbers (per-material when multi-material, else global). */
+  /** 1-based sheet numbers, one per physical sheet across all materials (same as `sheetIndex + 1`). */
   displaySheetNumbers: number[];
-  /** Formatted sheet label, e.g. `"Sheet 1"`, `"3 × Sheet 1"`, or `"Remnant"`. */
+  /** Formatted sheet label, e.g. `"Sheet 1"`, `"Sheet 1–3 (identical)"`, or `"Remnant"`. */
   sheetLabel: string;
   /** Material name (from `nestCopy.material`, `cutListMeta.material`, or material-like layer; `''` if unnamed). */
   material: string;
@@ -697,10 +697,8 @@ export function buildNestSheetOverview(
         : extractThicknessFromMaterialName(material, lang);
 
     const shPlacements = placementsBySheet.get(sh.sheetIndex) ?? [];
-    const displayNum =
-      sh.material && typeof sh.materialSheetIndex === 'number'
-        ? sh.materialSheetIndex + 1
-        : sh.sheetIndex + 1;
+    // One number per physical sheet across all materials (nesting-tal-finpuds-01).
+    const displayNum = sh.sheetIndex + 1;
 
     // Exact layout equivalence key: same material, thickness, remnant flag, sheet size, AND same placement of same parts
     const placementTokens = shPlacements
@@ -724,7 +722,7 @@ export function buildNestSheetOverview(
       }
       existing.sheetLabel = isRemnant
         ? `${existing.sheetCount} × ${remnantWord}`
-        : `${existing.sheetCount} × ${sheetWord} ${existing.displaySheetNumbers[0]}`;
+        : identicalSheetsLabel(existing.displaySheetNumbers, lang);
       continue;
     }
 
@@ -1008,7 +1006,6 @@ export function buildNestSheetOverviewFromDoc(
   }
 
   const orderedSheets = [...sheetsByIndex.values()].sort((a, b) => a.sheetIndex - b.sheetIndex);
-  const perMatCount = new Map<string, number>();
   const rowBySig = new Map<string, NestSheetOverviewRow>();
   const rows: NestSheetOverviewRow[] = [];
 
@@ -1024,9 +1021,7 @@ export function buildNestSheetOverviewFromDoc(
         : extractThicknessFromMaterialName(material, lang);
 
     const matCounterKey = material.toLowerCase();
-    const matSheetNum = (perMatCount.get(matCounterKey) ?? 0) + 1;
-    perMatCount.set(matCounterKey, matSheetNum);
-    const displayNum = material ? matSheetNum : sh.sheetIndex + 1;
+    const displayNum = sh.sheetIndex + 1;
 
     const placeList = [...sh.places.values()];
     const placeSig = placeList
@@ -1043,7 +1038,7 @@ export function buildNestSheetOverviewFromDoc(
       existing.totalGroupArea = existing.sheetArea * existing.sheetCount;
       existing.totalPlacedCount = existing.placedCountPerSheet * existing.sheetCount;
       for (const p of existing.parts) p.totalCount = p.countPerSheet * existing.sheetCount;
-      existing.sheetLabel = `${existing.sheetCount} × ${sheetWord} ${existing.displaySheetNumbers[0]}`;
+      existing.sheetLabel = identicalSheetsLabel(existing.displaySheetNumbers, lang);
       continue;
     }
 

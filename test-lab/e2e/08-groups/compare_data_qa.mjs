@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { buildDxf } from '../../fixtures/synthetic-laser-dxf.mjs';
 import { BRACKET_FACIT, makeBracketCompareDxf, makeCrowdedDimensionsDxf, makeMeetingRoomDxf, makeNestedKitchenDxf, makeRenumberedLineDxf } from '../../fixtures/compareDataQaFixture.mjs';
 
 export default {
@@ -1414,6 +1415,39 @@ export default {
         await page.keyboard.press('Escape');
         await noModal();
         return 'COUNT shows STOOL 4 (1 in the drawing, 3 inside other blocks); Select picks the loose stool + island; BOM, table preview and CSV give STOOL 4 / 3';
+      });
+
+      await recordStep('Audit & Fix', 'Open DXF > Tools > Audit & Fix > Laser Studio', 'Selection and whole drawing', async () => {
+        const part = (x) => [
+          [[x, 0], [x + 60, 0]], [[x + 60, 0], [x + 60, 40]], [[x + 60, 40], [x, 40]],
+          [[x, 40], [x, 0.2]], [[x, 0], [x + 60, 0]],
+        ].map(([a, b]) => ({ t: 'LINE', layer: 'CUT', a, b }));
+        const file = path.join(tmpDir, 'TwoPlates.dxf');
+        fs.writeFileSync(file, buildDxf({ layers: [{ name: 'CUT' }], entities: [...part(0), ...part(90)] }));
+        await page.getByTestId('file-open-input').setInputFiles(file);
+        await switchTab(/TwoPlates/);
+        await zoomExtents();
+        await clickRibbonTab(page, 'Tools');
+        const original = JSON.stringify((await getActiveDoc(page)).entities);
+        for (const n of [2, 1]) {
+          if (n === 1) {
+            await waitForMeasuredCanvas(page);
+            await windowSelect(-3, 43, 63, -3);
+            assert((await summary()).selectionIds.length === 5, 'Expected one plate including both copies');
+          }
+          await clickRibbonTool(page, /^Audit & Fix$/i);
+          const bar = page.getByTestId('command-outcome-bar');
+          const msg = (await bar.innerText()).replace(/\s+/g, ' ');
+          assert(msg.includes('File structure') && msg.includes(`Double paths: ${n} · Small gaps: ${n} · Open ends: 0`), msg);
+          await page.getByTestId('audit-cleanup').click();
+          const check = (await page.getByTestId('ailaser-file-check').innerText({ timeout: 10000 })).replace(/\s+/g, ' ');
+          assert(check.includes(`0 open ends · ${n} small gaps · ${n} double paths`), check);
+          await capture(`audit-laser-${n}`);
+          await page.keyboard.press('Escape');
+          await page.getByTestId('batch-file-studio').waitFor({ state: 'hidden', timeout: 4000 });
+          assert(JSON.stringify((await getActiveDoc(page)).entities) === original, 'Preview changed the drawing');
+        }
+        return 'Two plates, then one selected plate. Matching counts, no change on Escape.';
       });
 
       ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,

@@ -182,6 +182,8 @@ export interface AuditPlan extends AuditReport {
  */
 export function planAudit(doc: CadDocument, lang: AppLanguage = 'en'): AuditPlan {
   const dry = auditAndRecoverDocument(doc, false);
+  // A clean drawing needs neither a repair copy nor a second inspection.
+  if (!dry.errorsFound) return { checked: doc.entities.length, repairs: [], deletions: [], locked: [], repairedDoc: doc, repairsApplied: 0 };
   const repairs = dry.issues.filter((raw) => !isDeletionIssue(raw)).map((raw) => plainAuditText(raw, doc, lang));
   const fixed = auditAndRecoverDocument(doc, true, { keepDegenerate: true });
   const repairedDoc = fixed.errorsFixed > 0 ? fixed.doc : doc;
