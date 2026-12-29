@@ -12807,5 +12807,5 @@
   "Engraving touches a cut or lies in a cutout. Part of it may be lost. Check the drawing before cutting.": "A gravação toca numa linha de corte ou fica dentro de uma abertura. Pode perder-se uma parte. Verifique o desenho antes de cortar.",
   "Could not verify that the engraving stays on the part. Check the drawing before cutting.": "Não foi possível confirmar se toda a gravação ficará na peça. Verifique o desenho antes de cortar.",
   "Text left out. Choose Engrave to include it.": "Texto omitido. Escolha Gravar para o incluir.",
-  "No engraving paths. Expected text? Check the original file.": "Sem trajetórias de gravação. Falta texto? Verifique o ficheiro original."
+  "No engraving paths. Expected text? Check the original file.": "Sem trajetórias de gravação. Falta texto? Verifique o arquivo original."
 }
