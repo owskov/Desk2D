@@ -8275,7 +8275,8 @@ export const App: React.FC = () => {
   );
 
   const [ordinaryNotice, setFileNotice] = useState<string | null>(null);
-  const download = ordinaryNotice ? undefined : pendingDownloads.current.get(currentTab.tabId);
+  // Keep the earlier receipt for Cancel, but never offer it behind a new Save As.
+  const download = ordinaryNotice || dialog === 'saveAs' ? undefined : pendingDownloads.current.get(currentTab.tabId);
   const fileNotice = ordinaryNotice ?? download?.notice ?? null;
   // Files can finish in either order. Once the card covers the ZIP, retire only its standalone
   // notice, before paint. Closing the card must not reveal it again or dismiss another message.
