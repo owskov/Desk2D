@@ -339,6 +339,8 @@
   "Selects the {loose} in the drawing and the blocks that hold the other {nested}: {hosts}": "Selecteert de {loose} in de tekening en de blokken die de andere {nested} bevatten: {hosts}",
   "Set Current": "Als actief instellen",
   "Sketch Dim": "Schetsmaat",
+  "Driving ƒx": "Sturend ƒx",
+  "Drive the shape with distances between points or parallel lines, lengths, angles, radii and diameters. Double-click a value to edit it. Only driving dimensions show ƒx.": "Stuur de vorm met afstanden tussen punten of parallelle lijnen, lengtes, hoeken, stralen en diameters. Dubbelklik op een waarde om die te wijzigen. Alleen sturende maten hebben de markering ƒx.",
   "stroke {font}": "lijnlettertype {font}",
   "Tolerances use Precision, with extra digits when needed to show the entered tolerances accurately.": "Toleranties gebruiken Precisie, zo nodig met extra cijfers om de ingevoerde toleranties nauwkeurig te tonen.",
   "Use numbers, + - * / ( ) and the units mm, cm, m, in or ft.": "Gebruik getallen, + - * / ( ) en de eenheden mm, cm, m, in of ft.",

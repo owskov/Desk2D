@@ -1021,6 +1021,9 @@
         "skiss",
         "skissmått",
         "sketchdim",
+        "avstånd",
+        "parallella",
+        "punkter",
         "styrande",
         "drivet",
         "mått",
@@ -1036,6 +1039,8 @@
       "steps": [
         "Slå på Visa förhands- / experimentella funktioner i Inställningar, öppna fliken Parametrisk och klicka på Skissmått (eller skriv SKETCHDIM).",
         "Rita först formen grovt med LINE, PLINE, RECTANG, CIRCLE eller ARC. Måtten behöver inte stämma.",
+        "Välj ”Point distance” för att mäta mellan två ändpunkter, hörn på en polylinje, punkter eller mittpunkter. Välj ”Parallel distance” för det vinkelräta avståndet mellan två parallella raka kanter. Klicka på de båda punkterna eller kanterna i tur och ordning och klicka sedan för att placera måttet.",
+        "Styrande mått har ƒx bredvid värdet på ritningen. Vanliga mått saknar markering. Referensmått visar värdet inom parentes.",
         "Längd: klicka på en linje eller en rak polylinjekant. Ett mått följer markören: klicka där måttlinjen ska ligga (OSNAP fungerar). Justerat, Horisontellt och Vertikalt på kommandoraden växlar vad som mäts.",
         "Radie eller diameter: Klicka i mitten eller på kanten av en cirkel, på en båge eller på ett böjt polylinjesegment. Klicka där måttet ska ligga. Radie och Diameter på kommandoraden växlar mellan R och Ø.",
         "Klicka på en linje, välj Vinkel och klicka på en annan rak kant som inte är parallell. Klicka inuti önskad vinkel för att placera måttet.",
@@ -1044,7 +1049,7 @@
         "Dubbelklicka på ett mått senare för att skriva ett nytt värde. Ctrl+Z ångrar ett mått eller en ändring i taget. Markera ett mått och tryck Delete för att ta bort det tillsammans med dess regel."
       ],
       "tips": [
-        "Markera en linje, cirkel eller båge innan du klickar på Skissmått för att gå direkt till att placera dess mått. Markera två linjer för att måttsätta vinkeln mellan dem. Markera en polylinje för att bara kunna välja dess kanter och bågar.",
+        "Markera en linje, cirkel eller båge innan du klickar på Skissmått för att gå direkt till att placera dess mått. Markera två parallella linjer för att måttsätta avståndet mellan dem eller två skärande linjer för att måttsätta vinkeln. Markera en polylinje för att bara kunna välja dess kanter och bågar.",
         "En radie på ett böjt polylinjesegment behåller segmentets krökning: de två ändpunkterna flyttas så att bågen får den nya radien.",
         "DWG- och DXF-filer får den beräknade geometrin och måtten som vanliga mått. De styrande reglerna sparas i .f2d."
       ]

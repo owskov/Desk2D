@@ -3686,6 +3686,8 @@
   "prompt.hatch.pickInternalPatternIsland": "拾取内部点 (图案={t0}, 孤岛={t1}, 间隙公差={t2}) 或 {o0}：",
   "Set Current": "置为当前",
   "Sketch Dim": "草图尺寸",
+  "Driving ƒx": "驱动尺寸 ƒx",
+  "Drive the shape with distances between points or parallel lines, lengths, angles, radii and diameters. Double-click a value to edit it. Only driving dimensions show ƒx.": "通过点间距、平行线间距、长度、角度、半径和直径控制形状。双击数值即可修改。只有驱动尺寸带有 ƒx 标记。",
   "Type the radius and press Enter, e.g. 25 or 12.5...": "输入半径并按 Enter，例如 25 或 12.5...",
   "Enter model ID…": "输入模型 ID…",
   "Entities": "对象",

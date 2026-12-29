@@ -986,6 +986,9 @@
         "schizzo",
         "quota di schizzo",
         "sketchdim",
+        "distanza",
+        "parallele",
+        "punti",
         "comando",
         "condotta",
         "quota",
@@ -1000,6 +1003,8 @@
       "steps": [
         "Attiva Mostra funzioni in anteprima / sperimentali nelle Impostazioni, apri la scheda Parametrico e fai clic su Quota schizzo (oppure digita SKETCHDIM).",
         "Disegna prima la forma a grandi linee con LINE, PLINE, RECTANG, CIRCLE o ARC. Le misure non devono essere esatte.",
+        "Scegli «Point distance» per misurare la distanza tra due estremi, vertici di polilinea, punti o centri. Per la distanza perpendicolare tra due bordi rettilinei paralleli scegli «Parallel distance». Fai clic sui due punti o bordi in successione, poi fai clic per posizionare la quota.",
+        "Le quote guida mostrano ƒx accanto al valore nel disegno. Le quote normali non hanno alcun contrassegno. Le quote di riferimento mostrano il valore tra parentesi.",
         "Lunghezza: fai clic su una linea o su un lato rettilineo di polilinea. Una quota segue il cursore: fai clic dove va la linea di quota (OSNAP funziona). Allineata, Orizzontale e Verticale nella riga di comando cambiano ciò che viene misurato.",
         "Raggio o diametro: Fai clic sul centro o sul bordo di un cerchio, su un arco o su un segmento curvo di polilinea. Fai clic dove va la quota. Raggio e Diametro nella riga di comando passano da R a Ø.",
         "Fai clic su una linea, scegli Angolo e fai clic su un altro lato rettilineo non parallelo. Fai clic all’interno dell’angolo desiderato per posizionare la quota.",
@@ -1008,7 +1013,7 @@
         "In seguito fai doppio clic su una quota per digitare un nuovo valore. Ctrl+Z annulla una quota o una modifica alla volta. Seleziona una quota e premi Canc per rimuoverla insieme alla sua regola."
       ],
       "tips": [
-        "Seleziona una linea, un cerchio o un arco prima di fare clic su Quota schizzo per passare subito al posizionamento della sua quota. Seleziona due linee per quotare l’angolo tra loro. Seleziona una polilinea per poter scegliere solo i suoi lati e archi.",
+        "Seleziona una linea, un cerchio o un arco prima di fare clic su Quota schizzo per passare subito al posizionamento della sua quota. Seleziona due linee parallele per quotare la distanza tra loro o due linee incidenti per quotare l’angolo. Seleziona una polilinea per poter scegliere solo i suoi lati e archi.",
         "Un raggio su un tratto curvo di polilinea mantiene la curvatura del tratto: i due estremi si spostano in modo che l’arco abbia il nuovo raggio.",
         "I file DWG e DXF ricevono la geometria calcolata e le quote come quote normali. Le regole di comando vengono salvate nel file .f2d."
       ]

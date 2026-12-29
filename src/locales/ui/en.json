@@ -339,6 +339,8 @@
   "Selects the {loose} in the drawing and the blocks that hold the other {nested}: {hosts}": "Selects the {loose} in the drawing and the blocks that hold the other {nested}: {hosts}",
   "Set Current": "Set Current",
   "Sketch Dim": "Sketch Dim",
+  "Driving ƒx": "Driving ƒx",
+  "Drive the shape with distances between points or parallel lines, lengths, angles, radii and diameters. Double-click a value to edit it. Only driving dimensions show ƒx.": "Drive the shape with distances between points or parallel lines, lengths, angles, radii and diameters. Double-click a value to edit it. Only driving dimensions show ƒx.",
   "stroke {font}": "stroke {font}",
   "Tolerances use Precision, with extra digits when needed to show the entered tolerances accurately.": "Tolerances use Precision, with extra digits when needed to show the entered tolerances accurately.",
   "Use numbers, + - * / ( ) and the units mm, cm, m, in or ft.": "Use numbers, + - * / ( ) and the units mm, cm, m, in or ft.",
