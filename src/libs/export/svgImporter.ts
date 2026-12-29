@@ -1862,8 +1862,9 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
   const activeClips = new Set<SvgNode>();
   const applyClip = (ctx: WalkCtx, clip: string | undefined): boolean => {
     if (!clip || isNone(clip)) return true;
-    const ref = /^url\(\s*#([^\s)]+)\s*\)$/.exec(clip);
-    const target = ref && ids.get(ref[1]);
+    // Only CSS whitespace may precede the local fragment. Quotes must match.
+    const ref = /^url\([ \t\r\n\f]*(["']?)#([^\s"'()]+)\1[ \t\r\n\f]*\)$/i.exec(clip.trim());
+    const target = ref && ids.get(ref[2]);
     if (!target || target.tag !== 'clippath' || target.attrs.clipPathUnits === 'objectBoundingBox') {
       skipped.clipPaths++;
       return !ctx.clipTarget;
