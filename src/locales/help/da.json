@@ -1045,6 +1045,9 @@
         "skitse",
         "skitsemål",
         "sketchdim",
+        "afstand",
+        "parallel",
+        "punkter",
         "drivende",
         "drevet",
         "mål",
@@ -1059,6 +1062,8 @@
       "steps": [
         "Slå Vis Preview / Eksperimentelle funktioner til under Indstillinger, åbn fanen Parametrisk, og klik på Skitsemål (eller skriv SKETCHDIM).",
         "Tegn først formen groft med LINE, PLINE, RECTANG, CIRCLE eller ARC. Målene behøver ikke at passe.",
+        "Vælg Punktafstand for at måle mellem to endepunkter, hjørner på en polylinje, punkter eller centre. Vælg Parallelafstand for den vinkelrette afstand mellem to parallelle, rette kanter. Klik på de to punkter eller kanter efter tur, og klik igen for at placere målet.",
+        "Styrende mål har ƒx ved siden af tallet på tegningen. Almindelige mål har intet mærke. Referencemål viser tallet i parentes.",
         "Længde: klik på en linje eller en lige polylinjekant. Et mål følger markøren: klik, hvor mållinjen skal ligge (OSNAP virker). Justeret, Vandret og Lodret på kommandolinjen skifter, hvad der måles.",
         "Radius eller diameter: Klik i centrum eller på kanten af en cirkel, på en bue eller på et buet stykke af en polylinje. Klik, hvor målet skal ligge. Radius og Diameter på kommandolinjen skifter mellem R og Ø.",
         "Klik på en linje, vælg Vinkel, og klik på en anden ret kant, der ikke er parallel. Flyt markøren ind i den ønskede vinkel, og klik for at placere målet.",
@@ -1067,7 +1072,7 @@
         "Dobbeltklik på et mål senere for at skrive en ny værdi. Ctrl+Z fortryder ét mål eller én ændring ad gangen. Markér et mål, og tryk Delete for at fjerne det sammen med dets regel."
       ],
       "tips": [
-        "Markér én linje, cirkel eller bue, før du klikker på Skitsemål, for at gå direkte til at placere dens mål. Markér to linjer for at sætte mål på vinklen mellem dem. Markér én polylinje for kun at kunne vælge dens kanter og buer.",
+        "Markér én linje, cirkel eller bue, før du klikker på Skitsemål, for at gå direkte til at placere dens mål. Markér to parallelle linjer for at målsætte afstanden mellem dem eller to skærende linjer for at målsætte vinklen. Markér én polylinje for kun at kunne vælge dens kanter og buer.",
         "En radius på et buet stykke af en polylinje bevarer buens krumning: de to endepunkter flytter sig, så buen får den nye radius.",
         "DWG- og DXF-filer får den beregnede geometri og målene som almindelige mål. De drivende regler gemmes i .f2d."
       ]

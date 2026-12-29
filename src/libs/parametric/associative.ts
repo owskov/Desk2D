@@ -1114,6 +1114,16 @@ export function edgeOfRef(source: CadEntity | undefined, ref: Ref | undefined): 
   return { p: source.vertices[s], q: source.vertices[polylineSegmentEnd(source, s)] };
 }
 
+/** The two perpendicular witness points. Do not treat nearly parallel or coincident edges as a gap. */
+export function parallelWitnesses(a: { p: Point2D; q: Point2D }, b: { p: Point2D; q: Point2D }) {
+  const u = unitOf(sub(a.q, a.p)), v = unitOf(sub(b.q, b.p));
+  if (!u || !v || !(Math.abs(u.x * v.y - u.y * v.x) < 1e-9)) return null;
+  const normal = { x: -u.y, y: u.x };
+  const h = (b.p.x - a.p.x) * normal.x + (b.p.y - a.p.y) * normal.y;
+  if (!Number.isFinite(h) || Math.abs(h) <= 1e-9) return null;
+  return { p1: { x: a.p.x, y: a.p.y }, p2: add(a.p, scale(normal, h)), distance: Math.abs(h) };
+}
+
 /** A sketch angle dimension (SKETCHDIM): an angular dimension whose rays are kept on two straight edges. */
 export function isSketchAngleDimension(dim: CadEntity): boolean {
   return dim.type === 'dimension' && dim.dimType === 'angular' && !!dim.p3 &&
@@ -1223,6 +1233,12 @@ export function syncAssociativeDimensions(
     }
     if (entity.type !== 'dimension' || !(entity.assocRef1 || entity.assocRef2 || entity.assocRef3)) return entity;
     if (isEntityLocked(entity, doc)) return entity;
+    if (entity.dimType === 'aligned' && entity.assocRef1?.pointRole === 'edge' && entity.assocRef2?.pointRole === 'edge') {
+      const a = edgeOfRef(get(entity.assocRef1.entityId), entity.assocRef1);
+      const b = edgeOfRef(get(entity.assocRef2.entityId), entity.assocRef2);
+      const gap = a && b && parallelWitnesses(a, b);
+      return gap ? attach(entity, gap.p1, gap.p2) : withLostDimensionValue(entity);
+    }
     if (isSketchAngleDimension(entity)) return syncSketchAngleDimension(entity as DimensionEntity, get, doc.constraints);
     if (prev && (entity.assocRef1?.pointRole === 'jamb' || entity.assocRef2?.pointRole === 'jamb')) {
       const keepSide = (ref: Ref | undefined, point: Point2D) => ref?.pointRole === 'jamb'

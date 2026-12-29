@@ -339,6 +339,8 @@
   "Selects the {loose} in the drawing and the blocks that hold the other {nested}: {hosts}": "Selecciona los {loose} del dibujo y los bloques que contienen los otros {nested}: {hosts}",
   "Set Current": "Definir como actual",
   "Sketch Dim": "Cota boceto",
+  "Driving ƒx": "De control ƒx",
+  "Drive the shape with distances between points or parallel lines, lengths, angles, radii and diameters. Double-click a value to edit it. Only driving dimensions show ƒx.": "Controla la forma con distancias entre puntos o líneas paralelas, longitudes, ángulos, radios y diámetros. Haz doble clic en un valor para editarlo. Solo las cotas de control llevan ƒx.",
   "stroke {font}": "fuente de trazo {font}",
   "Tolerances use Precision, with extra digits when needed to show the entered tolerances accurately.": "Las tolerancias usan la Precisión, con dígitos adicionales cuando hace falta para mostrar con exactitud las tolerancias introducidas.",
   "Use numbers, + - * / ( ) and the units mm, cm, m, in or ft.": "Use números, + - * / ( ) y las unidades mm, cm, m, in o ft.",

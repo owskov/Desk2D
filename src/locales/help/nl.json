@@ -1049,6 +1049,9 @@
         "schets",
         "schetsmaat",
         "sketchdim",
+        "afstand",
+        "evenwijdig",
+        "punten",
         "sturend",
         "gestuurd",
         "maat",
@@ -1064,6 +1067,8 @@
       "steps": [
         "Zet Voorvertoning / Experimentele functies tonen aan in Instellingen, open het tabblad Parametrisch en klik op Schetsmaat (of typ SKETCHDIM).",
         "Teken de vorm eerst grof met LINE, PLINE, RECTANG, CIRCLE of ARC. De maten hoeven nog niet te kloppen.",
+        "Kies ‘Point distance’ voor de afstand tussen twee eindpunten, hoekpunten van een polylijn, punten of middelpunten. Kies ‘Parallel distance’ voor de loodrechte afstand tussen twee evenwijdige rechte randen. Klik achtereenvolgens op beide punten of randen en klik dan om de maat te plaatsen.",
+        "Bij sturende maten staat ƒx naast de waarde in de tekening. Gewone maten hebben geen markering. Bij referentiematen staat de waarde tussen haakjes.",
         "Lengte: klik op een lijn of een rechte polylijnzijde. Een maat volgt de cursor: klik waar de maatlijn moet komen (OSNAP werkt). Uitgelijnd, Horizontaal en Verticaal op de opdrachtregel wisselen wat er wordt gemeten.",
         "Straal of diameter: Klik op het middelpunt of de rand van een cirkel, op een boog of op een gebogen polylijnsegment. Klik waar de maat moet komen. Straal en Diameter op de opdrachtregel wisselen tussen R en Ø.",
         "Klik op een lijn, kies Hoek en klik op een tweede rechte rand die niet evenwijdig loopt. Klik in de gewenste hoek om de maat te plaatsen.",
@@ -1072,7 +1077,7 @@
         "Dubbelklik later op een maat om een nieuwe waarde te typen. Ctrl+Z maakt telkens één maat of één wijziging ongedaan. Selecteer een maat en druk op Delete om hem samen met zijn regel te verwijderen."
       ],
       "tips": [
-        "Selecteer één lijn, cirkel of boog voordat u op Schetsmaat klikt om direct de maat ervan te plaatsen. Selecteer twee lijnen om de hoek ertussen te maatvoeren. Selecteer één polylijn om alleen de zijden en bogen daarvan te kunnen kiezen.",
+        "Selecteer één lijn, cirkel of boog voordat u op Schetsmaat klikt om direct de maat ervan te plaatsen. Selecteer twee evenwijdige lijnen om de afstand te bematen of twee snijdende lijnen om de hoek te bematen. Selecteer één polylijn om alleen de zijden en bogen daarvan te kunnen kiezen.",
         "Een straal op een gebogen polylijnsegment behoudt de welving van het segment: de twee eindpunten verschuiven zodat de boog de nieuwe straal krijgt.",
         "DWG- en DXF-bestanden krijgen de berekende geometrie en de maten als gewone maatvoering. De sturende regels worden in .f2d opgeslagen."
       ]

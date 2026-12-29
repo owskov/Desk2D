@@ -983,6 +983,9 @@
         "eskiz",
         "eskiz ölçüsü",
         "sketchdim",
+        "mesafe",
+        "paralel",
+        "noktalar",
         "sürücü",
         "sürülen",
         "ölçü",
@@ -997,6 +1000,8 @@
       "steps": [
         "Ayarlar'da Önizleme / Deneysel özellikleri göster seçeneğini açın, Parametrik sekmesini açın ve Eskiz ölçüsü'ne tıklayın (veya SKETCHDIM yazın).",
         "Önce şekli LINE, PLINE, RECTANG, CIRCLE veya ARC ile kabaca çizin. Ölçülerin doğru olması gerekmez.",
+        "İki uç nokta, çoklu çizgi köşesi, nokta veya merkez arasındaki mesafe için “Point distance” seçeneğini kullanın. Birbirine paralel iki düz kenar arasındaki dik mesafe için “Parallel distance” seçeneğini kullanın. İki noktaya veya kenara sırayla tıklayın, ardından ölçüyü yerleştirmek için tıklayın.",
+        "Çizimde sürücü ölçülerin değerinin yanında ƒx görünür. Normal ölçülerde işaret yoktur. Referans ölçülerinin değerleri parantez içinde gösterilir.",
         "Uzunluk: bir çizgiye veya düz bir çoklu çizgi kenarına tıklayın. Bir ölçü imleci izler: ölçü çizgisinin olacağı yere tıklayın (OSNAP çalışır). Komut satırındaki Hizalı, Yatay ve Dikey neyin ölçüleceğini değiştirir.",
         "Yarıçap veya çap: Bir çemberin merkezine veya kenarına, bir yaya ya da çoklu çizginin eğri bir parçasına tıklayın. Ölçünün olacağı yere tıklayın. Komut satırındaki Yarıçap ve Çap, R ile Ø arasında geçiş yapar.",
         "Bir çizgiye tıklayın, Açı seçeneğini seçin ve paralel olmayan ikinci bir düz kenara tıklayın. Ölçüyü yerleştirmek için istediğiniz açının içine tıklayın.",
@@ -1005,7 +1010,7 @@
         "Yeni bir değer yazmak için daha sonra ölçüye çift tıklayın. Ctrl+Z her seferinde bir ölçüyü veya bir değişikliği geri alır. Bir ölçüyü kuralıyla birlikte kaldırmak için ölçüyü seçip Delete tuşuna basın."
       ],
       "tips": [
-        "Doğrudan ölçüsünü yerleştirmek için Eskiz ölçüsü'ne tıklamadan önce bir çizgi, daire veya yay seçin. Aralarındaki açıyı ölçülendirmek için iki çizgi seçin. Yalnızca kenarlarını ve yaylarını seçebilmek için bir çoklu çizgi seçin.",
+        "Doğrudan ölçüsünü yerleştirmek için Eskiz ölçüsü'ne tıklamadan önce bir çizgi, daire veya yay seçin. Aralarındaki mesafeyi ölçülendirmek için iki paralel çizgi, açıyı ölçülendirmek için kesişen iki çizgi seçin. Yalnızca kenarlarını ve yaylarını seçebilmek için bir çoklu çizgi seçin.",
         "Eğri bir çoklu çizgi parçasındaki yarıçap, parçanın eğimini korur: yay yeni yarıçapı alsın diye iki uç nokta hareket eder.",
         "DWG ve DXF dosyaları hesaplanan geometriyi ve ölçüleri normal ölçüler olarak alır. Yönlendiren kurallar .f2d dosyasına kaydedilir."
       ]

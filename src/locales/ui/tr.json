@@ -3686,6 +3686,8 @@
   "prompt.hatch.pickInternalPatternIsland": "İç nokta seçin (Desen={t0}, Ada={t1}, Boşluk toleransı={t2}) veya {o0}:",
   "Set Current": "Etkin yap",
   "Sketch Dim": "Eskiz ölçüsü",
+  "Driving ƒx": "Sürücü ƒx",
+  "Drive the shape with distances between points or parallel lines, lengths, angles, radii and diameters. Double-click a value to edit it. Only driving dimensions show ƒx.": "Noktalar veya paralel çizgiler arasındaki mesafelerle, uzunluklarla, açılarla, yarıçaplarla ve çaplarla şekli kontrol edin. Değeri düzenlemek için çift tıklayın. Yalnızca sürücü ölçülerde ƒx görünür.",
   "Type the radius and press Enter, e.g. 25 or 12.5...": "Yarıçapı yazın ve Enter'a basın, örn. 25 veya 12,5...",
   "Enter model ID…": "Model kimliğini girin…",
   "Entities": "Nesneler",

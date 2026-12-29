@@ -996,6 +996,9 @@
         "boceto",
         "cota de boceto",
         "sketchdim",
+        "distancia",
+        "paralelas",
+        "puntos",
         "control",
         "conducida",
         "cota",
@@ -1010,6 +1013,8 @@
       "steps": [
         "Activa Mostrar funciones preliminares / experimentales en Ajustes, abre la pestaña Paramétrico y haz clic en Cota boceto (o escribe SKETCHDIM).",
         "Dibuja primero la forma de manera aproximada con LINE, PLINE, RECTANG, CIRCLE o ARC. Las medidas no tienen que ser correctas.",
+        "Elige «Point distance» para medir entre dos extremos, vértices de polilínea, puntos o centros. Para la distancia perpendicular entre dos aristas rectas paralelas, elige «Parallel distance». Haz clic en cada punto o arista y luego donde quieras colocar la cota.",
+        "Las cotas de control muestran ƒx junto al valor en el dibujo. Las cotas normales no llevan marca. Las cotas de referencia muestran el valor entre paréntesis.",
         "Longitud: haz clic en una línea o en un lado recto de polilínea. Una cota sigue al cursor: haz clic donde irá la línea de cota (OSNAP funciona). Alineada, Horizontal y Vertical en la línea de comandos cambian lo que se mide.",
         "Radio o diámetro: Haga clic en el centro o el borde de un círculo, en un arco o en un segmento curvo de polilínea. Haga clic donde irá la cota. Radio y Diámetro en la línea de comandos alternan entre R y Ø.",
         "Haga clic en una línea, elija Ángulo y haga clic en otra arista recta que no sea paralela. Haga clic dentro del ángulo deseado para colocar la cota.",
@@ -1018,7 +1023,7 @@
         "Haz doble clic en una cota más tarde para escribir un valor nuevo. Ctrl+Z deshace una cota o un cambio cada vez. Selecciona una cota y pulsa Supr para quitarla junto con su regla."
       ],
       "tips": [
-        "Selecciona una línea, una circunferencia o un arco antes de hacer clic en Cota boceto para pasar directamente a colocar su cota. Selecciona dos líneas para acotar el ángulo entre ellas. Selecciona una polilínea para elegir solo sus lados y arcos.",
+        "Selecciona una línea, una circunferencia o un arco antes de hacer clic en Cota boceto para pasar directamente a colocar su cota. Selecciona dos líneas paralelas para acotar la distancia entre ellas o dos líneas secantes para acotar el ángulo. Selecciona una polilínea para elegir solo sus lados y arcos.",
         "Un radio en un tramo curvo de polilínea mantiene la curvatura del tramo: los dos extremos se mueven para que el arco tenga el nuevo radio.",
         "Los archivos DWG y DXF reciben la geometría calculada y las cotas como cotas normales. Las reglas de control se guardan en .f2d."
       ]

@@ -20,7 +20,7 @@ import {
   sketchAngleReference,
   sketchEdgesMakeAngle,
   type SketchEdge,
-  type SketchTarget,
+  type SketchTarget as AllSketchTargets,
 } from './sketchDimension';
 
 /** Why a dimensional constraint cannot be shown as one dimension. */
@@ -55,6 +55,9 @@ function constraintValue(doc: CadDocument, c: ParametricConstraint): number | nu
   const v = evalParamExpr(c.expression, resolveParameters(doc.parameters ?? []).values);
   return v !== null && Number.isFinite(v) ? v : null;
 }
+
+// The export helper adds missing annotations only. Explicit pairs already own an annotation.
+type SketchTarget = Exclude<AllSketchTargets, { type: 'gap' | 'points' }>;
 
 /** What one dimensional constraint measures as a sketch target, or why it cannot be one dimension. */
 export function sketchTargetOfConstraint(doc: CadDocument, c: ParametricConstraint): SketchTarget | SketchDimSkipReason {

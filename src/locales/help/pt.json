@@ -1010,6 +1010,9 @@
         "esboço",
         "cota de esboço",
         "sketchdim",
+        "distância",
+        "paralelas",
+        "pontos",
         "controle",
         "controlada",
         "cota",
@@ -1024,6 +1027,8 @@
       "steps": [
         "Ative Mostrar recursos de prévia / experimentais nas Configurações, abra a guia Paramétrico e clique em Cota esboço (ou digite SKETCHDIM).",
         "Desenhe primeiro a forma de modo aproximado com LINE, PLINE, RECTANG, CIRCLE ou ARC. As medidas não precisam estar certas.",
+        "Escolha “Point distance” para medir a distância entre duas extremidades, vértices de polilinha, pontos ou centros. Para medir a distância perpendicular entre duas arestas retas paralelas, escolha “Parallel distance”. Clique em cada ponto ou aresta e depois clique para posicionar a cota.",
+        "As cotas de controle exibem ƒx ao lado do valor no desenho. As cotas comuns não têm marca. As cotas de referência exibem o valor entre parênteses.",
         "Comprimento: clique em uma linha ou em um lado reto de polilinha. Uma cota acompanha o cursor: clique onde ficará a linha de cota (o OSNAP funciona). Alinhada, Horizontal e Vertical na linha de comando mudam o que é medido.",
         "Raio ou diâmetro: Clique no centro ou na borda de um círculo, num arco ou num segmento curvo de polilinha. Clique onde ficará a cota. Raio e Diâmetro na linha de comando alternam entre R e Ø.",
         "Clique numa linha, escolha Ângulo e clique noutra aresta reta que não seja paralela. Clique dentro do ângulo pretendido para colocar a cota.",
@@ -1032,7 +1037,7 @@
         "Clique duas vezes em uma cota depois para digitar um novo valor. Ctrl+Z desfaz uma cota ou uma alteração de cada vez. Selecione uma cota e pressione Delete para removê-la junto com sua regra."
       ],
       "tips": [
-        "Selecione uma linha, um círculo ou um arco antes de clicar em Cota esboço para ir direto ao posicionamento da cota. Selecione duas linhas para cotar o ângulo entre elas. Selecione uma polilinha para escolher apenas seus lados e arcos.",
+        "Selecione uma linha, um círculo ou um arco antes de clicar em Cota esboço para ir direto ao posicionamento da cota. Selecione duas linhas paralelas para cotar a distância entre elas ou duas linhas que se cruzam para cotar o ângulo. Selecione uma polilinha para escolher apenas seus lados e arcos.",
         "Um raio em um trecho curvo de polilinha mantém a curvatura do trecho: as duas extremidades se movem para que o arco tenha o novo raio.",
         "Arquivos DWG e DXF recebem a geometria calculada e as cotas como cotas comuns. As regras de controle são salvas no .f2d."
       ]

@@ -988,6 +988,9 @@
         "szkic",
         "wymiar szkicu",
         "sketchdim",
+        "odległość",
+        "równoległe",
+        "punkty",
         "sterujący",
         "sterowany",
         "wymiar",
@@ -1002,6 +1005,8 @@
       "steps": [
         "Włącz Pokaż funkcje podglądu / eksperymentalne w Ustawieniach, otwórz kartę Parametryczne i kliknij Wymiar szkicu (lub wpisz SKETCHDIM).",
         "Najpierw narysuj kształt z grubsza poleceniem LINE, PLINE, RECTANG, CIRCLE lub ARC. Wymiary nie muszą się jeszcze zgadzać.",
+        "Wybierz „Point distance”, aby zmierzyć odległość między dwoma końcami odcinków, wierzchołkami polilinii, punktami lub środkami. Aby zmierzyć odległość prostopadłą między dwiema równoległymi prostymi krawędziami, wybierz „Parallel distance”. Kliknij kolejno oba punkty lub obie krawędzie, a następnie kliknij, aby umieścić wymiar.",
+        "Przy wartości wymiaru sterującego na rysunku widnieje symbol ƒx. Zwykłe wymiary nie mają oznaczenia. Wartości wymiarów odniesienia są podane w nawiasach.",
         "Długość: kliknij linię lub prostą krawędź polilinii. Wymiar podąża za kursorem: kliknij miejsce linii wymiarowej (OSNAP działa). Wyrównany, Poziomy i Pionowy w wierszu poleceń zmieniają to, co jest mierzone.",
         "Promień lub średnica: Kliknij środek lub obwód okręgu, łuk albo zakrzywiony segment polilinii. Kliknij miejsce wymiaru. Promień i Średnica w wierszu poleceń przełączają między R i Ø.",
         "Kliknij linię, wybierz Kąt i kliknij drugą prostą krawędź, która nie jest równoległa do pierwszej. Kliknij wewnątrz żądanego kąta, aby umieścić wymiar.",
@@ -1010,7 +1015,7 @@
         "Później kliknij dwukrotnie wymiar, aby wpisać nową wartość. Ctrl+Z cofa jeden wymiar lub jedną zmianę naraz. Zaznacz wymiar i naciśnij Delete, aby usunąć go razem z jego regułą."
       ],
       "tips": [
-        "Zaznacz jedną linię, okrąg lub łuk przed kliknięciem Wymiar szkicu, aby od razu umieścić jego wymiar. Zaznacz dwie linie, aby zwymiarować kąt między nimi. Zaznacz jedną polilinię, aby wybierać tylko jej krawędzie i łuki.",
+        "Zaznacz jedną linię, okrąg lub łuk przed kliknięciem Wymiar szkicu, aby od razu umieścić jego wymiar. Zaznacz dwie linie równoległe, aby zwymiarować odległość między nimi, lub dwie linie przecinające się, aby zwymiarować kąt. Zaznacz jedną polilinię, aby wybierać tylko jej krawędzie i łuki.",
         "Promień na zakrzywionym segmencie polilinii zachowuje jego wygięcie: dwa punkty końcowe się przesuwają, aby łuk dostał nowy promień.",
         "Pliki DWG i DXF otrzymują obliczoną geometrię, a wymiary jako zwykłe wymiary. Reguły sterujące są zapisywane w .f2d."
       ]

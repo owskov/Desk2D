@@ -339,6 +339,8 @@
   "Selects the {loose} in the drawing and the blocks that hold the other {nested}: {hosts}": "Velger de {loose} i tegningen og blokkene som inneholder de øvrige {nested}: {hosts}",
   "Set Current": "Angi som gjeldende",
   "Sketch Dim": "Skissemål",
+  "Driving ƒx": "Styrende ƒx",
+  "Drive the shape with distances between points or parallel lines, lengths, angles, radii and diameters. Double-click a value to edit it. Only driving dimensions show ƒx.": "Styr formen med avstander mellom punkter eller parallelle linjer, lengder, vinkler, radier og diametre. Dobbeltklikk på en verdi for å endre den. Bare styrende mål viser ƒx.",
   "stroke {font}": "strekskrift {font}",
   "Tolerances use Precision, with extra digits when needed to show the entered tolerances accurately.": "Toleransene bruker Presisjon, med ekstra sifre ved behov for å vise de angitte toleransene nøyaktig.",
   "Use numbers, + - * / ( ) and the units mm, cm, m, in or ft.": "Bruk tall, + - * / ( ) og enhetene mm, cm, m, in eller ft.",

@@ -339,6 +339,8 @@
   "Selects the {loose} in the drawing and the blocks that hold the other {nested}: {hosts}": "Sélectionne les {loose} du dessin et les blocs qui contiennent les {nested} autres : {hosts}",
   "Set Current": "Définir comme courant",
   "Sketch Dim": "Cote d'esquisse",
+  "Driving ƒx": "Pilotantes ƒx",
+  "Drive the shape with distances between points or parallel lines, lengths, angles, radii and diameters. Double-click a value to edit it. Only driving dimensions show ƒx.": "Pilotez la forme par les distances entre points ou droites parallèles, les longueurs, les angles, les rayons et les diamètres. Double-cliquez sur une valeur pour la modifier. Seules les cotes pilotantes portent la marque ƒx.",
   "stroke {font}": "police filaire {font}",
   "Tolerances use Precision, with extra digits when needed to show the entered tolerances accurately.": "Les tolérances utilisent la Précision, avec des chiffres supplémentaires si nécessaire pour afficher exactement les tolérances saisies.",
   "Use numbers, + - * / ( ) and the units mm, cm, m, in or ft.": "Utilisez des nombres, + - * / ( ) et les unités mm, cm, m, in ou ft.",
