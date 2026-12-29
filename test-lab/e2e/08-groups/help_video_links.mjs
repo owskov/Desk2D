@@ -171,9 +171,10 @@ export default {
             const place = places.find(p => p.cmd === cmd && p.at === 'ribbon' && p.mode !== 'core');
             assert(place, `No Ribbon route for ${cmd}`);
             await page.locator(`[data-ribbon-tab="${place.tab}"]`).click();
-            if (place.slide) {
-              assert(place.slide === 'Draw · More curves', `Unknown flyout for ${cmd}: ${place.slide}`);
-              await page.getByTestId('ribbon-draw-more').click();
+            // Some groups (e.g. Wiring) collapse into a flyout on narrow screens.
+            if (place.slideId) await page.getByTestId(place.slideId).click();
+            else if (place.narrowSlideId && await page.getByTestId(place.narrowSlideId).isVisible()) {
+              await page.getByTestId(place.narrowSlideId).click();
             }
             const button = page.locator(`.cad-ribbon-strip [data-ribbon-cmd="${cmd}"]:visible`).first();
             if (cmd === 'PDFIMPORT') {
