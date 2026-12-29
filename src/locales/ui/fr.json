@@ -8009,7 +8009,7 @@
   "cmd.history::SELLAYER: Click any object on the layer you want, pick a layer chip, or type a layer name.": "SELLAYER : Cliquez sur un objet du calque voulu, choisissez une pastille de calque, ou tapez un nom de calque.",
   "cmd.history::SPLINEDIT: The curve passes through fit points. Control points pull it toward them. A fit approximation must stay within 0.01% of the original size.": "SPLINEDIT : La courbe passe par les points d'ajustement. Les points de contrôle l'attirent vers eux. Une approximation par points d'ajustement doit rester à moins de 0,01 % de la taille d'origine.",
   "cmd.history::NCOPY: The block has no geometry to copy.": "NCOPY : Le bloc ne contient aucune géométrie à copier.",
-  "cmd.history::FLATTEN: Nothing to flatten — no object has a Z height (DXF/DWG import already stores 2D only).": "FLATTEN : Rien à aplatir — aucun objet n'a de hauteur Z (l'import DXF/DWG n'enregistre déjà que de la 2D).",
+  "cmd.history::FLATTEN: Nothing to flatten — no non-zero Z values found.": "FLATTEN : Rien à aplatir — aucune valeur Z différente de 0 n’a été trouvée.",
   "cmd.history::FLATTEN: No Z heights found.": "FLATTEN : Aucune hauteur Z trouvée.",
   "cmd.history::ARRAYEDIT: Click a member of the array — it opens in the Array dialog for editing.": "ARRAYEDIT : Cliquez sur un membre du réseau — il s'ouvre dans la boîte de dialogue Réseau pour être modifié.",
   "cmd.history::ARRAYEDIT: Edit rows, columns, spacing or count in the Array dialog, then click Update Array.": "ARRAYEDIT : Modifiez les lignes, colonnes, l'espacement ou le nombre dans la boîte de dialogue Réseau, puis cliquez sur Mettre à jour le réseau.",

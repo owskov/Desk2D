@@ -8009,7 +8009,7 @@
   "cmd.history::SELLAYER: Click any object on the layer you want, pick a layer chip, or type a layer name.": "SELLAYER: Click any object on the layer you want, pick a layer chip, or type a layer name.",
   "cmd.history::SPLINEDIT: The curve passes through fit points. Control points pull it toward them. A fit approximation must stay within 0.01% of the original size.": "SPLINEDIT: The curve passes through fit points. Control points pull it toward them. A fit approximation must stay within 0.01% of the original size.",
   "cmd.history::NCOPY: The block has no geometry to copy.": "NCOPY: The block has no geometry to copy.",
-  "cmd.history::FLATTEN: Nothing to flatten — no object has a Z height (DXF/DWG import already stores 2D only).": "FLATTEN: Nothing to flatten — no object has a Z height (DXF/DWG import already stores 2D only).",
+  "cmd.history::FLATTEN: Nothing to flatten — no non-zero Z values found.": "FLATTEN: Nothing to flatten — no non-zero Z values found.",
   "cmd.history::FLATTEN: No Z heights found.": "FLATTEN: No Z heights found.",
   "cmd.history::ARRAYEDIT: Click a member of the array — it opens in the Array dialog for editing.": "ARRAYEDIT: Click a member of the array — it opens in the Array dialog for editing.",
   "cmd.history::ARRAYEDIT: Edit rows, columns, spacing or count in the Array dialog, then click Update Array.": "ARRAYEDIT: Edit rows, columns, spacing or count in the Array dialog, then click Update Array.",

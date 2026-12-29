@@ -7336,7 +7336,7 @@
   "cmd.history::SELLAYER: Click any object on the layer you want, pick a layer chip, or type a layer name.": "SELLAYER: Klik på et vilkårligt objekt på det ønskede lag, vælg en lagknap, eller skriv et lagnavn.",
   "cmd.history::SPLINEDIT: The curve passes through fit points. Control points pull it toward them. A fit approximation must stay within 0.01% of the original size.": "SPLINEDIT: Kurven går gennem paspunkter. Kontrolpunkter trækker den hen mod sig. En tilnærmelse med paspunkter skal holde sig inden for 0,01 % af den oprindelige størrelse.",
   "cmd.history::NCOPY: The block has no geometry to copy.": "NCOPY: Blokken har ingen geometri at kopiere.",
-  "cmd.history::FLATTEN: Nothing to flatten — no object has a Z height (DXF/DWG import already stores 2D only).": "FLATTEN: Intet at gøre fladt — intet objekt har en Z-højde (DXF/DWG-import gemmer allerede kun 2D).",
+  "cmd.history::FLATTEN: Nothing to flatten — no non-zero Z values found.": "FLATTEN: Intet at ændre — ingen Z-værdier afviger fra 0.",
   "cmd.history::FLATTEN: No Z heights found.": "FLATTEN: Ingen Z-højder fundet.",
   "cmd.history::ARRAYEDIT: Click a member of the array — it opens in the Array dialog for editing.": "ARRAYEDIT: Klik på et element i mønsteret — det åbnes i Mønster-dialogen til redigering.",
   "cmd.history::ARRAYEDIT: Edit rows, columns, spacing or count in the Array dialog, then click Update Array.": "ARRAYEDIT: Redigér rækker, kolonner, afstand eller antal i Mønster-dialogen, og klik derefter på Opdatér mønster.",

@@ -63,6 +63,25 @@ describe('Point 13: FLATTEN clears importedZ and OVERKILL handles Z heights', ()
     expect(ok.doc.entities).toHaveLength(3);
   });
 
+  it('reports only the current result when FLATTEN runs again after removing imported heights', async () => {
+    const doc = makeZDoc();
+    const first = startCommand('FLATTEN', doc, new Set());
+    expect(first.logs?.[0]).toContain('Removed 3 Z values from 3 objects');
+
+    const again = startCommand('FLATTEN', first.docPatch!(doc), new Set());
+    expect(again.docPatch).toBeUndefined();
+    expect(again.pushUndo).toBe(false);
+    const line = again.logs?.[0] ?? '';
+    expect(line).toBe('FLATTEN: Nothing to flatten — no non-zero Z values found.');
+    for (const lang of SUPPORTED_APP_LANGUAGES) {
+      await loadAppLanguage(lang);
+      const displayed = commandHistoryLine(line, lang);
+      expect(displayed, lang).toMatch(/^FLATTEN.*Z/);
+      expect(displayed, lang).not.toMatch(/DXF|DWG/i);
+      if (lang !== 'en') expect(displayed, lang).not.toBe(line);
+    }
+  });
+
   it('OVERKILL cleans two lines at the same non-zero elevation', () => {
     const doc = createBlankDocument();
     const base = makeBaseProps(doc);

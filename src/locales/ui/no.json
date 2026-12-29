@@ -8009,7 +8009,7 @@
   "cmd.history::SELLAYER: Click any object on the layer you want, pick a layer chip, or type a layer name.": "SELLAYER: Klikk på et objekt på laget du vil ha, velg en lagbrikke, eller skriv et lagnavn.",
   "cmd.history::SPLINEDIT: The curve passes through fit points. Control points pull it toward them. A fit approximation must stay within 0.01% of the original size.": "SPLINEDIT: Kurven går gjennom tilpasningspunktene. Kontrollpunktene trekker den mot seg. En tilnærming med tilpasningspunkter må holde seg innenfor 0,01 % av den opprinnelige størrelsen.",
   "cmd.history::NCOPY: The block has no geometry to copy.": "NCOPY: Blokken har ingen geometri å kopiere.",
-  "cmd.history::FLATTEN: Nothing to flatten — no object has a Z height (DXF/DWG import already stores 2D only).": "FLATTEN: Ingenting å flate ut — ingen objekter har Z-høyde (DXF/DWG-import lagrer allerede bare 2D).",
+  "cmd.history::FLATTEN: Nothing to flatten — no non-zero Z values found.": "FLATTEN: Ingenting å flate ut — ingen Z-verdier avviker fra 0.",
   "cmd.history::FLATTEN: No Z heights found.": "FLATTEN: Fant ingen Z-høyder.",
   "cmd.history::ARRAYEDIT: Click a member of the array — it opens in the Array dialog for editing.": "ARRAYEDIT: Klikk på et medlem av matrisen — det åpnes i Matrise-dialogen for redigering.",
   "cmd.history::ARRAYEDIT: Edit rows, columns, spacing or count in the Array dialog, then click Update Array.": "ARRAYEDIT: Rediger rader, kolonner, avstand eller antall i Matrise-dialogen, og klikk deretter på Oppdater matrise.",

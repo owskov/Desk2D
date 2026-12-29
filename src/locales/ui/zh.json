@@ -7998,7 +7998,7 @@
   "cmd.history::SELLAYER: Click any object on the layer you want, pick a layer chip, or type a layer name.": "SELLAYER：请单击所需图层上的任一对象、选择一个图层标签，或输入图层名称。",
   "cmd.history::SPLINEDIT: The curve passes through fit points. Control points pull it toward them. A fit approximation must stay within 0.01% of the original size.": "SPLINEDIT：曲线穿过拟合点。控制点将曲线拉向它们。拟合近似必须保持在原尺寸的 0.01% 以内。",
   "cmd.history::NCOPY: The block has no geometry to copy.": "NCOPY：该块没有可复制的几何图形。",
-  "cmd.history::FLATTEN: Nothing to flatten — no object has a Z height (DXF/DWG import already stores 2D only).": "FLATTEN：没有需要展平的内容——没有对象带有 Z 高度（DXF/DWG 导入本来就只存储 2D）。",
+  "cmd.history::FLATTEN: Nothing to flatten — no non-zero Z values found.": "FLATTEN：无需展平，未找到非零的 Z 值。",
   "cmd.history::FLATTEN: No Z heights found.": "FLATTEN：未找到 Z 高度。",
   "cmd.history::ARRAYEDIT: Click a member of the array — it opens in the Array dialog for editing.": "ARRAYEDIT：请单击阵列的一个成员——它将在阵列对话框中打开以供编辑。",
   "cmd.history::ARRAYEDIT: Edit rows, columns, spacing or count in the Array dialog, then click Update Array.": "ARRAYEDIT：请在阵列对话框中编辑行、列、间距或数量，然后单击“更新阵列”。",
