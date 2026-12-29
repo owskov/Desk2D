@@ -6,7 +6,7 @@ import type { CadUnit, NestCopyTag } from '@core/index';
 import { trFmt, trUi, type AppLanguage } from '@core/i18n';
 import { CJK_TEXT_RE, estimateTextWidth, HELVETICA_CAP_EM } from '@core/textMetrics';
 import { decomposeLatinDiacritic, helveticaAdvanceEm, isCjkChar } from '@export/pdfUnicodeAndImages';
-import { decimalMarkForLang, formatOverviewNumber } from './nestSheetOverview';
+import { decimalMarkForLang, formatOverviewNumber } from './nestDecimal';
 
 /** Older drawings have only the label. Match the complete engine format, never a user name with a similar prefix. */
 export function printedNestPartName(tag: NestCopyTag, lang: AppLanguage): string {
@@ -213,12 +213,12 @@ export function layoutNestSheetTitle(options: NestSheetTitleOptions): NestSheetT
   // Keep printed height legible (>= 2.5 mm ISO standard; gentler on large sheets, adapts smoothly on narrow sheets)
   const minLegibleH = Math.min(preferredH, Math.max(mmToDoc(2.5), Math.min(preferredH * 0.5, safeSheetW * 0.05)));
 
-  // The UI language's decimal mark, like the rest of the Studio (27,0 % in German; User Test core-pladerest-01 R1).
+  // The language's decimal mark, as in the overview (nesting-tal-finpuds-01).
   const pct = formatOverviewNumber(sheet.utilizationPct, 1, lang);
-  const displayNum =
-    sheet.material && typeof sheet.materialSheetIndex === 'number'
-      ? sheet.materialSheetIndex + 1
-      : sheet.sheetIndex + 1;
+  const w = formatOverviewNumber(sheet.width, dimPrec, lang);
+  const h = formatOverviewNumber(sheet.height, dimPrec, lang);
+  // One number per physical sheet across all materials (nesting-tal-finpuds-01).
+  const displayNum = sheet.sheetIndex + 1;
   const matName = sheet.material?.trim() ?? '';
   const matPrefix = matName ? `${matName} · ` : '';
 
@@ -229,13 +229,13 @@ export function layoutNestSheetTitle(options: NestSheetTitleOptions): NestSheetT
     : sheet.placedCount === 1
       ? trFmt(
           'SHEET {n} — {w}×{h} {units} · 1 part · {pct}% used',
-          { n: displayNum, w: formatOverviewNumber(sheet.width, dimPrec, lang), h: formatOverviewNumber(sheet.height, dimPrec, lang), units, pct },
+          { n: displayNum, w, h, units, pct },
           lang,
           'nest',
         )
       : trFmt(
           'SHEET {n} — {w}×{h} {units} · {count} parts · {pct}% used',
-          { n: displayNum, w: formatOverviewNumber(sheet.width, dimPrec, lang), h: formatOverviewNumber(sheet.height, dimPrec, lang), units, count: sheet.placedCount, pct },
+          { n: displayNum, w, h, units, count: sheet.placedCount, pct },
           lang,
           'nest',
         );

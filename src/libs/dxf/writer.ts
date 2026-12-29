@@ -1,3 +1,5 @@
+import { referencedDimStyle } from '@core/dimensionStyleRef';
+import { dimToleranceMinus } from '@core/dimensionUnits';
 import { railMarks } from '@core/wireRails';
 import { withLoadedReferences, exchangeLosses, isHatchSource, customPattern, hatchSources, mlineRecord, patternRecord, wipeoutRecord } from '@core/cadExchangeGeometry';
 import { withModelSizes, hasPaperHeight, PAPER_HEIGHT_APP, validPaperHeight } from '@core/paperHeight';
@@ -619,14 +621,14 @@ class DxfNames {
     return this.doc ? this.blocks.allocate(name) : name;
   }
 
-  /**
-   * Written style name of a dimension. Desk2D shows a dimension whose style the drawing lacks (names compared
-   * exactly) with the current style, so such a name gets its own record with the current style's values.
-   */
+  /** Use the same named style as the drawing. Preserve unknown names as separate records. */
   dimStyle(raw: string | undefined): string {
     const name = raw || this.doc?.dimStyle.name || 'ISO-25';
     if (!this.doc) return encodeDxfSymbolName(name);
-    return this.dimStyleTable.get(name) ?? this.dimStyleTable.allocate(name);
+    const exact = this.dimStyleTable.get(name);
+    if (exact) return exact;
+    const canonical = referencedDimStyle(this.doc, name)?.name ?? name;
+    return this.dimStyleTable.get(canonical) ?? this.dimStyleTable.allocate(canonical);
   }
 
   /** Every DIMSTYLE record to write, with the values each name is shown with. */
@@ -1244,6 +1246,7 @@ const DSTYLE_OVERRIDE_CODES: ReadonlyArray<
   ['precision', 271, 1070], // DIMDEC
   ['tolerancePrecision', 272, 1070], // DIMTDEC
   ['angularUnitFormat', 275, 1070], // DIMAUNIT
+  ['fractionFormat', 276, 1070], // DIMFRAC
   ['unitFormat', 277, 1070], // DIMLUNIT
   ['textMove', 279, 1070], // DIMTMOVE
   ['fit', 289, 1070], // DIMATFIT
@@ -1273,13 +1276,10 @@ export function dimensionDstyleEntries(e: DimensionEntity, doc: CadDocument): Ar
     }
     for (const [field, dimvar, valueCode] of DSTYLE_OVERRIDE_CODES) {
       if (angular && field === 'angularPrecision') continue;
-      const raw = field === 'toleranceLower' && ov.toleranceMode === 'symmetrical' && ov.toleranceLower !== undefined
-        ? ds.toleranceLower : ov[field];
+      const raw = field === 'toleranceLower' && ov.toleranceMode === 'symmetrical' && (ov.toleranceUpper !== undefined || ov.toleranceLower !== undefined)
+        ? dimToleranceMinus(ds) : ov[field];
       const v = typeof raw === 'boolean' ? Number(raw) : raw;
       if (v !== undefined && Number.isFinite(v)) entries.push([dimvar, valueCode, valueCode === 1070 ? Math.round(v) : v]);
-    }
-    if (ov.toleranceMode === 'symmetrical' && ov.toleranceUpper !== undefined && ov.toleranceLower === undefined) {
-      entries.push([48, 1040, ov.toleranceUpper]); // DIMTM = DIMTP so AutoCAD shows symmetrical ±
     }
     if (ov.toleranceMode !== undefined) {
       const tol = ov.toleranceMode === 'symmetrical' || ov.toleranceMode === 'deviation' ? 1 : 0;
@@ -3492,6 +3492,10 @@ function* buildDxfSteps(
   b.pair(30, 0);
   b.pair(9, '$CLAYER');
   b.pair(8, names.layer(doc.currentLayer || '0'));
+  if (doc.settings.lengthFormat !== undefined) {
+    b.pair(9, '$LUNITS');
+    b.pair(70, doc.settings.lengthFormat);
+  }
   b.pair(9, '$LUPREC');
   b.pair(70, doc.settings.precision);
   b.pair(9, '$TEXTSIZE');
@@ -3558,6 +3562,8 @@ function* buildDxfSteps(
   b.pair(40, doc.dimStyle.linearFactor ?? 1);
   b.pair(9, '$DIMRND');
   b.pair(40, doc.dimStyle.roundOff ?? 0);
+  b.pair(9, '$DIMFRAC');
+  b.pair(70, doc.dimStyle.fractionFormat ?? 0);
   b.pair(9, '$DIMLUNIT');
   b.pair(70, doc.dimStyle.unitFormat ?? 2);
   b.pair(9, '$DIMZIN');
@@ -3589,7 +3595,7 @@ function* buildDxfSteps(
   b.pair(9, '$DIMTP');
   b.pair(40, doc.dimStyle.toleranceUpper ?? 0);
   b.pair(9, '$DIMTM');
-  b.pair(40, doc.dimStyle.toleranceLower ?? doc.dimStyle.toleranceUpper ?? 0);
+  b.pair(40, dimToleranceMinus(doc.dimStyle));
   b.pair(9, '$DIMTDEC');
   b.pair(70, doc.dimStyle.tolerancePrecision ?? doc.dimStyle.precision);
   b.pair(9, '$DIMALT');
@@ -3924,12 +3930,12 @@ function* buildDxfSteps(
     b.pair(44, ds.extExtend);
     if (ds.roundOff && ds.roundOff > 0) b.pair(45, ds.roundOff);
     b.pair(47, ds.toleranceUpper ?? 0);
-    b.pair(48, ds.toleranceLower ?? ds.toleranceUpper ?? 0);
+    b.pair(48, dimToleranceMinus(ds));
     b.pair(71, dsTol ? 1 : 0);
     b.pair(72, dsLim ? 1 : 0);
     if (ds.suppressExt1) b.pair(75, 1); // DIMSE1
     if (ds.suppressExt2) b.pair(76, 1); // DIMSE2
-    if (ds.zeroSuppression) b.pair(78, ds.zeroSuppression);
+    b.pair(78, ds.zeroSuppression ?? 0);
     if (ds.angularZeroSuppression) b.pair(79, ds.angularZeroSuppression);
     b.pair(140, ds.textHeight);
     // Without room: DIMTOFL as Desk2D draws it (missing = a line between the extension lines), DIMTIX, DIMTMOVE
@@ -3941,13 +3947,14 @@ function* buildDxfSteps(
     if (ds.fit !== undefined) b.pair(289, ds.fit);
     b.pair(142, ds.tickStyle === 'archtick' ? ds.arrowSize * 0.5 : 0);
     b.pair(143, ds.altScale ?? (1 / 25.4));
-    if (ds.linearFactor !== undefined && Math.abs(ds.linearFactor - 1) > 1e-9) b.pair(144, ds.linearFactor);
+    b.pair(144, ds.linearFactor ?? 1);
     b.pair(170, ds.altUnits ? 1 : 0);
     if (ds.altPrecision !== undefined) b.pair(171, ds.altPrecision);
     b.pair(271, ds.precision);
     b.pair(272, ds.tolerancePrecision ?? ds.precision);
     if (ds.angularUnitFormat !== undefined && ds.angularUnitFormat !== 0) b.pair(275, ds.angularUnitFormat);
-    if (ds.unitFormat && ds.unitFormat !== 2) b.pair(277, ds.unitFormat);
+    b.pair(276, ds.fractionFormat ?? 0);
+    b.pair(277, ds.unitFormat ?? 2);
     if (ds.decimalSeparator === ',') b.pair(278, dimDecimalSeparatorCode(ds.decimalSeparator)); // DIMDSEP ('.' is the DXF default)
     b.pair(340, standardTextStyleHandle); // DIMTXSTY so non-active styles also regenerate text in other CAD programs
   }
@@ -4466,5 +4473,5 @@ export function inspectDxfExport(doc: CadDocument, lang: AppLanguage = 'en', ver
   const arrayNotice = losses.filter(Boolean).join(' ') || undefined;
   // The log wraps each list in a sentence. Keep the dialog's final period out of that list.
   for (const text of losses) if (text) notes.push(text.replace(/[.。]$/, ''));
-  return { notes, info, arrayNotice };
+  return { notes, info, arrayNotice, hasLinkedImages: images.linkedCount > 0, version: effectiveVersion };
 }

@@ -324,6 +324,8 @@ export interface NestOptions {
   materialGroups?: ReadonlyArray<{ name: string; partIds: readonly string[] }>;
   /** Optional single-material label for sheet headers and `nestCopy.material` (e.g. remnant nested for one material). */
   materialLabel?: string;
+  /** Sheets already used by earlier material groups, so drawn sheet titles keep one number per physical sheet. */
+  sheetNumberOffset?: number;
 }
 
 /** Dedicated non-cutting DXF layer for sheet boundary frames in Sheet DXF exports. */
@@ -5951,7 +5953,7 @@ export function buildSheetLocalExportDocument(
   }
   if (includeFrames && options?.includeSheetNumber && !includeLabels && !nestResult.remnant) {
     for (const sh of selectedSheets) {
-      const tag = `${trUi('Sheet', lang, 'nest')} ${(sh.materialSheetIndex ?? sh.sheetIndex) + 1}`;
+      const tag = `${trUi('Sheet', lang, 'nest')} ${sh.sheetIndex + 1}`;
       const text = sh.material ? `${sh.material} · ${tag}` : tag;
       const height = Math.min(sh.height * 0.045, sh.width * 0.95 / measureNestTitleCapUnits(text));
       extraEntities.push({
@@ -6049,17 +6051,14 @@ export function buildSheetLocalExportDocument(
 
   // Create a completely clean sheet-only CadDocument (zero leaked blocks, zero internal __nfl: layers,
   // preserving source linetype settings & patterns so dashed bend/engraving lines stay dashed in DXF!).
-  // Without a material, resolve the sheet number through the shared `nestSheetNumbers` helper so Nesting Studio,
-  // CNC / CAM and inspectNestExport agree.
+  // Use the same numbering across materials as Nesting Studio, CNC / CAM and inspectNestExport.
   const sheetNumbers = nestSheetNumbers({ entities: nestResult.addedEntities });
   const runId = nestResult.addedEntities.find((e) => e.nestCopy?.role === 'part' && typeof e.nestCopy.run === 'string' && e.nestCopy.run.length > 0)?.nestCopy?.run;
   const suffixArg: number | 'all' =
     selectedSheets.length === 1
-      ? (selectedSheets[0].material && typeof selectedSheets[0].materialSheetIndex === 'number'
-          ? selectedSheets[0].materialSheetIndex
-          : (runId
-              ? (sheetNumbers.get(nestSheetKey({ run: runId, sheet: selectedSheets[0].sheetIndex })) ?? selectedSheets[0].sheetIndex)
-              : selectedSheets[0].sheetIndex))
+      ? (runId
+          ? (sheetNumbers.get(nestSheetKey({ run: runId, sheet: selectedSheets[0].sheetIndex })) ?? selectedSheets[0].sheetIndex)
+          : selectedSheets[0].sheetIndex)
       : 'all';
   const suffix = nestSheetSuffix(suffixArg);
   const cleanDoc = createBlankDocument(`${sourceDoc.name}_${suffix}`, sourceDoc.settings.units);
@@ -7631,6 +7630,7 @@ function nestPartsByMaterialGroups(
       ...options,
       materialGroups: undefined,
       materialLabel: grp.name,
+      sheetNumberOffset: globalSheetIdx,
       quantities: groupQuantities,
       origin: { x: cursorX, y: baseOrigin.y },
       timeBudgetMs: perGroupBudget,
@@ -8304,7 +8304,7 @@ function nestParts2DOnClock(
     if (options.drawSheetLabels) {
       const titleLayout = layoutNestSheetTitle({
         sheet: {
-          sheetIndex: sIdx,
+          sheetIndex: sIdx + (options.sheetNumberOffset ?? 0),
           ...(options.materialLabel ? { material: options.materialLabel, materialSheetIndex: sIdx } : {}),
           width: sheetW,
           height: sheetH,

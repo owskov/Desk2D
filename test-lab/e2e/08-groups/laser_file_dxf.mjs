@@ -141,6 +141,7 @@ export default {
         const offer = page.getByTestId('outcome-dxf-without-extras-btn');
         await offer.waitFor({ timeout: 3000 }).catch(() => { throw new Error('Export DXF did not say that dimensions and sheets came along'); });
         const text = await bar.innerText();
+        assert(text.includes(downloads[from].suggestedFilename()) && /DXF AC10\d\d/.test(text), `Laser guidance hid the DXF receipt: "${text}"`);
         assert(/dimensions \(1\)/.test(text) && /viewports \(2\)/.test(text), `The result bar does not say what came along: "${text}"`);
         await offer.click();
         const laser = await takeDownload(from + 1);

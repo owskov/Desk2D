@@ -11,6 +11,7 @@
   --bg-active: rgba(155, 214, 246, 0.16);
   --bg-banner: rgba(12, 15, 19, 0.94);
   --border: #3c4248;
+  --control-border: #6f7882;
   --border-bright: #949ba1;
   --border-subtle: #2c3239;
   --text-main: #f6f7f9;
@@ -31,7 +32,7 @@
   --red-strong: #983434;
   --info: #c2b3ef;
   --font-sans: 'IBM Plex Sans', 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
-  --font-mono: 'IBM Plex Mono', 'JetBrains Mono', 'Cascadia Code', ui-monospace, SFMono-Regular, Consolas, monospace;
+  --font-mono: 'IBM Plex Mono', 'JetBrains Mono', 'Cascadia Code', ui-monospace, SFMono-Regular, Consolas, 'Microsoft YaHei UI', 'PingFang SC', 'Noto Sans CJK SC', monospace;
 }
 
 .cad-app[data-theme='light'] {
@@ -46,6 +47,7 @@
   --bg-active: rgba(17, 88, 120, 0.12);
   --bg-banner: rgba(253, 252, 250, 0.95);
   --border: #cecbc3;
+  --control-border: #767a7e;
   --border-bright: #6d747b;
   --border-subtle: #e3e0da;
   --text-main: #0c0f13;
@@ -109,11 +111,35 @@
 .cad-app[data-theme='light'] .cli-input {
   color: var(--text-main);
 }
-.cad-app[data-theme='light'] .st-btn.on,
 .cad-app[data-theme='light'] .cli-opt-chip {
   background: var(--accent-subtle);
   border-color: var(--accent);
   color: var(--accent-strong);
+}
+.cad-app[data-theme='light'] .st-btn {
+  background: var(--bg-panel);
+  border-color: #8f969e;
+  color: var(--text-dim);
+}
+.cad-app[data-theme='light'] .st-btn:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-bright);
+  color: var(--text-main);
+}
+.cad-app[data-theme='light'] .st-btn.on {
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+  color: var(--text-on-strong);
+  font-weight: 700;
+  box-shadow: inset 0 -2px 0 #9bd6f6;
+}
+.cad-app[data-theme='light'] .st-btn.on:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--text-on-strong);
+}
+.cad-app[data-theme='light'] .st-btn.on + .st-caret {
+  border-color: var(--accent-strong);
 }
 .cad-app[data-theme='light'] .cli-opt-chip:hover {
   background: var(--accent);
@@ -204,6 +230,11 @@ body {
   }
   .cad-logo-badge .cad-logo-accent {
     fill: CanvasText;
+  }
+  .st-btn.on {
+    background: Highlight;
+    border-color: Highlight;
+    color: HighlightText;
   }
 }
 
@@ -1274,6 +1305,18 @@ body {
   border-bottom-color: var(--bg-canvas);
   font-weight: 600;
 }
+.doc-tab-btn {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  margin: 0;
+  cursor: inherit;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 2px;
+}
 .doc-tab-template {
   color: var(--accent);
   border: 1px solid currentColor;
@@ -1857,6 +1900,12 @@ body {
   width: 100%;
   min-width: 0;
 }
+.prop-section fieldset { min-width: 0; }
+.prop-row > label:first-child {
+  min-width: 0;
+  flex-shrink: 1;
+  overflow-wrap: anywhere;
+}
 .prop-row label {
   color: var(--text-dim);
   font-size: 11px;
@@ -1889,6 +1938,7 @@ body {
 .dim-tol-row.prop-row :is(input, select) { width: 100%; min-width: 0; }
 .dim-tol-row .mini-btn { padding: 2px; min-height: 24px; font-size: 15px; }
 .dim-tolerance .prop-hint { margin: 0; text-align: right; }
+.prop-row.col[data-shared-field="Dimension format"] select,
 .prop-row.col textarea,
 .prop-row.col input {
   width: 100%;
@@ -2184,6 +2234,13 @@ body {
 }
 .layer-filter {
   width: 100%;
+  height: 24px;
+  padding: 0 6px;
+  font-size: 11px;
+  background: var(--bg-chrome);
+  color: var(--text-main);
+  border: 1px solid var(--control-border);
+  border-radius: 4px;
   margin-bottom: 4px;
   box-sizing: border-box;
 }
@@ -2268,7 +2325,17 @@ body {
   cursor: pointer;
   flex-shrink: 0;
 }
+.cad-ribbon-tablist {
+  display: contents;
+}
 .layer-name {
+  border: none;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
   flex: 1;
   min-width: 0;
   font-weight: 600;
@@ -2384,7 +2451,7 @@ body {
   height: 20px;
   background: var(--bg-chrome);
   color: var(--text-dim);
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-border);
   border-radius: 3px;
   font-size: 10px;
 }
@@ -2549,6 +2616,10 @@ body {
   font-weight: 600;
   color: var(--accent);
   white-space: nowrap;
+}
+:lang(zh) .cli-prompt {
+  font-family: var(--font-sans);
+  font-weight: 500;
 }
 .cli-options {
   display: flex;
@@ -2905,22 +2976,40 @@ body {
   height: 20px;
   padding: 0 7px;
   border-radius: 3px;
-  border: 1px solid var(--border);
-  background: var(--bg-panel);
-  color: var(--text-muted);
+  border: 1px solid #48505a;
+  background: #15191e;
+  color: #b8c0c8;
   font-family: var(--font-mono);
   font-size: 10px;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
 }
 .st-btn:hover {
+  background: var(--bg-panel-alt);
   color: var(--text-main);
   border-color: var(--border-bright);
 }
 .st-btn.on {
-  background: rgba(var(--accent-rgb), 0.22);
+  background: var(--accent);
   border-color: var(--accent);
-  color: var(--text-main);
+  color: var(--text-on-accent);
+  font-weight: 700;
+  box-shadow: inset 0 -2px 0 #0c445d;
+}
+.st-btn.on:hover {
+  background: #b7e3fb;
+  border-color: #b7e3fb;
+  color: var(--text-on-accent);
+}
+.st-btn.on + .st-caret {
+  border-color: var(--accent);
+}
+.cad-app .cad-statusbar .st-btn:focus-visible,
+.cad-app .cad-statusbar .st-caret:focus-visible {
+  outline: 2px dashed var(--amber);
+  outline-offset: 2px;
+  position: relative;
+  z-index: 2;
 }
 .st-pop-wrap {
   position: relative;
@@ -3055,6 +3144,23 @@ body {
   grid-template-columns: 1fr 1fr;
   gap: 10px;
 }
+.modal-body .unit-conversion-options label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 8px;
+  border: 1px solid var(--border-bright);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.modal-body .unit-conversion-options label:has(input:checked),
+.modal-body .unit-conversion-options label:hover {
+  border-color: var(--accent);
+  background: var(--bg-panel);
+}
+.unit-conversion-options strong { font-variant-numeric: tabular-nums; }
 .modal-body label {
   display: flex;
   flex-direction: column;
@@ -3788,10 +3894,11 @@ body {
   margin-top: 1px;
 }
 .help-face-menu {
-  display: inline-flex;
-  align-items: center;
-  max-width: 150px;
+  display: inline-block;
+  max-width: 190px;
   min-height: 20px;
+  line-height: 18px;
+  vertical-align: middle;
   padding: 1px 7px;
   border: 1px solid var(--border-bright);
   border-radius: 3px;
@@ -3801,6 +3908,9 @@ body {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.help-card-top .help-face-menu {
+  max-width: 240px;
 }
 .help-face-cmd {
   display: inline-flex;
@@ -4111,6 +4221,7 @@ body {
 .help-reveal-flash {
   position: relative;
   z-index: 5;
+  opacity: 1 !important;
   outline: 2px solid var(--amber) !important;
   outline-offset: 1px;
   animation: helpRevealFlash 0.9s ease-in-out 4;
@@ -6860,6 +6971,10 @@ body {
 .nest-overview-table .col-ov-sheet {
   width: 96px;
 }
+/* Reserve space for sheet ranges only when present, so individual sheets leave room for their part names. */
+.nest-overview-table:where(:has(.nest-overview-row:not([data-sheet-count="1"]))) .col-ov-sheet {
+  width: 140px;
+}
 .nest-overview-table .col-ov-mat {
   width: 122px;
 }
@@ -6927,7 +7042,9 @@ body {
 .nest-ov-sheet-label {
   font-weight: 700;
   color: var(--text-main);
-  white-space: nowrap;
+  /* A row of identical sheets names its numbers ("Sheet 1–4 (identical)"); a narrow column wraps it, never cuts it. */
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .nest-overview-row.active .nest-ov-sheet-label {
   color: var(--accent);
@@ -7102,12 +7219,27 @@ body {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
+/* Tab strip with ‹ › arrows when tabs are hidden (nesting-tal-finpuds-01). */
+.nest-sheet-tabs-wrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.nest-studio-modal .mini-btn.nest-tabs-arrow {
+  flex-shrink: 0;
+  min-width: 24px;
+  padding: 2px 6px;
+  font-size: 15px;
+  line-height: 1;
+}
 .nest-sheet-tabs {
   display: flex;
   align-items: center;
   gap: 4px;
   flex-wrap: nowrap;
-  flex: 1 1 200px;
+  flex: 1 1 auto;
   min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
@@ -7135,6 +7267,12 @@ body {
   border-color: var(--accent);
   color: var(--accent);
   font-weight: 600;
+}
+/* The other sheets of the chosen row of identical sheets. */
+.nest-sheet-tab.in-group:not(.active) {
+  border-color: var(--accent);
+  border-style: dashed;
+  color: var(--text-main);
 }
 .nest-view-controls {
   display: flex;
@@ -7496,8 +7634,15 @@ body {
 .nest-status-text {
   font-size: 11px;
   color: var(--text-dim);
-  flex: 1;
-  min-width: 180px;
+  flex: 1 1 180px;
+  min-width: 0;
+  /* Long file names break inside the box; more than two lines go to the tooltip (nesting-tal-finpuds-01). */
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
 }
 .nest-footer-actions {
   display: flex;
@@ -7571,7 +7716,7 @@ body {
     width: 96px;
   }
   .nest-overview-table .col-ov-sheet {
-    width: 78px;
+    width: 104px;
   }
   .nest-overview-table .col-ov-yield {
     width: 74px;
@@ -7641,6 +7786,30 @@ body {
   .nest-studio-footer {
     padding: 5px 10px;
     gap: 6px;
+  }
+}
+
+/* Very low windows, e.g. 1280 × 720 at 200 % zoom (640 × 360): the header, settings and bottom bar give way and
+   scroll with the dialog, so the parts, sheets and overview keep a usable height (nesting-tal-finpuds-01). */
+@media (max-height: 500px) {
+  .nest-studio-modal {
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+  .nest-studio-modal > * {
+    flex-shrink: 0;
+  }
+  .nest-studio-modal > .nest-studio-body {
+    flex: 0 0 auto;
+    height: max(240px, calc(100vh - 44px));
+    height: max(240px, calc(100dvh - 44px));
+  }
+}
+@media (max-height: 500px) and (max-width: 980px) {
+  /* Stacked panes: one scroll for the whole dialog, so scrolling to the overview moves the header away. */
+  .nest-studio-modal > .nest-studio-body {
+    height: auto;
+    overflow: visible;
   }
 }
 
@@ -13170,12 +13339,26 @@ body {
 .bom-options { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 6px; }
 .bom-fieldset { border: 1px solid var(--border); border-radius: 4px; padding: 4px 8px 6px; margin: 0 0 6px; display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .bom-fieldset legend { font-size: 11px; color: var(--text-muted); padding: 0 4px; }
-.bom-footer { flex-wrap: wrap; align-items: center; }
+.bom-footer { flex-wrap: wrap; align-items: center; justify-content: flex-end; }
+.bom-footer .inline-label { max-width: 100%; min-width: 0; }
+.bom-footer .inline-label select { max-width: 100%; min-width: 0; }
 .bom-footer button { white-space: nowrap; }
 .inline-label { display: inline-flex; align-items: center; gap: 6px; margin-right: auto; font-size: 12px; }
 .warning-box { background: rgba(251, 191, 36, 0.12); border: 1px solid #f59e0b; padding: 6px 8px; border-radius: 4px; font-size: 12px; margin-bottom: 8px; }
 .warning-box ul { margin: 2px 0 6px; padding-left: 18px; }
 .warn-chip { color: #f59e0b; }
+.share-comments fieldset {
+  min-width: 0;
+  margin-top: 8px;
+  padding: 4px 10px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+.share-comments legend { max-width: 100%; padding-inline: 5px; }
+.share-comments .check-row { min-height: 30px; padding-inline: 4px; }
+.share-comments .check-row:hover { background: var(--bg-hover); }
+.share-comments .check-row input { flex-shrink: 0; }
 .trace-layer-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 4px; }
 .trace-layer-name { flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere; }
 .trace-layer-actions { display: flex; gap: 4px; max-width: 100%; }
@@ -15949,3 +16132,82 @@ div.ribbon-smart-wide {
   overflow: auto;
 }
 .cam-path:has(.studio-expand[aria-pressed="true"]) > svg { flex: 1; min-height: 120px; }
+
+/* WCAG 1.4.11 & 1.4.3: >= 3:1 control borders and >= 4.5:1 placeholder text across themes */
+.cad-app :is(.layer-dropdown, .prop-row input, .prop-row select, .prop-row textarea, .tool-dock input:not([type="checkbox"]):not([type="radio"]):not([type="color"]), .tool-dock select, .tool-dock textarea, .modal-body input:not([type="checkbox"]):not([type="radio"]):not([type="color"]), .modal-body select, .modal-body textarea) {
+  border-color: var(--control-border);
+}
+.cad-app input::placeholder,
+.cad-app textarea::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+/* WCAG 1.4.4 / 1.4.10 (200% zoom, e.g. 683x384): keep topbar, statusbar and Nesting Studio scrollable & operable */
+@media (max-width: 999px) {
+  .cad-topbar {
+    scrollbar-width: thin;
+  }
+  .cad-topbar::-webkit-scrollbar {
+    display: block;
+    height: 4px;
+  }
+  .cad-topbar::-webkit-scrollbar-thumb {
+    background: var(--control-border);
+    border-radius: 2px;
+  }
+  .cad-statusbar {
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: thin;
+  }
+  .cad-statusbar > * {
+    flex-shrink: 0;
+  }
+  .cad-statusbar .st-btn,
+  .cad-statusbar .space-tab {
+    white-space: nowrap;
+  }
+  .cad-statusbar::-webkit-scrollbar {
+    height: 4px;
+  }
+  .cad-statusbar::-webkit-scrollbar-thumb {
+    background: var(--control-border);
+    border-radius: 2px;
+  }
+  .cad-statusbar .st-popover {
+    position: fixed;
+    bottom: 32px;
+    right: 8px;
+    max-width: calc(100vw - 16px);
+    max-height: calc(100vh - 48px);
+    overflow-y: auto;
+    z-index: 600;
+  }
+}
+
+@media (max-height: 520px) {
+  .nest-studio-modal {
+    overflow-y: auto;
+  }
+  .nest-studio-body {
+    flex: 1 0 auto;
+    min-height: 220px;
+    overflow: visible;
+  }
+}
+@media (max-height: 520px) and (max-width: 820px) {
+  .nest-studio-body {
+    flex-direction: column;
+  }
+  .nest-parts-pane {
+    flex: 0 0 auto;
+    min-width: 0;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+    min-height: 180px;
+  }
+  .nest-preview-pane {
+    min-height: 180px;
+  }
+}

@@ -2,6 +2,7 @@
 import { type PdfImportOptions, importPdfToCadDocument } from '../export/pdfImporter';
 import { importSvgToCadDocument, type SvgImportOptions } from '../export/svgImporter';
 import type { CadDocument } from './types';
+import { cutPathCounts } from '../laser/auditCutPaths';
 import { compareDrawings } from './analysisOps';
 import { runGeometryDoctor, type GeometryDoctorOptions } from './v4ModifyOps';
 import { nestParts2D, type NestOptions } from '@cam/index';
@@ -13,6 +14,7 @@ import { checkCutPaths } from '../laser/cutPathCheck';
 export type CadWorkerRequest =
   | { id: number; kind: 'pdfImport'; data: ArrayBuffer; name: string; options?: PdfImportOptions }
   | { id: number; kind: 'svgImport'; text: string; name: string; options: SvgImportOptions }
+  | { id: number; kind: 'auditPaths'; doc: CadDocument; scopeIds: string[] | null }
   | { id: number; kind: 'geomDoctor'; doc: CadDocument; options?: GeometryDoctorOptions }
   | { id: number; kind: 'compare'; docA: CadDocument; docB: CadDocument; tol?: number }
   | { id: number; kind: 'nest'; doc: CadDocument; entityIds: string[]; options: NestOptions }
@@ -45,6 +47,8 @@ self.onmessage = async (ev: MessageEvent<CadWorkerRequest>) => {
       result = await importPdfToCadDocument(msg.data, msg.name, msg.options);
     } else if (msg.kind === 'svgImport') {
       result = importSvgToCadDocument(msg.text, msg.name, msg.options);
+    } else if (msg.kind === 'auditPaths') {
+      result = cutPathCounts(msg.doc, msg.scopeIds);
     } else if (msg.kind === 'geomDoctor') {
       result = runGeometryDoctor(msg.doc, msg.options);
     } else if (msg.kind === 'compare') {

@@ -110,11 +110,19 @@ export default {
       const rs = [...document.querySelectorAll('[data-testid="bfs-row"]')];
       return rs.length > 0 && rs.every((r) => !['queued', 'processing'].includes(r.getAttribute('data-status')));
     }, null, { timeout: 20000 });
+    const originalTab = page.locator('.doc-tab-btn', { hasText: /^beslag-nest\.dxf(?:\s*\*)?$/ });
+    const checkStudioClosed = async () => {
+      await studio.waitFor({ state: 'detached', timeout: 5000 });
+      assert(await originalTab.count() === 1, 'Closing Studio must keep the original drawing tab');
+      assert(await page.locator('[role="alertdialog"]:visible, [role="dialog"]:visible, .modal-backdrop:visible').count() === 0,
+        'Closing Studio must not leave a dialog over the drawing');
+    };
     const closeStudio = async () => {
       await page.keyboard.press('Escape');
-      const confirm = page.getByRole('button', { name: /^(Close|Discard)/ });
-      if (await confirm.count()) await confirm.first().click().catch(() => {});
-      await studio.waitFor({ state: 'detached', timeout: 5000 });
+      // Escape can close Studio immediately. A drawing tab also has a "Close …" button.
+      const confirm = studio.getByTestId('bfs-confirm-close');
+      if (await confirm.isVisible()) await confirm.getByRole('button', { name: 'Discard & Close', exact: true }).click();
+      await checkStudioClosed();
     };
     const originalGeometry = nestGeometry([{ x: 0, y: 0 }], [{ x: 200, y: 0 }]);
     let packedGeometry;
@@ -205,7 +213,7 @@ export default {
       });
 
       await recordStep('DXF Laser Cleanup', 'Ctrl+A › Ribbon › Output › Laser Clean', 'A selection is used as picked and its doubles are shown', async () => {
-        await page.locator('[data-testid="cad-scene-canvas"]').click({ position: { x: 5, y: 5 } }).catch(() => {});
+        await page.locator('[data-testid="cad-scene-canvas"]').click({ position: { x: 5, y: 5 } });
         await page.keyboard.press('Escape');
         await page.keyboard.press('Control+a');
         await openLaserClean();
@@ -224,8 +232,8 @@ export default {
         assert(await page.getByTestId('laser-nest-selection').count() === 0, 'switching back removes the warning');
         // The extra file has unsaved output. Close the confirmation, not the studio's Close button.
         await page.keyboard.press('Escape');
-        await page.getByTestId('bfs-confirm-close').getByRole('button', { name: 'Discard & Close' }).click();
-        await studio.waitFor({ state: 'detached', timeout: 5000 });
+        await studio.getByTestId('bfs-confirm-close').getByRole('button', { name: 'Discard & Close', exact: true }).click();
+        await checkStudioClosed();
         await page.keyboard.press('Escape');
         return note;
       });
@@ -262,7 +270,7 @@ export default {
       });
 
       await recordStep('DXF Laser Cleanup', 'Ctrl+Z (undo the nest) › Laser Clean › Save', 'Without a nest nothing changes: no choice, the drawing as before', async () => {
-        await page.locator('.doc-tab', { hasText: 'beslag-nest.dxf' }).first().click();
+        await originalTab.click();
         await waitRaf(page);
         await page.keyboard.press('Control+z');
         await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().entityCount === n, originals.length, { timeout: 5000 });

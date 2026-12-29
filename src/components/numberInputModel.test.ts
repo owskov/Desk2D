@@ -66,6 +66,8 @@ describe('NumberInput model (RAPPORT 2.8: minus and decimal point were lost)', (
 
   it('formats and steps without float noise', () => {
     expect(formatNumberForInput(0.1 + 0.2)).toBe('0.3');
+    expect(formatNumberForInput(0.15 / 12, 6)).toBe('0.0125');
+    expect(formatNumberForInput(5 / 12, 6)).toBe('0.416667');
     expect(stepNumber(0.1, 0.2, 1)).toBe(0.3);
     expect(stepNumber(1, 1, -1, 1)).toBe(1);
     expect(stepNumber(20, 5, 1, undefined, 20)).toBe(20);

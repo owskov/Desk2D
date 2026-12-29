@@ -425,6 +425,27 @@ export default {
         const project = await page.evaluate(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()));
         const downloads = [];
         page.on('download', (file) => downloads.push(file));
+        const links = await page.evaluateHandle(() => {
+          const clicks = [];
+          document.addEventListener('click', (event) => {
+            const link = event.target.closest?.('a[download]');
+            if (link) clicks.push({ name: link.getAttribute('download'), url: link.href });
+          }, true);
+          return clicks;
+        });
+        const checkExport = async (file, name, count) => {
+          const clicks = await links.jsonValue();
+          const link = clicks[count - 1];
+          assert(clicks.length === count && link.name === name && file.suggestedFilename() === name &&
+            link.url === file.url() && link.url.startsWith(`blob:${new URL(page.url()).origin}/`),
+            `Expected DWG link and download "${name}", got "${link?.name}" and "${file.suggestedFilename()}"`);
+          const expected = `Exported "${name}" (DWG R2000 (AC1015)).`;
+          const receipt = page.getByTestId('command-outcome-bar').locator('.command-outcome-summary');
+          await receipt.waitFor({ state: 'visible', timeout: 8000 });
+          assert(await receipt.innerText() === expected, `Expected receipt: ${expected}`);
+          await page.locator('.cli-log-line').last().waitFor({ state: 'visible', timeout: 8000 });
+          assert(await page.locator('.cli-log-line').last().innerText() === expected, `Expected history: ${expected}`);
+        };
         const dwg = page.getByTestId('ribbon-dwg');
         const dialog = page.getByTestId('confirm-dialog');
         const notice = page.getByTestId('file-notice');
@@ -458,8 +479,7 @@ export default {
         await recordStep('Sheet viewports', 'Ribbon DWG > open the downloaded DWG', 'Native viewport without a loss question', async () => {
           await page.evaluate(() => Object.defineProperty(window, 'showSaveFilePicker', { configurable: true, value: undefined }));
           const [file] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), dwg.click()]);
-          assert(file.suggestedFilename() === 'template-layouts.dwg', 'Expected the template DWG');
-          await page.locator('.cli-log-line').filter({ hasText: /Download started for .*template-layouts\.dwg/ }).waitFor({ timeout: 8000 });
+          await checkExport(file, 'template-layouts_export.dwg', 1);
           assert(!(await dialog.isVisible()) && !(await notice.isVisible()), 'A preserved viewport must not raise a loss question or warning');
           await reopen(file, 'Reopened sheet');
           assert(downloads.length === 1, 'Expected one DWG copy');
@@ -484,7 +504,7 @@ export default {
             const primary = dialog.getByTestId('confirm-dialog-confirm');
             assert(await primary.isVisible() && (await primary.innerText()).includes('Also save a .f2d') &&
               await primary.evaluate((el) => el === document.activeElement), 'The recommended .f2d choice must be visible and focused');
-            assert(downloads.length === 1, 'No additional download before consent');
+            assert(downloads.length === 1 && (await links.jsonValue()).length === 1, 'No additional download before consent');
           };
           await ask();
           await dialog.getByRole('button', { name: 'Cancel', exact: true }).click({ timeout: 3000 });
@@ -493,7 +513,7 @@ export default {
           const [file] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), save.click({ timeout: 3000 })]);
           await notice.waitFor({ state: 'visible', timeout: 8000 });
           const text = (await notice.innerText()).replace(/\s+/g, ' ');
-          assert(file.suggestedFilename() === 'Detail.dwg', 'Expected the detail DWG');
+          await checkExport(file, 'Detail.dwg', 2);
           assert(text.includes('Content was changed or omitted.') && text.includes('Also save as .f2d to retain Desk2D data.'),
             `Missing visible loss warning: ${text}`);
           assert(!/kept only for Desk2D|without it|left out/.test(text), `The viewport itself survives: ${text}`);

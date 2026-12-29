@@ -212,7 +212,7 @@ export const HelpFunctionCard: React.FC<HelpFunctionCardProps> = ({ fn, ctx, bad
       )}
       {place && <HelpPlaceMap place={place} ctx={ctx} />}
       <div className="help-card-actions">
-        {place && !previewOff && avail?.kind !== 'context' && (
+        {place && !previewOff && avail?.kind !== 'context' && avail?.kind !== 'conditional-unavailable' && (
           <button type="button" ref={showRef} className="help-card-show" data-testid="help-show-on-ribbon" onClick={() => onShow(fn, place)}>
             {place.at === 'ribbon' ? trUi('Show on the Ribbon', lang) : trUi('Show the button', lang)}
           </button>
@@ -224,6 +224,13 @@ export const HelpFunctionCard: React.FC<HelpFunctionCardProps> = ({ fn, ctx, bad
         )}
         {place?.at === 'context' && !previewOff && (
           <span className="help-card-note">{trUi('Right-click on the drawing to open this menu.', lang)}</span>
+        )}
+        {avail?.kind === 'conditional-unavailable' && (
+          <p className="help-card-note" role="note" data-testid="help-conditional-note">
+            {avail.reason === 'versions'
+              ? trUi('Available in File ▾ once this drawing has been saved in the desktop app.', lang)
+              : trUi('Appears in File ▾ and next to the tabs whenever Desk2D has unsaved work to recover.', lang)}
+          </p>
         )}
         {canRun && fn.command && (
           <button type="button" className="mini-btn help-card-run" data-testid="help-run" onClick={() => onRun(fn)}>

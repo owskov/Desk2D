@@ -133,6 +133,7 @@ const COMMAND_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   UNISOLATEOBJECTS: 'UnisolateObjects',
   LAYERSTATE: 'LayerState',
   CANNOSCALE: 'CAnnoScale',
+  DIMLUNIT: 'DimLunit',
   DIMSCALE: 'DimScale',
   DATALINK: 'DataLink',
   DIMBREAK: 'DimBreak',

@@ -12,6 +12,7 @@ import { editConflict, referencedEdges, transferJoinedEdges } from './contourTra
 import { prepareSplitTransfer, splitWarnings } from '@core/splitTransfer';
 import { resolveSplitPair } from '@parametric/splitPair';
 import { isMutantActive } from '@core/testHooks';
+import { isBoundaryOptionInput } from './curveEditOptions';
 import { ellipseAfterAxes, ellipseArcAngle, ellipseArcEntity, ellipseAxisPoint, ellipseChoiceInput, ellipseFirstStep, ellipseOf, ellipsePolarOfPoint } from './ellipseSteps';
 import { hasOwnNonUndoUKeyword, isFreeTextUndoStep, isRepeatingUndoCommand, STEP_UNDO_CMDS } from './commandUndoGuard';
 import { LIST_REPORT_HEADER, overkillScope, overkillSummary, purgeRemovedText } from '@core/commandDisplay';
@@ -207,6 +208,7 @@ import {
   findCornerFilletArcs,
   findFilletArcOtherLine,
   SnapResult,
+  TrackingGuideAnchor,
   findStretchAffectedIds,
   entityHasStretchPointInBoxes,
   stretchEntity,
@@ -235,6 +237,7 @@ import {
   type TypedCommaMode,
   feetInchesRefusal,
   lengthReadingLine,
+  isImperialUnits,
   parseAngleExpr,
   parseCommandNumber,
   spacedFractionRefusal,
@@ -468,6 +471,8 @@ export interface CommandStepUndoEntry<T = ActiveCommandState> {
 }
 
 export interface ActiveCommandState {
+  /** A confirmed deletion completes the same AUDIT repair. */
+  auditRepaired?: boolean;
   wireStart?: import('@core/types').WireEndpoint;
   name: string;
   step: number;
@@ -1067,6 +1072,8 @@ export interface CommandPointMeta {
   skipAutoDimLength?: boolean;
   /** Dynamic Input hint: omit cursor-derived angle from Auto-Dim when user did not type angle. */
   skipAutoDimAngle?: boolean;
+  /** Active OTRACK or POLAR tracking ray for Direct Distance Entry (including first point / CIRCLE center). */
+  trackingAnchor?: TrackingGuideAnchor | null;
 }
 
 function buildArcPointMeta(
@@ -1615,6 +1622,7 @@ export interface JoinGapRepairOffer {
 }
 
 export interface CommandActionOutcome {
+  audit?: import('../libs/laser/auditCutPaths').AuditResult;
   cmd: string;
   summary: string;
   tone?: 'success' | 'info' | 'warn';
@@ -1857,32 +1865,6 @@ function tryHandleUxPointPickInput(state: ActiveCommandState, rawInput: string, 
       historyLine('{cmd}: Click the point on the drawing, or type x,y, @dx,dy from the point in the fields, or distance<angle. Esc cancels.', { cmd }),
     ],
   };
-}
-
-const TRIM_BOUNDARY_KEYWORDS = new Set([
-  'B', 'BOUNDARY',
-  // Localized boundary/edge words across all supported UI languages
-  'GRÆNSE', 'SKÆREKANT', 'AFGRÆNSNING', 'VÆLG GRÆNSE', 'VÆLG SKÆREKANT',
-  'BEGRENZUNG', 'UMGRENZUNG', 'SCHNITTKANTE', 'GRENZE', 'KANTE',
-  'LÍMITE', 'LIMITE', 'CONTORNO', 'BORDE',
-  'FRONTIÈRE', 'FRONTIERE', 'ARÊTE', 'ARETE',
-  'BORDO',
-  'GRENS', 'OMTREK', 'SNIJLIJN',
-  'GRENSE', 'SKJÆREKANT', 'AVGRENSNING',
-  'GRANICA', 'OBWIEDNIA', 'KRAWĘDŹ', 'KRAWEDZ',
-  'ARESTA',
-  'GRÄNS', 'GRANS', 'SKÄRKANT', 'SKARKANT', 'KONTUR',
-  'SINIR', 'SINIR SEÇ', 'KESME',
-  '边界', '选择边界', '剪切边',
-]);
-
-function isBoundaryOptionInput(raw: string): boolean {
-  const key = raw.trim().toLocaleUpperCase('en-US');
-  if (!key) return false;
-  if (TRIM_BOUNDARY_KEYWORDS.has(key)) return true;
-  // Turkish dotted/dotless İ/I normalization ("Sınır" -> "SINIR")
-  const folded = key.replace(/İ/g, 'I').replace(/I\u0307/g, 'I');
-  return TRIM_BOUNDARY_KEYWORDS.has(folded);
 }
 
 export function curveEditPreview(doc: CadDocument, state: ActiveCommandState, id: string) {
@@ -2438,10 +2420,11 @@ export function applyDraftingToggle(
     case 'ORTHO': {
       const next = resolveBool(doc.settings.ortho);
       if (next === null) return { nextState: null, logs: [`Invalid input "${rawArg}" for ORTHO (use ON or OFF).`] };
+      const turnedPolarOff = next && doc.settings.polar;
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, settings: { ...d.settings, ortho: next, polar: next ? false : d.settings.polar } }),
-        logs: [`ORTHO: ${next ? 'ON' : 'OFF'}.`],
+        logs: [turnedPolarOff ? 'ORTHO: ON (POLAR OFF).' : `ORTHO: ${next ? 'ON' : 'OFF'}.`],
       };
     }
     case 'GRID': {
@@ -2466,10 +2449,11 @@ export function applyDraftingToggle(
     case 'POLAR': {
       const next = resolveBool(doc.settings.polar);
       if (next === null) return { nextState: null, logs: [`Invalid input "${rawArg}" for POLAR (use ON or OFF).`] };
+      const turnedOrthoOff = next && doc.settings.ortho;
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, settings: { ...d.settings, polar: next, ortho: next ? false : d.settings.ortho } }),
-        logs: [`POLAR: ${next ? 'ON' : 'OFF'}.`],
+        logs: [turnedOrthoOff ? 'POLAR: ON (ORTHO OFF).' : `POLAR: ${next ? 'ON' : 'OFF'}.`],
       };
     }
     case 'OSNAP': {
@@ -4204,6 +4188,7 @@ function startCommandInner(
             { label: 'Island: Normal', keyword: 'NORMAL' },
             { label: 'Island: Outer', keyword: 'OUTER' },
             { label: 'Island: Ignore', keyword: 'IGNORE' },
+            { label: 'Pattern', keyword: 'P' },
           ],
           points: [],
         },
@@ -9941,6 +9926,29 @@ export function handleCommandInput(
     ),
     state,
   );
+  // Unmarked distances are arithmetic in drawing units. Show the difference at the point of entry.
+  if (state.name === 'LINE' && isImperialUnits(doc.settings.units)) {
+    const distance = /^([0-9]+)-([0-9]+)$/.exec(rawInput.trim());
+    if (distance && out.docPatch) {
+      const [, feet, inches] = distance;
+      const units = doc.settings.units;
+      const marked = (Number(feet) * 12 + Number(inches)) / (units === 'ft' ? 12 : 1);
+      const difference = Number(feet) - Number(inches);
+      if (Number.isFinite(marked) && difference !== marked) {
+        const hint = `${distance[0]} = ${difference} ${units}  ·  ${feet}'-${inches}" = ${Number(marked.toPrecision(12))} ${units}`;
+        return { ...out, logs: [...(out.logs ?? []), hint] };
+      }
+    }
+    if (!out.docPatch && out.logs?.some(line => line.startsWith('Invalid input'))) {
+      const typed = rawInput.trim();
+      const marked = typed.replace(/(\d)\s*(ft|in)(?=$|[,;<])/gi, (_, digit, unit) =>
+        digit + (unit.toLowerCase() === 'ft' ? "'" : '"'));
+      if (typed !== marked) {
+        const extra = /^\d+'$/.test(marked) ? `  ·  ${marked}-0"` : '';
+        return { ...out, logs: [...out.logs, `Try again · ${marked}${extra}`] };
+      }
+    }
+  }
   // Let the command parse lengths and points first. Only explain a rejected expression.
   const trimmed = rawInput.trim();
   if (!textStep && out.nextState === state && out.logs?.some((l) => l.startsWith(`Invalid input "${trimmed}"`))) {
@@ -10131,10 +10139,12 @@ function handleCommandInputInner(
       // Delete exactly the objects that were listed — nothing else, and never on a layer locked in the meantime.
       const del = (d: CadDocument) => new Set(d.entities.filter((e) => ids.has(e.id) && !isEntityLocked(e, d)).map((e) => e.id));
       const count = del(doc).size;
+      const amend = count > 0 && !!state.auditRepaired;
       return {
         nextState: null,
         docPatch: count > 0 ? (d) => { const gone = del(d); return { ...d, entities: d.entities.filter((e) => !gone.has(e.id)) }; } : undefined,
-        pushUndo: count > 0,
+        pushUndo: count > 0 && !amend,
+        amendsLastStep: amend,
         selection: count > 0 ? new Set() : undefined,
         executed: true,
         logs: [count > 0 ? `AUDIT: Deleted ${count} broken ${count === 1 ? 'object. Ctrl+Z restores it.' : 'objects. Ctrl+Z restores them.'}` : "AUDIT: Nothing deleted — the listed objects are gone or now on locked layers."],
@@ -12798,14 +12808,31 @@ function handleCommandInputInner(
     return handleCommandPoint(state, parsed.point, doc, pickTol, typedMeta);
   }
 
-  // Direct Distance Entry! (e.g. move cursor right with Ortho on, type "150" or "-10", press Enter!)
-  if (parsed.kind === 'number' && state.basePoint && cursorWorld) {
-    const pt = directDistancePoint(parsed.value, state.basePoint, cursorWorld);
+  // Direct Distance Entry! (e.g. move cursor along an OTRACK, POLAR, or ORTHO guide, type "60" or "-10", press Enter!)
+  const trackingAnchor = inputMeta?.trackingAnchor ?? null;
+  if (
+    parsed.kind === 'number' &&
+    !isObjectPickStep(state) &&
+    commandStepCommaRole(state) !== 'number-only' &&
+    (trackingAnchor || (state.basePoint && cursorWorld))
+  ) {
+    const pt = trackingAnchor
+      ? {
+          x: trackingAnchor.origin.x + trackingAnchor.dir.x * parsed.value,
+          y: trackingAnchor.origin.y + trackingAnchor.dir.y * parsed.value,
+        }
+      : directDistancePoint(parsed.value, state.basePoint!, cursorWorld!);
     if (inspect) return inspect({ point: pt });
     const suppressed = Boolean(inputMeta?.suppressConstraints);
     const absLen = Math.abs(parsed.value);
+    const measuresSegment =
+      Boolean(state.basePoint) &&
+      (!trackingAnchor || trackingAnchor.kind === 'polar' || dist(trackingAnchor.origin, state.basePoint!) < 1e-6);
     const autoDim =
-      !suppressed && (state.name === 'LINE' || (state.name === 'PLINE' && state.mode !== 'arc')) && absLen > 1e-6
+      !suppressed &&
+      measuresSegment &&
+      (state.name === 'LINE' || (state.name === 'PLINE' && state.mode !== 'arc')) &&
+      absLen > 1e-6
         ? { length: absLen }
         : undefined;
     const filteredInputMeta = suppressed
@@ -12913,6 +12940,7 @@ const draftCommands = new Set([
  * document patch or simulate a click. In particular editing large selections stays cheap. */
 export function inspectCommandDraft(
   state: ActiveCommandState, raw: string, doc: CadDocument, cursor: Point2D | null, saved: TypedCommaMode | null,
+  trackingAnchor?: TrackingGuideAnchor | null,
 ): DraftTarget | undefined {
   const text = raw.trim();
   if (!text || !draftCommands.has(state.name) || !/\d/.test(text) || /[,;.<@#+*/-]$/.test(text) ||
@@ -12920,7 +12948,7 @@ export function inspectCommandDraft(
   const read = () => {
     let target: DraftTarget | undefined;
     if (tryHandleAngleLockInput(state, text, false)) return;
-    withInputUnits(doc.settings.units, () => handleCommandInputInner(state, text, doc, cursor, 0, undefined, undefined, value => {
+    withInputUnits(doc.settings.units, () => handleCommandInputInner(state, text, doc, cursor, 0, undefined, trackingAnchor ? { trackingAnchor } : undefined, value => {
       target = value;
       return { nextState: state };
     }), isAngleInputStep(state));

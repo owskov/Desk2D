@@ -262,7 +262,7 @@ export const ALLOWED_USAGE_FEATURE_GROUPS: ReadonlySet<string> = new Set([
 // Commands that are never counted. SNAP is the F9 grid snap as a typed word; DIMSCALE is a CLI-only scale variable;
 // QUICKBAR toggles the Quick Bar, DIMEDIT changes extension lines, ISOLINK creates a linked view,
 // and MAKERAIL names electrical rails. Keep these out of the server allowlist.
-export const UNCOUNTED_COMMANDS: ReadonlySet<string> = new Set(['SNAP', 'DIMSCALE', 'QUICKBAR', 'DIMEDIT', 'ISOLINK', 'MAKERAIL']);
+export const UNCOUNTED_COMMANDS: ReadonlySet<string> = new Set(['SNAP', 'DIMLUNIT', 'DIMSCALE', 'QUICKBAR', 'DIMEDIT', 'ISOLINK', 'MAKERAIL']);
 
 export const ALLOWED_USAGE_COMMANDS: ReadonlySet<string> = new Set([
   ...COMMAND_CATALOG.map((cmd) => cmd.name.toUpperCase()).filter((name) => !UNCOUNTED_COMMANDS.has(name)),
