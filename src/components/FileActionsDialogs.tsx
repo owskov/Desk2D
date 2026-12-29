@@ -33,6 +33,7 @@ import { trFmt } from '@core/i18n';
 import { PdfExportButton } from './PdfExportButton';
 import { SvgPurposeChoice, useRememberedSvgChoice, type SvgTextCount } from './SvgPurposeChoice';
 import type { BatchSource } from './batchSelection';
+import { buildSaveAsDxfDialogNotice } from '@export/exportFeedback';
 
 export interface FileTabSummary {
   readonly tabId: string;
@@ -898,6 +899,8 @@ export interface SaveAsDialogProps {
   desktop?: boolean;
   initialName: string;
   initialFormat: DefaultDrawingFormat;
+  /** Current tab filename (e.g. `Plan.f2d`) shown in the .f2d → DXF binding notice. */
+  currentTabFileName?: string;
   beditBlockName?: string | null;
   uiLang?: AppLanguage;
   /** Why the last save failed (shown inside the dialog, which stays open so another format or name can be chosen). */
@@ -966,6 +969,7 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
   desktop = false,
   initialName,
   initialFormat,
+  currentTabFileName,
   beditBlockName,
   uiLang = 'en',
   error = null,
@@ -1097,6 +1101,16 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
               </label>
             )}
             {arrayCopy && <div className="file-action-notice" role="status">{arrayCopy}</div>}
+            {initialFormat === 'f2d' && format === 'dxf' && !arrayCopy && (
+              <div className="file-action-notice" role="status" data-testid="save-as-dxf-notice" style={{ marginTop: 10 }}>
+                {buildSaveAsDxfDialogNotice({
+                  currentTabFileName: currentTabFileName ?? `${sanitizeDrawingBaseName(initialName, 'Drawing1')}.f2d`,
+                  targetFileName: safePreview,
+                  renameTab,
+                  lang: uiLang,
+                })}
+              </div>
+            )}
             {isNativeEditable && !copy2018 && !arrayCopy && (
               <label className="check-row" style={{ marginTop: 10 }}>
                 <input

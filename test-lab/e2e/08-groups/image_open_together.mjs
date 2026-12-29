@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -91,6 +92,122 @@ function dxfWithPictures(paths) {
   return rows.map(([code, value]) => `${String(code).padStart(3)}\n${value}`).join('\n') + '\n';
 }
 
+// Read the six stored entries produced by eTransmit. Follow the central directory
+// to each local record so that text in a different member cannot stand in for a file.
+function readPicturePackage(zip, assert) {
+  const end = zip.length - 22;
+  assert(end >= 0 && zip.readUInt32LE(end) === 0x06054b50 && zip.readUInt16LE(end + 20) === 0,
+    'Expected the eTransmit ZIP end record');
+  const count = zip.readUInt16LE(end + 10);
+  assert(count === 6 && zip.readUInt16LE(end + 8) === count && zip.readUInt32LE(end + 4) === 0,
+    'eTransmit ZIP with 2 images must have 6 entries, got ' + count);
+  const directory = zip.readUInt32LE(end + 16);
+  assert(directory + zip.readUInt32LE(end + 12) === end, 'Invalid ZIP directory extent');
+  const files = new Map(), names = new Set(), ranges = [];
+  let pos = directory;
+  for (let i = 0; i < count; i++) {
+    assert(pos + 46 <= end && zip.readUInt32LE(pos) === 0x02014b50, 'Missing ZIP directory entry');
+    const flags = zip.readUInt16LE(pos + 8);
+    const size = zip.readUInt32LE(pos + 24);
+    const length = zip.readUInt16LE(pos + 28);
+    const attributes = zip.readUInt32LE(pos + 38);
+    const fileType = attributes >>> 28;
+    const local = zip.readUInt32LE(pos + 42);
+    assert(!(attributes & 0x18) && (fileType === 0 || fileType === 8), 'Expected a regular ZIP file entry');
+    assert((flags === 0 || flags === 0x800) && zip.readUInt16LE(pos + 10) === 0 &&
+      zip.readUInt32LE(pos + 20) === size && zip.readUInt16LE(pos + 30) === 0 &&
+      zip.readUInt16LE(pos + 34) === 0, 'Expected a stored eTransmit member');
+    assert(pos + 46 + length <= end && local + 30 + length + size <= directory,
+      'ZIP member outside archive bounds');
+    const rawName = zip.subarray(pos + 46, pos + 46 + length);
+    const name = rawName.toString('utf8');
+    const key = name.normalize('NFC').toLowerCase();
+    assert(Buffer.from(name).equals(rawName) && (flags === 0x800 || /^[\x00-\x7f]+$/.test(name)) &&
+      !/[\\\0]/.test(name) && name.split('/').every(part => part && part !== '.' && part !== '..') &&
+      !names.has(key), 'Invalid or ambiguous ZIP path: ' + name);
+    names.add(key);
+    // Flags through filename length include method, CRC and both sizes.
+    assert(zip.readUInt32LE(local) === 0x04034b50 && zip.readUInt16LE(local + 28) === 0 &&
+      zip.subarray(local + 6, local + 28).equals(zip.subarray(pos + 8, pos + 30)) &&
+      zip.subarray(local + 30, local + 30 + length).equals(rawName), 'ZIP headers disagree for ' + name);
+    const start = local + 30 + length;
+    const bytes = zip.subarray(start, start + size);
+    assert(zlib.crc32(bytes) === zip.readUInt32LE(pos + 16), 'ZIP CRC mismatch for ' + name);
+    files.set(name, bytes);
+    ranges.push([local, start + size]);
+    pos += 46 + length + zip.readUInt16LE(pos + 32);
+  }
+  ranges.sort((a, b) => a[0] - b[0]);
+  assert(pos === end && ranges.every(([offset], i) => offset === (i ? ranges[i - 1][1] : 0)) &&
+    ranges.at(-1)[1] === directory, 'Unexpected gap, overlap or extra ZIP member');
+  return files;
+}
+
+// The two unrotated pictures in D1 must keep their own frames in both exchange
+// copies. Read the actual group pairs independently of the app's DXF importer.
+function checkPictureLinks(text, prefix, expected, assert, files) {
+  const lines = text.trimEnd().split(/\r?\n/);
+  const frames = [], definitions = new Map();
+  let section = '';
+  for (let i = 0; i < lines.length; i += 2) {
+    if (lines[i].trim() !== '0') continue;
+    const type = lines[i + 1]?.trim();
+    if (type === 'SECTION') {
+      // Only the first pair names the section. HEADER can have more group 2 values.
+      assert(lines[i + 2]?.trim() === '2', 'Expected a DXF section name');
+      section = lines[i + 3]?.trim();
+    }
+    if (type === 'ENDSEC') section = '';
+    if (type !== 'IMAGE' && type !== 'IMAGEDEF') continue;
+    const fields = new Map();
+    for (let j = i + 2; j < lines.length && lines[j].trim() !== '0'; j += 2) {
+      const code = Number(lines[j]);
+      if (!fields.has(code)) fields.set(code, []);
+      fields.get(code).push(lines[j + 1]);
+    }
+    const field = (code, fallback) => {
+      const values = fields.get(code);
+      if (!values && fallback !== undefined) return fallback;
+      assert(values?.length === 1 && values[0]?.trim(), 'Expected one DXF group ' + code + ' in ' + type);
+      return values[0];
+    };
+    if (type === 'IMAGEDEF') {
+      const handle = field(5).trim().toUpperCase();
+      assert(section === 'OBJECTS' && !definitions.has(handle), 'Invalid or duplicate IMAGEDEF ' + handle);
+      definitions.set(handle, field(1).replace(/\\U\+([0-9A-Fa-f]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16))));
+    }
+    if (type === 'IMAGE') {
+      assert(section === 'ENTITIES', 'Unexpected IMAGE outside model entities');
+      // Groups 13/23 are pixels. The two pixel vectors give drawing units per pixel.
+      assert(+field(21, 0) === 0 && +field(12, 0) === 0, 'Unexpected rotation or skew of an IMAGE');
+      frames.push({
+        handle: field(340).trim().toUpperCase(), x: +field(10), y: +field(20),
+        width: +field(13) * +field(11, 1), height: +field(23) * +field(22, 1),
+      });
+    }
+  }
+  assert(frames.length === 2 && definitions.size === 2, 'Expected exactly two IMAGE and two IMAGEDEF records');
+  for (const picture of expected) {
+    const file = prefix + picture.file;
+    const frame = frames.find(f => definitions.get(f.handle) === file);
+    assert(frame, 'No IMAGE links to ' + file);
+    checkPictureFrame(frame, picture, assert);
+    if (files) {
+      const bytes = files.get(file);
+      assert(bytes, 'Missing linked picture in eTransmit ZIP: ' + file);
+      assert(bytes.equals(picture.bytes), 'Changed picture bytes in eTransmit ZIP: ' + file);
+    }
+  }
+}
+
+function checkPictureFrame(frame, picture, assert) {
+  // The writer rounds each pixel vector to nine decimal places.
+  for (const key of ['x', 'y', 'width', 'height']) {
+    assert(Math.abs(frame[key] - picture[key]) < 1e-6,
+      picture.file + ' changed ' + key + ' from ' + picture[key] + ' to ' + frame[key]);
+  }
+}
+
 export default {
   id: 'image_open_together',
   title: 'A drawing and its picture files chosen together (Open, drop, desktop) show the pictures in the drawing; a missing one is named with the way on',
@@ -125,12 +242,56 @@ export default {
         while (!(await test(doc)) && Date.now() - t0 < ms) { await p.waitForTimeout(150); doc = await getActiveDoc(p); }
         return doc;
       };
+      // Chromium on Linux with the C locale can silently omit non-ASCII paths
+      // from a selection, even when setFiles resolves. Send those batches as
+      // named bytes from disk. Never retry a cancelled or partial selection.
+      const selectFiles = async (input, files, setFiles) => {
+        const locale = process.env.LC_ALL || process.env.LC_CTYPE || process.env.LANG;
+        const byValue = process.platform === 'linux' && locale === 'C' && files.some(f => /[^\x00-\x7f]/.test(f));
+        const types = { '.png': 'image/png', '.jpg': 'image/jpeg', '.dxf': 'application/dxf', '.dwg': 'image/vnd.dwg' };
+        const payloads = files.map(f => ({
+          name: path.basename(f),
+          mimeType: types[path.extname(f).toLowerCase()] ?? 'application/octet-stream',
+          buffer: fs.readFileSync(f),
+        }));
+        const expected = payloads.map(({ name, buffer }) => [name, buffer.length, createHash('sha256').update(buffer).digest('hex')]);
+        // Keep the File objects at capture time. The app clears the input on change.
+        const trace = await input.evaluateHandle(el => {
+          const events = [];
+          const controller = new AbortController();
+          for (const type of ['input', 'change', 'cancel']) {
+            el.addEventListener(type, () => events.push({ type, files: Array.from(el.files) }),
+              { capture: true, signal: controller.signal });
+          }
+          return { events, controller };
+        });
+        try {
+          await setFiles(byValue ? payloads : files);
+          const actual = await trace.evaluate(async ({ events }) => Promise.all(events.map(async ({ type, files }) => ({
+            type,
+            files: await Promise.all(files.map(async file => {
+              if (!(file instanceof File)) throw new Error('Expected a browser File');
+              const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+              return [file.name, file.size, Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('')];
+            })),
+          }))));
+          assert(expected.length > 0 && actual.map(e => e.type).join(',') === 'input,change' &&
+            actual.every(e => JSON.stringify(e.files) === JSON.stringify(expected)),
+            'File selection must deliver all files in order with unchanged bytes. Expected ' +
+              JSON.stringify(expected) + ', got ' + JSON.stringify(actual));
+        } finally {
+          await trace.evaluate(({ controller }) => controller.abort());
+          await trace.dispose();
+        }
+      };
       const openWithDialog = async (files) => {
         const [chooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), page.getByTestId('ribbon-open').click()]);
         assert(chooser.isMultiple(), 'File > Open must take several files at once');
         const accept = await page.getByTestId('file-open-input').getAttribute('accept');
         assert(/\.png/.test(accept) && /\.jpe?g/.test(accept) && /\.dxf/.test(accept), `File > Open must list drawings and picture files, got "${accept}"`);
-        await chooser.setFiles(files);
+        assert(await chooser.element().evaluate(el => el === document.querySelector('[data-testid="file-open-input"]')),
+          'Open must use the drawing file input');
+        await selectFiles(chooser.element(), files, selection => chooser.setFiles(selection));
       };
       const drop = async (files) => {
         await page.evaluate(() => {
@@ -141,7 +302,8 @@ export default {
           input.hidden = true;
           document.body.append(input);
         });
-        await page.locator('#drop-source').setInputFiles(files);
+        const source = page.locator('#drop-source');
+        await selectFiles(source, files, selection => source.setInputFiles(selection));
         await page.evaluate(() => {
           const source = document.querySelector('#drop-source');
           const dataTransfer = new DataTransfer();
@@ -432,24 +594,53 @@ export default {
           await ctx.submitCli(page, '-220,0');
           await page.waitForTimeout(150);
           await drop([zhPic]); await placeWithEnter();
-          await waitFor((d) => d.id === startDoc.id && shown(d).length === 2, 8000);
+          const original = await waitFor((d) => d.id === startDoc.id && shown(d).length === 2, 8000);
+          assert(original.id && original.id === startDoc.id && pictures(original).length === 2 && shown(original).length === 2,
+            'Expected exactly two visible pictures in the new drawing before export');
+          const expected = [dkPic, zhPic].map(source => {
+            const file = path.basename(source);
+            const img = pictures(original).find(e => (e.file || e.name) === file);
+            assert(img, 'Missing original picture ' + file);
+            return { file, x: img.position.x, y: img.position.y, width: img.width, height: img.height,
+              bytes: fs.readFileSync(source) };
+          });
+          assert(expected[0].x < expected[1].x, 'The Danish picture must be to the left before export');
 
           // 2. Export plain DXF via Output > Export DXF (confirm image-link question modal)
           await clickRibbonTab(page, 'Output');
           const dxfBtn = page.locator('.cad-ribbon-strip [data-ribbon-cmd="DXFOUT"]').first();
           await dxfBtn.scrollIntoViewIfNeeded();
-          const dxfDownloadP = page.waitForEvent('download', { timeout: 15000 });
-          await dxfBtn.click();
-          const confirmBtn = page.locator('.modal-card').getByRole('button', { name: /Create DXF copy/i });
-          if (await confirmBtn.waitFor({ state: 'visible', timeout: 4000 }).then(() => true, () => false)) {
-            await confirmBtn.click();
+          const downloadOrder = [];
+          const transfers = [];
+          const trackTransfer = download => transfers.push(download);
+          page.on('download', trackTransfer);
+          const recordDownload = () => downloadOrder.push('download');
+          await page.exposeFunction('recordImageLinkConsent', () => { downloadOrder.push('choice'); });
+          page.on('download', recordDownload);
+          const confirmBtn = page.locator('.modal-card').getByRole('button', { name: /Save DXF anyway/i });
+          let dxfDl;
+          try {
+            await dxfBtn.click();
+            await confirmBtn.waitFor({ state: 'visible', timeout: 4000 });
+            assert(downloadOrder.length === 0, 'DXF downloaded before consent to both image links');
+            // Playwright may still be waiting for the button to become actionable. Record the
+            // actual click in the capture phase, before the app can start the download.
+            await confirmBtn.evaluate(button => button.addEventListener('click', event => {
+              if (event.isTrusted) void window.recordImageLinkConsent();
+            }, { once: true, capture: true }));
+            [dxfDl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), confirmBtn.click()]);
+            assert(downloadOrder.join(',') === 'choice,download',
+              `Expected consent followed by one DXF download, got ${downloadOrder.join(',')}`);
+          } finally {
+            page.off('download', recordDownload);
           }
-          const dxfDl = await dxfDownloadP;
+          assert(/\.dxf$/i.test(dxfDl.suggestedFilename()), 'Consent must download a DXF');
           const exportedDxfPath = write('kollega/Køkken plan øst.dxf', fs.readFileSync(await dxfDl.path()));
           const exportedDxfText = fs.readFileSync(exportedDxfPath, 'utf8');
           assert(!/[^\x09\x0a\x0d\x20-\x7e]/.test(exportedDxfText), 'Exported AC1015 DXF must be pure 7-bit ASCII (no raw UTF-8 mojibake)');
           assert(exportedDxfText.includes('K\\U+00F8kken foto \\U+00E5.png'), 'Exported DXF must encode Danish IMAGEDEF path with \\U+XXXX');
           assert(exportedDxfText.includes('\\U+5E73\\U+9762\\U+56FE.png'), 'Exported DXF must encode Chinese IMAGEDEF path with \\U+XXXX');
+          checkPictureLinks(exportedDxfText, '', expected, assert);
 
           // 3. Export eTransmit ZIP via ETRANSMIT and verify DXF inside ZIP uses 7-bit \U+XXXX,
           //    in-dialog notice does not self-recommend ETRANSMIT, and manifest/result/log counts all match (K2)
@@ -469,26 +660,24 @@ export default {
           await pkgResult.waitFor({ state: 'visible', timeout: 5000 });
           const resultText = await pkgResult.innerText();
           const zipBytes = fs.readFileSync(await zipDl.path());
-          const zipView = new DataView(zipBytes.buffer, zipBytes.byteOffset, zipBytes.byteLength);
-          let eocdEntries = -1;
-          for (let i = zipBytes.length - 22; i >= 0; i--) {
-            if (zipView.getUint32(i, true) === 0x06054b50) {
-              eocdEntries = zipView.getUint16(i + 10, true);
-              break;
-            }
-          }
-          assert(eocdEntries === 6, `eTransmit ZIP with 2 images must have 6 entries, got ${eocdEntries}`);
+          const members = readPicturePackage(zipBytes, assert);
           assert(resultText.includes('6 files'), `eTransmit result card must show "6 files", got "${resultText}"`);
           assert(resultText.includes('images/'), `eTransmit result card must explain images/ unpacking, got "${resultText}"`);
 
-          const zipLatin1 = zipBytes.toString('latin1');
-          const zipDxfMatch = /0\r?\nSECTION[\s\S]*?\n0\r?\nEOF\r?\n?/.exec(zipLatin1);
-          assert(zipDxfMatch, 'eTransmit ZIP must contain the exported DXF');
-          assert(!/[^\x09\x0a\x0d\x20-\x7e]/.test(zipDxfMatch[0]), 'DXF inside eTransmit ZIP must be pure 7-bit ASCII');
-          assert(zipDxfMatch[0].includes('images/K\\U+00F8kken foto \\U+00E5.png'), 'eTransmit DXF must encode Danish images/ path with \\U+XXXX');
-          assert(zipDxfMatch[0].includes('images/\\U+5E73\\U+9762\\U+56FE.png'), 'eTransmit DXF must encode Chinese images/ path with \\U+XXXX');
+          const dxfs = [...members.keys()].filter(name => /\.dxf$/i.test(name));
+          assert(dxfs.length === 1 && !dxfs[0].includes('/'), 'Expected one DXF at the ZIP root');
+          const packedDxf = members.get(dxfs[0]).toString('latin1');
+          // A layout comment (999) may precede the first section. Nothing may follow the first EOF.
+          const drawing = /^(?:999\r?\n[^\r\n]*\r?\n)*0\r?\nSECTION[\s\S]*?\n0\r?\nEOF\b/.exec(packedDxf);
+          assert(drawing && drawing[0] === packedDxf.trimEnd(), 'Expected one complete eTransmit DXF');
+          assert(!/[^\x09\x0a\x0d\x20-\x7e]/.test(packedDxf), 'DXF inside eTransmit ZIP must be pure 7-bit ASCII');
+          assert(packedDxf.includes('images/K\\U+00F8kken foto \\U+00E5.png'), 'eTransmit DXF must encode Danish images/ path with \\U+XXXX');
+          assert(packedDxf.includes('images/\\U+5E73\\U+9762\\U+56FE.png'), 'eTransmit DXF must encode Chinese images/ path with \\U+XXXX');
+          checkPictureLinks(packedDxf, 'images/', expected, assert, members);
 
-          const manifestMatch = /Desk2D eTransmit Manifest[\s\S]*?Note: DWG and DXF are exchange copies; the \.f2d file is the complete Desk2D drawing\./.exec(zipBytes.toString('utf8'));
+          const manifests = [...members.keys()].filter(name => /^(?:[^/]+_)?manifest\.txt$/i.test(name));
+          assert(manifests.length === 1, 'Expected one eTransmit manifest at the ZIP root');
+          const manifestMatch = /Desk2D eTransmit Manifest[\s\S]*?Note: DWG and DXF are exchange copies; the \.f2d file is the complete Desk2D drawing\./.exec(members.get(manifests[0]).toString('utf8'));
           assert(manifestMatch, 'eTransmit ZIP must contain manifest');
           assert(manifestMatch[0].includes('Package files (6)'), `Manifest must report Package files (6), got:\n${manifestMatch[0]}`);
           assert(manifestMatch[0].includes('Images (2)\r\n'), `Manifest must report Images (2) for 2 images (not 3), got:\n${manifestMatch[0]}`);
@@ -505,13 +694,22 @@ export default {
 
           // 4. Round-trip: open the exported DXF together with BOTH picture files and confirm both show immediately without click
           await openWithDialog([exportedDxfPath, dkPic, zhPic]);
-          const rtDoc = await waitFor((d) => d.name === 'Køkken plan øst' && shown(d).length === 2, 10000);
+          const isReopened = (d) => d.id && d.id !== original.id && d.name === 'Køkken plan øst';
+          const rtDoc = await waitFor((d) => isReopened(d) && shown(d).length === 2, 10000);
+          assert(isReopened(rtDoc), 'Expected a new document named Køkken plan øst after reopening the DXF');
+          assert(pictures(rtDoc).length === 2, 'Round-tripped DXF must contain exactly two image frames');
           assert(shown(rtDoc).length === 2, `Round-tripped DXF must show both Danish and Chinese images, got ${shown(rtDoc).length}`);
           const rtFiles = pictures(rtDoc).map((e) => e.file).sort();
           assert(rtFiles[0] === 'Køkken foto å.png' && rtFiles[1] === '平面图.png',
             `Round-tripped image links must match exact filenames without mojibake, got ${JSON.stringify(rtFiles)}`);
           const dkImg = pictures(rtDoc).find((e) => e.file === 'Køkken foto å.png');
           const zhImg = pictures(rtDoc).find((e) => e.file === '平面图.png');
+          for (const picture of expected) {
+            const img = pictures(rtDoc).find(e => e.file === picture.file);
+            checkPictureFrame({ x: img.position.x, y: img.position.y, width: img.width, height: img.height }, picture, assert);
+            const png = /^data:image\/png;base64,([A-Za-z0-9+/]+={0,2})$/.exec(img.dataUrl);
+            assert(png && Buffer.from(png[1], 'base64').equals(picture.bytes), 'Changed PNG bytes for ' + picture.file);
+          }
           const dkPx = await waitForImagePixel(dkImg, (px) => px.r - px.b >= 35, 3000);
           assert(dkPx && !dkPx.outOfBounds && dkPx.r - dkPx.b >= 35,
             `Round-tripped Danish image must paint red immediately without click, got ${JSON.stringify(dkPx)}`);
@@ -562,6 +760,9 @@ export default {
             }
           }
           assert(checkedHost, 'Could not locate clean-host tab to verify D2 isolation');
+          page.off('download', trackTransfer);
+          assert(transfers.length === 2 && transfers[0] === dxfDl && transfers[1] === zipDl && /\.zip$/i.test(zipDl.suggestedFilename()),
+            'Expected exactly the consented DXF and the requested eTransmit ZIP through reopen');
           return `D1 round-trip OK (${rtFiles.join(', ')}, px=${JSON.stringify(dkPx)}); D2 clean-host untouched & notice="${d2Notice.slice(0, 120)}"`;
         });
 

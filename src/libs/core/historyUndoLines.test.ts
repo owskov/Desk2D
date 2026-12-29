@@ -1,5 +1,9 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { commandHistoryLine } from './commandDisplay';
+import { buildModelPlotBaseLayout, createBlankDocument, makeBaseProps, sheetPrintsNothing } from './index';
+import { exportDocumentToPdf } from '../export/pdfExporter';
+import { summarizePdfExportSimplifications } from '../export/multiPagePdf';
+import { buildPdfExportFeedback, buildPlotPdfFileName } from '../export/exportFeedback';
 import { SUPPORTED_APP_LANGUAGES, hasUiKey, loadAppLanguage, type AppLanguage } from './i18n';
 import { paramMsg } from '../parametric/parametricText';
 
@@ -65,6 +69,7 @@ describe('Undo/Redo and plot history lines (#284)', () => {
     const lines = [
       'UNDO', 'REDO', 'UNDO: Sheet "Layout 1 (A4)" (A4)', 'UNDO: Create Block "Door 90"',
       'UNDO: Spell: "teh" → "the"', 'UNDO: Burst (1 block)', 'UNDO: Join (3 → 1)',
+      'Plotted Vector PDF "2_5-1_A4.pdf" (A4 landscape, 2).',
       'Plotted Vector PDF "Drawing1_A4.pdf" (A4 landscape).', 'Plotted Vector PDF "Drawing1_A4.pdf" (A4 portrait).',
     ];
     for (const lang of OTHER_LANGS) {
@@ -75,6 +80,7 @@ describe('Undo/Redo and plot history lines (#284)', () => {
       }
       expect(commandHistoryLine('UNDO: Create Block "Door 90"', lang)).toContain('"Door 90"');
       expect(commandHistoryLine('UNDO: Spell: "teh" → "the"', lang)).toContain('"teh" → "the"');
+      expect(commandHistoryLine('Plotted Vector PDF "2_5-1_A4.pdf" (A4 landscape, 2).', lang)).toContain('"2_5-1_A4.pdf"');
       expect(commandHistoryLine('Plotted Vector PDF "Drawing1_A4.pdf" (A4 landscape).', lang)).toContain('"Drawing1_A4.pdf"');
     }
     // An unknown label keeps its own text; only the prefix changes.
@@ -112,8 +118,38 @@ describe('Undo/Redo and plot history lines (#284)', () => {
   it('finds the known labels and lines in the source', () => {
     expect(undoLabels().map((u) => u.label)).toEqual(expect.arrayContaining(['Sheet "2" (A4)', 'Create Block "2"', 'Burst (2 block)']));
     expect(undoLabels().length).toBeGreaterThanOrEqual(25);
-    expect(historyLines().map((h) => h.line)).toEqual(expect.arrayContaining(['UNDO', 'REDO', 'Plotted Vector PDF "2_5-1_A4.pdf" (A4 landscape, 2).']));
+    expect(historyLines().map((h) => h.line)).toEqual(expect.arrayContaining(['UNDO', 'REDO']));
     expect(historyLines().length).toBeGreaterThanOrEqual(20);
+  });
+
+  it('writes the localized single-sheet summary last when the app exports a PDF', async () => {
+    // Exercise the app callback itself. Only the download, tab and UI sinks are stand-ins.
+    const app = sourceFiles.find(s => s.file === 'App.tsx')!.text;
+    const callback = app.match(/const handleExportPdf = useCallback\(\s*([\s\S]*?\n    \}),\s*\[exportableDoc/);
+    expect(callback).not.toBeNull();
+    const compiler = 'typescript';
+    const vm = 'node:vm';
+    const { transpile, ScriptTarget } = await import(/* @vite-ignore */ compiler);
+    const { runInNewContext } = await import(/* @vite-ignore */ vm);
+    const code = transpile('(' + callback![1] + ')', { target: ScriptTarget.ES2022 });
+    const doc = createBlankDocument('Panel', 'mm');
+    doc.entities = [{ ...makeBaseProps(doc), type: 'line', p1: { x: 0, y: 0 }, p2: { x: 220, y: 0 } }];
+    const logs: string[] = [];
+    const downloads: { blob: Blob; name: string }[] = [];
+    const plot = runInNewContext(code, {
+      Blob, exportableDoc: doc, isCadDoc: () => false, uiLang: 'da',
+      sheetPrintsNothing, exportDocumentToPdf, summarizePdfExportSimplifications, buildPdfExportFeedback, buildPlotPdfFileName,
+      currentTab: { tabId: 'one' }, usedPdfNamesRef: { current: new Map() }, publishOutcomeRef: {},
+      plotMemoryHandle: { setModelOutput() {} },
+      downloadBlobWithUsage: async (blob: Blob, name: string) => { downloads.push({ blob, name }); return { saved: true }; },
+      appendLogs: (lines: string[]) => logs.push(...lines),
+    });
+    const fileName = plot({ ...buildModelPlotBaseLayout(doc), paperSize: 'A4', orientation: 'landscape', scale: 2 });
+    expect(fileName).toBe('Panel_1-2_A4.pdf');
+    expect(downloads).toHaveLength(1);
+    expect(downloads[0].name).toBe(fileName);
+    expect(await downloads[0].blob.slice(0, 5).text()).toBe('%PDF-');
+    expect(logs.at(-1)).toBe(`Eksporterede "${fileName}" (PDF 1.4) — A4 liggende, 1:2.`);
   });
 
   it('has a translation for every fixed Undo label in the source', () => {
