@@ -8,6 +8,7 @@ import {
 } from '@export/pdfImporter';
 import { parseTypedNumber } from './SvgImportDialog';
 import { useUiI18n } from './UiLanguageContext';
+import { vectorImportGuidance, vectorImportReason } from './DrawingOpenNotice';
 
 /** What the user chose for one PDF: the pages (numbered from 1) and the drawing scale 1:N. */
 export interface PdfImportChoice {
@@ -71,7 +72,7 @@ export function usePdfImportDialog() {
 }
 
 function PdfImportDialog({ question, finish }: { question: Question; finish: (c: PdfImportChoice | null) => void }) {
-  const { tr, trFmt } = useUiI18n();
+  const { tr, trFmt, lang } = useUiI18n();
   const ref = useRef<HTMLDialogElement>(null);
   const pageRef = useRef<HTMLSelectElement>(null);
   const scaleRef = useRef<HTMLSelectElement>(null);
@@ -131,8 +132,10 @@ function PdfImportDialog({ question, finish }: { question: Question; finish: (c:
   }, { width: 0, height: 0 });
   const unit = question.targetUnits;
   const found = reading && !('error' in reading) ? reading.found.map((n) => formatScale(n, locale)).join(', ') : '';
+  const limit = reading && 'error' in reading && vectorImportReason(reading.error);
   const scaleNote = reading === null
     ? tr('Reading the page…')
+    : limit ? vectorImportGuidance(limit, lang)
     : 'error' in reading
       ? trFmt('This page could not be read: {error}', { error: reading.error })
       : empty

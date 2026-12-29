@@ -1,4 +1,5 @@
 import { pdfCircleSteps } from './pdfSampling';
+import { checkVectorImportSize, VECTOR_COUNT_ERROR, VECTOR_IMPORT_ENTITIES, VECTOR_TOKENS_PER_ENTITY } from './vectorImportLimits';
 import { fillCounts, sampledCircle, solid, type FillCounts } from './solidImport';
 import { CJK_PDF_FACE_EM, CJK_TEXT_RE, HELVETICA_CAP_EM, SYMBOL_CAP_EM } from '@core/textMetrics';
 import {
@@ -49,7 +50,6 @@ const MAX_PATH_VERTICES = 10_000;
 const MAX_FORM_DEPTH = 8;
 const MAX_TOTAL_DECODED_STREAM_BYTES = 64 * 1024 * 1024;
 const MAX_TOTAL_CONTENT_OPS = 2_000_000;
-const MAX_TOTAL_IMPORT_ENTITIES = 100_000;
 const MAX_FONT_MAP_ENTRIES = 262_144;
 const MAX_FONT_MAP_CHARS = 1_000_000;
 const MAX_CMAP_DEST_BYTES = 512;
@@ -298,10 +298,16 @@ class PdfLexer {
 
 // ---------- STREAM FILTERS ----------
 
-function bytesToLatin1(bytes: Uint8Array): string {
+// PDF offsets and PostScript literals require exactly one code unit per byte.
+// Browser "latin1" decoders can map 0x80..0x9f to Windows-1252 characters.
+// Fall back for those chunks only, without spreading the whole input at once.
+const latin1 = new TextDecoder('latin1');
+export function bytesToLatin1(bytes: Uint8Array): string {
   const parts: string[] = [];
   for (let i = 0; i < bytes.length; i += 0x8000) {
-    parts.push(String.fromCharCode(...bytes.subarray(i, i + 0x8000)));
+    const chunk = bytes.subarray(i, i + 0x8000);
+    const text = latin1.decode(chunk);
+    parts.push(/[^\x00-\xff]/.test(text) ? String.fromCharCode(...chunk) : text);
   }
   return parts.join('');
 }
@@ -317,7 +323,7 @@ function concatBytes(chunks: Uint8Array[]): Uint8Array {
 }
 
 const MAX_PDF_STREAM_BYTES = 16 * 1024 * 1024;
-const MAX_PDF_INPUT_BYTES = 50 * 1024 * 1024;
+const MAX_UNDERLAY_INPUT_BYTES = 50 * 1024 * 1024;
 const MAX_UNDERLAY_PAGES = 200;
 const MAX_UNDERLAY_TOTAL_STREAM_BYTES = 64 * 1024 * 1024;
 const MAX_UNDERLAY_TOTAL_ENTITIES = 100_000;
@@ -364,14 +370,40 @@ async function inflate(data: Uint8Array, maxBytes = MAX_PDF_STREAM_BYTES): Promi
   return out;
 }
 
+function decodeAsciiHex(data: Uint8Array): Uint8Array {
+  const out = new Uint8Array(Math.min(Math.ceil(data.length / 2), MAX_TOTAL_DECODED_STREAM_BYTES));
+  let written = 0;
+  let high = -1;
+  for (const byte of data) {
+    if (byte === 0x3e) break;
+    const lower = byte | 0x20;
+    const digit = byte >= 0x30 && byte <= 0x39 ? byte - 0x30
+      : lower >= 0x61 && lower <= 0x66 ? lower - 0x61 + 10 : -1;
+    if (digit < 0) continue;
+    if (written === out.length) throw new Error('PDF decoded stream exceeds safety limit. Split the drawing.');
+    if (high < 0) high = digit;
+    else {
+      out[written++] = (high << 4) | digit;
+      high = -1;
+    }
+  }
+  if (high >= 0) out[written++] = high << 4;
+  return out.slice(0, written);
+}
+
 function decodeAscii85(data: Uint8Array): Uint8Array {
-  const out: number[] = [];
+  // A single "z" can expand to four bytes. Bound the allocation before decoding.
+  const out = new Uint8Array(Math.min(data.length * 4, MAX_TOTAL_DECODED_STREAM_BYTES));
+  let written = 0;
+  const reserve = (count: number) => {
+    if (written + count > out.length) throw new Error('PDF decoded stream exceeds safety limit. Split the drawing.');
+  };
   let group: number[] = [];
   const flush = (count: number) => {
+    reserve(count);
     let v = 0;
     for (let i = 0; i < 5; i++) v = v * 85 + (group[i] ?? 84);
-    const bytes = [(v / 0x1000000) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255];
-    out.push(...bytes.slice(0, count));
+    for (let i = 0; i < count; i++) out[written++] = v >>> (24 - 8 * i);
     group = [];
   };
   let start = 0;
@@ -380,14 +412,15 @@ function decodeAscii85(data: Uint8Array): Uint8Array {
     const c = data[i];
     if (c === 0x7e) break; // "~>"
     if (c === 0x7a && group.length === 0) {
-      out.push(0, 0, 0, 0);
+      reserve(4);
+      written += 4;
     } else if (c >= 33 && c <= 117) {
       group.push(c - 33);
       if (group.length === 5) flush(4);
     }
   }
   if (group.length > 1) flush(group.length - 1);
-  return Uint8Array.from(out);
+  return out.slice(0, written);
 }
 
 function undoPngPredictor(data: Uint8Array, columns: number, bytesPerPixel: number): Uint8Array {
@@ -425,7 +458,7 @@ class PdfFile {
   encrypted = false;
   remainingStreamBytes = MAX_TOTAL_DECODED_STREAM_BYTES;
   remainingOps = MAX_TOTAL_CONTENT_OPS;
-  remainingEntities = MAX_TOTAL_IMPORT_ENTITIES;
+  remainingEntities = VECTOR_IMPORT_ENTITIES;
   remainingFontMapEntries = MAX_FONT_MAP_ENTRIES;
   remainingFontMapChars = MAX_FONT_MAP_CHARS;
   remainingTextChars = MAX_TOTAL_DECODED_TEXT_CHARS;
@@ -454,12 +487,14 @@ class PdfFile {
     }
   }
 
-  private constructor() {}
+  private constructor(readonly underlay: boolean) {
+    if (underlay) this.remainingEntities = MAX_UNDERLAY_TOTAL_ENTITIES;
+  }
 
-  static async load(bytes: Uint8Array): Promise<PdfFile> {
-    const file = new PdfFile();
+  static async load(bytes: Uint8Array, underlay = false): Promise<PdfFile> {
+    const file = new PdfFile(underlay);
     const src = bytesToLatin1(bytes);
-    const header = /(\d+)[\0\t\n\f\r ]+(\d+)[\0\t\n\f\r ]+obj(?![A-Za-z])/g;
+    const header = /(?<!\d)(\d+)[\0\t\n\f\r ]+(\d+)[\0\t\n\f\r ]+obj(?![A-Za-z])/g;
     let match: RegExpExecArray | null;
 
     while ((match = header.exec(src))) {
@@ -591,14 +626,14 @@ class PdfFile {
         } else if (filter === 'ASCII85Decode' || filter === 'A85') {
           data = decodeAscii85(data);
         } else if (filter === 'ASCIIHexDecode' || filter === 'AHx') {
-          const hex = bytesToLatin1(data).split('>')[0];
-          const str = new PdfLexer(`<${hex}>`).next() as PdfString;
-          data = Uint8Array.from(str.value, (c) => c.charCodeAt(0));
+          data = decodeAsciiHex(data);
         } else {
           data = null;
         }
       }
-    } catch {
+    } catch (error) {
+      // A safety refusal must not turn a drawing with several streams into a partial import.
+      if (error instanceof Error && error.message.includes('safety limit')) throw error;
       data = null;
     }
     if (data) {
@@ -2797,8 +2832,10 @@ class ContentInterpreter {
   private pushEntity(ent: CadEntity): void {
     this.file.remainingEntities--;
     if (this.file.remainingEntities < 0) {
-      throw new Error(`PDF geometry exceeds total entity budget (${MAX_TOTAL_IMPORT_ENTITIES}).`);
+      if (this.file.underlay) throw new Error(`PDF underlay geometry exceeds entity budget (${MAX_UNDERLAY_TOTAL_ENTITIES}).`);
+      throw new Error(VECTOR_COUNT_ERROR);
     }
+    if (!this.file.underlay) this.file.remainingOps += VECTOR_TOKENS_PER_ENTITY;
     // Geometry between two text pieces ends the line they could have formed.
     if (ent.type !== 'text') {
       this.lineTail = null;
@@ -3661,7 +3698,7 @@ class ContentInterpreter {
     while ((token = lexer.next()) !== undefined) {
       this.file.remainingOps--;
       if (this.file.remainingOps < 0) {
-        throw new Error(`PDF content stream exceeds operator safety budget (${MAX_TOTAL_CONTENT_OPS} ops).`);
+        throw new Error('PDF content stream exceeds operator safety budget. Export fewer layers or split the drawing.');
       }
       if (!(token instanceof PdfKeyword)) {
         operands.push(token);
@@ -4183,9 +4220,7 @@ export interface PdfImportInspection {
 
 async function loadPdfForImport(pdfData: ArrayBuffer | Uint8Array): Promise<{ file: PdfFile; pages: PdfDict[] }> {
   const bytes = pdfData instanceof Uint8Array ? pdfData : new Uint8Array(pdfData);
-  if (bytes.byteLength > MAX_PDF_INPUT_BYTES) {
-    throw new Error(`PDF file exceeds safety size limit (${Math.round(MAX_PDF_INPUT_BYTES / (1024 * 1024))} MiB).`);
-  }
+  checkVectorImportSize(bytes.byteLength);
   if (!bytesToLatin1(bytes.subarray(0, 1024)).includes('%PDF-')) {
     throw new Error('Not a PDF file (missing %PDF header).');
   }
@@ -4402,13 +4437,13 @@ export async function parsePdfPagesForUnderlay(
   pageDimensions: Array<{ width: number; height: number }>;
 }> {
   const bytes = pdfData instanceof Uint8Array ? pdfData : new Uint8Array(pdfData);
-  if (bytes.byteLength > MAX_PDF_INPUT_BYTES) {
-    throw new Error(`PDF file exceeds safety size limit (${Math.round(MAX_PDF_INPUT_BYTES / (1024 * 1024))} MiB).`);
+  if (bytes.byteLength > MAX_UNDERLAY_INPUT_BYTES) {
+    throw new Error(`PDF file exceeds safety size limit (${Math.round(MAX_UNDERLAY_INPUT_BYTES / (1024 * 1024))} MiB).`);
   }
   if (!bytesToLatin1(bytes.subarray(0, 1024)).includes('%PDF-')) {
     throw new Error('Not a PDF file (missing %PDF header).');
   }
-  const file = await PdfFile.load(bytes);
+  const file = await PdfFile.load(bytes, true);
   if (file.encrypted) {
     throw new Error('Encrypted / password protected PDF files cannot be attached.');
   }
