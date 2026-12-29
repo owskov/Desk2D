@@ -1,3 +1,6 @@
+import { dimensionPrecision } from './DimensionFormat';
+import { formatNumberForInput } from './numberInputModel';
+import { isImperialUnits } from '@core/coords';
 import { PlotPreview } from './PlotPreview';
 import { useStudioWindow } from './StudioWindow';
 import { surfaceScale } from '@core/surfaceFinish';
@@ -56,6 +59,7 @@ import {
   readAskEachCopy,
   DimStyle,
   DrawingSettings,
+  type UnitChangeOptions,
   DwgCompareResult,
   EntityType,
   FEATURE_REGISTRY,
@@ -399,7 +403,7 @@ interface DialogsProps {
   ) => Promise<FileAssociationStatusResponse | null>;
   onOpenWindowsDefaultApps: (keptExts?: readonly string[], pendingExts?: readonly string[]) => void;
   onUpdateSuppressDefaultAppPrompt: (suppressed: boolean) => void;
-  onUpdateSettings: (patch: Partial<DrawingSettings>, opts?: { adaptSizes?: boolean; convertDrawing?: boolean }) => void;
+  onUpdateSettings: (patch: Partial<DrawingSettings>, opts?: UnitChangeOptions) => void;
   onUpdateDimStyle: (patch: Partial<DimStyle>) => void;
   onOpenDimStyles?: () => void;
   onUxOverlayChange?: (overlay: UxCanvasOverlay | null) => void;
@@ -4165,7 +4169,7 @@ const UnitsModal: React.FC<{
   ) => Promise<FileAssociationStatusResponse | null>;
   onOpenWindowsDefaultApps: (keptExts?: readonly string[], pendingExts?: readonly string[]) => void;
   onSaveSuppressDefaultAppPrompt: (suppressed: boolean) => void;
-  onSaveSettings: (p: Partial<DrawingSettings>, opts?: { adaptSizes?: boolean; convertDrawing?: boolean }) => void;
+  onSaveSettings: (p: Partial<DrawingSettings>, opts?: UnitChangeOptions) => void;
   onOpenDimStyles?: () => void;
   isEmptyDrawing?: boolean;
   hasExistingDims?: boolean;
@@ -4213,9 +4217,32 @@ const UnitsModal: React.FC<{
   const da = lang === 'da';
   const [s, setS] = useState<DrawingSettings>({ ...settings });
   const [adaptUnitSizes, setAdaptUnitSizes] = useState(false);
-  const [convertDrawing, setConvertDrawing] = useState(false);
-  const [startupDraft, setStartupDraft] = useState(startup);
+  const [convertDrawing, setConvertDrawing] = useState<boolean | undefined>(false);
+  const imperialSwitch = !isEmptyDrawing && settings.units !== s.units && isImperialUnits(settings.units) && isImperialUnits(s.units);
+  const [convertedGrid, setConvertedGrid] = useState<NonNullable<UnitChangeOptions['convertedGrid']>>({});
+  const pendingChoice = imperialSwitch && convertDrawing === undefined;
+  const showConverted = imperialSwitch && convertDrawing === true;
+  const gridValue = (key: 'gridSpacing' | 'snapSpacing') => showConverted
+    ? convertedGrid[key] ?? (settings.units === 'in' ? s[key] / 12 : s[key] * 12)
+    : s[key];
+  const gridField = (key: 'gridSpacing' | 'snapSpacing', label: string) => {
+    return <label>{label} ({pendingChoice ? settings.units : s.units})
+      <NumberInput disabled={pendingChoice} min={0.001} max={1e9} step="any"
+        value={gridValue(key)} displayDigits={isImperialUnits(s.units) ? 8 : undefined} onChange={e => {
+          const n = Number(e.target.value);
+          if (!Number.isFinite(n)) return;
+          const spacing = Math.max(0.001, Math.min(1e9, n));
+          if (showConverted) setConvertedGrid(previous => ({ ...previous, [key]: spacing }));
+          else setS(previous => ({ ...previous, [key]: spacing }));
+        }} />
+    </label>;
+  };
   const unitsRef = useRef<HTMLSelectElement>(null);
+  const conversionRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (imperialSwitch) unitsRef.current?.scrollIntoView({ block: 'center' });
+  }, [imperialSwitch]);
+  const [startupDraft, setStartupDraft] = useState(startup);
   useEffect(() => {
     if (focusUnits) unitsRef.current?.scrollIntoView({block:'center'});
   }, [focusUnits]);
@@ -4329,11 +4356,17 @@ const UnitsModal: React.FC<{
   };
 
   const commitAllSettings = () => {
+    // Relabelling inches as feet makes a drawing twelve times larger. Don't guess which change was intended.
+    if (imperialSwitch && convertDrawing === undefined) {
+      conversionRef.current?.focus();
+      conversionRef.current?.scrollIntoView({ block: 'center' });
+      return false;
+    }
     const safeS = {
       ...s,
       precision: Number.isFinite(s.precision) ? Math.max(0, Math.min(6, Math.round(s.precision))) : 2,
-      gridSpacing: Number.isFinite(s.gridSpacing) ? Math.max(0.001, Math.min(1e9, s.gridSpacing)) : 10,
-      snapSpacing: Number.isFinite(s.snapSpacing) ? Math.max(0.001, Math.min(1e9, s.snapSpacing)) : 5,
+      gridSpacing: s.gridSpacing === settings.gridSpacing && isImperialUnits(settings.units) ? s.gridSpacing : Number.isFinite(s.gridSpacing) ? Math.max(0.001, Math.min(1e9, s.gridSpacing)) : 10,
+      snapSpacing: s.snapSpacing === settings.snapSpacing && isImperialUnits(settings.units) ? s.snapSpacing : Number.isFinite(s.snapSpacing) ? Math.max(0.001, Math.min(1e9, s.snapSpacing)) : 5,
       ltscale: Number.isFinite(s.ltscale) ? Math.max(0.001, Math.min(1e6, s.ltscale)) : 1,
       pdmode: Number.isFinite(s.pdmode) ? Math.max(0, Math.min(100, Math.round(s.pdmode))) : 34,
       pdsize: Number.isFinite(s.pdsize) ? s.pdsize : 0,
@@ -4368,7 +4401,14 @@ const UnitsModal: React.FC<{
       onSaveSuppressDefaultAppPrompt(suppressPrompt);
     }
     if (startupDraft && startupDraft !== startup) onSaveStartup?.(startupDraft);
-    onSaveSettings(safeS, convertDrawing ? { convertDrawing: true } : adaptUnitSizes ? { adaptSizes: true } : undefined);
+    onSaveSettings(safeS, convertDrawing ? {
+      convertDrawing: true,
+      ...(showConverted ? { convertedGrid: {
+        gridSpacing: gridValue('gridSpacing'),
+        snapSpacing: gridValue('snapSpacing'),
+      } } : {}),
+    } : adaptUnitSizes ? { adaptSizes: true } : undefined);
+    return true;
   };
 
   return (
@@ -4683,7 +4723,7 @@ const UnitsModal: React.FC<{
                       className="mini-btn accent"
                       data-testid="settings-check-updates-btn"
                       onClick={() => {
-                        commitAllSettings();
+                        if (!commitAllSettings()) return;
                         onOpenUpdateDialog();
                       }}
                     >
@@ -4963,7 +5003,9 @@ const UnitsModal: React.FC<{
                 setS({ ...s, units: nextUnit });
               }
               setAdaptUnitSizes(false);
-              setConvertDrawing(false);
+              setConvertedGrid({});
+              setConvertDrawing(!isEmptyDrawing && settings.units !== nextUnit &&
+                isImperialUnits(settings.units) && isImperialUnits(nextUnit) ? undefined : false);
             }}
           >
             <option value="mm">{__tr("Millimeters (mm)")}</option>
@@ -4998,29 +5040,52 @@ const UnitsModal: React.FC<{
                 gap: 6,
               }}
             >
-              <div>
-                <strong>{settings.units} → {s.units}</strong> ·{' '}
-                {isEmptyDrawing
-                  ? __tr("Empty drawing: dimension style, text height, grid and default lengths will match the new unit.")
-                  : __tr("Coordinates stay unchanged unless you convert the whole drawing.")}
-              </div>
-              {!isEmptyDrawing && (
-                <label className="check-inline" style={{ margin: 0 }}>
-                  <input type="checkbox" data-testid="settings-convert-drawing" checked={convertDrawing}
-                    onChange={(e) => {
-                      setConvertDrawing(e.target.checked);
-                      if (e.target.checked) setAdaptUnitSizes(false);
-                    }} />
-                  <span>{__tr("Convert the whole drawing, including dimensions and tolerances")} (×{factorText})</span>
-                </label>
+              {imperialSwitch ? (
+                <div role="radiogroup" aria-label={__tr("Choose how to change units")} className="unit-conversion-options">
+                  <strong>{__tr("Choose how to change units")}</strong>
+                  {[true, false].map(convert => {
+                    const before = settings.units === 'in' ? 12 : 1;
+                    const after = convert ? (s.units === 'in' ? 12 : 1) : before;
+                    return (
+                      <label key={String(convert)}>
+                        <input type="radio" name="unit-conversion" required
+                          ref={convert ? conversionRef : undefined}
+                          data-testid={convert ? 'settings-convert-drawing' : 'settings-keep-coordinates'}
+                          checked={convertDrawing === convert}
+                          onChange={() => { setConvertDrawing(convert); setAdaptUnitSizes(false); }} />
+                        <span>{convert ? __tr("Convert drawing and keep physical size") : __tr("Keep coordinates and change physical size")}</span>
+                        <strong>{before} {settings.units} → {after} {s.units}</strong>
+                      </label>
+                    );
+                  })}
+                </div>
+              ) : (
+                <>
+                  <div>
+                    <strong>{settings.units} → {s.units}</strong> ·{' '}
+                    {isEmptyDrawing
+                      ? __tr("Empty drawing: dimension style, text height, grid and default lengths will match the new unit.")
+                      : __tr("Coordinates stay unchanged unless you convert the whole drawing.")}
+                  </div>
+                  {!isEmptyDrawing && (
+                    <label className="check-inline" style={{ margin: 0 }}>
+                      <input type="checkbox" data-testid="settings-convert-drawing" checked={convertDrawing}
+                        onChange={(e) => {
+                          setConvertDrawing(e.target.checked);
+                          if (e.target.checked) setAdaptUnitSizes(false);
+                        }} />
+                      <span>{__tr("Convert the whole drawing, including dimensions and tolerances")} (×{factorText})</span>
+                    </label>
+                  )}
+                </>
               )}
               {hasReferences && <div>{__tr("Only the copies in this drawing change. Reference files stay unchanged.")}</div>}
-              {hasExistingDims && !convertDrawing && (
+              {hasExistingDims && convertDrawing === false && (
                 <div>{__tr("SCALE leaves tolerances unchanged. Match converts them.")}</div>
               )}
               {!isEmptyDrawing && (
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                  {hasExistingDims && !convertDrawing && (
+                  {hasExistingDims && convertDrawing === false && (
                     <label className="check-inline" style={{ margin: 0, fontSize: 11 }}>
                       <input
                         type="checkbox"
@@ -5031,7 +5096,7 @@ const UnitsModal: React.FC<{
                       <span>{__tr("Match dimension styles, tolerances, text and grid only (after SCALE)")}</span>
                     </label>
                   )}
-                  {!matchesTypical && !adaptUnitSizes && !convertDrawing && (
+                  {!matchesTypical && !adaptUnitSizes && convertDrawing === false && (
                     <button
                       type="button"
                       className="btn-secondary"
@@ -5046,8 +5111,8 @@ const UnitsModal: React.FC<{
             </div>
           );
         })()}
-        <label>{__tr("Grid Spacing")} ({s.units})<NumberInput min={0.001} max={1000000000} step="any" value={s.gridSpacing} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, gridSpacing: Number.isFinite(v) ? Math.max(0.001, Math.min(1e9, v)) : s.gridSpacing }); }} /></label>
-        <label>{__tr("Grid Snap Spacing")} ({s.units})<NumberInput min={0.001} max={1000000000} step="any" value={s.snapSpacing} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, snapSpacing: Number.isFinite(v) ? Math.max(0.001, Math.min(1e9, v)) : s.snapSpacing }); }} /></label>
+        {gridField('gridSpacing', __tr("Grid Spacing"))}
+        {gridField('snapSpacing', __tr("Grid Snap Spacing"))}
         <label>{__tr("Global LTSCALE")}<NumberInput step="any" min={0.001} max={1000000} value={s.ltscale} onChange={(e) => { const v = Number(e.target.value); setS({ ...s, ltscale: Number.isFinite(v) ? Math.max(0.001, Math.min(1e6, v)) : s.ltscale }); }} /></label>
         <label>
           {__tr("Point Marker Style (PDMODE)")}
@@ -5107,7 +5172,7 @@ const UnitsModal: React.FC<{
         >
           <div style={{ fontSize: 12 }}>
             <div>
-              <strong>{dimStyle.name}</strong> · H={dimStyle.textHeight} {__tr("· Arrow=")}{dimStyle.arrowSize} · {da ? { arrow: 'pil', archtick: 'skråstreg', dot: 'punkt' }[dimStyle.tickStyle] : dimStyle.tickStyle} {__tr("· Prec=")}{dimStyle.precision}
+              <strong>{dimStyle.name}</strong> · H={formatNumberForInput(dimStyle.textHeight, 6)} {__tr("· Arrow=")}{formatNumberForInput(dimStyle.arrowSize, 6)} · {da ? { arrow: 'pil', archtick: 'skråstreg', dot: 'punkt' }[dimStyle.tickStyle] : dimStyle.tickStyle} {__tr("· Prec=")}{dimensionPrecision(dimStyle)}
               {dimStyle.unitSuffix ? ` · ${da ? 'Endelse' : 'Suffix'}="${dimStyle.unitSuffix}"` : ''} {__tr("· Scale=")}{dimStyle.scale ?? 1}
             </div>
             <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 2 }}>
@@ -5120,7 +5185,7 @@ const UnitsModal: React.FC<{
               className="btn-secondary"
               data-testid="settings-open-dimstyle-btn"
               onClick={() => {
-                commitAllSettings();
+                if (!commitAllSettings()) return;
                 onClose();
                 onOpenDimStyles();
               }}
@@ -5135,8 +5200,9 @@ const UnitsModal: React.FC<{
         <button
           type="button"
           className="btn-primary"
+          disabled={pendingChoice}
           onClick={() => {
-            commitAllSettings();
+            if (!commitAllSettings()) return;
             onClose();
           }}
         >

@@ -1,9 +1,8 @@
 // Suite 08 · 8.G[fraction_input] — broek-indtastning-01. A user who types 6-3/4 in an inch drawing means 6.75, but
 // Desk2D drew 5.25 (6 minus 3/4) without a word, and 6 3/4 typed with a space became two inputs. With the keyboard,
 // as a user types: in an inch drawing 6-3/4, 3/4 and 6 3/4 are lengths on the command line, at the cursor and in
-// Properties, also relative, polar and negative; the history says which number was used. A space after a whole
-// number ends the input, so the fraction typed next is refused with the right way to write it, never used as a
-// second point. In a millimetre drawing 100-3/4 stays 100 minus 3/4 and is reported; a Properties field does not
+// Properties, also relative, polar and negative; the history says which number was used. A space inside an imperial
+// length stays in the field until Enter. In a millimetre drawing 100-3/4 stays 100 minus 3/4 and is reported; a Properties field does not
 // change the value. Clear arithmetic is unchanged.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -197,6 +196,40 @@ export default {
           await key('Escape');
         });
 
+        await recordStep('Inch: mixed measures', 'Use spaces inside a polar expression or a marked length', 'Only the complete segment is drawn', async () => {
+          await newDrawing('in');
+          await submitCli(page, 'PLINE');
+          await typeCli('100,100');
+          await typeCli('@6 3/4<0');
+          await typeCli('');
+          const pl = (await entities()).find((e) => e.type === 'polyline' || e.type === 'lwpolyline');
+          assert(pl && pl.vertices?.length === 2 && close(pl.vertices[1].x, 106.75), 'Mixed polar distance');
+          await submitCli(page, 'LINE');
+          await typeCli('100,110');
+          await moveTo(120, 110);
+          await typeCli("1'-4 5/16\"");
+          const ls = await lines();
+          assert(ls.length === 1 && close(len(ls[0]), 16.3125), 'A space must not finish the segment');
+          await typeCli('1/0"');
+          assert((await lines()).length === 1, 'Invalid inches created a segment');
+          await capture('inch-marked-space');
+          await key('Escape');
+
+          await submitCli(page, 'LINE');
+          await typeCli('100,110');
+          const prefix = "@0,−1'-4";
+          await cli.fill(prefix);
+          await key('Space');
+          assert((await cli.inputValue()) === prefix + ' ' && (await lines()).length === 1,
+            'Space after a pasted Unicode minus must not commit a partial line');
+          await page.keyboard.type('5/16"');
+          await key('Enter');
+          const completed = await lines();
+          assert(completed.length === 2 && close(completed[1].p2.x, 100) && close(completed[1].p2.y, 93.6875),
+            'The complete negative mixed length must create exactly one downward segment');
+          await key('Escape');
+        });
+
         await recordStep('Feet & inch marks', 'Valid and malformed lengths in inches and feet', 'Keep valid geometry and retain only invalid input for correction', async () => {
           for (const unit of ['in', 'ft']) {
             await newDrawing(unit);
@@ -255,7 +288,7 @@ export default {
 
         await recordStep('Inch: cursor', 'LINE, click 100,100, type 6-3/4, 6 3/4, 14 1/2,-1 and 1\'-4" at the cursor, Enter', 'Same length and refusal as the command line', async () => {
           await newDrawing('in');
-          for (const [typed, n] of [['6-3/4', 0], ['6 3/4', 1]]) {
+          for (const [typed, n] of [['6-3/4', 0], ['6 3/4', 1], ['6 3/4"', 2]]) {
             await submitCli(page, 'LINE');
             await moveTo(100, 100 + n * 5, true);
             await moveTo(120, 100 + n * 5);
@@ -267,14 +300,18 @@ export default {
             const l = (await lines())[n];
             assert(l && close(len(l), 6.75, 1e-6), `${typed} at the cursor gave ${l ? len(l) : 'none'}`);
           }
+          // Keep the five starts separate and clear of the command bar at the top of the canvas.
+          const beforePoint = (await lines()).length;
           // 14 1/2,-1 and 1'-4" at the cursor
           await submitCli(page, 'LINE');
-          await moveTo(100, 110, true);
-          await moveTo(120, 110);
+          await moveTo(100, 95, true);
+          await moveTo(120, 95);
           await page.keyboard.type('14 1/2,-1');
           await key('Enter');
           await key('Escape');
-          const curPt = (await lines())[2];
+          const afterPoint = await lines();
+          assert(afterPoint.length === beforePoint + 1, 'The mixed coordinate must add exactly one line');
+          const curPt = afterPoint.at(-1);
           assert(curPt && close(curPt.p2.x, 14.5, 1e-6) && close(curPt.p2.y, -1, 1e-6), `14 1/2,-1 at cursor gave ${JSON.stringify(curPt?.p2)}`);
 
           await submitCli(page, 'LINE');
@@ -282,12 +319,14 @@ export default {
           await moveTo(120, 115);
           await page.keyboard.type("1'-4\"");
           await key('Enter');
-          const fourth = (await lines())[3];
-          assert(fourth && close(len(fourth), 16), 'Expected 16 inches at the cursor');
+          const afterFeet = await lines();
+          assert(afterFeet.length === afterPoint.length + 1, 'The marked length must add exactly one line');
+          const marked = afterFeet.at(-1);
+          assert(marked && close(len(marked), 16), 'Expected 16 inches at the cursor');
           await moveTo(125, 115);
           await page.keyboard.type('16""');
           await key('Enter');
-          assert((await lines()).length === 4, 'Invalid inches must not add geometry');
+          assert((await lines()).length === afterFeet.length, 'Invalid inches must not add geometry');
           assert((await cli.inputValue()) === '16""', 'Invalid inches must stay on the line');
           await cli.fill('');
           await key('Escape');
@@ -304,6 +343,13 @@ export default {
           field = await radiusField(100, 100, 6.75);
           await typeInField(field, '3/4');
           assert(close(await radius(), 0.75), `Properties 3/4 gave ${await radius()}`);
+          field = await radiusField(100, 100, 0.75);
+          await typeInField(field, "1'-4 5/16\"");
+          assert(close(await radius(), 16.3125), 'Properties must read the entire length');
+          field = await radiusField(100, 100, 16.3125);
+          await typeInField(field, '1/0"');
+          assert(close(await radius(), 16.3125), 'Invalid inches committed a prefix');
+          assert(await props.locator('[role="alert"], [data-testid="props-shared-notice"]').first().isVisible(), 'Expected an explanation for the rejected length');
           await capture('inch-properties');
           await key('Escape');
         });

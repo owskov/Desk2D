@@ -237,6 +237,7 @@ import {
   type TypedCommaMode,
   feetInchesRefusal,
   lengthReadingLine,
+  isImperialUnits,
   parseAngleExpr,
   parseCommandNumber,
   spacedFractionRefusal,
@@ -9925,6 +9926,29 @@ export function handleCommandInput(
     ),
     state,
   );
+  // Unmarked distances are arithmetic in drawing units. Show the difference at the point of entry.
+  if (state.name === 'LINE' && isImperialUnits(doc.settings.units)) {
+    const distance = /^([0-9]+)-([0-9]+)$/.exec(rawInput.trim());
+    if (distance && out.docPatch) {
+      const [, feet, inches] = distance;
+      const units = doc.settings.units;
+      const marked = (Number(feet) * 12 + Number(inches)) / (units === 'ft' ? 12 : 1);
+      const difference = Number(feet) - Number(inches);
+      if (Number.isFinite(marked) && difference !== marked) {
+        const hint = `${distance[0]} = ${difference} ${units}  ·  ${feet}'-${inches}" = ${Number(marked.toPrecision(12))} ${units}`;
+        return { ...out, logs: [...(out.logs ?? []), hint] };
+      }
+    }
+    if (!out.docPatch && out.logs?.some(line => line.startsWith('Invalid input'))) {
+      const typed = rawInput.trim();
+      const marked = typed.replace(/(\d)\s*(ft|in)(?=$|[,;<])/gi, (_, digit, unit) =>
+        digit + (unit.toLowerCase() === 'ft' ? "'" : '"'));
+      if (typed !== marked) {
+        const extra = /^\d+'$/.test(marked) ? `  ·  ${marked}-0"` : '';
+        return { ...out, logs: [...out.logs, `Try again · ${marked}${extra}`] };
+      }
+    }
+  }
   // Let the command parse lengths and points first. Only explain a rejected expression.
   const trimmed = rawInput.trim();
   if (!textStep && out.nextState === state && out.logs?.some((l) => l.startsWith(`Invalid input "${trimmed}"`))) {

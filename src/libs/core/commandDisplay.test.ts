@@ -5,6 +5,21 @@ import { commandHistoryLine, commandOptionLabel, commandPrompt, danishHistoryLin
 import { loadAppLanguage, SUPPORTED_APP_LANGUAGES } from './i18n';
 
 describe('command display during guided drafting', () => {
+  it('identifies corrected lengths as suggestions', () => {
+    expect(commandHistoryLine("Try again · @16',0", 'da')).toBe("Prøv igen · @16',0");
+  });
+
+  it('shows the same DIMSTYLE canvas instruction in the prompt and command history', async () => {
+    const prompt = 'DIMSTYLE: Select the dimensions to restyle on the canvas (click, or W/C window), then press Enter:';
+    for (const lang of SUPPORTED_APP_LANGUAGES) {
+      await loadAppLanguage(lang);
+      const shown = commandHistoryLine(prompt, lang);
+      expect(shown, lang).toBe(commandPrompt({ name: 'DIMSTYLE', prompt }, lang));
+      expect(shown === prompt, lang).toBe(lang === 'en');
+      if (lang === 'da') expect(shown).toContain('Vælg de målsætninger, der skal have ny stil');
+    }
+  });
+
   it('keeps the projection options consistent with the separate ISOPROJECT and ISOLINK prompts', () => {
     expect(commandOptionLabel('Iso Top', 'ISOLINK', 'da')).toBe('Iso top');
     expect(commandOptionLabel('Iso Top', 'ISOPROJECT', 'da')).toBe('Iso ovenfra');

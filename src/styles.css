@@ -1900,6 +1900,12 @@ body {
   width: 100%;
   min-width: 0;
 }
+.prop-section fieldset { min-width: 0; }
+.prop-row > label:first-child {
+  min-width: 0;
+  flex-shrink: 1;
+  overflow-wrap: anywhere;
+}
 .prop-row label {
   color: var(--text-dim);
   font-size: 11px;
@@ -1932,6 +1938,7 @@ body {
 .dim-tol-row.prop-row :is(input, select) { width: 100%; min-width: 0; }
 .dim-tol-row .mini-btn { padding: 2px; min-height: 24px; font-size: 15px; }
 .dim-tolerance .prop-hint { margin: 0; text-align: right; }
+.prop-row.col[data-shared-field="Dimension format"] select,
 .prop-row.col textarea,
 .prop-row.col input {
   width: 100%;
@@ -3137,6 +3144,23 @@ body {
   grid-template-columns: 1fr 1fr;
   gap: 10px;
 }
+.modal-body .unit-conversion-options label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 8px;
+  border: 1px solid var(--border-bright);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.modal-body .unit-conversion-options label:has(input:checked),
+.modal-body .unit-conversion-options label:hover {
+  border-color: var(--accent);
+  background: var(--bg-panel);
+}
+.unit-conversion-options strong { font-variant-numeric: tabular-nums; }
 .modal-body label {
   display: flex;
   flex-direction: column;
