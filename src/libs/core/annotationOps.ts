@@ -1,9 +1,11 @@
+import { referencedDimStyle } from './dimensionStyleRef';
 import { add, dist, dot, EPS, midpoint, scale, sub } from '@geom/index';
 import type { Point2D } from '@geom/index';
 import { spaceEntities } from './spaceEntities';
 import { computeDimensionGeometry, resolveDimStyle, getEntityGrips, makeBaseProps, newLinearDimensionAxis } from './entityOps';
 import { createDefaultTextStyles, defaultTextHeightForUnits } from './types';
 import type { CadDocument, CadEntity, DimensionEntity, DimStyle, GdtSymbol, TextStyle, ToleranceEntity } from './types';
+import { overridesForDimStyle } from './dimensionUnits';
 import { COMMAND_CATALOG } from './commands';
 import { isEntityLocked } from './colors';
 import { splitLocked } from './lockedLayers';
@@ -274,7 +276,7 @@ export function dimStyleFormValues(ds: DimStyle): DimStyleFormValues {
     scale: ds.scale ?? 1,
     toleranceMode: ds.toleranceMode ?? 'none',
     toleranceUpper: ds.toleranceUpper ?? 0.05,
-    toleranceLower: ds.toleranceLower ?? 0.05,
+    toleranceLower: ds.toleranceLower ?? (ds.toleranceMode === 'symmetrical' ? ds.toleranceUpper : undefined) ?? 0.05,
     altUnits: Boolean(ds.altUnits),
     textMove: ds.textMove ?? 0,
     decimalSeparator: ds.decimalSeparator ?? '.',
@@ -320,13 +322,15 @@ export function buildEditedDimStyle(
     next.toleranceMode = values.toleranceMode;
     if (values.toleranceMode !== 'none') {
       if (next.toleranceUpper === undefined) next.toleranceUpper = values.toleranceUpper;
-      if (next.toleranceLower === undefined) next.toleranceLower = values.toleranceLower;
+      if (values.toleranceMode !== 'symmetrical' && next.toleranceLower === undefined) next.toleranceLower = values.toleranceLower;
     }
   }
   if (values.toleranceUpper !== loaded.toleranceUpper && Number.isFinite(values.toleranceUpper)) {
     next.toleranceUpper = values.toleranceUpper;
   }
-  if (values.toleranceLower !== loaded.toleranceLower && Number.isFinite(values.toleranceLower)) {
+  const usesLower = values.toleranceMode === 'deviation' || values.toleranceMode === 'limits';
+  if ((usesLower || base.toleranceLower !== undefined) &&
+      values.toleranceLower !== loaded.toleranceLower && Number.isFinite(values.toleranceLower)) {
     next.toleranceLower = values.toleranceLower;
   }
   if (values.altUnits !== loaded.altUnits) {
@@ -440,7 +444,7 @@ export function setDimPropertyOverride(
   key: 'textHeight' | 'precision',
   value: number,
 ): DimensionEntity {
-  const base = (dim.styleName ? doc.dimStyles?.find((s) => s.name === dim.styleName) : undefined) || doc.dimStyle;
+  const base = referencedDimStyle(doc, dim.styleName) ?? doc.dimStyle;
   const current = dim.styleOverrides?.[key] ?? base[key];
   if (Math.abs(current - value) <= 1e-9) return dim;
   if (Math.abs(base[key] - value) <= 1e-9) {
@@ -463,7 +467,7 @@ export function setDimScaleOverride(
   doc: Pick<CadDocument, 'dimStyle' | 'dimStyles'>,
   value: number,
 ): DimensionEntity {
-  const base = (dim.styleName ? doc.dimStyles?.find((s) => s.name === dim.styleName) : undefined) || doc.dimStyle;
+  const base = referencedDimStyle(doc, dim.styleName) ?? doc.dimStyle;
   const current = dim.dimScale ?? base.scale;
   if (Math.abs(current - value) <= 1e-9) return dim;
   const next: DimensionEntity = { ...dim };
@@ -559,8 +563,32 @@ export function upsertDimStyle(doc: CadDocument, style: DimStyle, setCurrent = f
   const prevScale = doc.dimStyle?.scale > 0 && Number.isFinite(doc.dimStyle.scale) ? doc.dimStyle.scale : 1;
   const nextScale = saved.scale > 0 && Number.isFinite(saved.scale) ? saved.scale : 1;
   const syncAnnoScale = nextCurrent && Math.abs(nextScale - prevScale) > 1e-9;
+  const previous = findDimStyleByName(doc, saved.name);
+  const savedKey = saved.name.toLowerCase();
+  const adjust = (entity: CadEntity): CadEntity => {
+    if (entity.type !== 'dimension' || (entity.styleName ?? doc.dimStyle.name).toLowerCase() !== savedKey) return entity;
+    const e = entity.styleName && entity.styleName !== saved.name ? { ...entity, styleName: saved.name } : entity;
+    if (e.dimType === 'angular' && previous) {
+      // DIMTP/DIMTM belong to both kinds of dimensions. An inch conversion of
+      // the shared length bounds must not rescale the angle's effective bounds.
+      if (previous.toleranceUpper === saved.toleranceUpper && previous.toleranceLower === saved.toleranceLower) return e;
+      const { toleranceMode, toleranceUpper, toleranceLower } = resolveDimStyle(e, doc);
+      if (!toleranceMode || toleranceMode === 'none' || (toleranceUpper === undefined && toleranceLower === undefined)) return e;
+      const lower = toleranceMode === 'symmetrical' ? toleranceUpper : toleranceLower;
+      return { ...e, styleOverrides: { ...e.styleOverrides, toleranceUpper: toleranceUpper ?? 0, toleranceLower: lower ?? 0 } };
+    }
+    const styleOverrides = overridesForDimStyle(e, doc, saved);
+    return styleOverrides === e.styleOverrides ? e : { ...e, styleOverrides };
+  };
+  const changeUnits = doc.settings.units === 'ft' && previous && previous.unitFormat !== saved.unitFormat;
   return {
     ...doc,
+    ...(changeUnits ? {
+      entities: doc.entities.map(adjust),
+      layouts: doc.layouts.map(l => l.paperEntities ? { ...l, paperEntities: l.paperEntities.map(adjust) } : l),
+      blocks: Object.fromEntries(Object.entries(doc.blocks).map(([name, block]) =>
+        [name, { ...block, entities: block.entities.map(adjust) }])),
+    } : {}),
     dimStyles: styles,
     dimStyle: nextCurrent ? saved : doc.dimStyle,
     ...(syncAnnoScale ? { settings: { ...scaledTextSettings(doc, nextScale), annotativeScale: nextScale } } : {}),
@@ -578,10 +606,16 @@ export function scaledTextSettings(doc: CadDocument, factor: number) {
 export function setCurrentDimStyle(doc: CadDocument, style: DimStyle): CadDocument {
   const previous = doc.dimStyle;
   const library = doc.dimStyles ?? [];
-  const names = new Set(library.map((item) => item.name));
-  const usesFallback = (entity: CadEntity) => entity.type === 'dimension' && !names.has(entity.styleName ?? '');
   const previousKey = previous.name.toLowerCase();
   const sameName = style.name.toLowerCase() === previousKey;
+  const savedPrevious = library.find((item) => item.name.toLowerCase() === previousKey);
+  // Unnamed inch and foot dimensions should follow the current style's format.
+  // Keep the existing snapshot behavior for metric drawings and name collisions.
+  const imperial = doc.settings.units === 'in' || doc.settings.units === 'ft';
+  const names = new Set(library.map((item) => imperial ? item.name.toLowerCase() : item.name));
+  const editInPlace = imperial && sameName && (!savedPrevious || sameDimStyleDefinition(savedPrevious, previous));
+  const usesFallback = (entity: CadEntity) => entity.type === 'dimension' &&
+    (entity.styleName ? !names.has(imperial ? entity.styleName.toLowerCase() : entity.styleName) : !editInPlace);
   const legacyEntities = doc.entities.some(usesFallback);
   const legacyLayouts = doc.layouts.filter((layout) => layout.paperEntities?.some(usesFallback));
   const legacyBlocks = Object.entries(doc.blocks).filter(([, block]) => block.entities.some(usesFallback));
@@ -589,7 +623,6 @@ export function setCurrentDimStyle(doc: CadDocument, style: DimStyle): CadDocume
     return upsertDimStyle(doc, style, true);
   }
 
-  const savedPrevious = library.find((item) => item.name.toLowerCase() === previousKey);
   let preservedName = savedPrevious?.name ?? previous.name;
   let base = doc;
   if (sameName || (savedPrevious && !sameDimStyleDefinition(savedPrevious, previous))) {

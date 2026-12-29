@@ -17,6 +17,7 @@
 import { isMaterial } from '@geom/index';
 import { materialUnitScale } from './hatchSize';
 import { isPristineDefaultLayout } from './paperSheet';
+import { relabelInchDimensions } from './dimensionUnits';
 import { switchDocumentUnits } from './v4BlockAndDataOps';
 import {
   type CadDocument,
@@ -177,9 +178,16 @@ export function adaptDrawingSizesToUnit(
   };
 }
 
+export interface UnitChangeOptions {
+  adaptSizes?: boolean;
+  convertDrawing?: boolean;
+  /** Values explicitly entered in target units, even if numerically equal to the old values. */
+  convertedGrid?: Partial<Pick<DrawingSettings, 'gridSpacing' | 'snapSpacing'>>;
+}
+
 export interface UnitChangeResult {
   doc: CadDocument;
-  /** True when units changed on a drawing that already has dimensions and styles were left untouched. */
+  /** True when units changed on a drawing that already has dimensions and sizes were left untouched. */
   needsStylePrompt: boolean;
   /** True when dimension style, text height, and suggested lengths were automatically adapted. */
   adapted: boolean;
@@ -189,7 +197,8 @@ export interface UnitChangeResult {
  * drawing's unit from a stale notice, or replace a customized style with the preset. */
 export function matchUnitNotice(doc: CadDocument, from: CadUnit, to: CadUnit): CadDocument {
   if (doc.settings.units !== to) return doc;
-  const original = { ...doc, settings: { ...doc.settings, units: from } };
+  // Undo the display-only adjustment before applying the full size conversion once.
+  const original = { ...relabelInchDimensions(doc, from), settings: { ...doc.settings, units: from } };
   const matched = applyUnitChange(original, { units: to }, { adaptSizes: true }).doc;
   const preset = createDefaultDimStyle(from);
   const defaults = createDefaultDimStyle(to);
@@ -207,13 +216,13 @@ export function matchUnitNotice(doc: CadDocument, from: CadUnit, to: CadUnit): C
  * - Drawing with geometry but 0 dimensions: adapts upcoming dimension style, text height, and command defaults
  *   without touching geometry, camera, or unedited grid.
  * - Explicit conversion rescales the complete drawing. Match only converts sizes, leaving coordinates alone.
- * - Drawing with existing dimensions: keeps existing dimension styles untouched unless either choice is selected,
+ * - Drawing with existing dimensions: keeps drafting sizes untouched unless either choice is selected,
  *   and sets `needsStylePrompt = true` so the UI offers a one-click adaptation banner.
  */
 export function applyUnitChange(
   doc: CadDocument,
   patch: Partial<DrawingSettings>,
-  options?: { adaptSizes?: boolean; convertDrawing?: boolean },
+  options?: UnitChangeOptions,
 ): UnitChangeResult {
   if (patch.units === undefined || patch.units === doc.settings.units) {
     return {
@@ -236,7 +245,7 @@ export function applyUnitChange(
     const edits = Object.fromEntries(Object.entries(cleanPatch).filter(([key, value]) =>
       key !== 'units' && value !== cleanBase[key as keyof DrawingSettings]));
     const settings = { ...stripImportUnitProvenance(moved.settings),
-      ...(!convert ? unitSizedSettingsPatch(nextUnits, true) : {}), ...edits };
+      ...(!convert ? unitSizedSettingsPatch(nextUnits, true) : {}), ...edits, ...(convert ? options.convertedGrid : {}) };
     return { doc: { ...moved, settings }, needsStylePrompt: false, adapted: true };
   }
 
@@ -248,7 +257,7 @@ export function applyUnitChange(
   if (options?.adaptSizes || empty || !hasDims) {
     const includeGrid = Boolean(options?.adaptSizes || empty);
     const adaptedDoc = adaptDrawingSizesToUnit(
-      { ...doc, settings: { ...cleanBase, ...cleanPatch } },
+      { ...relabelInchDimensions(doc, nextUnits), settings: { ...cleanBase, ...cleanPatch } },
       nextUnits,
       { includeGrid, adaptCameraIfEmpty: empty },
     );
@@ -265,9 +274,9 @@ export function applyUnitChange(
     };
   }
 
-  // Drawing already has dimensions: change nothing on styles without an explicit choice.
+  // Leave coordinates and drafting sizes alone until the user chooses Match.
   return {
-    doc: { ...doc, settings: { ...cleanBase, ...cleanPatch } },
+    doc: { ...relabelInchDimensions(doc, nextUnits), settings: { ...cleanBase, ...cleanPatch } },
     needsStylePrompt: true,
     adapted: false,
   };

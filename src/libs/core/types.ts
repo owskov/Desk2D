@@ -221,6 +221,8 @@ export interface DimStyle {
   roundOff?: number;
   /** Linear unit format ($DIMLUNIT / DXF 277: 2=Decimal, 3=Engineering, 4=Architectural, 5=Fractional) */
   unitFormat?: number;
+  /** DIMFRAC (276). Stacked and diagonal values survive the inline preview. */
+  fractionFormat?: 0 | 1 | 2;
   /** Zero suppression bitmask ($DIMZIN / DXF 78: 4=leading, 8=trailing) */
   zeroSuppression?: number;
   /** Decimal separator in the dimension text ($DIMDSEP / DXF 278: 44=',', 46='.'). Missing = '.'. */
@@ -264,6 +266,7 @@ export type DimStyleOverrides = Partial<
     | 'linearFactor'
     | 'roundOff'
     | 'unitFormat'
+    | 'fractionFormat'
     | 'zeroSuppression'
     | 'textMove'
     | 'fit'
@@ -315,6 +318,8 @@ export interface DrawingSettings {
   unsupportedSourceUnitsCode?: number;
   /** Set on import when units were not declared by `$INSUNITS` (assumed or inferred): shown before dimensioned output. */
   importUnitsNote?: string;
+  /** Imported LUNITS is independent of model units and DIMLUNIT. */
+  lengthFormat?: number;
   precision: number;
   gridVisible: boolean;
   gridSpacing: number;

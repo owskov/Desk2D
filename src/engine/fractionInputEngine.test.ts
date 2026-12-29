@@ -91,3 +91,43 @@ describe('scripts (SCR)', () => {
     expect((r.doc.entities[0] as never as { radius: number }).radius).toBeCloseTo(0.75, 9);
   });
 });
+
+describe.each(['in', 'ft'] as const)('marked lengths in %s', unit => {
+  const scale = unit === 'in' ? 1 : 1 / 12;
+  it('uses the entire expression for relative points, radius, diameter and offset', () => {
+    const origin = { pt: { x: 0, y: 0 } };
+    const line = runCmd('LINE', unit, [origin, { text: "@16'-0\",5/16\"" }]);
+    expect(line.added[0].p2.x).toBeCloseTo(192 * scale, 10);
+    expect(line.added[0].p2.y).toBeCloseTo(5 / 16 * scale, 10);
+    expect(runCmd('CIRCLE', unit, [origin, { text: '1′-4 5/16″' }]).added[0].radius).toBeCloseTo(16.3125 * scale, 10);
+    expect(runCmd('CIRCLE', unit, [origin, { text: 'D' }, { text: '5/16"' }]).added[0].radius).toBeCloseTo(5 / 32 * scale, 10);
+    expect(runCmd('OFFSET', unit, [{ text: '5/16"' }]).doc.settings.offsetDist).toBeCloseTo(5 / 16 * scale, 10);
+    for (const text of ['1/0"', "1'\"", "1'--4", '1"xx']) {
+      expect(runCmd('CIRCLE', unit, [origin, { text }]).added).toHaveLength(0);
+    }
+    const original = createBlankDocument('Part', unit).settings.offsetDist;
+    for (const text of ['0"', '-1"', '5/0"']) expect(runCmd('OFFSET', unit, [{ text }]).doc.settings.offsetDist).toBe(original);
+  });
+});
+
+it('explains unmarked LINE subtraction and suggests explicit feet without changing arithmetic', () => {
+  const start = { pt: { x: 0, y: 0 } };
+  const entry = { text: '16-0', cursor: { x: 1, y: 0 } };
+  const inches = runCmd('LINE', 'in', [start, entry]);
+  expect(len(inches.added[0])).toBe(16);
+  expect(inches.logs.join(' ')).toContain(`16-0 = 16 in`);
+  expect(inches.logs.join(' ')).toContain(`16'-0" = 192 in`);
+  for (const text of ['16 ft', '16ft']) {
+    const bad = runCmd('LINE', 'in', [start, { ...entry, text }]);
+    expect(bad.added).toHaveLength(0);
+    expect(bad.logs.join(' ')).toContain(`16'-0"`);
+  }
+  for (const [text, suggested] of [['@16ft<0', "@16'<0"], ['@5in<90', '@5"<90'], ['@16 ft,0', "@16',0"]]) {
+    const bad = runCmd('LINE', 'in', [start, { ...entry, text }]);
+    expect(bad.added).toHaveLength(0);
+    expect(bad.logs.join(' ')).toContain('Try again · ' + suggested);
+  }
+  const metric = runCmd('LINE', 'mm', [start, entry]);
+  expect(len(metric.added[0])).toBe(16);
+  expect(metric.logs.join(' ')).not.toContain('16 in');
+});

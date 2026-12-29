@@ -133,6 +133,13 @@ export default {
         const panel = page.locator('[data-tool-panel="styles"]');
         await panel.waitFor();
 
+        const format = panel.getByTestId('dimstyle-format');
+        await format.selectOption('4');
+        const precision = panel.locator('label', { hasText: /^Precision/ }).locator('select');
+        assert(await precision.inputValue() === '4', 'New fractional styles suggest 1/16');
+        assert((await panel.getByTestId('dimstyle-sample').innerText()).includes('5/16'), 'Missing fractional preview');
+        await precision.selectOption('1');
+        assert((await panel.getByTestId('dimstyle-sample').innerText()).includes('1/2'), 'Preview must follow precision');
         // Make an unsaved edit on Standard (should NOT leak to Standard or DETAIL_2X when switching).
         const textHInput = panel.locator('label', { hasText: /^Text Height/ }).locator('input');
         await textHInput.fill('42');
@@ -173,7 +180,7 @@ export default {
 
         // Create a new style from DETAIL_2X and verify it inherits hidden fields while DETAIL_2X stays untouched.
         await panel.locator('label', { hasText: /^Style Name/ }).locator('input').fill('DETAIL_2X_COPY');
-        await panel.locator('label', { hasText: /^Precision/ }).locator('input').fill('3');
+        await panel.locator('label', { hasText: /^Precision/ }).locator('select').selectOption({ label: '1/8' });
         await panel.getByRole('button', { name: /Save & Set Current DimStyle/ }).click();
         await waitRaf(page);
         const afterCopy = await getActiveDoc(page);

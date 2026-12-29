@@ -1,3 +1,4 @@
+import { dimToleranceMinus } from '@core/dimensionUnits';
 import { railMarks } from '@core/wireRails';
 import { withModelSizes, hasPaperHeight, PAPER_HEIGHT_APP, validPaperHeight } from '@core/paperHeight';
 import { DESK2D_TEXT_CAP_APPID, lineSpacingToDxfFactor, TABLE_TITLE_ROW, TABLE_TITLE_SCALE, tableTextBaseline } from '@core/textMetrics';
@@ -2778,7 +2779,7 @@ class R2000Builder {
     w.BD(ds.roundOff ?? 0); // DIMRND
     w.BD(0); // DIMDLE
     w.BD(ds.toleranceUpper ?? 0); // DIMTP
-    w.BD(ds.toleranceLower ?? ds.toleranceUpper ?? 0); // DIMTM
+    w.BD(dimToleranceMinus(ds)); // DIMTM
     w.B(tolMode === 'symmetrical' || tolMode === 'deviation' ? 1 : 0); // DIMTOL
     w.B(tolMode === 'limits' ? 1 : 0); // DIMLIM
     w.B(0); // DIMTIH
@@ -2813,7 +2814,7 @@ class R2000Builder {
     w.BS(2); // DIMALTU
     w.BS(dec); // DIMALTTD
     w.BS(ds.angularUnitFormat ?? 0); // DIMAUNIT
-    w.BS(0); // DIMFRAC
+    w.BS(ds.fractionFormat ?? 0); // DIMFRAC
     w.BS(ds.unitFormat ?? 2); // DIMLUNIT
     w.BS(dimDecimalSeparatorCode(ds.decimalSeparator)); // DIMDSEP: 44 ',' or 46 '.', as Desk2D shows the dimensions
     w.BS(ds.textMove ?? 0); // DIMTMOVE
@@ -3788,7 +3789,7 @@ class R2000Builder {
     w.B(0); // PELLIPSE
     w.BS(1); // PROXYGRAPHICS
     w.BS(3020); // TREEDEPTH
-    w.BS(2); // LUNITS
+    w.BS(s?.lengthFormat ?? 2); // LUNITS
     w.BS(Math.max(0, Math.min(8, Math.round(s?.precision ?? 4)))); // LUPREC
     w.BS(0); // AUNITS
     w.BS(0); // AUPREC
