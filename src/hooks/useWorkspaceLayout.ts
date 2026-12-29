@@ -44,7 +44,7 @@ export function writeWorkspacePanelPrefs(patch: Partial<WorkspacePanelPrefs>): v
  * Observes `.cad-workspace` width so panel defaults & rail behavior react cleanly
  * to laptop viewports (1280x800, 1366x768, 1440x900) vs wide monitors (1920x1080+).
  */
-export function useWorkspaceLayout(workspaceRef: React.RefObject<HTMLDivElement | null>): {
+export function useWorkspaceLayout(workspaceRef: React.RefObject<HTMLElement | null>): {
   width: number;
   tier: WorkspaceLayoutTier;
 } {

@@ -198,7 +198,7 @@ interface CadCanvasProps {
   theme: 'dark' | 'light';
   /** True while a blocking modal dialog is open over the canvas (clears transient box selection). */
   modalOpen?: boolean;
-  /** While a card under the canvas takes room, a drawing shown whole stays whole when the canvas gets lower. */
+  /** When a file card or dimension preview takes room, a drawing shown whole stays whole when the canvas gets lower. */
   keepDrawingWhole?: boolean;
   promptDock?: HTMLElement | null;
   quickMeasureActive?: boolean;
@@ -239,6 +239,7 @@ interface CadCanvasProps {
   onCommandStroke?: (strokePts: Point2D[], pixelSize: number) => void;
   draftSink?: React.MutableRefObject<((text: string) => void) | null>;
   commandCursor?: React.RefObject<Point2D>;
+  commandTracking?: React.RefObject<CommandPointMeta['trackingAnchor']>;
   submitCommandDraft?: () => void;
   clearCommandDraft?: () => void;
   onLeaveReferenceAngle?: (value: string, backwards: boolean) => void;
@@ -291,7 +292,7 @@ interface CadCanvasProps {
     entityIds: string[],
     expression?: string,
   ) => boolean | string | void;
-  onCursorMove: (worldPt: Point2D) => void;
+  onCursorMove: (worldPt: Point2D, snapRes?: SnapResult | null) => void;
   onZoomExtents: () => void;
   onCopyClip: () => void;
   onPasteClip: () => void;
@@ -342,6 +343,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   onCommandStroke,
   draftSink,
   commandCursor,
+  commandTracking,
   submitCommandDraft,
   clearCommandDraft,
   onLeaveReferenceAngle,
@@ -802,8 +804,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (!activeCommand || activeCommand.pointModifier || !doc.settings.inferConstraints || !cursorWorld) return;
     if (held) {
       setLiveInference(null);
-      if (snap) onCursorMove(snap.point);
-      else onCursorMove(cursorWorld);
+      if (snap) onCursorMove(snap.point, snap);
+      else onCursorMove(cursorWorld, null);
       return;
     }
     const panes = computeTiledViewportRects(doc.tiledVports, size.width, size.height, doc);
@@ -843,7 +845,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       hoveredLine: validHoveredLine,
     });
     setLiveInference(inf);
-    onCursorMove(inf.point);
+    onCursorMove(inf.point, snap);
   };
 
   useEffect(() => {
@@ -1126,7 +1128,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const draft = commandDraft || fieldDraft;
   // Use one target for the cursor readout and the ghost. Paper commands resolve against the sheet view below.
   const editor = draft && activeCommand && doc.activeSpace === 'model'
-    ? inspectCommandDraft(activeCommand, draft, doc, commandCursor?.current ?? cursorWorld, commaMode ?? null) : undefined;
+    ? inspectCommandDraft(activeCommand, draft, doc, commandCursor?.current ?? cursorWorld, commaMode ?? null, commandTracking?.current) : undefined;
   const typedRotation = editor?.rotation ?? null;
   const cliAngle = commandDraft ? typedRotation : null;
   const typedReference = referenceDirection ? typedRotation : null;
@@ -2100,17 +2102,17 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   };
 
   const findEntityAtWorld = (wp: Point2D, camZoom: number): string | null => {
-    const tol = 8 / Math.max(camZoom, MIN_CAMERA_ZOOM);
-    return pickBestEntity(doc, wp, tol)?.id ?? null;
+    const zoom = Math.max(camZoom, MIN_CAMERA_ZOOM);
+    return pickBestEntity(doc, wp, 8 / zoom, undefined, false, false, zoom)?.id ?? null;
   };
 
   /** Like findEntityAtWorld, but where a selected object lies exactly under the picked one (two objects on top of
    *  each other), Shift+click takes the selected one out instead of adding the other one. */
   const findShiftPickAtWorld = (wp: Point2D, camZoom: number): string | null => {
     const zoom = Math.max(camZoom, MIN_CAMERA_ZOOM);
-    const best = pickBestEntity(doc, wp, 8 / zoom);
+    const best = pickBestEntity(doc, wp, 8 / zoom, undefined, false, false, zoom);
     if (!best || selectedIds.has(best.id)) return best?.id ?? null;
-    const picked = pickBestEntity(doc, wp, 8 / zoom, (ent) => selectedIds.has(ent.id));
+    const picked = pickBestEntity(doc, wp, 8 / zoom, (ent) => selectedIds.has(ent.id), false, false, zoom);
     const samePlace = picked &&
       Math.abs(entityDistanceToPoint(picked, wp, doc) - entityDistanceToPoint(best, wp, doc)) <= 1 / zoom;
     return samePlace ? picked.id : best.id;
@@ -2441,7 +2443,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         st.screenPts.push(sp);
         setPowerTrimTrail({ screenPts: [...st.screenPts], extendMode: st.extendMode, sketch: st.kind === 'sketch' });
       }
-      onCursorMove(lockedWp);
+      onCursorMove(lockedWp, null);
       return;
     }
 
@@ -2458,7 +2460,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           ? true
           : sp.x < startSp.x;
       setSelectionBox({ startWorld, endWorld: wp, crossing, secondPress: restart ? undefined : secondPress });
-      onCursorMove(wp);
+      onCursorMove(wp, null);
       return;
     }
 
@@ -2472,7 +2474,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     ) {
       // ZOOM window corners are raw screen picks: OSNAP must not pull both corners onto one far-away point.
       setSnap(null);
-      onCursorMove(wp);
+      onCursorMove(wp, null);
       setHoveredGrip(null);
       const draggingStretchBox =
         (activeCommand.name === 'STRETCH' && activeCommand.points.length === 1) ||
@@ -2571,7 +2573,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         setLiveInference(null);
       }
 
-      onCursorMove(effPoint);
+      onCursorMove(effPoint, res);
 
       // Acquire OTrack reference points when hovering strong OSNAP markers
       if (
@@ -2594,7 +2596,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     // Idle mode -> check constraint badges first, then grips & entity hover
     setSnap(null);
     setLiveInference(null);
-    onCursorMove(wp);
+    onCursorMove(wp, null);
     const badgeHit = findConstraintBadgeAtScreen(sp, pane);
     if (badgeHit) {
       setHoveredConstraintId(badgeHit.overflowCount ? null : badgeHit.constraint.id);
@@ -3069,7 +3071,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     // SKETCHDIM (Preview): double-click a dimension on one line / polyline edge to type its value in place.
     if (e.detail >= 2 && onSketchDimValue && doc.activeSpace === 'model') {
       const tol = 8 / Math.max(paneCam.zoom, MIN_CAMERA_ZOOM);
-      const dimHit = pickBestEntity(doc, wp, tol, (x) => x.type === 'dimension' && isEntityVisible(x, doc));
+      const dimHit = pickBestEntity(doc, wp, tol, (x) => x.type === 'dimension' && isEntityVisible(x, doc), false, false, paneCam.zoom);
       if (dimHit?.type === 'dimension' && sketchTargetFromDimension(doc, dimHit)) {
         setSelectedConstraintHit(null);
         setSketchDimEdit({ dimId: dimHit.id, error: null });

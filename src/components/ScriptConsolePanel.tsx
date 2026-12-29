@@ -552,7 +552,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     drawingChanged = false,
     notes: OutputLine[] = [],
   ) => {
-    setOutput([{ kind: 'error', text: msg, view: (l) => scriptErrorText(msg, l) }, ...notes, ...logs.map((t) => ({ kind: 'info' as const, text: t }))], forLang);
+    setOutput([{ kind: 'error', text: msg, view: (l) => scriptErrorText(msg, l) }, ...notes, ...scrLogLines(logs)], forLang);
     const aiCode = Boolean(buffersRef.current[forLang].ai);
     if (aiCode) setAiError({ lang: forLang, message: msg, drawingChanged });
     props.onLog([`${SCRIPT_LANG_INFO[forLang].run}: ${msg}`]);
@@ -809,7 +809,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
           const why = check.conflictReason ?? 'Macro result discarded because the drawing changed.';
           if (!changedDrawing) {
             // A read-only macro changed nothing: show its output, with a note that the values may be out of date.
-            setOutput([...res.logs.map((t) => ({ kind: 'info' as const, text: t })), appLine('info', (l) => staleNoteText(why, l))], 'js');
+            setOutput([...scrLogLines(res.logs), appLine('info', (l) => staleNoteText(why, l))], 'js');
             return;
           }
           reportError(why, res.logs, 'js');
@@ -818,7 +818,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
         const summary = appLine('ok', (l) => runFinishedText('JavaScript', counts, l));
         const succeed = (resultDoc: CadDocument) => {
           if (mountedRef.current) setAiError((e) => (e?.lang === 'js' ? null : e));
-          if (mountedRef.current) setOutput([...res.logs.map((t) => ({ kind: 'info' as const, text: t })), summary], 'js');
+          if (mountedRef.current) setOutput([...scrLogLines(res.logs), summary], 'js');
           props.onLog([summary.text]);
           props.onRunSuccess?.();
           finishRun(changedDrawing, resultDoc, [...res.createdIds, ...(res.modifiedEntities ?? []).map((e) => e.id)]);
@@ -828,7 +828,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
           succeed(check.doc);
           return;
         }
-        if (mountedRef.current) setOutput([...res.logs.map((t) => ({ kind: 'info' as const, text: t })), appLine('info', (l) => trIn(l, 'Applying the result…'))], 'js');
+        if (mountedRef.current) setOutput([...scrLogLines(res.logs), appLine('info', (l) => trIn(l, 'Applying the result…'))], 'js');
         // Report success only once the commit has really been applied (TRACE, constraints… can still reject it).
         props.onCommitDoc((d) => applyJsPluginDelta(d, res, snapDoc), true, {
           undoLabel: 'JS Plugin Console',

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
-import { formatUi, type TypedCommaMode } from '@core/index';
-import { DECIMAL_POINT_EXAMPLE, prefersDecimalCommaLanguage } from '../libs/core/commandComma';
+import { formatUi, type CadUnit, type TypedCommaMode } from '@core/index';
+import { commaChoiceExamples, prefersDecimalCommaLanguage } from '../libs/core/commandComma';
 import { useUiI18n } from './UiLanguageContext';
 
 export interface CommaChoiceRequest {
@@ -12,6 +12,7 @@ export interface CommaChoiceRequest {
 
 interface CommaChoiceDialogProps {
   request: CommaChoiceRequest | null;
+  units: CadUnit;
   onChoose: (mode: TypedCommaMode) => void;
   /** Esc / ✕: back to the command line with the text kept. */
   onCancel: () => void;
@@ -21,7 +22,7 @@ interface CommaChoiceDialogProps {
  * Asked once (#252), the first time a number with one comma is typed where Desk2D waits for one number:
  * is 12,5 the point x=12, y=5 or the number 12.5? The choice is remembered and can be changed in Settings.
  */
-export const CommaChoiceDialog: React.FC<CommaChoiceDialogProps> = ({ request, onChoose, onCancel }) => {
+export const CommaChoiceDialog: React.FC<CommaChoiceDialogProps> = ({ request, units, onChoose, onCancel }) => {
   const { lang, tr } = useUiI18n();
   const firstRef = useRef<HTMLButtonElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
@@ -55,10 +56,7 @@ export const CommaChoiceDialog: React.FC<CommaChoiceDialogProps> = ({ request, o
   }, [request, onCancel]);
 
   if (!request) return null;
-  const raw = request.raw.trim();
-  const [xs, ys] = raw.split(',');
-  const dot = raw.replace(',', '.');
-  const vars = { raw, x: String(Number(xs)), y: String(Number(ys)), dot: String(Number(dot)), example: DECIMAL_POINT_EXAMPLE };
+  const vars = commaChoiceExamples(request.raw, units);
   const f = (s: string) => formatUi(tr(s), vars);
 
   return (
@@ -102,7 +100,7 @@ export const CommaChoiceDialog: React.FC<CommaChoiceDialogProps> = ({ request, o
                   {/* The point notation on its own line, so it is seen at a glance and not read inside a sentence. */}
                   <span className="comma-choice-example">
                     <span>{tr('A point is typed as:')}</span>
-                    <code data-testid="comma-choice-point-example">{DECIMAL_POINT_EXAMPLE}</code>
+                    <code data-testid="comma-choice-point-example">{vars.example}</code>
                     <span>{tr('semicolon (;) between x and y')}</span>
                   </span>
                 </button>

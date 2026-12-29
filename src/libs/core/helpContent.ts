@@ -16,6 +16,7 @@ import {
 } from './featureRegistry';
 import { SCRIPTING_HELP_ARTICLES } from './helpScripting';
 import { HELP_COMMAND_VIDEO_SPECS, HELP_TASK_VIDEO_SPECS, HELP_WORKFLOW_VIDEO_SPECS } from './helpVideoCatalog';
+import { foldSearchText, foldSearchVariants } from './helpButtons';
 import { type AppLanguage, getLoadedHelpLocale, trFmt, trUi } from './i18n';
 
 export type HelpArticleCategory =
@@ -152,7 +153,8 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Toggle drafting aids (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) and switch between Model Space and Paper Space layouts along the bottom Status Bar.',
     ],
     tips: [
-      'Ctrl+1 shows or hides Properties; your panel layout (side, pinned or auto-hide) is remembered on this computer.',
+      'Ctrl+1 shows or hides Properties and moves keyboard focus into the panel when opening; your panel layout (side, pinned or auto-hide) is remembered on this computer.',
+      'Use Arrow keys, Home, and End to move between Ribbon tabs, open Drawing Tabs, and open File or Status Bar menus; press Esc to close a menu and return focus to its button.',
       'Press Enter or Spacebar when idle to repeat your last CAD command.',
       'Press Up on the Command Line to go back through your earlier commands one at a time (inside a command it goes through your earlier answers, such as points). Down goes forward again and brings back what you were typing.',
       'Press Esc at any time to cancel the active command or clear the current selection.',
@@ -179,7 +181,8 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Import Adobe Illustrator (.ai) artwork via Insert → Illustrator Import (AIIMPORT) or drag-and-drop.',
       'On Windows, Ctrl+S can save a verified DXF, R2000 DWG or F2D in place. If conversion could discard data, use a new name. Ctrl+Shift+S opens Save As. File → Restore previous version opens a local backup in a new tab. Older copies are pruned on save after 30 days or when over the storage limit (4 GiB by default). Keep independent backups.',
       'For DXFs with tables or leaders, Save can keep the original records intact while you edit simple model geometry. If an edit cannot be verified, the original stays untouched. Choose Save As to create a separate copy.',
-      'Press Ctrl+S (or Save) to save in the drawing’s active format, or use DWGOUT, DXFOUT, SVGOUT, PNG, and PLOT for explicit exports.',
+      'Press Ctrl+S (or Save) to save in the drawing’s active format (Save never silently switches format). After every DWG, DXF, SVG, PDF, or G-code export, a short summary names the file, format and version, and key details (such as hidden layers included as off or tiled sheet counts), with longer details in the expandable Details list. Quick export from the top bar or File menu suggests a separate _export file name for opened external drawings so originals are not overwritten, PDF prints get distinct file names per area, tiling, or scale, and Save As DXF from .f2d states what the tab is bound to and what DXF cannot save.',
+      'When Save or Save As starts a download, check the file in your downloads folder. Press Enter while “Download verified” has focus, or choose “Not yet” to keep the unsaved mark. For a DXF with linked images, use eTransmit to include the image files in a ZIP or save a separate DXF with links only.',
       'In the browser edition, File › Recent Drawings and the Welcome card list the drawings you opened or saved, newest first. In Edge and Chrome one click opens the file itself; otherwise Desk2D opens the local copy it keeps in this browser and says so. If a file was moved or deleted, you choose between the local copy and Open Files…. Your own templates appear under New from Template › My Templates. × removes one line, and Clear list deletes the list and its local copies. Nothing is sent anywhere. Once the list has a drawing or template, later starts show Welcome back instead of Quick setup; Quick setup… opens the settings.',
     ],
     tips: [
@@ -253,9 +256,9 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Absolute coordinates: type X,Y (for example 100,50) to place a point relative to the origin (0,0).',
       'Relative coordinates: prefix with @ (for example @50,25) to measure from the previous point.',
       'Polar coordinates: type @distance<angle in degrees CCW (for example @120<45).',
-      'Direct Distance Entry: point the cursor along an Ortho or Polar guide and type a single number (for example 250) then press Enter.',
+      'Direct Distance Entry: point the cursor along an Ortho, Polar, or OTrack alignment guide and type a single number (for example 60 or 250), then press Enter — including for the center of CIRCLE and the first point of draw commands.',
       'Comma on the command line: by default a comma separates x and y, so 12,5 is the point x=12, y=5 (type 12.5 for a number). In Settings you can choose Decimal mark (12,5) instead: then 12,5 is a number and a point is typed 10,5;20. The first time you type 12,5 where one number is expected, Desk2D asks with Decimal mark pre-selected (Enter uses 12.5; Esc keeps the text). When Separates x and y is chosen, a comma-pair is refused with a hint on steps that only accept one number. @ and < work with both choices; scripts, LISP and AI commands always read a comma as x,y.',
-      'Fractions in inch and foot drawings: 6-3/4 and 6 3/4 are 6.75 and 3/4 is 0.75, also in 14-1/2,-1, @6-3/4<0, @1-1/2,2-1/4 and in the number fields of Properties and dialogs. On the command line Space ends the input like Enter in every unit, so type fractions with a hyphen such as 6-3/4 or 14-1/2,-1 (a space also works in the field at the cursor and when pasting). If you accidentally press Space between a whole number and a fraction in inches or feet, Desk2D stops the fraction, keeps your text on the line and shows how to undo and write it with a hyphen (press Enter again to use the fraction as typed). In inch and foot drawings, use 16", 1\', 1\'4". In millimetre drawings 100-3/4 is 100 minus 3/4 (type 100+3/4 for 100.75). The command history says which number was used.',
+      'Fractions in inch and foot drawings: 6-3/4 and 6 3/4 are 6.75 and 3/4 is 0.75, also in 14-1/2,-1, @6-3/4<0, @1-1/2,2-1/4 and in the number fields of Properties and dialogs. On the command line Space ends a whole number such as 14 like Enter in every unit, so type fractions with a hyphen such as 6-3/4 or 14-1/2,-1 (a space also works in the field at the cursor and when pasting). If you accidentally press Space between a whole number and a fraction in inches or feet, Desk2D stops the fraction, keeps your text on the line and shows how to undo and write it with a hyphen (press Enter again to use the fraction as typed). In inch and foot drawings, use 16", 1\', 1\'4". In millimetre drawings 100-3/4 is 100 minus 3/4 (type 100+3/4 for 100.75). The command history says which number was used.',
       'Angles are degrees and read the same way in every drawing unit: 45-1/2 is 45 minus 1/2 = 44.5 (type 45+1/2 for 45.5) on the command line, at the cursor, in @10<45-1/2 and in scripts, and the command history says so. The angle fields of Properties and dialogs do not take 45-1/2; type 44.5. There is no angle lock with <45: type the length and the angle together (@10<45).',
       'Use UCS to move or rotate the working coordinate origin for angled wings or rotated sub-assemblies; click the UCS button in the Status Bar to reset to WCS. UCS Z 30 turns it 30°, UCS O moves the origin, UCS P goes back one step and UCS W returns to World. What you draw follows the UCS, typed or clicked: rectangles, polygons, construction lines, hatch patterns, text, leaders, blocks and arrays. DWG and DXF files keep the UCS. Type * before a point (*400,0) for world coordinates.',
     ],
@@ -274,8 +277,8 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['osnap', 'snap', 'endpoint', 'midpoint', 'center', 'quadrant', 'intersection', 'perpendicular', 'tangent', 'nearest', 'insertion', 'extension', 'parallel', 'ortho', 'polar', 'otrack', 'grid', 'isometric', 'isoplane', 'isocircle', 'isodraft', 'f3', 'f7', 'f8', 'f9', 'f10', 'f11'],
     steps: [
       'Press F3 (or click OSNAP in the Status Bar) to toggle 2D Object Snaps. Click the caret (▾) beside OSNAP to enable or disable individual snap modes (END, MID, CEN, QUA, INT, PER, TAN, EXT, PAR, INS, NOD, NEA).',
-      'Press F8 for ORTHO (locks movement to 0°/90°/180°/270°) or F10 for POLAR tracking at configurable increments (15°, 30°, 45°, 90°).',
-      'Press F11 for OTRACK to hover over existing snap points and acquire temporary alignment projection lines.',
+      'Press F8 for ORTHO (locks movement to 0°/90°/180°/270°) or F10 for POLAR tracking at configurable increments (15°, 30°, 45°, 90°). Active status bar toggles are highlighted with a solid fill, each switch logs one short line (including when ORTHO turns off POLAR or vice versa), and status bar menus close on Esc, clicking outside, or starting a command.',
+      'Press F11 for OTRACK to hover over existing snap points and acquire temporary alignment guides — move along a guide, type a distance and press Enter to place a point (such as a CIRCLE center or LINE start) at that exact offset.',
       'Press F7 to toggle the visual grid and F9 for Grid Snap.',
       'Press F5 (or Ctrl+E / ISOPLANE) to toggle Isometric Snap and cycle between Top, Right, and Left isoplanes.',
       'Turn on ISODRAFT, then choose Isocircle (I) in ELLIPSE. Pick the center, then enter a radius or choose diameter (D). F5 changes the plane before placement.',
@@ -447,6 +450,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Home -> Floor Plan -> Room Area Tag (ROOMTAG): type a room name and click inside the room, or select a closed room outline first and type its name. Narrow door openings up to 1200 mm (converted to the drawing unit) are closed in the area calculation without adding lines, so neighboring rooms are not included silently; the answer names the opening width and offers one click (Include next room) to measure across it. Wide or ambiguous openings (such as an open-plan kitchen-living passage or multiple openings to the same room) measure the whole area and note the opening; use Opening width (W) to adjust the limit. The name and area use the same readable paper height across all rooms at the drawing’s scale (wrapping or moving outside with a leader when a room is narrow, instead of shrinking) and are placed on layer A-ROOM. Keep clicking to tag more rooms. With automatic detection, visible boundary geometry such as a drawn column can reduce the measured area. Hide furniture and floor-pattern layers to exclude their geometry from detection. To measure the full area enclosed by a closed outline, select it and choose Use outline area before typing the name.',
       'Annotate -> Connect Wire (WIRECONNECT): pin ends light up under the cursor; click the first pin, then the second. A dashed preview shows the route. A pin can connect to several different pins. If the two pins already share a wire, the tool shows its number and lets you pick a different second pin. Wires get unique numbers (W001 …) shown on the drawing. They go on the current layer when you have made a layer of your own current, for example Wires; otherwise on layer E-WIRE, and the history says which. Electrical symbols are designated automatically (F1, S1, H1 …); a contact placed after a relay coil gets the coil\'s designation (K1). Terminal numbers (A1-A2, 13-14) are shown at the pins and turn and mirror with the symbol; change a contact\'s terminals in Properties › Block Attributes, for example to 23-24. New wire numbers are as tall as the symbols\' designations and sit clear of symbols and other numbers; numbers already on a drawing stay as they are.',
       'Annotate -> Wire List (WIREREPORT) shows every wire in a table with designations, lets you download a CSV, or places the list as a table on the drawing (click where it goes). Click ✎ next to a number (or double-click the number) to type the number the electrician wires by; the drawing shows it at once, and the same number on two wires gives a warning, not a refusal. Renumber (AUTOWIRENUM) numbers the wires in drawing order and keeps the numbers you set yourself; it says how many are kept, and Renumber all wires numbers every wire again. One Ctrl+Z undoes it.',
+      'Annotate → Wires → Make Rail (MAKERAIL) · Connect Wire (WIRECONNECT). Name a line or draw a rail with two clicks. Run MAKERAIL again to rename it. Click a rail and a pin in either order. A filled dot marks a connection. A crossing alone does not connect. The wire list shows the rail first.',
     ],
     tips: [
       'Typing another command while Wall Opening or Connect Wire waits simply finishes the tool and starts the new command. In Room Tag, typed text is the room name: press Enter or Esc first.',
@@ -455,7 +459,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Right after Create Block, the bar under the command line offers Save to My Blocks. One click saves the new block there, with no dialog. Desk2D only asks when My Blocks already has a different block with the same name.',
       'To use a block from another drawing, open Insert Block and choose Fetch blocks from a file…. Pick a DWG, DXF or .f2d file, tick the blocks you want and fetch them. The blocks inside them, their fields and layers come along, at the right size for this drawing\'s unit. Your drawing stays open, nothing is placed yet, and one Undo removes the fetched blocks. Then choose Place on Canvas →.',
     ],
-    relatedCommands: ['TOOLPALETTES', 'SCALEBAR', 'NORTHARROW', 'WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'WIREREPORT', 'AUTOWIRENUM', 'MLINE'],
+    relatedCommands: ['TOOLPALETTES', 'SCALEBAR', 'NORTHARROW', 'WALLOPENING', 'ROOMTAG', 'MAKERAIL', 'WIRECONNECT', 'WIREREPORT', 'AUTOWIRENUM', 'MLINE'],
   },
   {
     id: 'dimensions-annotation',
@@ -465,7 +469,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     categoryLabel: HELP_CATEGORY_LABELS['layers-blocks'],
     title: 'Dimensions, Text, Leaders, Tables & GD&T Tolerances',
     summary: 'Annotate drawings accurately with associative dimensions, multi-line text, leaders, formula tables, and geometric tolerances.',
-    keywords: ['dimension', 'dim', 'linear', 'aligned', 'angular', 'radius', 'diameter', 'bolt', 'pitch circle', 'center mark', 'dimstyle', 'dimscale', 'annotative', 'paper height', 'style', 'spell', 'spellcheck', 'text', 'mtext', 'leader', 'mleader', 'table', 'bom', 'formula', 'csv', 'tolerance', 'gdt', 'arctext', 'scale'],
+    keywords: ['dimension', 'dim', 'linear', 'aligned', 'angular', 'radius', 'diameter', 'bolt', 'pitch circle', 'center mark', 'dimstyle', 'dimlunit', 'feet', 'inches', 'fractions', 'dimscale', 'annotative', 'paper height', 'style', 'spell', 'spellcheck', 'text', 'mtext', 'leader', 'mleader', 'table', 'bom', 'formula', 'csv', 'tolerance', 'gdt', 'arctext', 'scale'],
     steps: [
       'In Model, select dimensions, text, leaders or tables. In Properties, turn on Same height on paper at every scale and enter the height once. Older Annotative text keeps its original size until you turn this on.',
       'Annotate → Smart Dimension (SMARTDIM) previews dimensions for one flat part in Model without changing your zoom or adding unwanted centre lines. Select the outline and holes first, or start SMARTDIM and pick them when prompted; warnings appear only for what you selected. Dimension text follows the active dimension style and drawing scale. From datum (Baseline) measures from the left and bottom edges, Chain from the previous centre. Apply or Enter adds editable dimensions; Esc cancels and Ctrl+Z undoes. If all dimensions are already in place or you are on a layout, the result bar offers to undo Smart Dimension, pick another part, or switch to Model. Align rotated parts first. Check references, slots, radii, cutouts and tolerances separately. You can also select a region created with REGION, SUBTRACT, UNION or INTERSECT.',
@@ -486,11 +490,12 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Annotate › Dim, Leader & Data Tools: Dim Break (DIMBREAK, click on a dimension for a manual gap, or choose Automatic to break crossings in the selected dimensions or all visible dimensions). Auto Space (DIMAUTOSPACE) keeps shorter dimensions inside longer ones and moves crowded text or crossing extension lines outward; it previews changes before applying to the whole drawing. Inspect Dim (DIMINSPECT) chooses label, rate and shape; Align Leaders (MLEADERALIGN) aligns to a clicked line; Number Items (TCOUNT) places each number Before, After or Replace existing text (defaulting to Before for names and Replace when all picked texts are numbers or empty, with a live example before applying; field texts become plain text, blocks use their first visible attribute, and objects on locked layers are skipped) and Worksheet (WORKSHEET) uses drawing geometry. Engrave Text (STROKEFONT) keeps an editable copy on a hidden layer.',
       'New dimensions go on the layer where the drawing keeps its dimensions, or on the current layer when you made a layer current for them (an empty layer or one with only dimensions or text). In Dim Styles, Layer for new dimensions chooses Automatic, Current layer or a named layer. When a dimension does not go on the current layer, the result bar names the layer and offers Move to current layer.',
       'Double-click a text, multiline text, dimension, leader or table to type its new text in Properties. Enter or leaving the field saves it as one undo step; Esc keeps the old text. A text inside a block, such as a title block from another program, opens its field, or the Block Editor on that text; BSAVE saves the block as one undo step. Find & Replace says how many matches are inside blocks and replaces them too when you tick Include text in blocks.',
-      'New blank metric (mm) drawings start with 2.5 mm dimension text and matching arrows, and Quick setup also offers centimetres (cm) and metres (m). Changing units in an empty drawing updates dimensions, text, grid and default lengths automatically; if dimensions already exist, nothing changes until you click Match sizes. Type DIMSCALE on the command line to set the overall dimension scale. Before PDF export, Plot warns when dimensions would print too small or too large on paper and offers a one-click scale fix. New text follows DIMSCALE. Plot checks notes, curved text, leaders and tables too. Adjust dimensions and standard text together or explicitly include custom heights. Ctrl+Z undoes the change. Before you click, Plot says which other sheets the fix also changes and how high their text becomes. If one scale cannot suit every sheet, Plot offers to change only the dimensions printed on this sheet, in one Undo step; dimensions also shown on another sheet or on a locked layer stay as they are.',
+      'New blank metric (mm) drawings start with 2.5 mm dimension text and matching arrows, and Quick setup also offers centimetres (cm) and metres (m). Changing units in an empty drawing updates dimensions, text, grid and default lengths automatically. If dimensions already exist, use Match sizes to adjust text and arrows. Switching between inches and feet without conversion keeps coordinates and displays measurements in the new unit. Type DIMSCALE on the command line to set the overall dimension scale. Before PDF export, Plot warns when dimensions would print too small or too large on paper and offers a one-click scale fix. New text follows DIMSCALE. Plot checks notes, curved text, leaders and tables too. Adjust dimensions and standard text together or explicitly include custom heights. Ctrl+Z undoes the change. Before you click, Plot says which other sheets the fix also changes and how high their text becomes. If one scale cannot suit every sheet, Plot offers to change only the dimensions printed on this sheet, in one Undo step; dimensions also shown on another sheet or on a locked layer stay as they are.',
+      "In inch and foot drawings, enter 16'-0\" or 5/16\" on the command line, at the cursor or in Properties. Finish with Enter. In DIMSTYLE, choose Architectural for feet and inches or Fractional for inches, then set the precision and check the preview. DIMLUNIT 4 and 5 select the same formats. Change a single dimension in Properties.",
       'Hole counts created by Smart Dimension (such as 2x Ø12) stay linked to their holes. Deleting a hole, changing its size, moving it outside the part, or adding an identical hole inside the same part updates the count immediately on screen and in PDF, DXF and DWG (with one hole left showing Ø12 without 1x), and Undo restores it. If a hole changes to a new size or moves outside the part, Desk2D notifies you with a one-click button to dimension it. Counts you edit yourself and counts in imported files are never changed silently; if a count clearly disagrees with the drawing, Pre-Export Check and the PDF dialog show a warning you can fix or skip.',
       'When you move, stretch, rotate or scale geometry in an opened drawing whose dimensions are not linked, the result bar tells you how many dimensions did not follow and offers Show and Link dimensions. Nothing is linked until you choose it, and ambiguous matches are skipped with a message. Before PDF export, Pre-Export Check also warns if any such dimension still does not touch geometry.',
     ],
-    relatedCommands: ['SMARTDIM', 'BOLTHOLES', 'DIMEDIT', 'DIMLINEAR', 'DIMALIGNED', 'DIMRADIUS', 'DIMSTYLE', 'DIMSCALE', 'MTEXT', 'LEADER', 'TABLE', 'TOLERANCE', 'QDIM', 'DIMBREAK', 'DIMINSPECT', 'TCOUNT'],
+    relatedCommands: ['SMARTDIM', 'BOLTHOLES', 'DIMEDIT', 'DIMLINEAR', 'DIMALIGNED', 'DIMRADIUS', 'DIMSTYLE', 'DIMLUNIT', 'DIMSCALE', 'MTEXT', 'LEADER', 'TABLE', 'TOLERANCE', 'QDIM', 'DIMBREAK', 'DIMINSPECT', 'TCOUNT'],
   },
   {
     id: 'tables-formulas',
@@ -625,8 +630,8 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Tools › DWG Compare: open both revisions and click Compare; the dialog suggests which drawing is older from the revision, the date saved in the file, the file date or the opening order, asks when nothing tells, and Swap turns the order round. Red − = removed, green + = added, blue → = moved, orange Δ = changed (before → after; click a line in the list of changes to zoom to it), counted from the older to the newer drawing. The result card stays beside the drawing with filters, Export CSV and "Copy added objects" (skips duplicates and zero-length lines). "Save clouds in drawing" keeps the change clouds as revision clouds on their own layer, REVISION_CLOUDS: one Ctrl+Z removes them, they are saved in F2D, DXF and DWG, and they never go into a cutting file. With only one drawing open, "Open drawing to compare →" keeps Compare open and compares with the drawing you pick; drawings in different units are compared at their real size.',
       'Tools › Count: counts the whole drawing or your selection, warns about blocks stacked on top of each other ("Select the extra copies" then Delete), and places a count table where you click. Blocks inside other blocks are counted too: a row shows e.g. "STOOL 4 (1 in the drawing, 3 inside other blocks)", and Select picks the loose copies and the blocks that hold the others.',
       'Tools › Parts List (BOM): one row per block with Qty and one column per attribute (e.g. item number). Choose rows, block types and columns, then Download CSV (use ";" for Danish/European Excel) or place the table on the canvas with ghost preview and object snaps. "Count blocks inside other blocks" is on by default: a block that holds others (e.g. a kitchen island) keeps its own row, and each block inside it is counted once in its own row, so nothing is counted twice. Turn it off to list only the blocks placed directly in the drawing. Count, the parts list, its table and the CSV give the same numbers. Objects on hidden or frozen layers are not counted, also inside blocks, unless you tick "Include objects on hidden layers". Within each block name, a field with a different non-empty value on every copy is listed together. Other differences create separate rows. The placed table follows block edits.',
-      'Tools › Pre-Export Check → Clean & prepare previews repairs, overlapping lines and optional same-layer Join (0.001 mm). Apply once, undo with Ctrl+Z. Review any remaining issues before DXF export. The check lists drawing errors, zero-length objects, height (Z) values, loose line ends, overlapping dimensions and stacked copies — each with "Select & zoom" and a fix. Audit & Fix asks before it deletes anything (Ctrl+Z undoes). Opened from the PDF dialog, it names the item to check and offers ‹ Back to PDF dialog with your choices kept. For laser and CNC, open ends and double paths follow the same rules as Laser Studio, with one click to Laser Studio to clean them up; a drawing that does not look like cut work, such as a floor plan, gets one short note instead. AUDIT checks the drawing data only, not whether the file can be cut. On a sheet, cleanup affects only the model and keeps the sheet open. Esc cancels the preview. In a review trace, confirming exits the trace and keeps its comments.',
-      'View › Review Trace: a red comment layer on top of the drawing; the drawing itself never changes. Tools › Share for Review saves an offline HTML page for your client; their saved .json comes back with Import Markups as a new (inactive) review layer. The page is in the app language, and the file is saved only on your computer: nothing is sent.',
+      'Tools › Pre-Export Check → Clean & prepare previews repairs, overlapping lines and optional same-layer Join (0.001 mm). Apply once, undo with Ctrl+Z. Review any remaining issues before DXF export. The check lists drawing errors, zero-length objects, height (Z) values, loose line ends, overlapping dimensions and stacked copies — each with "Select & zoom" and a fix. Audit & Fix asks before it deletes anything (Ctrl+Z undoes). Opened from the PDF dialog, it names the item to check and offers ‹ Back to PDF dialog with your choices kept. For laser and CNC, open ends and double paths follow the same rules as Laser Studio, with one click to Laser Studio to clean them up; a drawing that does not look like cut work, such as a floor plan, gets one short note instead. AUDIT checks the file structure and reports cutting issues separately for the drawing or selection. PREEXPORTAUDIT locates problems before export and opens Laser Studio to review and clean up paths. LASERCLEAN previews what a cleanup profile would remove or join in one or more files. On a sheet, cleanup affects only the model and keeps the sheet open. Esc cancels the preview. In a review trace, confirming exits the trace and keeps its comments.',
+      'View › Review Trace: a red comment layer on top of the drawing; the drawing itself never changes. Tools › Share for Review saves an offline HTML page for your client; their saved .json comes back with Import Markups as a new (inactive) review layer. The page is in the app language, and the file is saved only on your computer: nothing is sent. Only tick the comments you want to share. Leave all unchecked to share just the drawing.',
     ],
     relatedCommands: ['DWGCOMPARE', 'COUNT', 'DATAEXTRACTION', 'PREEXPORTAUDIT', 'AUDIT', 'TRACE', 'SHAREVIEWER', 'IMPORTREDLINES'],
   },
@@ -746,7 +751,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Check before cutting in the nesting window counts lines and arcs drawn twice (they would be cut twice) and removes them in one click (Remove duplicates). It shows each outline that does not close with the reason, and leaves a title block or drawing frame out of the nest (Nest it as a part brings it back). Export Sheet DXF writes one DXF per sheet, zeroed at 0,0, in one ZIP. A remnant sheet (its layer, block or a text inside it says REMNANT, OFFCUT, RESTPLADE …) comes in unticked and marked "remnant sheet": Nest on this remnant → nests the other parts on it, and Nest it as a part brings it back. Only whole words count, and nothing is guessed from the shape. A plate that an earlier nesting in the drawing used as its remnant sheet is marked the same way.',
       'Parts use nearby or inside text or the block name (ambiguous text keeps the part number, and you can rename any part inline) and stay in drawing order. Sheet DXF keeps each part\'s original layers and colors (such as CUT and HOLES) by default, puts the sheet edge on NEST_SHEET and labels on NEST_LABELS as separate options you can turn off, and keeps single-layer NESTED as an option. The Sheets only (DXF) shortcut after Apply uses the same 0,0 coordinates without overlapping sheets. Quantities, label visibility, sheet size, gap, Fill Sheet, and layer choices are remembered when you reopen for the same parts, and you are told if the parts changed.',
       'When parts lie on multiple material or thickness layers (such as STEEL_3MM and ALU_5MM), Nesting Studio shows a Material column and asks once whether to nest each material on its own sheet or all together (hole, bend, and engraving layers inside parts are not treated as separate materials). In separate-sheets mode, sheet tabs, Overview PDF, DXF files, Apply to Drawing, and Remnant nesting stay separated per material, exported filenames include the material name and never overwrite consecutive exports, text like "ST-01 x2", "2 x ST-01", "ST-03 ×3", or "2 stk." suggests part quantities (dimensions like 40x20 are ignored), round discs pick up text labels like other parts, and bend or engraving layer banners show the active choice, scale their counts with part quantities, and keep dashed linetypes in exported DXF files. A note such as “A-01, 5 pcs, bend 90°” suggests 5. If the quantity could belong to several parts, check the marked rows and enter the quantities.',
-      'Nesting Studio fills the browser window with a narrow border and shows a Sheet Overview listing each sheet’s material, thickness, size, parts, utilization, and scrap, plus totals by material (sheet count, area, and parts) and any unplaced parts. Identical sheets are grouped into one row (such as "3 × Sheet 1"); click a row or use Arrow keys and Enter to inspect that sheet large. Export PDF includes this overview on page 1, Export CSV downloads the same overview formatted for Excel, and part labels shrink, fall back to a part number explained in the overview, or are omitted so they never overflow a part.',
+      'Nesting Studio fills the browser window with a narrow border and shows a Sheet Overview listing each sheet’s material, thickness, size, parts, utilization, and scrap, plus totals by material (sheet count, area, and parts) and any unplaced parts. Identical sheets are grouped into one row with their sheet numbers (such as "Sheet 1–4 (identical)"); every sheet keeps one number across all materials, the same in the tabs, drawing, PDF, CSV and DXF file names; click a row or use Arrow keys and Enter to inspect that sheet large. Export PDF includes this overview on page 1, Export CSV downloads the same overview formatted for Excel, and part labels shrink, fall back to a part number explained in the overview, or are omitted so they never overflow a part.',
     ],
     relatedCommands: ['NEST', 'DXFOUT', 'OVERKILL', 'JOIN', 'BOUNDARY'],
   },
@@ -1779,7 +1784,8 @@ export const HELP_SHORTCUTS: readonly HelpShortcut[] = [
   { keys: 'Delete', action: 'Erase Selected Entities', context: 'Edit', keywords: ['delete', 'erase', 'remove'] },
   { keys: 'Esc', action: 'Cancel Active Command / Clear Selection', context: 'Global', keywords: ['cancel', 'escape', 'stop', 'clear'] },
   { keys: 'Esc (in a side panel)', action: 'Close That Panel (QuickCalc, Layers, Properties); a Running Command Keeps Going', context: 'Panels', keywords: ['close', 'panel', 'escape', 'quickcalc', 'layers', 'properties'] },
-  { keys: 'Ctrl+1', action: 'Show / Hide Properties', context: 'Panels', keywords: ['properties', 'panel', 'inspector'] },
+  { keys: 'Ctrl+1', action: 'Show / Hide Properties (focuses Properties when opening)', context: 'Panels', keywords: ['properties', 'panel', 'inspector'] },
+  { keys: 'Arrow Keys / Home / End', action: 'Navigate Ribbon tabs, Drawing tabs, and open menus', context: 'Navigation', keywords: ['keyboard', 'tabs', 'menu', 'arrow', 'accessibility'] },
   { keys: 'Enter / Space', action: 'Confirm Input or Repeat Last Command', context: 'Command Line', keywords: ['confirm', 'repeat', 'enter', 'space'] },
   { keys: 'Scroll Wheel', action: 'Zoom In / Out Around Cursor', context: 'Mouse', keywords: ['zoom', 'wheel', 'mouse'] },
   { keys: 'Middle Mouse Drag', action: 'Pan Viewport Smoothly', context: 'Mouse', keywords: ['pan', 'move', 'middle', 'mouse'] },
@@ -2039,30 +2045,31 @@ export function getVideosForHelpArticle(
   return getVisibleHelpVideos(showPreviewFeatures, lang).filter((v) => v.articleIds.includes(articleId));
 }
 
-// Turkish dotted and dotless i fold together after lowercasing, so ızgara, Izgara and İzometrik find their entries.
-const foldTurkish = (text: string): string => text.replace(/\u0307/g, '').replace(/ı/g, 'i');
-
 function scoreTokens(
   tokens: string[],
   weightedFields: Array<{ text: string; weight: number }>,
-  fold?: (text: string) => string,
+  fold: (text: string) => string = foldSearchText,
 ): number {
   if (tokens.length === 0) return 1;
-  if (fold) {
-    tokens = tokens.map(fold);
-    weightedFields = weightedFields.map((field) => ({ ...field, text: fold(field.text) }));
-  }
+  tokens = tokens.map(fold).filter(Boolean);
+  if (tokens.length === 0) return 1;
+  const expanded = weightedFields.map((field) => ({
+    variants: fold === foldSearchText ? foldSearchVariants(field.text) : [fold(field.text)],
+    weight: field.weight,
+  }));
   let total = 0;
   for (const tok of tokens) {
     let bestForToken = 0;
-    for (const field of weightedFields) {
-      if (!field.text) continue;
-      if (field.text === tok) {
-        bestForToken = Math.max(bestForToken, field.weight * 3);
-      } else if (field.text.startsWith(tok)) {
-        bestForToken = Math.max(bestForToken, field.weight * 2);
-      } else if (field.text.includes(tok)) {
-        bestForToken = Math.max(bestForToken, field.weight);
+    for (const field of expanded) {
+      for (const text of field.variants) {
+        if (!text) continue;
+        if (text === tok) {
+          bestForToken = Math.max(bestForToken, field.weight * 3);
+        } else if (text.startsWith(tok)) {
+          bestForToken = Math.max(bestForToken, field.weight * 2);
+        } else if (text.includes(tok)) {
+          bestForToken = Math.max(bestForToken, field.weight);
+        }
       }
     }
     if (bestForToken === 0) return 0; // All search words must match (AND search)
@@ -2109,7 +2116,7 @@ export function searchHelpContent(
     };
   }
 
-  const fold = lang === 'tr' ? foldTurkish : undefined;
+  const fold = foldSearchText;
   const scoredArticles: Array<{ item: HelpArticle; score: number }> = [];
   for (const art of helpArticles) {
     const score = scoreTokens(tokens, [

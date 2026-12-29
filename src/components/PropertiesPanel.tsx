@@ -1,3 +1,8 @@
+import { referencedDimStyle } from '@core/dimensionStyleRef';
+import { currentInputUnits, isImperialUnits } from '@core/coords';
+import { formatNumberForInput } from './numberInputModel';
+import { overridesForDimStyle, chooseLinearFormat, followLinearFormat, fractional, hasLinearOverride } from '@core/dimensionUnits';
+import { DimensionZeros, formatOptions, fractionOptions } from './DimensionFormat';
 import { SheetViewContext, ViewControls } from './SheetViewport';
 import { acceptsPaperHeight, mainViewRatio, setPaperHeight, validPaperHeight } from '@core/paperHeight';
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -86,7 +91,7 @@ import { useUiI18n } from './UiLanguageContext';
 import { GroupProperties } from './GroupProperties';
 import { linetypeOptionText, OWN_LINETYPE_VALUE } from './LinetypePicker';
 import { linetypeOwnName } from '@core/linetypeChoice';
-import { dimensionTextMovable } from '@core/entityOps';
+import { architecturalReading, dimensionTextMovable } from '@core/entityOps';
 import { withInsertClip, withInsertClipOff } from '@core/blockClip';
 import { trFmt, trUi } from '@core/i18n';
 import { closeFromProperties, planPolylineClose } from './polylineClose';
@@ -95,9 +100,9 @@ import { useImagePixelSize } from './useImagePixelSize';
 import { spaceEntities } from '@core/spaceEntities';
 import { dockCloseTitle } from './dockCloseTitle';
 import { CommitNumberInput } from './NumberInput';
-import { commitNumberDraft } from './numberInputModel';
 import { entityTypeLabel } from './entityTypeLabel';
 import {
+  lineEndAtLength,
   applyMultiEdit,
   countReverted,
   NumberRule,
@@ -112,6 +117,9 @@ import {
  * Commit numeric property edits on blur / Enter / arrow step so typing "125" creates 1 undo entry, not 3!
  * "12,5" and "12.5" give 12.5 in every UI language; Escape and an empty or unfinished field keep the stored value.
  */
+const isDrawingLength = (label: string) =>
+  /^(?:(?:Start|End|Center|Pos|Radius) [XY]|Radius|Diameter|(?:Inner|Outer) R|(?:Global |Wall )?Width|(?:Text )?Height|Offset|Size in the drawing|Length)$/.test(label);
+
 const DraftNumberInput: React.FC<{
   /** null: the selected objects hold different values (the field is empty and shows `placeholder`). */
   value: number | null;
@@ -121,26 +129,24 @@ const DraftNumberInput: React.FC<{
   disabled?: boolean;
   /** Degrees (Rotation °, Start Deg, Grain (°)): 45-1/2 is never read as a fraction there. */
   angle?: boolean;
+  drawingLength?: boolean;
   onCommit: (v: number) => void;
   onFocus?: () => void;
   /** A letter was refused, or the field was left holding text that is not a number ("12 mm"); nothing was committed. */
   onNotANumber?: () => void;
   /** The field was emptied and left; nothing was committed. */
   onEmpty?: () => void;
-}> = ({ value, step, label, placeholder, disabled, angle, onCommit, onFocus, onNotANumber, onEmpty }) => (
+}> = ({ value, step, label, placeholder, disabled, angle, drawingLength, onCommit, onFocus, onNotANumber, onEmpty }) => (
   <CommitNumberInput
     aria-label={label}
     step={step}
     disabled={disabled}
     placeholder={placeholder}
     angle={angle}
+    drawingLength={drawingLength}
     onFocus={onFocus}
     onRejectedInput={onNotANumber}
-    onBlur={(e) => {
-      const text = e.currentTarget.value.trim();
-      if (onNotANumber && text !== '' && commitNumberDraft(text, angle) === null) onNotANumber();
-    }}
-    value={value === null ? null : Number(value.toFixed(4))}
+    value={value === null || (drawingLength && isImperialUnits(currentInputUnits())) ? value : Number(value.toFixed(4))}
     cancelOnEscape
     onCommit={(v) => {
       if (v === null) onEmpty?.();
@@ -249,12 +255,16 @@ const DraftTextField: React.FC<{
         flushNow();
       } else if (e.key === 'Enter' && (!multiline || e.ctrlKey || e.metaKey)) {
         e.preventDefault();
-        e.currentTarget.blur();
+        const cli = document.querySelector<HTMLElement>('[data-testid="cli-input"]');
+        if (cli) cli.focus({ preventScroll: true });
+        else e.currentTarget.blur();
       } else if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
         cancelRef.current = true;
-        e.currentTarget.blur();
+        const cli = document.querySelector<HTMLElement>('[data-testid="cli-input"]');
+        if (cli) cli.focus({ preventScroll: true });
+        else e.currentTarget.blur();
       }
     },
   };
@@ -266,14 +276,14 @@ interface PropertiesPanelProps {
   selectedIds: Set<string>;
   blockEditorFields?: ReadonlyMap<string, BlockAttributeDef>;
   uiLang?: AppLanguage;
-  onUpdateEntities: (updater: (e: CadEntity) => CadEntity) => void;
+  onUpdateEntities: (updater: (e: CadEntity) => CadEntity, undoLabel?: string) => void;
   /**
    * Whole-document change as one undo step (used by ATTSYNC so layout/paper-space copies are synced too, and by
    * shared size fields that also update a size rule). `onOutcome` reports whether the change was kept.
    */
   onUpdateDoc?: (
     patch: (d: CadDocument) => CadDocument,
-    opts?: { onOutcome?: (applied: boolean, rejected?: boolean, finalDoc?: CadDocument) => void },
+    opts?: { undoLabel?: string; onOutcome?: (applied: boolean, rejected?: boolean, finalDoc?: CadDocument) => void },
   ) => void;
   /** Open Block Attributes › add field for the selected copy (block without any field yet). */
   onAddBlockField?: () => void;
@@ -450,7 +460,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     c.attributes = syncBlockAttrParamLinks(c, blk, 'paramToAttr').attributes;
   };
 
-  const updateSingle = (fn: (copy: CadEntity) => void) => {
+  const updateSingle = (fn: (copy: CadEntity) => void, undoLabel?: string) => {
     if (!single || singleLocked) return;
     // Probe mutation first so rejected/no-op values (e.g. Radius <= 0) NEVER push phantom undo entries or dirty the doc!
     const probe = cloneEntity(single);
@@ -461,7 +471,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
       const c = cloneEntity(e);
       fn(c);
       return c;
-    });
+    }, undoLabel);
   };
 
   /** Insert X, Y, rotation and scale: imported attribute text keeps its place on the block (#176). */
@@ -481,8 +491,13 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   const allText = sharedKind === 'text' && !typeCounts.has('mtext');
   const targetsLocked = allLocked;
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
+  const [invalidLength, setInvalidLength] = useState<{ label: string; nonPositive?: boolean } | null>(null);
+  const invalidLengthRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (invalidLength) invalidLengthRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [invalidLength]);
   // A new selection starts without the last edit's message.
-  useEffect(() => setNotice(null), [selectedIds]);
+  useEffect(() => { setNotice(null); setInvalidLength(null); }, [selectedIds]);
 
   // "Filter: CIRCLE (6)" narrows the selection to that type and stays shown (also after an edit) while the selection
   // is exactly what the filter picked; "All" brings the original selection back. A new pick (one object) ends it.
@@ -500,7 +515,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     trFmt(n === 1 ? one : many, { ...vars, n }, uiLang);
 
   /** Apply one edit to every selected (unlocked) object as one Undo step, and say what happened. */
-  const commitShared = (field: string, patch: (e: CadEntity) => CadEntity, sizeEdit = false) => {
+  const commitShared = (field: string, patch: (e: CadEntity) => CadEntity, sizeEdit = false, undoLabel?: string) => {
     const ids = new Set(selected.map((e) => e.id));
     const radiusOf = sizeEdit ? (e: CadEntity) => (e.type === 'circle' || e.type === 'arc' ? e.radius : undefined) : undefined;
     const run = (d: CadDocument) => applyMultiEdit(d, ids, patch, { isLocked: (e) => isEntityLocked(e, d), radiusOf });
@@ -535,7 +550,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
       setNotice(parts.length ? { text: parts.join(' '), error: pre.locked + pre.driven + pre.rulesUpdated + reverted > 0 } : null);
     };
     if (onUpdateDoc) {
-      onUpdateDoc((d) => run(d).doc ?? d, { onOutcome: report });
+      onUpdateDoc((d) => run(d).doc ?? d, { onOutcome: report, undoLabel });
     } else {
       onUpdateEntities((e) => (pre.changedIds.has(e.id) ? patch(e) : e));
       report(true, false, pre.doc);
@@ -563,7 +578,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
           step={step}
           label={shown}
           disabled={targetsLocked}
-          angle={/°|\bDeg$/.test(label)}
+          drawingLength={isDrawingLength(label)} angle={/°|\bDeg$/.test(label)}
           onFocus={() => setNotice(null)}
           onNotANumber={() => setNotice({ text: trFmt('{field} must be a number.', { field: shown }, uiLang), error: true })}
           onEmpty={() => setNotice({ text: trFmt('{field} was left empty, so nothing changed. Type a number.', { field: shown }, uiLang) })}
@@ -586,12 +601,12 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     options: ReadonlyArray<{ value: string; label: string }>,
     set: (e: CadEntity, v: string) => CadEntity,
   ) => {
-    const shown = tr(label);
+    const shown = label === 'Dimension format' ? tr('Format for selection') : tr(label);
     const val = sharedValue(sharedFrom, get);
     const varies = val === VARIES;
     const known = varies || options.some((o) => o.value === val);
     return (
-      <div className="prop-row" key={label} data-shared-field={label}>
+      <div className={label === 'Dimension format' ? 'prop-row col' : 'prop-row'} key={label} data-shared-field={label}>
         <label>{shown}</label>
         <select
           aria-label={shown}
@@ -600,7 +615,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
           onChange={(e) => {
             const v = e.target.value;
             if (v === VARIES) return;
-            commitShared(shown, (ent) => set(ent, v));
+            const undoLabel = label === 'Dimension format' ? `${shown} · ${e.target.selectedOptions[0].text}` : undefined;
+            commitShared(shown, (ent) => set(ent, v), false, undoLabel);
           }}
         >
           {varies && <option value={VARIES}>{tr('Varies')}</option>}
@@ -743,13 +759,45 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
       </div>
     );
   };
+  const linearOnly = sharedFrom.every(e => e.type === 'dimension' && e.dimType !== 'angular');
+  const fractionOnly = linearOnly && sharedFrom.every(e => e.type === 'dimension' && fractional(resolveDimStyle(e, doc).unitFormat));
+  const showFormatFirst = inInches && single?.type === 'dimension' && linearOnly;
   const dimensionFields = () => (
     <>
-      {sharedSelect('Dim Style', (e) => (e.type === 'dimension' ? e.styleName ?? doc.dimStyle.name : ''), dimStyleOptions,
-        (e, v) => e.type === 'dimension' && (e.styleName ?? doc.dimStyle.name) !== v ? { ...e, styleName: v } : e)}
+      {sharedSelect('Dim Style', (e) => (e.type === 'dimension' ? referencedDimStyle(doc, e.styleName)?.name ?? e.styleName ?? doc.dimStyle.name : ''), dimStyleOptions,
+        (e, v) => e.type === 'dimension' && (e.styleName ?? doc.dimStyle.name) !== v
+          ? { ...e, styleName: v, styleOverrides: overridesForDimStyle(e, doc, doc.dimStyles?.find(s => s.name === v) ?? doc.dimStyle) }
+          : e)}
       {toleranceFields()}
       {sharedNum('Text Height', (e) => (e.type === 'dimension' ? resolveDimStyle(e, doc).textHeight : 0), (e, v) => dimOverride('textHeight', v)(e), 'positive', 0.5)}
-      {sharedNum('Precision', (e) => (e.type === 'dimension' ? resolveDimStyle(e, doc).precision : 0), (e, v) => dimOverride('precision', v)(e), 'precision', 1)}
+      {linearOnly && sharedSelect('Dimension format',
+        e => e.type === 'dimension' ? String(resolveDimStyle(e, doc).unitFormat ?? 2) : '', formatOptions(tr, single?.type === 'dimension' ? resolveDimStyle(single, doc).unitFormat : undefined),
+        (e, v) => {
+          if (e.type !== 'dimension') return e;
+          const style = resolveDimStyle(e, doc);
+          if ((style.unitFormat ?? 2) === Number(v)) return e;
+          return { ...e, styleOverrides: { ...e.styleOverrides, ...chooseLinearFormat(style, doc.settings.units, Number(v), true) } };
+        })}
+      {linearOnly && single?.type === 'dimension' && hasLinearOverride(single) && (
+        <div className="prop-row">
+          <strong>{tr('Custom format')}</strong>
+          <button type="button" className="btn-secondary" disabled={targetsLocked} data-testid="follow-dim-format"
+            onClick={() => commitShared(tr('Dimension format'), e => {
+              if (e.type !== 'dimension') return e;
+              const base = resolveDimStyle({ ...e, styleOverrides: undefined }, doc);
+              return followLinearFormat(e, base, doc.settings.units);
+            }, false, tr('Follow style'))}>{tr('Follow style')}</button>
+        </div>
+      )}
+      {linearOnly && single?.type === 'dimension' && (
+        <DimensionZeros disabled={targetsLocked} format={resolveDimStyle(single, doc).unitFormat ?? 2} zin={resolveDimStyle(single, doc).zeroSuppression ?? 0}
+          changeZero={zeroSuppression => updateSingle(c => {
+            if (c.type === 'dimension') c.styleOverrides = { ...c.styleOverrides, zeroSuppression };
+          })} />
+      )}
+      {fractionOnly ? sharedSelect('Precision',
+        e => e.type === 'dimension' ? String(resolveDimStyle(e, doc).precision) : '', fractionOptions(single?.type === 'dimension' ? resolveDimStyle(single, doc).precision : 6),
+        (e, v) => dimOverride('precision', Number(v))(e)) : sharedNum('Precision', (e) => (e.type === 'dimension' ? resolveDimStyle(e, doc).precision : 0), (e, v) => dimOverride('precision', v)(e), 'precision', 1)}
     </>
   );
   /** Scale and rotation about each copy's own insertion point; imported attribute text keeps its place (#176). */
@@ -841,11 +889,25 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
 
   const numField = (label: string, val: number, onChange: (n: number) => void, step = 1, title?: string) => {
     const shown = tr(label, 'prop');
+    const length = isDrawingLength(label);
     return (
-      <div className="prop-row" key={label} title={title}>
-        <label>{shown}</label>
-        <DraftNumberInput value={val} step={step} label={shown} disabled={singleLocked} angle={/°|\bDeg$/.test(label)} onCommit={onChange} />
-      </div>
+      <React.Fragment key={label}>
+        <div className="prop-row" title={title}>
+          <label>{shown}</label>
+          <DraftNumberInput value={val} step={step} label={shown} disabled={singleLocked} drawingLength={length}
+            angle={/°|\bDeg$/.test(label)} onCommit={onChange}
+            onFocus={() => setInvalidLength(previous => previous?.label === label ? null : previous)}
+            onNotANumber={length ? () => setInvalidLength({ label }) : undefined} />
+        </div>
+        {invalidLength?.label === label && (
+          <p ref={invalidLengthRef} role="alert" className="prop-hint" style={{ color: 'var(--amber)' }}>
+            {invalidLength.nonPositive ? tr('Enter a length greater than zero. The value is unchanged.')
+              : label === 'Length' ? tr('Cannot read this length. The value is unchanged.')
+              : trFmt('{field} needs a valid length. The value is unchanged.', { field: shown }, uiLang)}
+            {inInches && !invalidLength.nonPositive && <span style={{ display: 'block' }}>{tr('Examples')} · 16′ · 1′-4 5/16″ · 5/16″</span>}
+          </p>
+        )}
+      </React.Fragment>
     );
   };
 
@@ -859,6 +921,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   );
 
   const metrics = single ? getEntityMetrics(single, doc) : null;
+  const lineInches = inInches && doc.activeSpace === 'model' && single?.type === 'line' && metrics?.length
+    ? metrics.length * (doc.settings.units === 'ft' ? 12 : 1) : 0;
 
   // A double-click on the drawing: the cursor goes into the object's field with its text selected, so typing replaces
   // it. Once per request; the panel may just have opened, so the field is looked for over a few frames.
@@ -958,7 +1022,10 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
             <div className="prop-kv"><span>{tr("Constraints")}</span><strong>{doc.constraints?.length ?? 0}</strong></div>
             <div className="prop-kv"><span>{tr("Parameters")}</span><strong>{doc.parameters?.length ?? 0}</strong></div>
             <div className="prop-kv"><span>{tr("Units")}</span><strong>{doc.settings.units}</strong></div>
-            <div className="prop-kv"><span>{tr("Grid Spacing")}</span><strong>{doc.settings.gridSpacing}</strong></div>
+            <div className="prop-kv"><span>{tr("Grid Spacing")}</span><strong>{inInches ? formatNumberForInput(doc.settings.gridSpacing, 8) : doc.settings.gridSpacing}
+              {doc.settings.units === 'ft' && doc.activeSpace === 'model' && <small style={{ display: 'block' }}>
+                {architecturalReading(doc.settings.gridSpacing * 12, doc.dimStyle)}
+              </small>}</strong></div>
 
             <div className="prop-section" style={{ marginTop: 10 }} data-testid="doc-custom-properties">
               <div className="prop-section-title">
@@ -1038,7 +1105,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       if (e.key === 'Escape') {
                         e.preventDefault();
                         e.stopPropagation();
-                        e.currentTarget.blur();
+                        const cli = document.querySelector<HTMLElement>('[data-testid="cli-input"]');
+                        if (cli) cli.focus({ preventScroll: true });
+                        else e.currentTarget.blur();
                       }
                     }}
                   />
@@ -1053,11 +1122,15 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       if (e.key === 'Enter' && newPropKey.trim()) {
                         e.preventDefault();
                         tryAddCustomProp();
-                        e.currentTarget.blur();
+                        const cli = document.querySelector<HTMLElement>('[data-testid="cli-input"]');
+                        if (cli) cli.focus({ preventScroll: true });
+                        else e.currentTarget.blur();
                       } else if (e.key === 'Escape') {
                         e.preventDefault();
                         e.stopPropagation();
-                        e.currentTarget.blur();
+                        const cli = document.querySelector<HTMLElement>('[data-testid="cli-input"]');
+                        if (cli) cli.focus({ preventScroll: true });
+                        else e.currentTarget.blur();
                       }
                     }}
                   />
@@ -1199,6 +1272,13 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                 🔒 {allLocked ? (selected.length > 1 ? tr('The selected objects are on locked layers (read-only).') : tr('Selected object is on a locked layer (read-only).')) : tr('Some selected objects are on locked layers and will be skipped.')}
               </div>
             )}
+            {showFormatFirst && (
+              <div className="prop-section">
+                <div className="prop-section-title">{tr('Dimension format')}</div>
+                <div className="prop-kv" data-testid="prop-dim-text"><span>{tr("Dimension Text")}</span><strong>{computeDimensionGeometry(single, doc).label}</strong></div>
+                {dimensionFields()}
+              </div>
+            )}
             <div className="prop-section">
               <div className="prop-section-title">{tr("General")}</div>
 
@@ -1225,6 +1305,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
               <div className="prop-row">
                 <label>{tr("Color")}</label>
                 <select
+                  aria-label={tr("Color")}
                   disabled={allLocked}
                   value={colorShown}
                   onChange={(e) => {
@@ -1255,6 +1336,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   const own = ownName !== '*VARIES*' ? ownName : undefined;
                   return (
                     <select
+                      aria-label={tr("Linetype")}
                       disabled={allLocked}
                       value={own ? OWN_LINETYPE_VALUE + own : String(ownName === '*VARIES*' ? ownName : ltShown)}
                       onChange={(e) => {
@@ -1281,6 +1363,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                 <div className="prop-row">
                   <label>{tr("Plot Style")}</label>
                   <select
+                    aria-label={tr("Plot Style")}
                     disabled={allLocked}
                     value={String(commonVal((e) => e.plotStyleName ?? 'BYLAYER'))}
                     onChange={(e) => {
@@ -1301,6 +1384,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
               <div className="prop-row">
                 <label>{tr("Lineweight")}</label>
                 <select
+                  aria-label={tr("Lineweight")}
                   disabled={allLocked}
                   value={String(commonVal((e) => e.lineweight))}
                   onChange={(e) => {
@@ -1458,7 +1542,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                 <div className="prop-section" style={{ marginTop: 6 }}>
                   <div className="prop-section-title">{tr("Block Attributes")}</div>
                   <p className="prop-hint" style={{ margin: '2px 0 4px' }}>
-                    "{siteBlockLabel(single.blockName, tr('Scale bar'))}{tr("\" has no fields (e.g. a seat number) yet.")}
+                    {trFmt('"{name}" has no fields (e.g. a seat number) yet.', { name: siteBlockLabel(single.blockName, tr('Scale bar')) }, uiLang)}
                   </p>
                   <button type="button" className="mini-btn" data-testid="props-add-field-btn" disabled={singleLocked} onClick={onAddBlockField}>
                     {tr("+ Add Field…")}
@@ -1506,6 +1590,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     <label>{tr("Part name")}</label>
                     <DraftTextField
                       key={`${single.id}:cutPartName`}
+                      ariaLabel={tr("Part name")}
                       placeholder={tr("Panel 1, 2, …")}
                       disabled={singleLocked}
                       value={single.cutListMeta?.partName ?? ''}
@@ -1519,6 +1604,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   <div className="prop-row">
                     <label>{tr("Quantity")}</label>
                     <DraftNumberInput
+                      label={tr("Quantity")}
                       value={single.cutListMeta?.quantity ?? 1}
                       step={1}
                       disabled={singleLocked}
@@ -1535,6 +1621,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     <DraftTextField
                       key={`${single.id}:cutGrain`}
                       placeholder={tr("— (none)")}
+                      ariaLabel={tr("Grain (°)")}
                       disabled={singleLocked}
                       value={single.cutListMeta?.grainAngleDeg !== undefined ? String(single.cutListMeta.grainAngleDeg) : ''}
                       onCommit={(v) =>
@@ -1552,6 +1639,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     <label>{tr("Material")}</label>
                     <DraftTextField
                       key={`${single.id}:cutMaterial`}
+                      ariaLabel={tr("Material")}
                       placeholder={tr("(as chosen in CUTLIST)")}
                       disabled={singleLocked}
                       value={single.cutListMeta?.material ?? ''}
@@ -1565,6 +1653,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   <div className="prop-row">
                     <label>{tr("Thickness (")}{doc.settings.units})</label>
                     <DraftNumberInput
+                      label={`${tr("Thickness (")}${doc.settings.units})`}
                       value={single.cutListMeta?.thickness ?? 0}
                       step={doc.settings.units === 'in' ? 0.125 : 1}
                       disabled={singleLocked}
@@ -1583,6 +1672,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   <div style={{ display: 'flex', gap: 4, flex: 1 }}>
                     <DraftTextField
                       key={`${single.id}:url`}
+                      ariaLabel={tr("Hyperlink")}
                       disabled={singleLocked}
                       style={{ flex: 1, minWidth: 0 }}
                       placeholder="https://..."
@@ -1624,6 +1714,16 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     {numField('Start Y', single.p1.y, (v) => updateSingle((c) => { if (c.type === 'line') c.p1.y = v; }))}
                     {numField('End X', single.p2.x, (v) => updateSingle((c) => { if (c.type === 'line') c.p2.x = v; }))}
                     {numField('End Y', single.p2.y, (v) => updateSingle((c) => { if (c.type === 'line') c.p2.y = v; }))}
+                    {inInches && doc.activeSpace === 'model' && metrics?.length !== undefined && metrics.length > 0 &&
+                      numField('Length', metrics.length, (value) => {
+                        if (!lineEndAtLength(single, value)) { setInvalidLength({ label: 'Length', nonPositive: true }); return; }
+                        updateSingle(c => {
+                          if (c.type === 'line') c.p2 = lineEndAtLength(c, value) ?? c.p2;
+                        }, `${tr('Length')} ${formatNumberForInput(metrics.length!)} → ${formatNumberForInput(value)} ${doc.settings.units}`);
+                      }, 0.125)}
+                    {lineInches > 0 && <div className="prop-hint" style={{ textAlign: 'right' }}>
+                      {architecturalReading(lineInches, doc.dimStyle)}
+                    </div>}
                   </>
                 )}
 
@@ -1762,7 +1862,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                 {single.type === 'dimension' && (
                   <>
                     <div className="prop-kv"><span>{tr("Dim Type")}</span><strong>{single.dimType.toUpperCase()}</strong></div>
-                    <div className="prop-kv" data-testid="prop-dim-text"><span>{tr("Dimension Text")}</span><strong>{computeDimensionGeometry(single, doc).label}</strong></div>
+                    {!showFormatFirst && <div className="prop-kv" data-testid="prop-dim-text"><span>{tr("Dimension Text")}</span><strong>{computeDimensionGeometry(single, doc).label}</strong></div>}
                     <div className="prop-row">
                       <label>{tr("Override")}</label>
                       <DraftTextField
@@ -1790,7 +1890,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       if (updated.dimScale === undefined) delete c.dimScale;
                       else c.dimScale = updated.dimScale;
                     }), 0.1)}
-                    {dimensionFields()}
+                    {!showFormatFirst && dimensionFields()}
                     {dimensionTextMovable(single) && (
                       <div className="prop-row col" data-testid="props-dim-text-place">
                         <p className="prop-hint" style={{ margin: '2px 0 4px' }}>
@@ -2645,7 +2745,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
             {metrics && Object.keys(metrics).length > 0 && (
               <div className="prop-section">
                 <div className="prop-section-title">{tr("Measurements (")}{doc.settings.units})</div>
-                {metrics.length !== undefined && <div className="prop-kv"><span>{tr("Length")}</span><strong>{metrics.length.toFixed(prec)}</strong></div>}
+                {metrics.length !== undefined && <div className="prop-kv"><span>{tr("Length")}</span><strong>{lineInches && Number(metrics.length.toFixed(prec)) !== metrics.length
+                  ? formatNumberForInput(metrics.length) : metrics.length.toFixed(prec)}</strong></div>}
                 {metrics.perimeter !== undefined && <div className="prop-kv"><span>{tr("Perimeter")}</span><strong>{metrics.perimeter.toFixed(prec)}</strong></div>}
                 {metrics.area !== undefined && <div className="prop-kv"><span>{tr("Area")}</span><strong>{metrics.area.toFixed(prec)} {doc.settings.units}²</strong></div>}
                 {metrics.angleDeg !== undefined && <div className="prop-kv"><span>{tr("Angle")}</span><strong>{metrics.angleDeg.toFixed(2)}°</strong></div>}

@@ -78,7 +78,7 @@ async function observeSaves({ origin, warning }) {
   document.addEventListener('click', (event) => {
     const link = event.target.closest?.('a[download]');
     if (!link) return;
-    if (failed || !copy || copy.url || link.download !== 'confirmed-state.dwg' || !copy.blobs.has(link.href)
+    if (failed || !copy || copy.url || link.download !== 'confirmed-state_export.dwg' || !copy.blobs.has(link.href)
         || !link.href.startsWith(`blob:${origin}/`) || location.origin !== origin || copyNoticePresent()) {
       event.preventDefault();
       check(false);
@@ -192,6 +192,12 @@ export default {
         await save.click();
       };
       const savedTab = (file) => page.locator(`.doc-tab.active[title^="${file}"]:not([title*="*"])`).waitFor({ timeout: 10000 });
+      const checkReceipt = async (expected) => {
+        const receipt = page.getByTestId('command-outcome-bar').locator('.command-outcome-summary');
+        await receipt.waitFor({ state: 'visible', timeout: 8000 });
+        assert(await receipt.innerText() === expected, `Expected receipt: ${expected}`);
+        assert((await summary()).lastLogs.at(-1) === expected, `Expected history: ${expected}`);
+      };
       const storedBytes = (file) => saves.evaluate((s, name) => s.finish(name), file);
       // Mouse: Quick Access "Open", then the system file picker (Playwright fills it). A new name, so it opens in a new tab.
       const reopen = async (bytes, name) => {
@@ -295,6 +301,7 @@ export default {
           const titled = await page.locator('.doc-tab.active').getAttribute('title');
           assert(titled.includes('*'), `A DWG copy without the layer state must keep the tab marked unsaved, got "${titled}"`);
           assert((await storedBytes('with-state.dwg')).length > 0, 'Save as DWG must write the DWG file');
+          await checkReceipt('Saved "with-state.dwg" (DWG R2000 (AC1015)).');
           await saveAs('with-state', 'dxf');
           await savedTab('with-state.dxf');
           stateBytes = await storedBytes('with-state.dxf');
@@ -334,7 +341,7 @@ export default {
             page.waitForEvent('download', { timeout: 10000 }),
             confirm.click(),
           ]);
-          assert(!outOfOrder && links === 1 && downloads === 1 && copy.suggestedFilename() === 'confirmed-state.dwg'
+          assert(!outOfOrder && links === 1 && downloads === 1 && copy.suggestedFilename() === 'confirmed-state_export.dwg'
             && copy.url().startsWith(`blob:${origin}/`),
             'Expected one DWG download after the confirmed link');
           const bytes = Buffer.from(await saves.evaluate((s, url) => s.takeCopy(url), copy.url()));
@@ -348,6 +355,7 @@ export default {
           await page.waitForFunction(hasNotice, warning, { timeout: 10000 });
           const shown = (await notice.innerText()).replace(/\s+/g, ' ');
           assert(shown.includes(warning), `The notice after the DWG copy must name the state, got "${shown.slice(0, 300)}"`);
+          await checkReceipt('Exported "confirmed-state_export.dwg" (DWG R2000 (AC1015)).');
           await saves.evaluate((s) => s.unchanged());
           assert(!outOfOrder && links === 1 && downloads === 1, 'Expected exactly one confirmed DWG download');
           return `No write or download observed after Cancel. After "Save as DWG": "${shown.slice(0, 140)}"`;

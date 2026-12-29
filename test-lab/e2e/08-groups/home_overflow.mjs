@@ -119,7 +119,9 @@ export default {
         await page.keyboard.press('Enter');
         await page.waitForSelector('#quick-setup', { timeout: 3000 });
         await page.keyboard.press('Escape');
-        await page.waitForSelector('#quick-setup', { state: 'detached', timeout: 3000 });
+        // QuickSetup restores focus in the next animation frame. Both conditions share the original deadline.
+        await page.waitForFunction(() => !document.querySelector('#quick-setup') &&
+          document.activeElement === document.querySelector('.ribbon-welcome'), null, { timeout: 3000 });
         assert(await welcome.evaluate(el => el === document.activeElement), 'Escape must return focus to Welcome');
         return 'Arrow keys scroll Home both ways; Escape returns focus to Welcome';
       });

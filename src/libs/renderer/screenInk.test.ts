@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   createBlankDocument,
+  pickBestEntity,
   screenInkColor,
   type CadDocument,
   type CadEntity,
@@ -17,7 +18,7 @@ import { renderCadOverlay, renderCadScene, renderPlotPreview, SCREEN_IMAGE_DIM }
 // sort-paa-moerkt-01: black and very dark colours show on the dark canvas, white and very light ones on the light
 // canvas. Only the Model Space screen changes; the drawing, the paper sheet, the plot preview and the files do not.
 
-interface Call { name: string; args: unknown[]; stroke: string; fill: string; alpha: number; width: number }
+interface Call { font: string; name: string; args: unknown[]; stroke: string; fill: string; alpha: number; width: number }
 
 function recorder() {
   const calls: Call[] = [];
@@ -35,7 +36,7 @@ function recorder() {
       if (key === 'getTransform') return () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 });
       if (key === 'createLinearGradient' || key === 'createRadialGradient' || key === 'createPattern') return () => ({ addColorStop: () => undefined });
       return (...args: unknown[]) => {
-        calls.push({ name: key, args, stroke: String(state.strokeStyle), fill: String(state.fillStyle), alpha: Number(state.globalAlpha), width: Number(state.lineWidth) });
+        calls.push({ font: String(state.font), name: key, args, stroke: String(state.strokeStyle), fill: String(state.fillStyle), alpha: Number(state.globalAlpha), width: Number(state.lineWidth) });
       };
     },
     set(_t, key: string, value) { state[key] = value; return true; },
@@ -96,6 +97,56 @@ describe('dark Model Space shows black from imported files', () => {
     renderCadScene(ctx, 800, 600, doc, view('dark'));
     expect(strokesOf(calls).filter((s) => s === shown).length).toBeGreaterThanOrEqual(2);
     expect(strokesOf(calls)).not.toContain('#000000');
+  });
+
+  it.each([
+    [4, 4, 0, 'Gap 4 mm'],
+    [10, 4, 0, 'Open end'],
+    [10, 7, 1, 'Open end'],
+    [10, 7, 0, 'Offenes Ende'],
+    [4, 4, 0, 'Near panel'],
+  ] as const)('keeps JOIN labels clear of both rings (gap %i, zoom %i, active %i)', (gap, zoom, activeIndex, label) => {
+    const doc = createBlankDocument('Horizontal opening', 'mm');
+    doc.camera = { x: 0, y: 0, zoom };
+    const { ctx, calls } = recorder();
+    renderCadOverlay(ctx, 800, 600, doc, {
+      ...view('dark'),
+      uxOverlay: {
+        gapFor: { command: 'JOIN', tabId: 'test' },
+        activeIndex,
+        markers: [0, gap].map(x => ({
+          kind: 'gap', point: { x: label === 'Near panel' ? x - 95 : x, y: 0 }, label: gap === 4 && x ? undefined : label,
+        })),
+      },
+    });
+    const dots = calls.filter(c => c.name === 'arc');
+    const boxes = calls.filter(c => c.name === 'strokeRect');
+    expect(dots).toHaveLength(2);
+    expect(boxes).toHaveLength(gap === 4 ? 1 : 2);
+    for (const box of boxes) {
+      const [x, y, w, h] = box.args as number[];
+      for (const dot of dots) {
+        const [cx, cy, r] = dot.args as number[];
+        expect(Math.max(x - cx, cx - x - w, y - cy, cy - y - h)).toBeGreaterThan(r + 2);
+      }
+    }
+  });
+
+  it('keeps the JOIN flash beneath the open end label on a horizontal edge', () => {
+    const doc = createBlankDocument('Open profile', 'mm');
+    doc.entities = [line('edge', 'BYLAYER', 0)];
+    const { ctx, calls } = recorder();
+    renderCadOverlay(ctx, 800, 600, doc, {
+      ...view('dark'),
+      uxOverlay: {
+        markers: [{ kind: 'gap', point: { x: -50, y: 0 }, label: 'Open end' }],
+        flash: { changedIds: ['edge'], startedAt: performance.now(), durationMs: 1500 },
+      },
+    });
+    const edge = calls.findIndex(c => c.name === 'stroke' && c.stroke === '#38bdf8');
+    const label = calls.findIndex(c => c.name === 'fillText' && c.args[0] === 'Open end');
+    expect(edge).toBeGreaterThanOrEqual(0);
+    expect(label).toBeGreaterThan(edge);
   });
 
   it('selection, hover and locked layers are still told apart', () => {
@@ -244,4 +295,38 @@ describe('image: underlay or full strength', () => {
     const old = deserializeProject(serializeProject(withImage()));
     expect((old.entities[0] as ImageEntity).underlay).toBeUndefined();
   });
+});
+
+describe('inch and foot dimensions at drawing extents', () => {
+  for (const units of ['in', 'ft', 'mm'] as const) {
+    it(`keeps long spans readable on the model screen only in imperial units (${units})`, () => {
+      const doc = createBlankDocument('Frame', units);
+      const n = units === 'ft' ? 16 : 192;
+      doc.camera = { x: n / 2, y: 0, zoom: 480 / n };
+      doc.entities = [{
+        ...props('span', '#ffffff'), type: 'dimension', dimType: 'aligned', p1: { x: 0, y: 0 },
+        p2: { x: n, y: 0 }, textPos: { x: n / 2, y: n / 10 },
+        styleOverrides: { textHeight: n / 1536, unitFormat: 4, precision: 4, linearFactor: 192 / n, zeroSuppression: 1 },
+      }];
+      const label = `16'-0"`;
+      const fonts = (plot = false) => {
+        const { ctx, calls } = recorder();
+        if (plot) renderPlotPreview(ctx, 800, 600, doc, { ...doc.layouts[0], scale: 0 });
+        else renderCadScene(ctx, 800, 600, doc, view('dark'));
+        return calls.filter(c => c.name === 'fillText' && c.args[0] === label)
+          .map(c => Number(c.font.match(/([.0-9]+)px/)?.[1]));
+      };
+      expect(fonts()).toEqual(units === 'mm' ? [] : [15]);
+      expect(fonts(true).every(px => px < 15)).toBe(true);
+      const zoom = doc.camera.zoom;
+      const labelPoint = { x: n / 2, y: n / 10 + 11 / zoom };
+      // Only a screen pick gets the enlarged label. Plot, export and snap geometry stay exact.
+      expect(pickBestEntity(doc, labelPoint, 8 / zoom)).toBeNull();
+      expect(pickBestEntity(doc, labelPoint, 8 / zoom, undefined, false, false, zoom)?.id)
+        .toBe(units === 'mm' ? undefined : 'span');
+      expect(pickBestEntity(doc, { ...labelPoint, y: n / 10 + 19 / zoom }, 8 / zoom, undefined, false, false, zoom)).toBeNull();
+      doc.camera.zoom /= 100;
+      expect(fonts()).toEqual([]);
+    });
+  }
 });

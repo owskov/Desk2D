@@ -20,6 +20,7 @@ import {
   buildBom,
   BomGroupBy,
   CadDocument,
+  CadEntity,
   compareDocInUnits,
   compareDrawings,
   countDrawingObjects,
@@ -510,7 +511,7 @@ export const CountDialog: React.FC<StandaloneCompareToolProps> = ({
 export const BomDialog: React.FC<CompareDataDialogProps> = ({
   doc, selectedIds, onClose, onLog, onDownloadBlob, onStartPlaceTable, onCommitDoc, onStartDialogPick, onRunHostAction, onSelectIds, onZoomWindow, onUxOverlayChange,
 }) => {
-  const { tr: __tr } = useUiI18n();
+  const { tr: __tr, lang: uiLang } = useUiI18n();
   const hasSelection = selectedIds.size > 0;
   useEffect(() => () => onUxOverlayChange?.(null), [onUxOverlayChange]);
   const [useSelection, setUseSelection] = useState(hasSelection);
@@ -533,10 +534,11 @@ export const BomDialog: React.FC<CompareDataDialogProps> = ({
       includeHidden,
       groupBy,
       nested: countNested,
+      lang: uiLang,
       ...(blocksOnlyChoice !== null ? { blocksOnly: blocksOnlyChoice } : {}),
       ...(blockFilter ? { blockNames: blockFilter } : {}),
     }),
-    [doc, scopeIds, includeHidden, groupBy, countNested, blocksOnlyChoice, blockFilter],
+    [doc, scopeIds, includeHidden, groupBy, countNested, uiLang, blocksOnlyChoice, blockFilter],
   );
   const [tableHeight, setTableHeight] = useState(String(doc.settings.textHeight));
   const blocksOnly = blocksOnlyChoice ?? bom.hasBlocks;
@@ -560,8 +562,7 @@ export const BomDialog: React.FC<CompareDataDialogProps> = ({
     bom.skipped.otherBlock > 0 ? `${bom.skipped.otherBlock} other blocks` : '',
   ].filter(Boolean);
   const totalQty = bom.rows.reduce((n, r) => n + Number(r.values.qty || 0), 0);
-  // The new column is shown in the UI language; the others keep their names as before (CSV and table stay English).
-  const columnLabel = (label: string) => (label === 'Inside other blocks' ? __tr('Inside other blocks') : label);
+  const columnLabel = (label: string) => label;
   const fileBase = doc.name.replace(/[\\/:*?"<>|]+/g, '_');
 
   return (
@@ -673,26 +674,42 @@ export const BomDialog: React.FC<CompareDataDialogProps> = ({
           <table className="help-table" data-testid="bom-table">
             <thead><tr>{chosenCols.map((c) => <th key={c.key}>{c.kind === 'attribute' ? c.label : columnLabel(c.label)}</th>)}</tr></thead>
             <tbody>
-              {bom.rows.slice(0, 100).map((r) => (
+              {bom.rows.slice(0, 100).map((r) => {
+                const clickable = r.entityIds.length > 0;
+                const zoomToRow = () => {
+                  if (!clickable) return;
+                  onSelectIds(new Set(r.entityIds));
+                  onUxOverlayChange?.({ highlightIds: new Set(r.entityIds) });
+                  const win = boundsOfEntities(doc, r.entityIds);
+                  if (win && onZoomWindow) onZoomWindow(win[0], win[1]);
+                };
+                return (
                 <tr
                   key={String(r.values.item)}
-                  style={{ cursor: r.entityIds.length > 0 ? 'pointer' : undefined }}
-                  title={r.entityIds.length > 0 ? 'Hover to highlight on canvas · Click to zoom' : undefined}
+                  tabIndex={clickable ? 0 : undefined}
+                  role={clickable ? 'button' : undefined}
+                  style={{ cursor: clickable ? 'pointer' : undefined }}
+                  title={clickable ? __tr('Hover to highlight on canvas · Click to zoom') : undefined}
                   onMouseEnter={() => {
-                    if (r.entityIds.length > 0) onUxOverlayChange?.({ highlightIds: new Set(r.entityIds) });
+                    if (clickable) onUxOverlayChange?.({ highlightIds: new Set(r.entityIds) });
                   }}
                   onMouseLeave={() => onUxOverlayChange?.(null)}
-                  onClick={() => {
-                    if (r.entityIds.length === 0) return;
-                    onSelectIds(new Set(r.entityIds));
-                    onUxOverlayChange?.({ highlightIds: new Set(r.entityIds) });
-                    const win = boundsOfEntities(doc, r.entityIds);
-                    if (win && onZoomWindow) onZoomWindow(win[0], win[1]);
+                  onFocus={() => {
+                    if (clickable) onUxOverlayChange?.({ highlightIds: new Set(r.entityIds) });
                   }}
+                  onBlur={() => onUxOverlayChange?.(null)}
+                  onClick={zoomToRow}
+                  onKeyDown={clickable ? (e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      zoomToRow();
+                    }
+                  } : undefined}
                 >
                   {chosenCols.map((c) => <td key={c.key} style={bom.source ? { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' } : undefined}>{String(r.values[c.key] ?? '')}</td>)}
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -752,11 +769,60 @@ export const BomDialog: React.FC<CompareDataDialogProps> = ({
 // Review Trace
 // =============================================================================================
 
-function nextTraceName(traces: readonly TraceOverlay[]): string {
+export function ShareReviewDialog({ doc, onClose, onSave }: {
+  doc: CadDocument;
+  onClose: () => void;
+  onSave: (selected: ReadonlySet<CadEntity>) => void;
+}) {
+  const { tr, lang } = useUiI18n();
+  const [selected, setSelected] = useState<Set<CadEntity>>(() => new Set());
+  const traces = (doc.traces ?? []).filter(layer => layer.entities.length > 0);
+  const comments = traces.flatMap(layer => layer.entities);
+  const count = comments.filter(e => selected.has(e)).length;
+  return <>
+    <div className="modal-header">
+      <h3 id="share-review-title">{tr('Share for Review')}</h3>
+      <button type="button" onClick={onClose} aria-label={tr('Close dialog')}>✕</button>
+    </div>
+    <div className="modal-body share-comments" data-testid="share-comments">
+      <p>{tr('Only tick the comments you want to share. Leave all unchecked to share just the drawing.')}</p>
+      <label className="check-row">
+        <input type="checkbox" checked={count === comments.length}
+          ref={box => { if (box) box.indeterminate = count > 0 && count < comments.length; }}
+          onChange={event => setSelected(new Set(event.target.checked ? comments : []))} />
+        {tr('Select all')}
+      </label>
+      {traces.map(layer => (
+        <fieldset key={layer.id}>
+          <legend><strong>{layer.name}</strong>{layer.author && layer.author !== 'Reviewer' && ' · ' + layer.author}</legend>
+          {layer.entities.map((entity, index) => (
+            <label key={index} className="check-row">
+              <input type="checkbox" checked={selected.has(entity)} onChange={event => {
+                const next = new Set(selected);
+                if (event.target.checked) next.add(entity);
+                else next.delete(entity);
+                setSelected(next);
+              }} />
+              <span>{index + 1}. {entity.type === 'text' || entity.type === 'mtext' ? entity.text : tr('Drawing')}</span>
+            </label>
+          ))}
+        </fieldset>
+      ))}
+    </div>
+    <div className="modal-footer">
+      <strong aria-live="polite">{trFmt('Comments to share: {count} of {total}', { count, total: comments.length }, lang)}</strong>
+      <button type="button" className="btn-secondary" onClick={onClose}>{tr('Cancel')}</button>
+      <button type="button" className="btn-primary" data-testid="share-save" onClick={() => { onClose(); onSave(selected); }}>{tr('Save')}</button>
+    </div>
+  </>;
+}
+
+function nextTraceName(traces: readonly TraceOverlay[], lang: AppLanguage): string {
   const used = new Set(traces.map((t) => t.name));
   let n = traces.length + 1;
-  while (used.has(`Review ${n}`)) n++;
-  return `Review ${n}`;
+  const candidate = () => trFmt('Review {n}', { n }, lang);
+  while (used.has(candidate())) n++;
+  return candidate();
 }
 
 export const TraceDialog: React.FC<{
@@ -766,11 +832,11 @@ export const TraceDialog: React.FC<{
   onCommitDoc: (patch: (d: CadDocument) => CadDocument, pushUndo?: boolean) => void;
   onLog: (lines: string[]) => void;
 }> = ({ doc, modeless, onClose, onCommitDoc, onLog }) => {
-  const { tr: __tr } = useUiI18n();
+  const { tr: __tr, lang } = useUiI18n();
   const traces = doc.traces ?? [];
   const [name, setName] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const suggested = nextTraceName(traces);
+  const suggested = nextTraceName(traces, lang);
   return (
     <>
       {!modeless && (
@@ -787,9 +853,9 @@ export const TraceDialog: React.FC<{
         <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
           <input
             type="text"
-            style={{ flex: 1 }}
+            style={{ flex: 1, minWidth: 0 }}
             value={name}
-            placeholder={`Name (e.g. ${suggested})`}
+            placeholder={`${__tr("Name")} · ${suggested}`}
             aria-label={__tr("Name of the new review trace")}
             onChange={(e) => setName(e.target.value)}
           />
@@ -808,7 +874,7 @@ export const TraceDialog: React.FC<{
                 entities: [],
               };
               onCommitDoc((d) => ({ ...d, traces: [...(d.traces ?? []), tr], activeTraceId: tr.id }), true);
-              onLog([`TRACE: Started review layer "${tr.name}". Draw your comments now — click Exit Trace in the blue bar when done.`]);
+              onLog([historyLine('TRACE: Drawing on "{name}".', { name: tr.name })]);
               onClose();
             }}
           >
@@ -822,12 +888,16 @@ export const TraceDialog: React.FC<{
             const isActive = doc.activeTraceId === tr.id;
             return (
               <div key={tr.id} className="layer-card trace-layer-row">
-                <span className="trace-layer-name"><strong>{tr.name}</strong> ({tr.entities.length} {tr.entities.length === 1 ? 'comment' : 'comments'}{tr.author && tr.author !== 'Reviewer' ? ` by ${tr.author}` : ''}){isActive ? ' · DRAWING NOW' : ''}</span>
+                <span className="trace-layer-name">
+                  <strong>{tr.name}</strong> · {trFmt('Comments: {count}', { count: tr.entities.length }, lang)}
+                  {tr.author && tr.author !== 'Reviewer' && ' · ' + tr.author}
+                  {isActive && ' · ' + __tr('Drawing now')}
+                </span>
                 <div className="trace-layer-actions">
                   <button
                     type="button"
                     className={`mini-btn ${isActive ? 'accent' : ''}`}
-                    title={isActive ? 'Stop drawing into this comment layer' : 'Draw more comments into this layer'}
+                    title={isActive ? __tr('Exit Trace') : __tr('Draw On')}
                     onClick={() => {
                       // Drawing on a layer you cannot see makes no sense: Draw On also shows the layer.
                       onCommitDoc((d) => ({
@@ -838,13 +908,13 @@ export const TraceDialog: React.FC<{
                       if (!isActive) onClose();
                     }}
                   >
-                    {isActive ? 'Exit Trace' : 'Draw On'}
+                    {isActive ? __tr('Exit Trace') : __tr('Draw On')}
                   </button>
                   <button
                     type="button"
                     className={`mini-btn ${tr.visible ? 'accent' : ''}`}
                     aria-pressed={tr.visible}
-                    title={tr.visible ? 'Hide this comment layer' : 'Show this comment layer'}
+                    title={tr.visible ? __tr('Hide') : __tr('Show')}
                     onClick={() => onCommitDoc((d) => ({
                       ...d,
                       // Hiding the layer you draw on also stops drawing on it.
@@ -852,12 +922,12 @@ export const TraceDialog: React.FC<{
                       traces: (d.traces ?? []).map((t) => (t.id === tr.id ? { ...t, visible: !t.visible } : t)),
                     }), false)}
                   >
-                    {tr.visible ? 'Shown' : 'Hidden'}
+                    {tr.visible ? __tr('Shown') : __tr('Hidden')}
                   </button>
                   <button
                     type="button"
                     className={confirmDeleteId === tr.id ? 'mini-btn trace-delete-confirm' : 'mini-btn'}
-                    aria-label={`Delete review trace ${tr.name}`}
+                    aria-label={confirmDeleteId === tr.id ? undefined : trFmt('Delete review trace {name}', { name: tr.name }, lang)}
                     title={__tr("Delete this comment layer (Ctrl+Z to undo)")}
                     onClick={() => {
                       if (tr.entities.length > 0 && confirmDeleteId !== tr.id) { setConfirmDeleteId(tr.id); return; }
@@ -867,10 +937,12 @@ export const TraceDialog: React.FC<{
                         activeTraceId: d.activeTraceId === tr.id ? null : d.activeTraceId,
                         traces: (d.traces ?? []).filter((t) => t.id !== tr.id),
                       }), true);
-                      onLog([`TRACE: Deleted review layer "${tr.name}" with ${tr.entities.length} comment(s). Ctrl+Z brings it back.`]);
+                      onLog([historyLine('TRACE: Deleted "{name}". Ctrl+Z restores it.', { name: tr.name })]);
                     }}
                   >
-                    {confirmDeleteId === tr.id ? `Delete ${tr.entities.length} ${tr.entities.length === 1 ? 'comment' : 'comments'}?` : "×"}
+                    {confirmDeleteId === tr.id
+                      ? tr.entities.length === 1 ? __tr('Delete 1 comment?') : trFmt('Delete {count} comments?', { count: tr.entities.length }, lang)
+                      : '×'}
                   </button>
                 </div>
               </div>

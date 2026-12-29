@@ -90,6 +90,9 @@ const RibbonTabButton: React.FC<{
   return (
     <button
       type="button"
+      role="tab"
+      aria-selected={activeTab === tab}
+      tabIndex={activeTab === tab ? 0 : -1}
       data-ribbon-tab={tab}
       data-cli-tab-highlight={highlighted ? 'true' : undefined}
       className={`ribbon-tab-btn ${activeTab === tab ? 'active' : ''} ${highlighted ? 'cli-tab-match' : ''}`}
@@ -509,6 +512,13 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
   }, [tab, visibleTabs]);
   useEffect(() => {
     if (!tabMenuOpen) return;
+    const getItems = () =>
+      Array.from(
+        tabMenuRef.current?.querySelectorAll<HTMLElement>('input:not(:disabled), button:not(:disabled)') ?? [],
+      );
+    const raf = requestAnimationFrame(() => {
+      getItems()[0]?.focus({ preventScroll: true });
+    });
     const onPointerDown = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
       if (tabMenuRef.current?.contains(target)) return;
@@ -520,6 +530,20 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
         e.preventDefault();
         e.stopPropagation();
         setTabMenuOpen(false);
+        requestAnimationFrame(() => tabCustomizeBtnRef.current?.focus({ preventScroll: true }));
+        return;
+      }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+        const items = getItems();
+        if (items.length === 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const cur = items.indexOf(document.activeElement as HTMLElement);
+        let nextIdx = 0;
+        if (e.key === 'ArrowDown') nextIdx = cur >= 0 ? (cur + 1) % items.length : 0;
+        else if (e.key === 'ArrowUp') nextIdx = cur >= 0 ? (cur - 1 + items.length) % items.length : items.length - 1;
+        else if (e.key === 'End') nextIdx = items.length - 1;
+        items[nextIdx]?.focus({ preventScroll: true });
       }
     };
     const onResize = () => setTabMenuOpen(false);
@@ -527,6 +551,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
     window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('resize', onResize);
     return () => {
+      cancelAnimationFrame(raf);
       window.removeEventListener('mousedown', onPointerDown, true);
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('resize', onResize);
@@ -742,7 +767,12 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
     <RibbonToolContext.Provider value={toolCtx}>
     <header className="cad-header">
       {/* Top Title & Quick Access Bar */}
-      <div className="cad-topbar">
+      <div
+        className="cad-topbar"
+        onFocus={(e) => {
+          if (e.target instanceof HTMLElement) e.target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }}
+      >
         <div className="cad-brand">
           <span className="cad-logo-badge" aria-hidden="true">
             <svg viewBox="0 0 48 48" focusable="false">
@@ -808,7 +838,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             data-testid="ribbon-dwg"
             className="qat-btn"
             onClick={props.onExportDwg}
-            title={da ? "Hent en DWG-kopi (DWGOUT)" : "Export binary .dwg drawing (DWGOUT)"}
+            title={tr("Export binary .dwg drawing (DWGOUT)")}
           >
             <TopbarLabel>DWG</TopbarLabel>
           </RibbonHintButton>
@@ -827,6 +857,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             hintLabel={props.undoExhaustedHint ?? 'Undo'}
             data-testid="ribbon-undo"
             className="qat-btn"
+            aria-label={tr("Undo")}
             disabled={!props.canUndo}
             onClick={props.onUndo}
           >
@@ -837,6 +868,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             hintLabel="Redo"
             data-testid="ribbon-redo"
             className="qat-btn"
+            aria-label={tr("Redo")}
             disabled={!props.canRedo}
             onClick={props.onRedo}
           >
@@ -855,21 +887,44 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             openTabMenuAt(e.clientX, navRect.bottom);
           }}
         >
-          {visibleTabs.map((t) => {
-            const lbl = getRibbonTabLabel(t, uiLang);
-            return (
-              <RibbonTabButton
-                key={t}
-                tab={t}
-                label={lbl}
-                activeTab={activeTab}
-                visibleTabs={visibleTabs}
-                showPreview={showPreview}
-                aiEnabled={aiEnabled}
-                onSelect={setTab}
-              />
-            );
-          })}
+          <div
+            className="cad-ribbon-tablist"
+            role="tablist"
+            aria-label={tr("Ribbon Tabs")}
+            onKeyDown={(e) => {
+              if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End') return;
+              const list = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+              if (list.length === 0) return;
+              const cur = list.indexOf(e.target as HTMLButtonElement);
+              if (cur < 0) return;
+              e.preventDefault();
+              let nextIdx = cur;
+              if (e.key === 'ArrowLeft') nextIdx = (cur - 1 + list.length) % list.length;
+              else if (e.key === 'ArrowRight') nextIdx = (cur + 1) % list.length;
+              else if (e.key === 'Home') nextIdx = 0;
+              else if (e.key === 'End') nextIdx = list.length - 1;
+              const nextBtn = list[nextIdx];
+              const nextTab = nextBtn?.getAttribute('data-ribbon-tab') as RibbonTab | null;
+              if (nextTab) setTab(nextTab);
+              nextBtn?.focus();
+            }}
+          >
+            {visibleTabs.map((t) => {
+              const lbl = getRibbonTabLabel(t, uiLang);
+              return (
+                <RibbonTabButton
+                  key={t}
+                  tab={t}
+                  label={lbl}
+                  activeTab={activeTab}
+                  visibleTabs={visibleTabs}
+                  showPreview={showPreview}
+                  aiEnabled={aiEnabled}
+                  onSelect={setTab}
+                />
+              );
+            })}
+          </div>
           {props.onUpdateHiddenRibbonTabs && (
             <button
               ref={tabCustomizeBtnRef}
@@ -1175,12 +1230,14 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <span>{tr("Layers")}</span>
                 </RibbonHintButton>
                 <div className="layer-quick-col">
-                  <label className="mini-label">
+                  <label className="mini-label" htmlFor="ribbon-current-layer">
                     {tr("Current Layer")}
                     {currentLayer.locked && <CadIcon name="LAYLCK" size={12} />}
                   </label>
                   <select
+                    id="ribbon-current-layer"
                     className="layer-dropdown"
+                    aria-label={tr("Current Layer")}
                     value={currentLayer.name}
                     onChange={(e) => props.onSetCurrentLayer(e.target.value)}
                   >
@@ -1481,12 +1538,13 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             {feat('symbol_library') && (
               <div className="ribbon-group ribbon-rooms" data-testid="ribbon-group-smart-tools">
                 <div className="ribbon-group-body">
-                  {/* wide screens: the three wire tools; narrower than 1400 px: one button with the same tools in a slide-out.
+                  {/* wide screens: the wire tools; narrower than 1400 px: one button with the same tools in a slide-out.
                       Wall Opening and Room Tag live in Home › Floor Plan. */}
                   {!narrowRibbon && (
                     <div className="ribbon-smart-wide">
+                      <ToolBtn cmd="MAKERAIL" large label="Make Rail" title="Name a horizontal or vertical line as an electrical rail" />
                       <div className="ribbon-col">
-                        <ToolBtn cmd="WIRECONNECT" label="Connect Wire" title="Click two pin ends of Electrical symbols to draw a numbered wire" />
+                        <ToolBtn cmd="WIRECONNECT" label="Connect Wire" title="Connect two pins or a rail and a pin" />
                         <ToolBtn cmd="WIREREPORT" label="Wire List" title="Wire list with CSV download — place it as a table on the drawing" />
                         <ToolBtn cmd="AUTOWIRENUM" label="Renumber" title="Renumber the wires in drawing order. Numbers you set yourself are kept unless you choose all." />
                       </div>
@@ -1497,9 +1555,10 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                       title={tr("Wires")}
                       icon="WIRECONNECT"
                       testId="ribbon-rooms-wiring-more"
-                      hint={tr("Wiring: Connect Wire, Wire List, Renumber")}
+                      hint={tr("Wires")}
                     >
-                      <ToolBtn cmd="WIRECONNECT" label="Connect Wire" title="Click two pin ends of Electrical symbols to draw a numbered wire" />
+                      <ToolBtn cmd="MAKERAIL" label="Make Rail" title="Name a horizontal or vertical line as an electrical rail" />
+                      <ToolBtn cmd="WIRECONNECT" label="Connect Wire" title="Connect two pins or a rail and a pin" />
                       <ToolBtn cmd="WIREREPORT" label="Wire List" title="Wire list with CSV download — place it as a table on the drawing" />
                       <ToolBtn cmd="AUTOWIRENUM" label="Renumber" title="Renumber the wires in drawing order. Numbers you set yourself are kept unless you choose all." />
                     </RibbonSlideOut>
@@ -2156,6 +2215,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
         open={fileMenuOpen}
         anchorRect={fileMenuAnchor}
         onClose={() => setFileMenuOpen(false)}
+        returnFocusRef={fileMenuBtnRef}
         uiLang={props.uiLang}
         activeSaveFormat={props.activeSaveFormat}
         tabCount={props.tabCount}

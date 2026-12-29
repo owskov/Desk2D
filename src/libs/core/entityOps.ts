@@ -1,3 +1,4 @@
+import { referencedDimStyle, mergeDimStyle } from './dimensionStyleRef';
 import { isSurfaceFinish, roughnessText } from './surfaceFinish';
 import { finishWallSegments, jointOutlines } from './wallJoints';
 import { remapFilletMemoryIds } from './filletMemory';
@@ -2659,30 +2660,13 @@ function straightDimensionLayout(dim: DimensionEntity, ds: DimStyle, sc: number,
 
 /** Resolve the effective DimStyle for a dimension entity (honoring named `dim.styleName` when present). */
 export function resolveDimStyle(dim: DimensionEntity, doc: CadDocument): DimStyle {
-  const base = (dim.styleName ? doc.dimStyles?.find((s) => s.name === dim.styleName) : undefined) || doc.dimStyle;
+  const base = referencedDimStyle(doc, dim.styleName) ?? doc.dimStyle;
   const overrides = dim.styleOverrides;
   if (!overrides) return base;
   // Called from render loops: build the merged style once per dimension object and base style.
   const cached = overriddenDimStyles.get(dim);
   if (cached && cached.base === base && cached.overrides === overrides) return cached.style;
-  const style: DimStyle = { ...base, ...overrides };
-  // An explicit ± choice keeps the inactive lower deviation for the next mode switch.
-  // Native files with two different bounds arrive as deviation, never as an explicit ± pair.
-  if (overrides.toleranceMode === 'symmetrical' && overrides.toleranceUpper !== undefined &&
-      overrides.toleranceLower !== undefined) style.toleranceLower = overrides.toleranceUpper;
-  // In DXF/DWG a dimension can override DIMTP or DIMTM alone on a toleranced style (changing symmetrical <-> deviation),
-  // or turn DIMTOL on while inheriting DIMTP/DIMTM from the style. Reconcile symmetrical vs deviation when both bounds exist.
-  if (
-    (style.toleranceMode === 'symmetrical' || (style.toleranceMode === 'deviation' && overrides.toleranceMode === undefined)) &&
-    (overrides.toleranceUpper !== undefined || overrides.toleranceLower !== undefined || overrides.toleranceMode !== undefined)
-  ) {
-    const hasBoth = style.toleranceUpper !== undefined && style.toleranceLower !== undefined;
-    if (hasBoth) {
-      const equal = Math.abs(style.toleranceUpper! - style.toleranceLower!) < 1e-9;
-      if (style.toleranceMode === 'symmetrical' && !equal) style.toleranceMode = 'deviation';
-      else if (style.toleranceMode === 'deviation' && overrides.toleranceMode === undefined && equal) style.toleranceMode = 'symmetrical';
-    }
-  }
+  const style = mergeDimStyle(base, overrides);
   // Native angular dimensions use DIMADEC for both the angle and its deviations.
   // Keep the user's precision local to this dimension, including when a tolerance needs extra digits.
   if (dim.dimType === 'angular' && style.angularPrecision === undefined && style.toleranceMode && style.toleranceMode !== 'none' &&
@@ -2814,7 +2798,15 @@ export function joggedDimensionSegments(
   return out;
 }
 
-function formatNumberWithDimStyle(val: number, ds: CadDocument['dimStyle'], prec: number): string {
+// Scaling feet back to inches can put a mathematical half-step just below
+// the tie. Allow only floating point noise at the display boundary.
+function roundInchSteps(steps: number): number {
+  const lower = Math.floor(steps);
+  const gap = 0.5 - (steps - lower);
+  return gap > 0 && gap <= Math.min(1e-7, 2 * Number.EPSILON * steps) ? lower + 1 : Math.round(steps);
+}
+
+export function formatNumberWithDimStyle(val: number, ds: CadDocument['dimStyle'], prec: number): string {
   const unitFmt = ds.unitFormat ?? 2;
   const zin = ds.zeroSuppression ?? 0;
   // Scientific (1): AutoCAD-style padded 2-digit exponent (e.g., 1.25E+03)
@@ -2829,13 +2821,11 @@ function formatNumberWithDimStyle(val: number, ds: CadDocument['dimStyle'], prec
     const neg = val < 0;
     const absV = Math.abs(val);
     const sign = neg ? '-' : '';
-    const denom = prec === 0 ? 1 : Math.max(2, Math.min(64, 1 << Math.max(1, Math.min(6, prec))));
-    let whole = Math.floor(absV);
-    let num = Math.round((absV - whole) * denom);
-    if (num >= denom) {
-      whole += 1;
-      num = 0;
-    }
+    const denom = 2 ** Math.max(0, Math.min(8, prec));
+    const steps = roundInchSteps(absV * denom);
+    const whole = Math.floor(steps / denom);
+    const num = steps % denom;
+    if (!steps) return '0';
     if (num === 0) return `${sign}${whole}`;
     let g = num;
     let d = denom;
@@ -2849,14 +2839,15 @@ function formatNumberWithDimStyle(val: number, ds: CadDocument['dimStyle'], prec
   if (unitFmt === 3 || unitFmt === 4) {
     const neg = val < 0;
     const absIn = Math.abs(val);
-    const sign = neg ? '-' : '';
+    let sign = neg ? '-' : '';
     const fiMode = zin & 3; // 0=suppress 0ft&0in, 1=keep both, 2=keep 0ft suppress 0in, 3=suppress 0ft keep 0in
     const suppressZeroFeet = fiMode === 0 || fiMode === 3;
     const suppressZeroInches = fiMode === 0 || fiMode === 2;
     if (unitFmt === 3) {
       const p = Math.max(0, Math.min(8, prec));
       const scale = Math.pow(10, p);
-      const totalScaled = Math.round(absIn * scale);
+      const totalScaled = roundInchSteps(absIn * scale);
+      if (!totalScaled) sign = '';
       const perFoot = 12 * scale;
       const outFeet = Math.floor(totalScaled / perFoot);
       const remScaled = totalScaled - outFeet * perFoot;
@@ -2873,8 +2864,9 @@ function formatNumberWithDimStyle(val: number, ds: CadDocument['dimStyle'], prec
       return `${sign}${outFeet}'-${inStr}"`;
     }
     // Architectural (4): nearest 1/2^k fraction with inch-to-foot carry
-    const denom = prec === 0 ? 1 : Math.max(2, Math.min(64, 1 << Math.max(1, Math.min(6, prec))));
-    const totalSteps = Math.round(absIn * denom);
+    const denom = 2 ** Math.max(0, Math.min(8, prec));
+    const totalSteps = roundInchSteps(absIn * denom);
+    if (!totalSteps) sign = '';
     const stepsPerFoot = 12 * denom;
     const outFeet = Math.floor(totalSteps / stepsPerFoot);
     const remSteps = totalSteps - outFeet * stepsPerFoot;
@@ -2990,7 +2982,7 @@ export function normalizeLegacyAltPostOverride(decodedRaw: string): string {
   return decodedRaw;
 }
 
-function splitDimPost(dimPost: string): { prefix: string; suffix: string } {
+export function splitDimPost(dimPost: string): { prefix: string; suffix: string } {
   if (!dimPost) return { prefix: '', suffix: '' };
   const idx = dimPost.indexOf('<>');
   if (idx >= 0) return { prefix: dimPost.slice(0, idx), suffix: dimPost.slice(idx + 2) };
@@ -3124,6 +3116,16 @@ function formatDimMeasurement(val: number, ds: DimStyle, dim: DimensionEntity, p
       const digits = preservesTolerance(nominal, toleranceDigits) ? toleranceDigits : nominalDigits;
       hi = withDimDecimalSeparator((nominal + rawUp).toFixed(digits), sep);
       lo = withDimDecimalSeparator((nominal - rawLo).toFixed(digits), sep);
+    }
+    // Engineering and architectural limits are decimal inches at DIMTDEC
+    // precision. Formatting as feet and fractions could collapse the two limits.
+    if (ds.unitFormat === 3 || ds.unitFormat === 4) {
+      // The lower limit already gets any explicit unit from the suffix below.
+      // Repeat only that unit on the upper limit, leaving notes and prefixes alone.
+      const after = post?.suffix || suffix || dim.textOverride?.split('<>')[1] || '';
+      const unit = /^\s*(?:["″]|in(?:ch(?:es)?)?\b\.?)/i.exec(after)?.[0];
+      hi += unit ?? '"';
+      if (!unit) lo += '"';
     }
     main = `${prefix}${hi}/${lo}${suffix}`;
   }
@@ -3939,6 +3941,19 @@ export function dimensionInspectionLayout(
 export function computeDimensionTextPos(g: ComputedDimension, textHeight: number): Point2D {
   if (g.arc) return g.textPoint;
   return polarPoint(g.textPoint, textHeight * 0.35, g.textAngle + Math.PI * 0.5);
+}
+
+/** Model-screen reading aid for long spans. The picker and the canvas must agree
+ * on where this larger label appears, without changing snap or plot geometry. */
+export function enlargedSpanLabel(
+  dim: DimensionEntity, g: ComputedDimension, ds: DimStyle, doc: CadDocument, height: number, zoom: number,
+): boolean {
+  return height * zoom < 10 && (doc.settings.units === 'in' || doc.settings.units === 'ft') &&
+    (dim.dimType === 'linear' || dim.dimType === 'aligned') &&
+    !dim.inspection && !dim.userTextPos && !dim.paperHeightMm &&
+    !ds.multilineWrapWidth && !g.label.includes('\n') &&
+    Math.hypot(g.dimLineEnd.x - g.dimLineStart.x, g.dimLineEnd.y - g.dimLineStart.y) * zoom >=
+      Math.max(96, 12 * g.label.length + 24);
 }
 
 /**
@@ -5337,7 +5352,7 @@ function closestDistToEllipse(p: Point2D, entity: EllipseEntity): number {
  * Split dimension hit-test distance into `main` (dimension line / arc / jog path / arrows / text / external leader)
  * and `ext` (extension lines only, for linear/aligned/angular/arcLength dimensions).
  */
-function dimensionDistanceParts(entity: DimensionEntity, p: Point2D, doc: CadDocument): { main: number; ext: number } {
+function dimensionDistanceParts(entity: DimensionEntity, p: Point2D, doc: CadDocument, screenZoom?: number): { main: number; ext: number } {
   const g = computeDimensionGeometry(entity, doc);
   // Only what is drawn can be clicked (vinkel-broek-og-valg-01): an angular or arc length dimension draws its
   // arc, never the straight chord between the arc's ends, and a jogged radius with a jog point draws its path.
@@ -5367,6 +5382,11 @@ function dimensionDistanceParts(entity: DimensionEntity, p: Point2D, doc: CadDoc
     // Straight lettering starts 0.35 heights above the line (computeDimensionTextPos).
     const top = th * (TEXT_ASCENT + (g.arc ? 0 : 0.35));
     if (Math.abs(lx) <= halfW && ly >= -th && ly <= top) main = 0;
+    else if (screenZoom && enlargedSpanLabel(entity, g, ds, doc, th, screenZoom)) {
+      // The 15px font has a 10px cap height. Its baseline sits 0.35 cap heights above the line.
+      const cap = 10 / screenZoom;
+      if (ly >= 0 && ly <= 1.5 * cap && Math.abs(lx) <= estimateTextWidth(g.label, cap) / 2) main = 0;
+    }
   }
   const hasExtensionLines =
     entity.dimType === 'linear' ||
@@ -6752,7 +6772,9 @@ export function pickBestEntity(
   filter?: (e: CadEntity) => boolean,
   pickInterior = false,
   pickCircleCenter = false,
+  screenZoom?: number,
 ): CadEntity | null {
+  const modelZoom = doc.activeSpace === 'model' ? screenZoom : undefined;
   let interior: CadEntity | null = null;
   let bestCurve: CadEntity | null = null;
   let bestCurveD = pickTol;
@@ -6803,7 +6825,7 @@ export function pickBestEntity(
         }
       }
     } else if (e.type === 'dimension') {
-      const parts = dimensionDistanceParts(e, worldPt, doc);
+      const parts = dimensionDistanceParts(e, worldPt, doc, modelZoom);
       rawD = Math.min(parts.main, parts.ext);
       dimExtOnly = parts.ext < parts.main - 1e-6;
     } else {
@@ -6854,7 +6876,8 @@ export function pickBestEntity(
 
   if (isLargeDocumentForIndex(doc)) {
     const idx = getDocumentSceneIndex(doc);
-    const pad = Math.max(pickTol, 0.5) + 1e-6;
+    const labelPad = modelZoom && (doc.settings.units === 'in' || doc.settings.units === 'ft') ? 15 / modelZoom : 0;
+    const pad = Math.max(pickTol, labelPad, 0.5) + 1e-6;
     const hitIndices = idx.topBvh.query(worldPt.x - pad, worldPt.y - pad, worldPt.x + pad, worldPt.y + pad);
     for (let k = 0; k < idx.infiniteIndices.length; k++) {
       const entIdx = idx.infiniteIndices[k];
@@ -11440,16 +11463,26 @@ export function getEntityMetrics(entity: CadEntity, doc: CadDocument): EntityMet
   }
 }
 
+export function architecturalReading(inches: number, style: DimStyle): string {
+  const approx = Math.abs(inches * 64 - Math.round(inches * 64)) > 1e-8;
+  return (approx ? '≈ ' : '') + formatNumberWithDimStyle(inches, { ...style, unitFormat: 4, zeroSuppression: 1 }, 6);
+}
+
 export function formatEntityListReport(entity: CadEntity, doc: CadDocument): string[] {
   const m = getEntityMetrics(entity, doc);
   const p = doc.settings.precision;
+  const units = doc.settings.units;
+  const physical = doc.activeSpace === 'model' && (units === 'in' || units === 'ft') &&
+    !(entity.type === 'dimension' && entity.dimType === 'angular');
+  const length = m.length === undefined ? undefined : physical && Number(m.length.toFixed(p)) !== m.length
+    ? String(Number(m.length.toPrecision(12))) : m.length.toFixed(p);
   const lines = [
     `  ${entity.type.toUpperCase()}  id=${entity.id}  Layer="${entity.layer}"  Color=${entity.color}  Linetype=${entity.linetype}`,
   ];
   if (entity.type === 'line') {
     lines.push(
       `    From (${entity.p1.x.toFixed(p)}, ${entity.p1.y.toFixed(p)}) to (${entity.p2.x.toFixed(p)}, ${entity.p2.y.toFixed(p)})`,
-      `    Length=${m.length?.toFixed(p)}  Angle=${m.angleDeg?.toFixed(2)}°  dX=${m.deltaX?.toFixed(p)}  dY=${m.deltaY?.toFixed(p)}`,
+      `    Length=${length}  Angle=${m.angleDeg?.toFixed(2)}°  dX=${m.deltaX?.toFixed(p)}  dY=${m.deltaY?.toFixed(p)}`,
     );
   } else if (entity.type === 'circle') {
     lines.push(
@@ -11458,23 +11491,23 @@ export function formatEntityListReport(entity: CadEntity, doc: CadDocument): str
     );
   } else if (entity.type === 'arc') {
     lines.push(
-      `    Center (${entity.center.x.toFixed(p)}, ${entity.center.y.toFixed(p)})  R=${entity.radius.toFixed(p)}  ArcLen=${m.length?.toFixed(p)}  Sweep=${m.angleDeg?.toFixed(2)}°`,
+      `    Center (${entity.center.x.toFixed(p)}, ${entity.center.y.toFixed(p)})  R=${entity.radius.toFixed(p)}  ArcLen=${length}  Sweep=${m.angleDeg?.toFixed(2)}°`,
     );
   } else if (entity.type === 'polyline') {
     lines.push(
-      `    Vertices=${entity.vertices.length}  Closed=${entity.closed}  Length=${m.length?.toFixed(p)}${m.area !== undefined ? `  Area=${m.area.toFixed(p)}` : ''}`,
+      `    Vertices=${entity.vertices.length}  Closed=${entity.closed}  Length=${length}${m.area !== undefined ? `  Area=${m.area.toFixed(p)}` : ''}`,
     );
   } else if (entity.type === 'spline') {
     // Same exact length as Properties (gns-maal-tekst-02 d).
     lines.push(
-      `    Points=${entity.points.length}  Closed=${entity.closed}  Length=${m.length?.toFixed(p)}${m.area !== undefined ? `  Area=${m.area.toFixed(p)}` : ''}`,
+      `    Points=${entity.points.length}  Closed=${entity.closed}  Length=${length}${m.area !== undefined ? `  Area=${m.area.toFixed(p)}` : ''}`,
     );
   } else if (entity.type === 'ellipse') {
     lines.push(
       `    Center (${entity.center.x.toFixed(p)}, ${entity.center.y.toFixed(p)})  ` +
         (m.perimeter !== undefined
           ? `Circumference=${m.perimeter.toFixed(p)}  Area=${m.area?.toFixed(p)}`
-          : `ArcLen=${m.length?.toFixed(p)}`),
+          : `ArcLen=${length}`),
     );
   } else if (entity.type === 'point') {
     // billede-placering-01 (User Test): an imported survey point says where it is.
@@ -11485,10 +11518,14 @@ export function formatEntityListReport(entity: CadEntity, doc: CadDocument): str
     lines.push(`    Block="${entity.blockName}"  At (${entity.position.x.toFixed(p)}, ${entity.position.y.toFixed(p)})  Scale=(${entity.scaleX}, ${entity.scaleY})  Rot=${(entity.rotation * RAD2DEG).toFixed(1)}°`);
   } else if (entity.type === 'dimension') {
     lines.push(
-      `    DimType=${entity.dimType}  Measured=${m.length?.toFixed(p)}  Text="${computeDimensionGeometry(entity, doc).label}"${entity.textOverride ? `  Override="${entity.textOverride}"` : ''}`,
+      `    DimType=${entity.dimType}  Measured=${length}  Text="${computeDimensionGeometry(entity, doc).label}"${entity.textOverride ? `  Override="${entity.textOverride}"` : ''}`,
     );
   } else if (m.area !== undefined) {
     lines.push(`    Area=${m.area.toFixed(p)}`);
+  }
+  if (physical && m.length !== undefined) {
+    const inches = m.length * (units === 'ft' ? 12 : 1);
+    lines.push(`    ${length} ${units} · ${architecturalReading(inches, doc.dimStyle)}`);
   }
   return lines;
 }

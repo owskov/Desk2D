@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createBlankDocument, makeBaseProps, type CadDocument, type CadEntity, type ImageEntity } from '@core/index';
 import { loadAppLanguage, SUPPORTED_APP_LANGUAGES, tUi } from '@core/i18n';
-import { parseDxf, parseDxfWithStats, writeDxf } from '@dxf/index';
+import { inspectDxfExport, parseDxf, parseDxfWithStats, writeDxf } from '@dxf/index';
 import { parseDwg } from '@dwg/reader';
 import { exportDocumentToGcode, extractNestableParts } from '@cam/index';
 import { serializeDrawingDwg } from '@export/drawingDwg';
@@ -116,6 +116,8 @@ describe('billede-i-dxf-01: an IMAGE from another program opens as a picture or 
 
   it('saving a placeholder as DXF keeps its link; DWG leaves it out and says so', async () => {
     const doc = parseDxf(foreignDxf('images/scan.png'), 'a.dxf');
+    expect(inspectDxfExport(doc)).toMatchObject({ hasLinkedImages: true, arrayNotice: expect.stringContaining('scan.png') });
+    expect(inspectDxfExport({ ...doc, entities: [] }).hasLinkedImages).toBe(false);
     const dxf = writeDxf(doc);
     expect(dxf).toMatch(/\n\s*1\r?\nimages\/scan\.png\r?\n/);
     const again = pictureOf(parseDxf(dxf, 'b.dxf'));

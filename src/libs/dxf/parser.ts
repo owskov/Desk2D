@@ -7,7 +7,7 @@ import { importedFont } from '@core/cadExchange';
 import { ARC_EXTENT_XDATA_TAG, parseArcExtentXdata } from '@core/radialArcExtent';
 import { parseInspectionXdata } from '@core/inspectionXdata';
 import { applyOwnTitleBlockDefault } from '@core/titleBlockDetect';
-import { parseBlockPinsXdata, parseBlockUnitsXdata, parseWireNetXdata, restoreWireNets, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, type WireNetXdata } from '@core/wireNetExchange';
+import { parseBlockPinsXdata, parseBlockUnitsXdata, noteRailData, parseWireNetXdata, restoreWireNets, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, type WireNetXdata } from '@core/wireNetExchange';
 import { parseXrefFileMeta, restoreXrefsFromBlocks, XREF_LAYER_SEPARATOR, type XrefFileMeta } from '@core/xrefExchange';
 import { isStoredUserSheetTitle, restoreFileTitleBlocks } from '@core/titleBlockFile';
 import {
@@ -1289,6 +1289,7 @@ const DSTYLE_OVERRIDE_FIELDS: Record<number, NumericDimOverride> = {
   271: 'precision', // DIMDEC
   272: 'tolerancePrecision', // DIMTDEC
   275: 'angularUnitFormat', // DIMAUNIT
+  276: 'fractionFormat', // DIMFRAC
   277: 'unitFormat', // DIMLUNIT
   279: 'textMove', // DIMTMOVE
   289: 'fit', // DIMATFIT
@@ -1335,6 +1336,8 @@ function dstyleOverrideValue(field: NumericDimOverride, raw: string): DimStyleOv
       return v === 0 || v === 1 || v === 2 || v === 3 ? v : undefined;
     case 'angularZeroSuppression':
       return Number.isInteger(v) && v >= 0 && v <= 3 ? v : undefined;
+    case 'fractionFormat':
+      return v === 0 || v === 1 || v === 2 ? v : undefined;
     case 'unitFormat':
       return Number.isInteger(v) && v >= 1 && v <= 6 ? v : undefined;
     case 'zeroSuppression':
@@ -1769,7 +1772,10 @@ const dxfArrayTags = new WeakMap<CadEntity, ArrayFileTag>();
 
 function noteModelXdata(ent: CadEntity, pairs: readonly DxfPair[]): void {
   const x = desk2dXdata(pairs);
-  if (x) noteProductionData(ent, [x.tag, ...x.strings]);
+  if (x) {
+    noteRailData(ent, [x.tag, ...x.strings]);
+    noteProductionData(ent, [x.tag, ...x.strings]);
+  }
   if (x?.tag !== 'ARRAY' && x?.tag !== 'ARRAY_PATH') return;
   const tag = parseArrayXdata([x.tag, ...x.strings]);
   if (tag) dxfArrayTags.set(ent, tag);
@@ -4064,6 +4070,9 @@ function* parseDxfCore(
           } else if (varName === '$DIMRND') {
             const v = parseFloat(valStr);
             if (Number.isFinite(v) && v >= 0) headerDimPatch.roundOff = v;
+          } else if (varName === '$DIMFRAC') {
+            const v = Number(valStr);
+            if (v === 0 || v === 1 || v === 2) headerDimPatch.fractionFormat = v;
           } else if (varName === '$DIMLUNIT') {
             const v = parseInt(valStr, 10);
             if (Number.isFinite(v) && v >= 1 && v <= 6) headerDimPatch.unitFormat = v;
@@ -4343,6 +4352,9 @@ function* parseDxfCore(
               } else if (p.code === 275) {
                 const v = parseInt(p.value, 10);
                 if (v === 1 || v === 2 || v === 3) ds.angularUnitFormat = v;
+              } else if (p.code === 276) {
+                const v = Number(p.value);
+                if (v === 0 || v === 1 || v === 2) ds.fractionFormat = v;
               } else if (p.code === 277) {
                 const v = parseInt(p.value, 10);
                 if (Number.isFinite(v) && v >= 1 && v <= 6) ds.unitFormat = v;
@@ -5038,6 +5050,7 @@ function* parseDxfCore(
   // A Desk2D DWG→DXF round trip may carry the code in $USERI5 ('F2' magic in $USERI4).
   const declaredCode = (rawInsunits !== null && rawInsunits !== 0 ? rawInsunits : null) ?? (headerUserI4 === 0x4632 && headerUserI5 !== undefined ? headerUserI5 : null);
   const badUnits = unsupportedInsunitsReason(declaredCode);
+  if (headerLunits && headerLunits >= 1 && headerLunits <= 5) doc.settings.lengthFormat = headerLunits;
   if (badUnits) doc.settings = { ...doc.settings, unsupportedSourceUnits: badUnits, unsupportedSourceUnitsCode: declaredCode ?? undefined };
   const viaUserI = headerUserI4 === 0x4632 && headerUserI5 !== undefined && !!unitFromInsunitsCode(headerUserI5);
   const unitsInferred = hasExplicitUnits && !detectedUnits && !viaUserI;

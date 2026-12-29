@@ -20,6 +20,8 @@ export interface CommandOutcomeAction {
 }
 
 export interface CommandOutcomeBanner {
+  audit?: import('../libs/laser/auditCutPaths').AuditResult;
+  auditEntities?: readonly CadEntity[];
   id: number;
   cmd: string;
   summary: string;
@@ -252,7 +254,7 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
     );
   }
 
-  const icon = outcome.tone === 'warn' ? '⚠' : outcome.zero ? '○' : '✓';
+  const icon = outcome.tone === 'warn' ? '⚠' : outcome.audit ? 'ⓘ' : outcome.zero ? '○' : '✓';
   const allExtraActions: CommandOutcomeAction[] = [
     ...(outcome.extraAction ? [outcome.extraAction] : []),
     ...(outcome.extraActions ?? []),
