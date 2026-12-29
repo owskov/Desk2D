@@ -1,5 +1,6 @@
 import { readCustomPattern, hideMaskFrames, restoreHatchLinks } from '@core/cadExchangeGeometry';
 import { solidAlpha } from './solidAlpha';
+import { TableImportLimitError } from './tableImportLimit';
 import { HATCH_PATTERNS } from '@geom/index';
 import { acceptsPaperHeight, PAPER_HEIGHT_APP, readPaperHeight } from '@core/paperHeight';
 import { DESK2D_TEXT_CAP_APPID, dxfFactorToLineSpacing, estimateTextWidth, mtextLinePitch, restoreLegacyDesk2dMTextSpacing, TEXT_CHAR_WIDTH } from '@core/textMetrics';
@@ -35,6 +36,8 @@ import {
 const RESERVED_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const MAX_DOC_MINSERT_INSTANCES = 50_000;
 const MAX_DOC_TABLE_CELLS = 100_000;
+const MAX_TABLE_ROWS = 2_000;
+const MAX_TABLE_COLS = 500;
 
 interface DxfExpansionBudget {
   minsertRemaining: number;
@@ -2806,13 +2809,20 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
           tableStyleHandle = normalizeObjectHandle(p.value);
         } else if (!inCell && p.code === 91 && !foundRows) {
           const v = parseInt(p.value, 10);
-          if (Number.isFinite(v) && v >= 1 && v <= 2000) {
+          // Ignoring an oversized dimension would silently leave the default of one.
+          if (v > MAX_TABLE_ROWS) {
+            throw new TableImportLimitError(`DXF import aborted: ACAD_TABLE exceeds ${MAX_TABLE_ROWS} rows.`);
+          }
+          if (Number.isFinite(v) && v >= 1) {
             rows = v;
             foundRows = true;
           }
         } else if (!inCell && p.code === 92 && !foundCols) {
           const v = parseInt(p.value, 10);
-          if (Number.isFinite(v) && v >= 1 && v <= 500) {
+          if (v > MAX_TABLE_COLS) {
+            throw new TableImportLimitError(`DXF import aborted: ACAD_TABLE exceeds ${MAX_TABLE_COLS} columns.`);
+          }
+          if (Number.isFinite(v) && v >= 1) {
             cols = v;
             foundCols = true;
           }
@@ -2868,7 +2878,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
         tableCellsNeeded > MAX_DOC_TABLE_CELLS ||
         (budget && tableCellsNeeded > budget.tableCellsRemaining)
       ) {
-        throw new Error(
+        throw new TableImportLimitError(
           `DXF import aborted: ACAD_TABLE cell count (${rows}x${cols}) exceeds document safety budget (${MAX_DOC_TABLE_CELLS} cells).`,
         );
       }

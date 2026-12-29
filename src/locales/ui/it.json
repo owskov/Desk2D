@@ -1,4 +1,6 @@
 {
+  "Table too large": "Tabella troppo grande",
+  "To keep all cells, split the table across separate drawings in the original program.": "Per conservare tutte le celle, suddividi la tabella in più disegni nel programma originale.",
   "e.g. {unit}": "es. {unit}",
   "{field} needs a valid length. The value is unchanged.": "Inserisci una lunghezza valida in {field}. Il valore non è cambiato.",
   "Cannot read {v0}. Try {v1} or {v2}.": "Impossibile leggere {v0}. Prova {v1} o {v2}.",

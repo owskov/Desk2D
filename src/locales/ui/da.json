@@ -1,4 +1,6 @@
 {
+  "Table too large": "Tabellen er for stor",
+  "To keep all cells, split the table across separate drawings in the original program.": "Fordel tabellen på flere tegninger i det oprindelige program, så alle celler kommer med.",
   "e.g. {unit}": "fx {unit}",
   "{field} needs a valid length. The value is unchanged.": "Angiv en gyldig længde i {field}. Værdien er uændret.",
   "Cannot read {v0}. Try {v1} or {v2}.": "Kan ikke læse {v0}. Prøv {v1} eller {v2}.",

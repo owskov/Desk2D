@@ -1,4 +1,6 @@
 {
+  "Table too large": "Tablo çok büyük",
+  "To keep all cells, split the table across separate drawings in the original program.": "Tüm hücreleri korumak için tabloyu oluşturduğunuz programda birden fazla çizime bölün.",
   "e.g. {unit}": "örn. {unit}",
   "{field} needs a valid length. The value is unchanged.": "{field} alanına geçerli bir uzunluk girin. Değer değişmedi.",
   "Cannot read {v0}. Try {v1} or {v2}.": "{v0} okunamadı. {v1} veya {v2} deneyin.",

@@ -1,4 +1,5 @@
 import { trUi, type AppLanguage } from '../libs/core/i18n';
+import { TableImportLimitError } from '../libs/dxf/tableImportLimit';
 
 /** Which reader the file went to, from its name. A binary .dwt template is read as DWG but labelled with templates. */
 export type FailureFormat = 'f2d' | 'template' | 'dwg' | 'dxf' | 'other';
@@ -18,6 +19,7 @@ export function drawingFailure(name: string, error: unknown, size?: number, star
   const template = format === 'template';
   const message = error instanceof Error ? error.message : '';
   const reason = size === 0 || /: file is empty\.$/.test(message) ? 'empty'
+    : error instanceof TableImportLimitError ? 'tableLimit'
     : error instanceof SyntaxError ? 'json'
     : message.startsWith('Unsupported Free2dCad (.f2d) schemaVersion:') ? 'version'
     // A DWG header with too few bytes after it, or a DXF that stops before its first section ends.
@@ -39,6 +41,7 @@ export function technicalDetail({ reason, template, format: kind, name }: Failur
     : kind === 'other' ? (/\.([^.]+)$/.exec(name)?.[1].toUpperCase() ?? '?')
     : 'F2D / JSON';
   const detail = {
+    tableLimit: trUi('Table too large', lang),
     json: trUi('Invalid or incomplete JSON', lang),
     version: trUi('Unsupported file version', lang),
     structure: trUi('Invalid file structure', lang),
@@ -60,6 +63,7 @@ export function failureReason(failure: Failure, lang: AppLanguage) {
   }
   const { reason } = failure;
   return {
+    tableLimit: trUi('To keep all cells, split the table across separate drawings in the original program.', lang),
     json: trUi('The file may be incomplete.', lang),
     version: trUi('This file version is not supported.', lang),
     structure: trUi('The contents do not match the expected format.', lang),
