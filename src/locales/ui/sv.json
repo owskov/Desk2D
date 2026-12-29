@@ -8009,7 +8009,7 @@
   "cmd.history::SELLAYER: Click any object on the layer you want, pick a layer chip, or type a layer name.": "SELLAYER: Klicka på valfritt objekt på det lager du vill ha, välj en lagerknapp eller skriv ett lagernamn.",
   "cmd.history::SPLINEDIT: The curve passes through fit points. Control points pull it toward them. A fit approximation must stay within 0.01% of the original size.": "SPLINEDIT: Kurvan går genom passningspunkterna. Kontrollpunkter drar den mot sig. En approximation med passningspunkter måste hålla sig inom 0,01 % av den ursprungliga storleken.",
   "cmd.history::NCOPY: The block has no geometry to copy.": "NCOPY: Blocket har ingen geometri att kopiera.",
-  "cmd.history::FLATTEN: Nothing to flatten — no object has a Z height (DXF/DWG import already stores 2D only).": "FLATTEN: Inget att platta till — inget objekt har en Z-höjd (DXF/DWG-import lagrar redan bara 2D).",
+  "cmd.history::FLATTEN: Nothing to flatten — no non-zero Z values found.": "FLATTEN: Inget att platta till — inga Z-värden avviker från 0.",
   "cmd.history::FLATTEN: No Z heights found.": "FLATTEN: Inga Z-höjder hittades.",
   "cmd.history::ARRAYEDIT: Click a member of the array — it opens in the Array dialog for editing.": "ARRAYEDIT: Klicka på en del av matrisen — den öppnas i dialogrutan Matris för redigering.",
   "cmd.history::ARRAYEDIT: Edit rows, columns, spacing or count in the Array dialog, then click Update Array.": "ARRAYEDIT: Redigera rader, kolumner, avstånd eller antal i dialogrutan Matris och klicka sedan på Uppdatera matris.",

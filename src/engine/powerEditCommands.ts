@@ -595,7 +595,7 @@ export function tryStartPowerEditCommand(
             scope: 'drawing',
             zero: true,
           },
-          logs: ['FLATTEN: Nothing to flatten — no object has a Z height (DXF/DWG import already stores 2D only).'],
+          logs: ['FLATTEN: Nothing to flatten — no non-zero Z values found.'],
         };
       }
       const { doc: flat, changedIds } = flattenDocument2DWithStats(doc);

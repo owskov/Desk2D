@@ -8009,7 +8009,7 @@
   "cmd.history::SELLAYER: Click any object on the layer you want, pick a layer chip, or type a layer name.": "SELLAYER: Klik op een object op de gewenste laag, kies een laagknop of typ een laagnaam.",
   "cmd.history::SPLINEDIT: The curve passes through fit points. Control points pull it toward them. A fit approximation must stay within 0.01% of the original size.": "SPLINEDIT: De curve loopt door doorgangspunten. Controlepunten trekken de curve naar zich toe. Een benadering met doorgangspunten moet binnen 0.01% van de oorspronkelijke grootte blijven.",
   "cmd.history::NCOPY: The block has no geometry to copy.": "NCOPY: Het blok heeft geen geometrie om te kopiëren.",
-  "cmd.history::FLATTEN: Nothing to flatten — no object has a Z height (DXF/DWG import already stores 2D only).": "FLATTEN: Niets om plat te maken — geen enkel object heeft een Z-hoogte (DXF/DWG-import slaat al alleen 2D op).",
+  "cmd.history::FLATTEN: Nothing to flatten — no non-zero Z values found.": "FLATTEN: Niets om plat te maken — geen enkele Z-waarde wijkt af van 0.",
   "cmd.history::FLATTEN: No Z heights found.": "FLATTEN: Geen Z-hoogten gevonden.",
   "cmd.history::ARRAYEDIT: Click a member of the array — it opens in the Array dialog for editing.": "ARRAYEDIT: Klik op een onderdeel van de reeks — het wordt geopend in het dialoogvenster Reeks om te bewerken.",
   "cmd.history::ARRAYEDIT: Edit rows, columns, spacing or count in the Array dialog, then click Update Array.": "ARRAYEDIT: Bewerk rijen, kolommen, tussenruimte of aantal in het dialoogvenster Reeks en klik dan op Reeks bijwerken.",

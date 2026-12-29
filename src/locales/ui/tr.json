@@ -7998,7 +7998,7 @@
   "cmd.history::SELLAYER: Click any object on the layer you want, pick a layer chip, or type a layer name.": "SELLAYER: İstediğiniz katmandaki herhangi bir nesneye tıklayın, bir katman etiketi seçin veya bir katman adı yazın.",
   "cmd.history::SPLINEDIT: The curve passes through fit points. Control points pull it toward them. A fit approximation must stay within 0.01% of the original size.": "SPLINEDIT: Eğri uydurma noktalarından geçer. Kontrol noktaları eğriyi kendilerine doğru çeker. Uydurma yaklaşımı orijinal boyutun %0,01'i içinde kalmalıdır.",
   "cmd.history::NCOPY: The block has no geometry to copy.": "NCOPY: Blokta kopyalanacak geometri yok.",
-  "cmd.history::FLATTEN: Nothing to flatten — no object has a Z height (DXF/DWG import already stores 2D only).": "FLATTEN: Düzleştirilecek bir şey yok — hiçbir nesnenin Z yüksekliği yok (DXF/DWG içe aktarma zaten yalnızca 2B kaydeder).",
+  "cmd.history::FLATTEN: Nothing to flatten — no non-zero Z values found.": "FLATTEN: Düzleştirilecek bir şey yok — sıfırdan farklı Z değeri bulunamadı.",
   "cmd.history::FLATTEN: No Z heights found.": "FLATTEN: Z yüksekliği bulunamadı.",
   "cmd.history::ARRAYEDIT: Click a member of the array — it opens in the Array dialog for editing.": "ARRAYEDIT: Dizinin bir üyesine tıklayın — düzenlemek için Dizi iletişim kutusunda açılır.",
   "cmd.history::ARRAYEDIT: Edit rows, columns, spacing or count in the Array dialog, then click Update Array.": "ARRAYEDIT: Dizi iletişim kutusunda satırları, sütunları, aralığı veya sayıyı düzenleyin, ardından Diziyi güncelle düğmesine tıklayın.",
