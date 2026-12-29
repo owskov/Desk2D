@@ -1,4 +1,5 @@
 {
+  "The SVG exceeds {limit} elements. Groups and repeated copies also count. Split the file and try again.": "SVG dosyasında {limit} öğeden fazlası var. Gruplar ve tekrarlanan kopyalar da sayılır. Dosyayı bölüp tekrar deneyin.",
   "File too large": "Dosya çok büyük",
   "Too many objects": "Çok fazla nesne",
   "The file exceeds {limit} MiB. Split it into smaller files in the original program.": "Dosya {limit} MiB sınırını aşıyor. Kaynak programda daha küçük dosyalara bölün.",
