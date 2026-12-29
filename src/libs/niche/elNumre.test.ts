@@ -12,7 +12,7 @@ import {
   resolveInsertEntities,
   type TextEntity,
 } from '@core/index';
-import { bboxIntersects } from '@geom/index';
+import { bboxIntersects, distPointToSegment } from '@geom/index';
 import {
   autoNumberWireNets,
   connectBlockPinsWithWire,
@@ -575,16 +575,28 @@ describe('6) wire numbers follow the symbol text height and sit clear of symbols
     for (const [a, pa, b, pb] of [[fuse, '2', button, '1'], [button, '1', lamp, 'X1'], [fuse, '2', lamp, 'X2']] as const) {
       doc = connectBlockPinsWithWire(doc, { insertId: a.id, pinId: pa }, { insertId: b.id, pinId: pb }).doc;
     }
-    const branches = doc.wireNets!.slice(1).map((net, i) => {
+    // The X2 branch now goes round the lamp, 4 mm beside the X1 branch. Neither number may sit in the
+    // gap between the two parallel runs, and each is nearer its own wire than the other.
+    const runs = doc.wireNets!.slice(1).map((net, i) => {
       const wire = doc.entities.find(e => e.id === net.entityId);
       if (wire?.type !== 'polyline') throw new Error('Missing branch');
-      const vertical = wire.vertices.find((a, j, points) => Math.abs(a.y - points[j + 1]?.y) >= 79);
-      return { x: vertical!.x, label: labelOf(doc, i + 1) };
-    }).sort((a, b) => a.x - b.x);
-    expect(branches[0].label.align).toBe('right');
-    expect(branches[0].label.position.x).toBeLessThan(branches[0].x);
-    expect(branches[1].label.align).toBe('left');
-    expect(branches[1].label.position.x).toBeGreaterThan(branches[1].x);
+      const vertical = wire.vertices.reduce<{ x: number; y0: number; y1: number; len: number } | null>((best, a, j, points) => {
+        const b = points[j + 1];
+        const len = b && a.x === b.x ? Math.abs(a.y - b.y) : 0;
+        return len > (best?.len ?? 0) ? { x: a.x, y0: Math.min(a.y, b.y), y1: Math.max(a.y, b.y), len } : best;
+      }, null)!;
+      expect(vertical.len).toBeGreaterThanOrEqual(60);
+      return { vertical, pts: wire.vertices, box: entityBBox(labelOf(doc, i + 1), doc) };
+    }).sort((a, b) => a.vertical.x - b.vertical.x);
+    const gap = { minX: runs[0].vertical.x, maxX: runs[1].vertical.x, minY: Math.max(runs[0].vertical.y0, runs[1].vertical.y0), maxY: Math.min(runs[0].vertical.y1, runs[1].vertical.y1) };
+    const toWire = (p: { x: number; y: number }, pts: readonly { x: number; y: number }[]) => Math.min(...pts.slice(1).map((b, i) => distPointToSegment(p, pts[i], b)));
+    expect(gap.maxX - gap.minX).toBeCloseTo(4);
+    expect(gap.maxY - gap.minY).toBeGreaterThan(60);
+    runs.forEach((run, i) => {
+      expect(bboxIntersects(run.box, gap)).toBe(false);
+      const centre = { x: (run.box.minX + run.box.maxX) / 2, y: (run.box.minY + run.box.maxY) / 2 };
+      expect(toWire(centre, run.pts)).toBeLessThan(toWire(centre, runs[1 - i].pts));
+    });
   });
 
   it('a new number is as tall as the symbol\'s designation (3.5), twice that on a symbol scaled ×2', () => {

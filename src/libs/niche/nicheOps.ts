@@ -71,7 +71,7 @@ import { csvDelimiterForLang, decimalMarkForLang } from '@cam/nestSheetOverview'
 import { exportDocumentToSvg } from '@export/index';
 import { getSingleEntityContourTree, isCamPartCandidate } from '@cam/index';
 import { railAxis, railIndex, railPoint } from '@core/wireRails';
-import { routeAround, wireObstacles } from './wireRoute';
+import { routeAround, wireObstacles, type RouteOptions, type WireLane } from './wireRoute';
 import { jointOutlines } from '@core/wallJoints';
 import {
   DEFAULT_ROOM_OPENING_MM,
@@ -3624,7 +3624,8 @@ export function findNearestBlockPin(doc: CadDocument, insertId: string, clickWor
 
 /**
  * Orthogonal wire route between two pins: a short stub straight out of each pin (2–12 mm, converted to
- * drawing units), then one dog-leg. Shared by the WIRECONNECT live preview and the committed wire.
+ * drawing units), then one dog-leg. With `obstacles` the route goes around them instead (empty when it cannot), and
+ * `options.lanes` keeps it clear of other wires. Shared by the WIRECONNECT live preview and the committed wire.
  */
 export function buildOrthogonalRoute(
   a: Point2D,
@@ -3633,6 +3634,7 @@ export function buildOrthogonalRoute(
   dirB?: 'left' | 'right' | 'up' | 'down',
   units: CadDocument['settings']['units'] = 'mm',
   obstacles?: readonly BBox[],
+  options?: RouteOptions,
 ): Point2D[] {
   const perMm = mmPerUnit(units);
   const stub = Math.min(12 / perMm, Math.max(2 / perMm, dist(a, b) * 0.15));
@@ -3652,8 +3654,15 @@ export function buildOrthogonalRoute(
     // Shorten the initial leads in tight gaps, never jump across a blocking body.
     for (const factor of [1, 0.25, 0.02]) {
       const lead = (p: Point2D, q: Point2D) => pt(p.x + (q.x - p.x) * factor, p.y + (q.y - p.y) * factor);
-      const route = routeAround(a, lead(a, p0), lead(b, p1), b, obstacles, 2 / perMm);
-      if (route.length) return route;
+      const start = lead(a, p0), end = lead(b, p1);
+      const route = routeAround(a, start, end, b, obstacles, 2 / perMm, options);
+      if (!route.length) continue;
+      // Preserve the short editable pin leads when a longer straight continues past a lead.
+      if (options && route.length > 2) {
+        if (dist(route[1], start) > 1e-9) route.splice(1, 0, start);
+        if (dist(route.at(-2)!, end) > 1e-9) route.splice(-1, 0, end);
+      }
+      return route;
     }
     return [];
   }
@@ -3988,8 +3997,97 @@ function layoutWireLabels(doc: CadDocument, only?: ReadonlySet<string>): CadDocu
 
 type PinPosition = NonNullable<ReturnType<typeof resolvePinOnInsert>>;
 
-function routeToPin(doc: CadDocument, a: PinPosition, b: PinPosition, rail?: LineEntity) {
-  if (!rail) return buildOrthogonalRoute(a.point, b.point, a.direction, b.direction, doc.settings.units);
+/** Preferred separation of parallel wires in millimetres. */
+const WIRE_SPACING_MM = 4;
+
+const samePoint = (p: Point2D, q: Point2D) => Math.abs(p.x - q.x) <= 1e-9 && Math.abs(p.y - q.y) <= 1e-9;
+
+/**
+ * The straight pieces of the wires in `routes` that a new wire from `a` to `b` keeps its distance from, and the first
+ * bit straight out of every other pin (a wire along it would look connected there). A piece that starts
+ * or ends at `a` or `b` is left out: wires on the same pin are connected there anyway.
+ */
+function lanesFor(doc: CadDocument, routes: Iterable<readonly Point2D[]>, a: Point2D, b: Point2D): WireLane[] {
+  const lanes: WireLane[] = [];
+  for (const pts of routes) {
+    for (let i = 1; i < pts.length; i++) {
+      const p = pts[i - 1], q = pts[i];
+      if (p.x !== q.x && p.y !== q.y) continue;
+      if (samePoint(p, a) || samePoint(p, b) || samePoint(q, a) || samePoint(q, b)) continue;
+      lanes.push({ a: p, b: q });
+    }
+  }
+  for (const lead of pinLeads(doc)) {
+    if (!samePoint(lead.a, a) && !samePoint(lead.a, b)) lanes.push(lead);
+  }
+  return lanes;
+}
+
+const leadCache = new WeakMap<CadDocument, WireLane[]>();
+
+/** For every pin with a direction: a short piece straight out of it, where its own wire leaves. */
+function pinLeads(doc: CadDocument): WireLane[] {
+  const cached = leadCache.get(doc);
+  if (cached) return cached;
+  const len = (2 * WIRE_SPACING_MM) / mmPerUnit(doc.settings.units);
+  const leads: WireLane[] = [];
+  for (const e of doc.entities) {
+    if (e.type !== 'insert' || !doc.blocks[e.blockName]?.connectionPins?.length || !isEntityVisible(e, doc)) continue;
+    for (const p of validPinsOf(doc, e)) {
+      const r = resolvePinOnInsert(doc, e, p.id, true);
+      if (!r?.direction) continue;
+      const { x, y } = r.point;
+      const to = r.direction === 'left' ? pt(x - len, y) : r.direction === 'right' ? pt(x + len, y)
+        : r.direction === 'up' ? pt(x, y + len) : pt(x, y - len);
+      leads.push({ a: r.point, b: to });
+    }
+  }
+  leadCache.set(doc, leads);
+  return leads;
+}
+
+/** The current route of every wire in the drawing, by connection id. */
+function drawnRoutes(doc: CadDocument): Map<string, readonly Point2D[]> {
+  const byId = new Map<string, readonly Point2D[]>();
+  const nets = doc.wireNets ?? [];
+  if (nets.length === 0) return byId;
+  const ids = new Map(nets.map((n) => [n.entityId, n.id]));
+  for (const e of doc.entities) {
+    const id = ids.get(e.id);
+    if (id && e.type === 'polyline') byId.set(id, e.vertices);
+  }
+  return byId;
+}
+
+/**
+ * Pin to pin: around the symbols (also their legs and, when possible, their texts) and clear of the other wires.
+ * Keep the original route for directionless pins and coincident endpoints.
+ */
+function routeBetweenPins(doc: CadDocument, a: PinPosition, b: PinPosition, others: Iterable<readonly Point2D[]>): Point2D[] {
+  const units = doc.settings.units;
+  if (a.direction && b.direction && dist(a.point, b.point) > 1e-9) {
+    const perMm = mmPerUnit(units);
+    const margin = 40 / perMm + 0.5 * Math.max(Math.abs(a.point.x - b.point.x), Math.abs(a.point.y - b.point.y));
+    const options: RouteOptions = {
+      lanes: lanesFor(doc, others, a.point, b.point),
+      spacing: WIRE_SPACING_MM / perMm,
+      near: {
+        minX: Math.min(a.point.x, b.point.x) - margin, maxX: Math.max(a.point.x, b.point.x) + margin,
+        minY: Math.min(a.point.y, b.point.y) - margin, maxY: Math.max(a.point.y, b.point.y) + margin,
+      },
+    };
+    const { bodies, withTags } = wireObstacles(doc);
+    for (const boxes of withTags === bodies ? [bodies] : [withTags, bodies]) {
+      const route = buildOrthogonalRoute(a.point, b.point, a.direction, b.direction, units, boxes, options);
+      if (route.length) return route;
+    }
+    return [];
+  }
+  return buildOrthogonalRoute(a.point, b.point, a.direction, b.direction, units);
+}
+
+function routeToPin(doc: CadDocument, a: PinPosition, b: PinPosition, rail?: LineEntity, others?: Iterable<readonly Point2D[]>) {
+  if (!rail) return routeBetweenPins(doc, a, b, others ?? drawnRoutes(doc).values());
   const vertical = railAxis(rail) === 'vertical';
   const side = vertical ? b.point.x >= a.point.x : b.point.y >= a.point.y;
   const { bodies, withTags } = wireObstacles(doc);
@@ -4003,8 +4101,21 @@ function routeToPin(doc: CadDocument, a: PinPosition, b: PinPosition, rail?: Lin
   return [];
 }
 
+/** WIRECONNECT asks for the same route on every mouse move over a pin: compute it once per drawing state. */
+const routeCache = new WeakMap<CadDocument, { from: WireEndpoint; to: WireEndpoint; route: Point2D[] }>();
+
 export function wireRoute(doc: CadDocument, from: WireEndpoint, to: WireEndpoint): Point2D[] {
-  if (to.kind === 'rail') return from.kind === 'rail' ? [] : wireRoute(doc, to, from).reverse();
+  if (from.kind === 'rail' || to.kind === 'rail') return computeWireRoute(doc, from, to);
+  const hit = routeCache.get(doc);
+  if (hit && hit.from.insertId === from.insertId && hit.from.pinId === from.pinId &&
+    hit.to.insertId === to.insertId && hit.to.pinId === to.pinId) return hit.route.map(p => ({ ...p }));
+  const route = computeWireRoute(doc, from, to);
+  routeCache.set(doc, { from: { ...from }, to: { ...to }, route: route.map(p => ({ ...p })) });
+  return route;
+}
+
+function computeWireRoute(doc: CadDocument, from: WireEndpoint, to: WireEndpoint): Point2D[] {
+  if (to.kind === 'rail') return from.kind === 'rail' ? [] : computeWireRoute(doc, to, from).reverse();
   const b = resolveBlockPinWorldPosition(doc, to);
   if (!b) return [];
   if (from.kind === 'rail') {
@@ -4099,6 +4210,7 @@ export function rerouteConnectedWires(
   let renamedCount = 0;
 
   const { rails } = railIndex(doc);
+  const pending: { net: WireNet; rA: PinPosition; rB: PinPosition; rail?: LineEntity }[] = [];
   for (const net of nets) {
     const wireExists = entitiesById.has(net.entityId);
     const rail = net.from.kind === 'rail' ? rails.get(net.from.railKey) : undefined;
@@ -4124,12 +4236,28 @@ export function rerouteConnectedWires(
     if (shown && shown !== net.wireNumber) renamedCount++;
     keptNets.push(shown && shown !== net.wireNumber ? { ...net, wireNumber: shown, numberSetByUser: true } : net);
     if (movedInsertIds && net.from.kind !== 'rail' && !movedInsertIds.has(net.from.insertId) && !movedInsertIds.has(net.to.insertId)) continue;
-    const route = routeToPin(doc, rA, rB, rail);
-    if (!route.length) return { doc, reroutedCount: 0, prunedCount: 0, removedWithComponentCount: 0, blocked: true };
-    routeMap.set(net.entityId, route);
-    netOfWire.set(net.entityId, net.id);
-    reroutedCount++;
+    // A wire still on both its pins stays as drawn, so an edit that moves no symbol (or opening an
+    // older drawing) never re-routes the wires there.
+    const wire = entitiesById.get(net.entityId);
+    if (wire?.type === 'polyline' && wire.vertices.length >= 2 && samePoint(wire.vertices[0], rA.point) &&
+      samePoint(wire.vertices[wire.vertices.length - 1], rB.point)) continue;
+    pending.push({ net, rA, rB, rail });
   }
+  // New routes keep clear of the wires that stay and of the ones already re-routed, never of their own old route.
+  // A second pass lets the first wires see where the later ones went (a lead out of a pin moved in the same step).
+  const current = pending.length ? drawnRoutes(doc) : new Map<string, readonly Point2D[]>();
+  for (const { net } of pending) current.delete(net.id);
+  for (let pass = 0; pass < (pending.length > 1 ? 2 : 1); pass++) {
+    for (const { net, rA, rB, rail } of pending) {
+      current.delete(net.id);
+      const route = routeToPin(doc, rA, rB, rail, current.values());
+      if (!route.length) return { doc, reroutedCount: 0, prunedCount: 0, removedWithComponentCount: 0, blocked: true };
+      current.set(net.id, route);
+      routeMap.set(net.entityId, route);
+      netOfWire.set(net.entityId, net.id);
+    }
+  }
+  reroutedCount = pending.length;
 
   if (reroutedCount === 0 && prunedCount === 0 && renamedCount === 0) return { doc, reroutedCount: 0, prunedCount: 0, removedWithComponentCount: 0 };
   const entities: CadEntity[] = [];
