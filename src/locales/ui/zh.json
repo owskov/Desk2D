@@ -1,4 +1,6 @@
 {
+  "The file exceeds {limit} MiB. Split it into smaller files in the original program.": "文件超过 {limit} MiB。请在原程序中将其拆分为较小的文件。",
+  "The drawing exceeds {limit} objects. Export fewer layers or split the drawing.": "图形包含超过 {limit} 个对象。请减少导出的图层数量或拆分图形。",
   "Table too large": "表格过大",
   "To keep all cells, split the table across separate drawings in the original program.": "请在原软件中将表格拆分到多个图形文件中，以保留所有单元格。",
   "e.g. {unit}": "例如 {unit}",

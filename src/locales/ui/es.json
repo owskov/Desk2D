@@ -1,4 +1,6 @@
 {
+  "The file exceeds {limit} MiB. Split it into smaller files in the original program.": "El archivo supera los {limit} MiB. Divídalo en archivos más pequeños en el programa original.",
+  "The drawing exceeds {limit} objects. Export fewer layers or split the drawing.": "El dibujo tiene más de {limit} objetos. Exporte menos capas o divida el dibujo.",
   "Table too large": "Tabla demasiado grande",
   "To keep all cells, split the table across separate drawings in the original program.": "Para conservar todas las celdas, divida la tabla en varios dibujos en el programa original.",
   "e.g. {unit}": "p. ej., {unit}",

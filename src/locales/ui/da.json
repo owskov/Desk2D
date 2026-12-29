@@ -1,4 +1,6 @@
 {
+  "The file exceeds {limit} MiB. Split it into smaller files in the original program.": "Filen er større end {limit} MiB. Del den i mindre filer i det oprindelige program.",
+  "The drawing exceeds {limit} objects. Export fewer layers or split the drawing.": "Tegningen har flere end {limit} objekter. Eksportér færre lag, eller del tegningen op.",
   "Table too large": "Tabellen er for stor",
   "To keep all cells, split the table across separate drawings in the original program.": "Fordel tabellen på flere tegninger i det oprindelige program, så alle celler kommer med.",
   "e.g. {unit}": "fx {unit}",

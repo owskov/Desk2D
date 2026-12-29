@@ -1,4 +1,6 @@
 {
+  "The file exceeds {limit} MiB. Split it into smaller files in the original program.": "The file exceeds {limit} MiB. Split it into smaller files in the original program.",
+  "The drawing exceeds {limit} objects. Export fewer layers or split the drawing.": "The drawing exceeds {limit} objects. Export fewer layers or split the drawing.",
   "Table too large": "Table too large",
   "To keep all cells, split the table across separate drawings in the original program.": "To keep all cells, split the table across separate drawings in the original program.",
   "e.g. {unit}": "e.g. {unit}",

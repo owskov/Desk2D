@@ -15,7 +15,8 @@ import {
 } from '../laser/laserCleanup';
 import { parseExternalCadFileForNesting } from '../../components/nestingFileLoader';
 import { importAiToCadDocument } from './aiImporter';
-import { cubicPoint, PT_TO_MM } from './pdfImporter';
+import { bytesToLatin1, cubicPoint, PT_TO_MM } from './pdfImporter';
+import { checkVectorImportSize, VECTOR_IMPORT_ENTITIES } from './vectorImportLimits';
 import { exportDocumentToSvg } from './svgExporter';
 
 const MM_TO_PT = 1 / PT_TO_MM;
@@ -442,10 +443,26 @@ describe('AIIMPORT — Adobe Illustrator (.ai) Importer', () => {
     new DataView(badEps.buffer).setUint32(8, 100, true);
     await expect(importAiToCadDocument(badEps, 'bad-eps.ai')).rejects.toThrow(/Malformed DOS EPS/i);
 
-    // Oversized input (> 50 MiB safety limit)
-    const oversized = new Uint8Array(51 * 1024 * 1024);
-    oversized.set(ascii('%PDF-1.6\n'), 0);
-    await expect(importAiToCadDocument(oversized, 'huge.ai')).rejects.toThrow(/safety size limit/i);
+    // Both PDF and Illustrator check this before reading or decoding the file.
+    const limit = 250 * 1024 * 1024;
+    expect(() => checkVectorImportSize(limit - 1)).not.toThrow();
+    expect(() => checkVectorImportSize(limit)).not.toThrow();
+    expect(() => checkVectorImportSize(limit + 1)).toThrow(/250 MiB.*split/i);
+    expect(VECTOR_IMPORT_ENTITIES).toBe(500_000);
+  });
+
+  it('preserves binary offsets and all byte values across decoder chunks', () => {
+    const bytes = Uint8Array.from({ length: 0x8000 + 257 }, (_, i) => i % 256);
+    const text = bytesToLatin1(bytes);
+    expect(text.length).toBe(bytes.length);
+    expect(bytes.every((b, i) => text.charCodeAt(i) === b)).toBe(true);
+  });
+
+  it('uses the trailer bounding box across mixed line endings in long Illustrator files', async () => {
+    const ps = '%!PS-Adobe-3.0\r%%BoundingBox: (atend)\r\n' + '% comment\n'.repeat(650)
+      + '72 144 m 144 216 l S\r%%HiResBoundingBox: 72 144 216 288\r\n%%EOF';
+    const result = await importAiToCadDocument(ascii(ps));
+    expect(result.doc.entities).toMatchObject([{ type: 'line', p1: { x: 0, y: 0 } }]);
   });
 
   it('supports end-to-end laser workflow: .ai import -> TRIM -> OVERKILL -> JOIN -> LASERCLEAN -> NEST -> DXFOUT & SVGOUT', async () => {

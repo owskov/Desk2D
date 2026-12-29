@@ -81,7 +81,8 @@ export function FileOpenNotice({ refused, failures, lang, close, openAnother, re
   }
   // The technical category sits on the line itself (bank-f-047 S3): one toggle fewer, and nothing to remember.
   const failureText = (f: Failure) => failureReason(f, lang) +
-    (unreadableDwg(f) || f.reason === 'tableLimit' ? '' : ' ' + trUi('Try again with a complete copy of the original.', lang));
+    (unreadableDwg(f) || f.reason === 'tableLimit' || f.reason === 'vectorSize' || f.reason === 'vectorCount'
+      ? '' : ' ' + trUi('Try again with a complete copy of the original.', lang));
   // Damaged drawings first: they carry the error report. From four lines on, only the first two are shown in
   // full and one visible line names the rest with a Show all button (User Test bank-f-040-02: no hidden scrolling).
   const items = [

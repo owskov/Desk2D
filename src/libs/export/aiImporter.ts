@@ -18,6 +18,7 @@ import {
 } from '@core/index';
 import {
   BaseEntityStyle,
+  bytesToLatin1,
   cadColor,
   componentsToHex,
   convertSubPathToCadEntity,
@@ -29,6 +30,7 @@ import {
   sanitizeCadLayerName,
   VectorSubPath,
 } from './pdfImporter';
+import { checkVectorImportSize, VECTOR_COUNT_ERROR, VECTOR_IMPORT_ENTITIES, VECTOR_TOKENS_PER_ENTITY } from './vectorImportLimits';
 
 /**
  * Pure TypeScript Adobe Illustrator (.ai) Importer (AIIMPORT) — ZERO external dependencies!
@@ -46,9 +48,7 @@ import {
  *      `%%HiResBoundingBox` / `%%BoundingBox`, and `%AI5_BeginLayer`..`%AI5_EndLayer` (`Lb`/`Ln`/`LB`) layers.
  */
 
-const MAX_AI_INPUT_BYTES = 50 * 1024 * 1024;
 const MAX_PS_OPS = 2_000_000;
-const MAX_PS_ENTITIES = 100_000;
 const MAX_PS_STACK_DEPTH = 64;
 const MAX_PS_LAYERS = 512;
 
@@ -77,14 +77,6 @@ export interface AiImportResult {
   textCount: number;
   layers: string[];
   warnings: string[];
-}
-
-function bytesToLatin1(bytes: Uint8Array): string {
-  const parts: string[] = [];
-  for (let i = 0; i < bytes.length; i += 0x8000) {
-    parts.push(String.fromCharCode(...bytes.subarray(i, i + 0x8000)));
-  }
-  return parts.join('');
 }
 
 function isNonPdfCompatiblePlaceholder(rawTexts: readonly string[], entities: readonly CadEntity[], vectorCount: number): boolean {
@@ -146,27 +138,36 @@ function parseBoundingBoxLine(line: string): [number, number, number, number] | 
   return nums as [number, number, number, number];
 }
 
-function extractPostScriptBoundingBox(lines: readonly string[]): [number, number, number, number] | null {
+/** Avoid allocating an array of every line in a large Illustrator file. */
+function* psLines(text: string): Generator<string> {
+  const newline = /\r\n?|\n/g;
+  let start = 0;
+  let match;
+  while ((match = newline.exec(text))) {
+    yield text.slice(start, match.index);
+    start = newline.lastIndex;
+  }
+  yield text.slice(start);
+}
+
+function extractPostScriptBoundingBox(text: string): [number, number, number, number] | null {
   let hiRes: [number, number, number, number] | null = null;
   let normal: [number, number, number, number] | null = null;
   // Scan header and trailer regions (bounded) so (atend) bounding boxes are picked up too
-  const scanRange = (start: number, end: number) => {
-    for (let i = start; i < end; i++) {
-      const l = lines[i];
-      if (!l.startsWith('%%')) continue;
-      if (l.startsWith('%%HiResBoundingBox:')) {
-        const b = parseBoundingBoxLine(l);
-        if (b) hiRes = b;
-      } else if (l.startsWith('%%BoundingBox:')) {
-        const b = parseBoundingBoxLine(l);
-        if (b) normal = b;
-      }
+  const head = text.split(/\r\n?|\n/, 300);
+  let tail = text.length;
+  for (let lines = 0; head.length === 300 && tail > 0; ) {
+    const ch = text[--tail];
+    if (ch !== '\n' && ch !== '\r') continue;
+    if (++lines === 300) {
+      tail++;
+      break;
     }
-  };
-  const headEnd = Math.min(lines.length, 300);
-  scanRange(0, headEnd);
-  if (lines.length > headEnd) {
-    scanRange(Math.max(headEnd, lines.length - 300), lines.length);
+    if (ch === '\n' && text[tail - 1] === '\r') tail--;
+  }
+  for (const line of [...head, ...psLines(text.slice(tail))]) {
+    if (line.startsWith('%%HiResBoundingBox:')) hiRes = parseBoundingBoxLine(line) ?? hiRes;
+    else if (line.startsWith('%%BoundingBox:')) normal = parseBoundingBoxLine(line) ?? normal;
   }
   return hiRes ?? normal;
 }
@@ -227,8 +228,7 @@ function decodePsLiteralString(src: string, startPos: number): { value: string; 
   return { value: out, nextPos: pos };
 }
 
-function tokenizePsLine(line: string, budget: { remainingOps: number }): PsToken[] {
-  const tokens: PsToken[] = [];
+function* tokenizePsLine(line: string, budget: { remainingOps: number }): Generator<PsToken> {
   let pos = 0;
   const n = line.length;
 
@@ -245,7 +245,7 @@ function tokenizePsLine(line: string, budget: { remainingOps: number }): PsToken
       return null;
     }
     if (--budget.remainingOps < 0) {
-      throw new Error(`Legacy PostScript .ai file exceeds operator safety budget (${MAX_PS_OPS} ops).`);
+      throw new Error('Legacy PostScript .ai file exceeds operator safety budget. Export fewer layers or split the drawing.');
     }
     if (ch === '(') {
       const { value, nextPos } = decodePsLiteralString(line, pos);
@@ -324,9 +324,8 @@ function tokenizePsLine(line: string, budget: { remainingOps: number }): PsToken
 
   while (pos < n) {
     const tok = readOne(0);
-    if (tok) tokens.push(tok);
+    if (tok) yield tok;
   }
-  return tokens;
 }
 
 function parseLegacyPostScriptAi(
@@ -338,8 +337,7 @@ function parseLegacyPostScriptAi(
   const curveToleranceMm = options?.curveToleranceMm ?? DEFAULT_CURVE_TOLERANCE_MM;
   const recognizeArcsAndCircles = options?.recognizeArcsAndCircles ?? true;
 
-  const lines = psText.split(/\r\n|\r|\n/);
-  const bbox = extractPostScriptBoundingBox(lines);
+  const bbox = extractPostScriptBoundingBox(psText);
   const x0 = bbox ? Math.min(bbox[0], bbox[2]) : 0;
   const y0 = bbox ? Math.min(bbox[1], bbox[3]) : 0;
 
@@ -375,9 +373,8 @@ function parseLegacyPostScriptAi(
   const numOperands = () => operands.filter((t): t is { kind: 'num'; value: number } => t.kind === 'num').map((t) => t.value);
 
   const pushEntity = (ent: CadEntity) => {
-    if (entities.length >= MAX_PS_ENTITIES) {
-      throw new Error(`Adobe Illustrator (.ai) geometry exceeds total entity budget (${MAX_PS_ENTITIES}).`);
-    }
+    if (entities.length >= VECTOR_IMPORT_ENTITIES) throw new Error(VECTOR_COUNT_ERROR);
+    budget.remainingOps += VECTOR_TOKENS_PER_ENTITY;
     entities.push(ent);
   };
 
@@ -466,7 +463,7 @@ function parseLegacyPostScriptAi(
     return componentsToHex([nums[0] * tint, nums[1] * tint, nums[2] * tint, nums[3] * tint]);
   };
 
-  for (const rawLine of lines) {
+  for (const rawLine of psLines(psText)) {
     const trimmed = rawLine.trim();
     if (!trimmed) continue;
 
@@ -830,11 +827,7 @@ export async function importAiToCadDocument(
   if (bytes.byteLength === 0) {
     throw new Error('Adobe Illustrator (.ai) file is empty.');
   }
-  if (bytes.byteLength > MAX_AI_INPUT_BYTES) {
-    throw new Error(
-      `Adobe Illustrator (.ai) file exceeds safety size limit (${Math.round(MAX_AI_INPUT_BYTES / (1024 * 1024))} MiB).`,
-    );
-  }
+  checkVectorImportSize(bytes.byteLength);
 
   // 1. Check DOS EPS binary wrapper header (0xC5 0xD0 0xD3 0xC6) wrapping legacy PostScript .ai
   if (

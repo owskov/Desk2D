@@ -1,4 +1,6 @@
 {
+  "The file exceeds {limit} MiB. Split it into smaller files in the original program.": "Dosya {limit} MiB sınırını aşıyor. Kaynak programda daha küçük dosyalara bölün.",
+  "The drawing exceeds {limit} objects. Export fewer layers or split the drawing.": "Çizimde {limit} taneden fazla nesne var. Daha az katman dışa aktarın veya çizimi bölün.",
   "Table too large": "Tablo çok büyük",
   "To keep all cells, split the table across separate drawings in the original program.": "Tüm hücreleri korumak için tabloyu oluşturduğunuz programda birden fazla çizime bölün.",
   "e.g. {unit}": "örn. {unit}",

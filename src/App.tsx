@@ -52,6 +52,7 @@ import { useDxfOpenDialog } from './components/DxfOpenDialog';
 import { formatScale, readPdfPages, usePdfImportDialog } from './components/PdfImportDialog';
 import { inspectPdfForImport } from './libs/export/pdfImporter';
 import { readVectorPdf, readVectorSvg } from '@export/vectorImportWorker';
+import { checkVectorImportSize } from '@export/vectorImportLimits';
 import { cutOutlines, isOutlineFill, missingOutlines } from '@export/cutOutlines';
 import { OutlineOffer, useFillPrompt } from './components/FillChoice';
 import { applySvgPaint, pdfFillSummary, svgImportHasLosses, svgImportSummary, useSvgImportDialog } from './components/SvgImportDialog';
@@ -8951,12 +8952,12 @@ export const App: React.FC = () => {
     appendLogs([`BCLOSE: Cancelled geometry edit for block "${sess.blockName}".`]);
   }, [currentTab.beditSession, mutateTab, clearAllCommands, appendLogs, setBeditCloseConfirm]);
 
-  /** Returns false when the import failed (so the caller can keep the file for a bug report). */
   const pdfTargetUnits = doc.settings.units;
   const handleImportPdfFile = useCallback(
-    async (file: File, openedSource: CapturedSourceFile | null = null, origin?: SaveOrigin, contentHash?: string | null): Promise<boolean> => {
+    async (file: File, openedSource: CapturedSourceFile | null = null, origin?: SaveOrigin, contentHash?: string | null): Promise<true | Error> => {
       if (getAppUpdateState().status === 'installing') return true;
       try {
+        checkVectorImportSize(file.size);
         const openedHash = contentHash === undefined ? await fileFingerprint(file) : contentHash;
         const bytes = new Uint8Array(await file.arrayBuffer());
         // pdf-import-side-01: which page and which drawing scale, before anything is drawn. Like Open of an SVG, the
@@ -9028,17 +9029,17 @@ export const App: React.FC = () => {
       } catch (err) {
         recordUsageFriction('import_failed_pdf');
         appendLogs([`PDFIMPORT error: ${(err as Error).message}`]);
-        return false;
+        return err instanceof Error ? err : new Error();
       }
     },
     [appendLogs, clearAllCommands, placeImportedTab, askFill, askPdfImport, pdfTargetUnits, uiLang],
   );
 
-  /** Returns false when the import failed (so the caller can keep the file for a bug report). */
   const handleImportAiFile = useCallback(
-    async (file: File, openedSource: CapturedSourceFile | null = null, origin?: SaveOrigin, contentHash?: string | null): Promise<boolean> => {
+    async (file: File, openedSource: CapturedSourceFile | null = null, origin?: SaveOrigin, contentHash?: string | null): Promise<true | Error> => {
       if (getAppUpdateState().status === 'installing') return true;
       try {
+        checkVectorImportSize(file.size);
         const openedHash = contentHash === undefined ? await fileFingerprint(file) : contentHash;
         appendLogs([`AIIMPORT: Extracting vector paths, curves & layers from "${file.name}"...`]);
         const res = await importAiToCadDocument(await file.arrayBuffer(), file.name);
@@ -9066,21 +9067,28 @@ export const App: React.FC = () => {
         return true;
       } catch (err) {
         appendLogs([`AIIMPORT error: ${(err as Error).message}`]);
-        return false;
+        return err instanceof Error ? err : new Error();
       }
     },
     [appendLogs, clearAllCommands, placeImportedTab],
   );
 
+  const recordVectorImport = useCallback((file: File, src: CapturedSourceFile | null, result: true | Error) => {
+    setFailedOpenFile(result === true ? null : src);
+    if (result !== true) {
+      setDrawingFailures(prev => withOpenProblem(prev, drawingFailure(file.name, result, file.size)));
+      drawingFailureSources.current.set(file.name, src);
+    }
+  }, []);
+
   /** Dedicated Import PDF / Import AI pickers: same original-file capture and failed-file bookkeeping as File > Open. */
   const runCapturedImport = useCallback(
-    async (file: File, importer: (f: File, src: CapturedSourceFile | null) => Promise<boolean>) => {
+    async (file: File, importer: (f: File, src: CapturedSourceFile | null) => Promise<true | Error>) => {
       if (getAppUpdateState().status === 'installing') return;
       const src = await captureOpenedSourceFile(file);
-      const ok = await importer(file, src);
-      setFailedOpenFile(ok ? null : src);
+      recordVectorImport(file, src, await importer(file, src));
     },
-    [],
+    [recordVectorImport],
   );
 
   const handleAttachPdfUnderlay = useCallback(
@@ -13676,13 +13684,8 @@ export const App: React.FC = () => {
           return;
         }
         if (!nativeDxf && (lower.endsWith('.pdf') || lower.endsWith('.ai'))) {
-          const ok = await (lower.endsWith('.pdf') ? handleImportPdfFile : handleImportAiFile)(file, openedSource, origin, openedHash);
-          setFailedOpenFile(ok ? null : openedSource);
-          // The importer has logged why. The file card names the file, so a failed import is not only in the history.
-          if (!ok) {
-            setDrawingFailures(prev => withOpenProblem(prev, drawingFailure(file.name, null, file.size)));
-            drawingFailureSources.current.set(file.name, openedSource);
-          }
+          const result = await (lower.endsWith('.pdf') ? handleImportPdfFile : handleImportAiFile)(file, openedSource, origin, openedHash);
+          recordVectorImport(file, openedSource, result);
           return;
         }
         if (!nativeDxf && lower.endsWith('.svg')) {
@@ -14020,7 +14023,7 @@ export const App: React.FC = () => {
         );
       }
     },
-    [appendLogs, writeLogs, checkDxf, askSvgSize, clearAllCommands, defaultDrawingFormat, handleAttachImageFile, handleImportPdfFile, handleImportAiFile, placeImportedTab, setTabs, uiLang],
+    [appendLogs, writeLogs, checkDxf, askSvgSize, clearAllCommands, defaultDrawingFormat, handleAttachImageFile, handleImportPdfFile, handleImportAiFile, recordVectorImport, placeImportedTab, setTabs, uiLang],
   );
 
   // billednavn-dxf-01 & billede-til-kollega D2: File > Open, a drop and the desktop app open drawings and picture files

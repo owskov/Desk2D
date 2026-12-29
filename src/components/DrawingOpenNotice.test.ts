@@ -8,12 +8,22 @@ import { buildErrorReportDescription, getDiagnosticErrors, recordDiagnosticError
 import { SUPPORTED_APP_LANGUAGES, loadAppLanguage } from '../libs/core/i18n';
 import { deserializeProject } from '../libs/export/projectIO';
 import { deserializeTemplate } from '../libs/export/templateIO';
+import { VECTOR_COUNT_ERROR, VECTOR_SIZE_ERROR } from '../libs/export/vectorImportLimits';
 
 // Damaged drawings are shown on the one file card (bank-f-047), together with any refused files.
 const card = (failures: Failure[], lang: AppLanguage) =>
   renderToStaticMarkup(createElement(FileOpenNotice, { refused: [], failures, lang, report: vi.fn(), close: vi.fn(), openAnother: vi.fn() }));
 
 describe('drawing open guidance', () => {
+  it('gives a way past PDF and Illustrator limits without suggesting the file is damaged', () => {
+    const failures = [drawingFailure('sheet.pdf', new Error(VECTOR_SIZE_ERROR)), drawingFailure('cut.ai', new Error(VECTOR_COUNT_ERROR))];
+    expect(card(failures, 'en')).toContain('250 MiB. Split');
+    expect(card(failures, 'en')).toContain('500000 objects. Export fewer layers');
+    expect(card(failures, 'en')).not.toContain('complete copy');
+    expect(card(failures, 'da')).toContain('Eksportér færre lag');
+    expect(drawingFailure('cut.ai', new Error(VECTOR_COUNT_ERROR + ' private')).reason).toBe('read');
+  });
+
   it.each(['part.F2D', 'sheet.dwt', 'sheet.F2DT', 'notes.json'])('explains a rejected %s in both languages', name => {
     const template = /dwt|f2dt/i.test(name);
     const read = template ? deserializeTemplate : deserializeProject;
