@@ -1280,19 +1280,29 @@ export default {
           assert(current.wireNets.length === 3, 'Expected one horizontal wire and two branches');
           const branches = current.wireNets.slice(1).map((net) => {
             const wire = byId(current, net.entityId);
-            const vertical = wire.vertices.find((a, i) => {
-              const b = wire.vertices[i + 1];
-              return b && near(a.x, b.x) && Math.abs(a.y - b.y) >= 79;
-            });
-            assert(vertical, `Missing vertical stub for ${net.wireNumber}`);
-            return { x: vertical.x, label: byId(current, net.labelEntityId), number: net.wireNumber };
+            const segments = wire.vertices.slice(1).map((b, i) => ({ a: wire.vertices[i], b }));
+            // The X2 branch turns above the lamp. Check the actual parallel span, not the full height of the lamp.
+            const vertical = segments.find(({ a, b }) => near(a.x, b.x) && Math.abs(a.y - b.y) >= 60);
+            assert(vertical, `Missing parallel run for ${net.wireNumber}`);
+            return { x: vertical.a.x, segments, label: byId(current, net.labelEntityId), number: net.wireNumber };
           }).sort((a, b) => a.x - b.x);
           const [left, right] = branches;
-          assert(left.label.text === left.number && left.label.align === 'right' && left.label.position.x < left.x, 'Left branch text is not outside its own wire');
-          assert(right.label.text === right.number && right.label.align === 'left' && right.label.position.x > right.x, 'Right branch text is not outside its own wire');
+          assert(near(right.x - left.x, 4), 'Expected 4 mm between the two branches');
+          for (const { label, number, segments, x } of branches) {
+            const { x: lx, y: ly } = label.position;
+            assert(label.text === number, `Wrong number on ${number}`);
+            if (label.align === 'center') {
+              assert(lx < left.x || lx > right.x, `${number} in the narrow gap between the branches`);
+              assert(segments.some(({ a, b }) => near(a.y, b.y) && Math.abs(ly - a.y) < 2 * label.height &&
+                lx > Math.min(a.x, b.x) && lx < Math.max(a.x, b.x)), `${number} not beside its own horizontal segment`);
+            } else {
+              assert(x === left.x ? label.align === 'right' && lx < x : label.align === 'left' && lx > x,
+                `${number} not on the outside of its own vertical branch`);
+            }
+          }
           if (beforePlacement) {
             for (const [i, { label }] of branches.entries()) {
-              const dx = (label.align === 'right' ? -1 : 1) * label.height;
+              const dx = (label.align === 'center' ? 0 : label.align === 'right' ? -1 : 1) * label.height;
               assert(await changedScenePixels(beforePlacement[i], { x: label.position.x + dx, y: label.position.y + label.height / 2 }, 9) > 15, `${label.text} was not painted beside the wire`);
             }
           }
