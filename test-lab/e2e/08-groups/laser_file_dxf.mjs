@@ -197,7 +197,20 @@ export default {
         await page.getByTestId('confirm-dialog-confirm').click();
         const file = await takeDownload(from);
         assert(count(file, 'LWPOLYLINE') === 1 && count(file, 'LINE') === 1, 'Whole drawing must keep the open path');
-        return 'Escape cancelled, explicit whole drawing kept both paths';
+        await page.keyboard.press('Control+a');
+        for (const [option, lines] of [['including', 1], ['without', 0]]) {
+          const index = downloads.length;
+          await laserBtn.click();
+          const prompt = await asked(4000);
+          const save = page.getByTestId('confirm-dialog-confirm');
+          assert(prompt.includes('Open paths 1') && prompt.includes('Open paths 0'), prompt);
+          assert(await save.isDisabled() && downloads.length === index, 'Must choose whether to include the line');
+          await question.getByRole('radio', { name: new RegExp('Selection ' + option) }).check();
+          await save.click();
+          const selected = await takeDownload(index);
+          assert(count(selected, 'LWPOLYLINE') === 1 && count(selected, 'LINE') === lines, 'Wrong open path choice');
+        }
+        return 'Escape cancelled, whole and both explicit selection choices verified';
       });
 
       await recordStep('One selected outline', 'Laser file (DXF) > Only the selected part', 'Scope and extras in one question', async () => {
