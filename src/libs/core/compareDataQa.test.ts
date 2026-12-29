@@ -1192,7 +1192,7 @@ describe('Council round 7 regressions', () => {
     expect(res.changed).toBe(1);
   });
 
-  it('a shown trace comment is exported even when its CAD layer was turned off', () => {
+  it('an explicitly selected trace comment is exported even when its CAD layer was turned off', () => {
     const a = revA();
     // The file also holds the drawing's random id (doc-<8 letters and digits>), which now and then contains 777, so
     // the test looks for the mark's own line, never for three loose digits. The id is fixed to one with 777 in it.
@@ -1202,7 +1202,8 @@ describe('Council round 7 regressions', () => {
     a.traces = [{ id: 'tr', name: 'Review', author: 'x', createdAt: '', visible: true, entities: [mark] }];
     // SVG turns y around: the mark from (-777, -777) to (-555, -555) is drawn from (-777, 777) to (-555, 555).
     const markLine = /x1="-777" y1="777" x2="-555" y2="555"/;
-    const html = exportShareableRedlineHtml(a, a.name);
+    expect(exportShareableRedlineHtml(a, a.name, 'en')).not.toMatch(markLine);
+    const html = exportShareableRedlineHtml(a, a.name, 'en', new Set([mark]));
     expect(html).toContain('doc-a777b777');
     expect(html).toMatch(markLine);
     a.traces = [{ ...a.traces[0], visible: false }];

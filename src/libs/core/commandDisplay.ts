@@ -318,6 +318,7 @@ export function commandPrompt(state: PromptState, lang: AppLanguage): string {
     if (bar) return trUi('Scale bar', lang) + ' 1:' + bar[1] + ' · ' + bar[2] + '° · R +90° · Esc / Enter';
   }
   const command = state.name ?? state.prompt.split(/[ :]/)[0];
+  if (command === 'DIMLUNIT') return state.prompt.replace(/Decimal|Engineering|Architectural|Fractional/g, word => trUi(word, lang));
   const buttons = (list: string) => promptOptionList(list, state.options, command, lang);
   const shown = builtInPrompt(state, lang);
   if (shown === state.prompt) return catalogPrompt(state.prompt, lang, buttons) ?? shown;
@@ -1114,6 +1115,7 @@ function translateJoinHistoryLine(line: string, lang: AppLanguage): string | nul
 // Translate only known application messages. Never substitute words in user commands or filenames.
 export function commandHistoryLine(line: string, lang: AppLanguage): string {
   if (lang === 'en') return line;
+  if (line.startsWith('Try again · ')) return trUi('Try again', lang) + line.slice('Try again'.length);
   if (line.startsWith('ISOPROJECT ') || line.startsWith('PURE2D: ')) {
     const prompt = catalogPrompt(line, lang);
     if (prompt) return prompt;
@@ -1165,7 +1167,10 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
   if (rectangle) return trFmt('RECTANG created ({size}).', { size: rectangle[1] }, lang);
   const layer = /^Created layer "(.+)"\.$/.exec(line);
   if (layer) return trFmt('Created layer "{name}".', { name: layer[1] }, lang);
-  if (line === '*Cancel*' || line === 'Settings: Preview / Experimental Features ENABLED.' ||
+  if (line === 'Select one unlocked horizontal or vertical line in model space.' ||
+      line === 'Click a pin or a rail. Enter or Esc finishes.' || line === 'Click a symbol pin. Esc cancels.' ||
+      line === 'No clear route. Pick another point on the rail or press Esc.' ||
+      line === '*Cancel*' || line === 'Settings: Preview / Experimental Features ENABLED.' ||
       line === 'Settings: Preview / Experimental Features DISABLED (showing verified Core 2D Drafting UI only).') {
     return trUi(line, lang);
   }
@@ -1197,7 +1202,7 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
 // Lines translated since #327 (tekstfejl-samlekort). They come after the older translations, so a line the history
 // already showed in the UI language keeps its wording (#284, #290, #308, bank-f-033-02); these cover the rest.
 function tekstfejlHistoryLine(line: string, lang: AppLanguage): string | null {
-  const picked = pickStepHistoryLine(line, lang);
+  const picked = pickStepHistoryLine(line, lang) ?? pickStepPrompt(line, lang);
   if (picked) return picked;
   const pline = /^PLINE (created|closed) \((\d+) vertices\)\.$/.exec(line);
   if (pline) {

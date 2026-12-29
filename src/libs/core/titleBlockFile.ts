@@ -206,7 +206,7 @@ export function withFileTitleBlocks(doc: CadDocument, date = new Date().toISOStr
 const PRINT_SETTINGS = {
   scale: 'number', monochrome: 'boolean', plotStyleName: 'string', includeLayers: 'boolean', pdfA: 'boolean',
   tiledPrint: 'boolean', tileOverlapMm: 'number', tileCropMarks: 'boolean', tileScale: 'number', autoDarkenLightColors: 'boolean',
-  pageMargin: 'string', keepTitleBlock: 'boolean', autoName: 'boolean',
+  pageMargin: 'string', showSheetBorder: 'boolean', sheetFraction: 'boolean', keepTitleBlock: 'boolean', autoName: 'boolean',
 } as const;
 type PrintSetting = keyof typeof PRINT_SETTINGS;
 const READER_DEFAULTS: Partial<Record<PrintSetting, unknown>> = { scale: 0, monochrome: false, pageMargin: 'standard' };

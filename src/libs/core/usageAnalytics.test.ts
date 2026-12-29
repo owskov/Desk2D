@@ -88,10 +88,10 @@ describe('Anonymous ID-free usage pattern & feature summary analytics (F-003)', 
     for (const art of HELP_ARTICLES) {
       expect(ALLOWED_USAGE_HELP_ARTICLES.has(art.id)).toBe(!UNCOUNTED_HELP_ARTICLES.has(art.id));
     }
-    // Both features stay out of statistics until measurement is approved.
+    // These features stay out of statistics until measurement is approved.
     expect(UNCOUNTED_FEATURE_GROUPS).toEqual(new Set(['quick_band', 'linked_iso_views']));
     expect(UNCOUNTED_HELP_ARTICLES).toEqual(new Set(['quick-band', 'linked-iso-views']));
-    for (const command of ['QUICKBAR', 'DIMEDIT', 'ISOLINK']) {
+    for (const command of ['QUICKBAR', 'DIMEDIT', 'ISOLINK', 'MAKERAIL']) {
       expect(UNCOUNTED_COMMANDS.has(command)).toBe(true);
       expect(ALLOWED_USAGE_COMMANDS.has(command)).toBe(false);
     }

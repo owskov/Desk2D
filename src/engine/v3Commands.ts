@@ -1,3 +1,4 @@
+import { chooseLinearFormat, linearFormats } from '@core/dimensionUnits';
 import { prepareSplitTransfer, splitWarnings } from '@core/splitTransfer';
 import { resolveSplitPair } from '@parametric/splitPair';
 import { acceptsPaperHeight, validPaperHeight } from '@core/paperHeight';
@@ -168,6 +169,7 @@ import type { ActiveCommandState, CommandActionResult, CommandPointMeta, Command
 import { lockedRefusalLine, splitLocked } from '@core/lockedLayers';
 import { dimLayerNote, dimLayerOutcome } from '@core/annotationLayer';
 import { annotationLayerFor, createDimInspectOptionsState, createQdimPlaceState, createVerbFirstPickState, qdimHasChain, unusableLayerMessage } from './annotatePlacement';
+import { auditOutcome, cutPathCounts } from '../libs/laser/auditCutPaths';
 import { historyCount, historyJoin, historyLine, historyLineCount, historyPart, type HistoryText } from '@core/historyMessage';
 import { withInsertClip, withInsertClipOff } from '@core/blockClip';
 import { startLayerDelete } from './layerDeleteCommand';
@@ -2530,6 +2532,14 @@ export function tryStartV3Command(
         ],
       };
     }
+    case 'DIMLUNIT':
+      return {
+        nextState: {
+          name: 'DIMLUNIT', step: 0, points: [],
+          prompt: `DIMLUNIT: 2 Decimal / 3 Engineering / 4 Architectural / 5 Fractional <${doc.dimStyle.unitFormat ?? 2}>`,
+          options: linearFormats.map((label, index) => ({ label, keyword: String(index + 2) })),
+        },
+      };
     case 'DIMSCALE': {
       const cur = doc.dimStyle?.scale > 0 && Number.isFinite(doc.dimStyle.scale) ? doc.dimStyle.scale : 1;
       return {
@@ -2605,12 +2615,19 @@ export function tryStartV3Command(
         ...(lockedCount > 0 ? [historyLineCount(lockedCount,
           'AUDIT: Kept 1 broken object on locked layers. Unlock the layers and run AUDIT again.',
           'AUDIT: Kept {count} broken objects on locked layers. Unlock the layers and run AUDIT again.')] : []),
-        // AUDIT reads the drawing's own data, not its geometry for cutting (K4): say so, so 0 errors never reads as "ready".
-        historyLine('AUDIT checks the drawing data only, not whether it can be cut. For laser/CNC use PREEXPORTAUDIT or Laser Studio (open ends, double paths).'),
       ];
       const repaired = plan.repairsApplied > 0;
+      // File integrity is always drawing-wide. Only the laser check follows the selection.
+      const scopeIds = selectedIds.size ? [...selectedIds] : null;
+      const defer = doc.entities.length >= 1000 && typeof window !== 'undefined' && typeof Worker !== 'undefined';
+      const outcome = auditOutcome({
+        errors: found, repaired: plan.repairsApplied, scopeIds,
+        counts: defer ? undefined : cutPathCounts(plan.repairedDoc, scopeIds),
+      });
+      logs.push(outcome.summary);
       if (deletionCount === 0) {
         return {
+          outcome,
           nextState: null,
           executed: true,
           docPatch: repaired ? () => plan.repairedDoc : undefined,
@@ -2619,10 +2636,12 @@ export function tryStartV3Command(
         };
       }
       return {
+        outcome,
         nextState: {
           name: 'AUDIT',
           step: 0,
           mode: 'CONFIRM_DELETE',
+          auditRepaired: repaired,
           entityIds: plan.deletions.map((i) => i.entityId).filter((v): v is string => Boolean(v)),
           prompt: `AUDIT: ${deletionCount} ${deletionCount === 1 ? 'object cannot' : 'objects cannot'} be drawn. [Show/Delete/Keep] <Show>:`,
           options: [
@@ -4579,6 +4598,18 @@ export function tryHandleV3CommandInput(
       };
     }
 
+    case 'DIMLUNIT': {
+      const raw = rawInput.trim();
+      if (!raw) return { nextState: null };
+      const index = linearFormats.findIndex((name, i) => raw === String(i + 2) || raw.toLowerCase() === name.toLowerCase());
+      if (index < 0) return { nextState: state, logs: ['DIMLUNIT: 2 Decimal / 3 Engineering / 4 Architectural / 5 Fractional'] };
+      const format = index + 2;
+      return {
+        nextState: null, pushUndo: true,
+        docPatch: d => upsertDimStyle(d, { ...d.dimStyle, ...chooseLinearFormat(d.dimStyle, d.settings.units, format) }, true),
+        logs: [historyLine('DIMLUNIT = {format} ({name})', { format, name: historyPart(linearFormats[index]) })],
+      };
+    }
     case 'DIMSCALE': {
       const cur = doc.dimStyle?.scale > 0 && Number.isFinite(doc.dimStyle.scale) ? doc.dimStyle.scale : 1;
       const raw = rawInput.trim();

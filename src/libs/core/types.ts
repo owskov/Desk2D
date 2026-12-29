@@ -142,15 +142,28 @@ export interface SectionStyle {
 }
 
 export interface WirePinRef {
+  kind?: never;
   insertId: string;
   pinId: string;
 }
+
+export interface WireRailRef {
+  kind: 'rail';
+  railKey: string;
+  /** Fraction along the directed LINE, measured from p1. */
+  t: number;
+  pinId?: never;
+  insertId?: never;
+}
+
+export type WireEndpoint = WirePinRef | WireRailRef;
 
 export interface WireNet {
   id: string;
   wireNumber: string;
   entityId: string;
-  from: WirePinRef;
+  /** A rail connection always stores its rail first, regardless of click order. */
+  from: WireEndpoint;
   to: WirePinRef;
   signalName?: string;
   gauge?: string;
@@ -208,6 +221,8 @@ export interface DimStyle {
   roundOff?: number;
   /** Linear unit format ($DIMLUNIT / DXF 277: 2=Decimal, 3=Engineering, 4=Architectural, 5=Fractional) */
   unitFormat?: number;
+  /** DIMFRAC (276). Stacked and diagonal values survive the inline preview. */
+  fractionFormat?: 0 | 1 | 2;
   /** Zero suppression bitmask ($DIMZIN / DXF 78: 4=leading, 8=trailing) */
   zeroSuppression?: number;
   /** Decimal separator in the dimension text ($DIMDSEP / DXF 278: 44=',', 46='.'). Missing = '.'. */
@@ -251,6 +266,7 @@ export type DimStyleOverrides = Partial<
     | 'linearFactor'
     | 'roundOff'
     | 'unitFormat'
+    | 'fractionFormat'
     | 'zeroSuppression'
     | 'textMove'
     | 'fit'
@@ -302,6 +318,8 @@ export interface DrawingSettings {
   unsupportedSourceUnitsCode?: number;
   /** Set on import when units were not declared by `$INSUNITS` (assumed or inferred): shown before dimensioned output. */
   importUnitsNote?: string;
+  /** Imported LUNITS is independent of model units and DIMLUNIT. */
+  lengthFormat?: number;
   precision: number;
   gridVisible: boolean;
   gridSpacing: number;
@@ -611,6 +629,7 @@ export interface FilletMemoryMeta {
 }
 
 export interface LineEntity extends BaseEntity {
+  rail?: { key: string; name: string };
   type: 'line';
   p1: Point2D;
   p2: Point2D;
@@ -1556,6 +1575,10 @@ export interface LayoutConfig {
   templateScale?: number;
   monochrome: boolean;
   showTitleBlock: boolean;
+  /** Outer sheet frame only. Omitted on older sheets, which follow the automatic title-area rule. */
+  showSheetBorder?: boolean;
+  /** Show the sheet position as n/N in the title block label, above the paper format. */
+  sheetFraction?: boolean;
   /**
    * papirrum-skriv: objects the user drew on the sheet lie in the strip of Desk2D's title block. They are notes, not a
    * title block of the sheet's own, so Desk2D's title block stays while `showTitleBlock` is on.

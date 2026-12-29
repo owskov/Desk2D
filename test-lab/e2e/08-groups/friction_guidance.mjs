@@ -18,6 +18,41 @@ async function readState(page) {
   return page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
 }
 
+// The state summary has marker kinds and labels but no coordinates. Observe the
+// rings in the last overlay frame, in the same CSS pixels as worldToScreen.
+function observeJoinRings() {
+  const ctx = document.querySelector('[data-testid="cad-overlay-canvas"]').getContext('2d');
+  const { arc, clearRect } = ctx;
+  const rings = [];
+  ctx.clearRect = (...args) => {
+    rings.length = 0;
+    return clearRect.apply(ctx, args);
+  };
+  ctx.arc = (x, y, ...args) => {
+    if (ctx.strokeStyle === '#fbbf24' || ctx.strokeStyle === '#d97706') rings.push({ x, y });
+    return arc.call(ctx, x, y, ...args);
+  };
+  return () => {
+    ctx.arc = arc;
+    ctx.clearRect = clearRect;
+    return { rings, ends: [0, 100].map(x => window.__DESK2D_TEST__.worldToScreen(x, 0, 0)) };
+  };
+}
+
+function checkRepairedJoin(assert, entities, markers, { rings, ends }) {
+  const [line] = entities;
+  assert(entities.length === 1 && line.type === 'polyline' && line.closed === false,
+    'JOIN must leave one open polyline');
+  const v = line.vertices;
+  const [left, middle, right] = v[0].x < v.at(-1).x ? v : [...v].reverse();
+  assert(v.length === 3 && left.x === 0 && right.x === 100 && middle.x >= 50 && middle.x <= 50.3 &&
+    v.every(p => p.y === 0 && !p.bulge), 'Expected two straight segments sharing one vertex at the repaired gap');
+  assert(markers.length === 2 && markers.every(m => m.kind === 'gap' && m.label === 'Open end'),
+    `Only two open ends should remain: ${JSON.stringify(markers)}`);
+  assert(rings.length === 2 && ends.every(p => rings.filter(r => Math.hypot(p.x - r.x, p.y - r.y) < 0.5).length === 1),
+    `Expected a ring at each outer end and none at the repaired gap: ${JSON.stringify({ rings, ends })}`);
+}
+
 async function readOutcomeBar(page) {
   return page.evaluate(() => {
     const bar = document.querySelector('[data-testid="command-outcome-bar"]');
@@ -133,16 +168,27 @@ export default {
           assert(barJoin.text.includes('0.3 mm'), `Expected measured gap 0.3 mm in bar: ${barJoin.text}`);
           assert(barJoin.buttons.some((b) => b.testId === 'outcome-join-gap-btn'), `Expected 1-click join gap button: ${JSON.stringify(barJoin.buttons)}`);
 
-          // Click 1-click join button
-          await page.getByTestId('outcome-join-gap-btn').click();
+          const original = (await ctx.getActiveDoc(page)).entities;
+          const stop = await page.evaluateHandle(observeJoinRings);
+          let painted;
+          try {
+            await page.getByTestId('outcome-join-gap-btn').click();
+            await ctx.waitRaf(page);
+          } finally {
+            painted = await stop.evaluate(finish => finish());
+            await stop.dispose();
+          }
           const afterJoin = await readState(page);
           assert(afterJoin.entityCount === 1, `Expected 1 joined polyline after click, got ${afterJoin.entityCount}`);
-          assert(afterJoin.uxMarkers.length === 0, `Gap markers should clear after joining, got ${afterJoin.uxMarkers.length}`);
+          checkRepairedJoin(assert, (await ctx.getActiveDoc(page)).entities, afterJoin.uxMarkers, painted);
+          assert(await page.getByTestId('outcome-join-gap-btn').count() === 0, 'Repaired gap must no longer offer a repair');
 
           // Single Ctrl+Z must restore the 2 original lines
           await page.keyboard.press('Control+z');
           const afterUndo = await readState(page);
           assert(afterUndo.entityCount === 2, `Expected single Ctrl+Z to restore 2 lines, got ${afterUndo.entityCount}`);
+          assert(JSON.stringify((await ctx.getActiveDoc(page)).entities) === JSON.stringify(original),
+            'Single Undo must restore both original lines, including the 0.3 mm gap');
 
           // Multi-gap selection: 0.3 mm gap + 2.0 mm gap -> click joins first pair and honestly reports the remaining 1 object + 2 mm gap
           await ctx.submitCli(page, 'LINE');

@@ -19,6 +19,7 @@ type Template = readonly [RegExp, string | ((m: RegExpExecArray) => string), rea
 
 /** Fixed lines, translated as a whole. */
 const LINES: ReadonlySet<string> = new Set([
+  'Click to place the top-left corner. Esc cancels.',
   'Check manual dimension text. It was left unchanged.',
   'This message will not be shown again on this device.',
   'Your choice could not be saved. The message is hidden until the next start.',
@@ -211,6 +212,8 @@ const TEMPLATES: readonly Template[] = [
   [/^Saved project (".+")\.$/s, 'Saved project {file}.', ['file']],
   [/^Exported ASCII DXF (".+") \((\d+) entit(?:y|ies), (\d+) layers?\)\.$/s,
     (m) => `Exported ASCII DXF {file} (${one(m[2], '1 entity', '{count} entities')}, ${one(m[3], '1 layer', '{layers} layers')}).`, ['file', 'count', 'layers']],
+  [/^Exported ASCII DXF (".+") \((DXF [A-Z0-9]+)\) — (.+)\.$/s, 'Exported ASCII DXF {file} ({format}) — {facts}.', ['file', 'format', 'facts']],
+  [/^Exported ASCII DXF (".+") \((DXF [A-Z0-9]+)\)\.$/s, 'Exported ASCII DXF {file} ({format}).', ['file', 'format']],
   [/^Exported Vector SVG (".+")\.$/s, 'Exported Vector SVG {file}.', ['file']],
   [/^Exported viewport snapshot (".+")\.$/s, 'Exported viewport snapshot {file}.', ['file']],
   [/^Exported (".+") \((\d+) bytes\)\.$/s, 'Exported {file} ({bytes} bytes).', ['file', 'bytes']],

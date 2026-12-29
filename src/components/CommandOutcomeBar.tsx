@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { Point2D } from '@geom/index';
 import type { AppLanguage, CadEntity } from '@core/index';
 import { useUiI18n } from './UiLanguageContext';
@@ -19,6 +20,8 @@ export interface CommandOutcomeAction {
 }
 
 export interface CommandOutcomeBanner {
+  audit?: import('../libs/laser/auditCutPaths').AuditResult;
+  auditEntities?: readonly CadEntity[];
   id: number;
   cmd: string;
   summary: string;
@@ -60,6 +63,7 @@ export interface CommandOutcomeBanner {
 }
 
 interface CommandOutcomeBarProps {
+  dock?: HTMLElement | null;
   outcome: CommandOutcomeBanner | null;
   canUndoTop: boolean;
   uiLang?: AppLanguage;
@@ -87,6 +91,7 @@ export function withoutRepeatedWarnSign(text: string, tone: CommandOutcomeBanner
  * Replaces silent "black box" execution for OVERKILL, PURGE, JOIN, FLATTEN, BURST, AUDIT, etc.
  */
 export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
+  dock,
   outcome,
   canUndoTop,
   uiLang = 'en',
@@ -160,7 +165,7 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
   // Keep the outcome bar (and its open details list) clear of tall bottom notices such as the save banner.
   useLayoutEffect(() => {
     const barEl = barRef.current;
-    if (!barEl || !outcome || outcome.cmd === 'BOUNDARY') return;
+    if (!barEl || !outcome || dock || outcome.cmd === 'BOUNDARY') return;
     let frame = 0;
     const measure = () => {
       frame = 0;
@@ -224,7 +229,7 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
       sizes.disconnect();
       window.removeEventListener('resize', schedule);
     };
-  }, [outcome?.id, outcome?.cmd, showDetails]);
+  }, [outcome?.id, outcome?.cmd, showDetails, dock]);
 
   if (!outcome) return null;
 
@@ -249,13 +254,13 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
     );
   }
 
-  const icon = outcome.tone === 'warn' ? '⚠' : outcome.zero ? '○' : '✓';
+  const icon = outcome.tone === 'warn' ? '⚠' : outcome.audit ? 'ⓘ' : outcome.zero ? '○' : '✓';
   const allExtraActions: CommandOutcomeAction[] = [
     ...(outcome.extraAction ? [outcome.extraAction] : []),
     ...(outcome.extraActions ?? []),
   ];
 
-  return (
+  const bar = (
     <div
       ref={barRef}
       className={`command-outcome-bar tone-${outcome.tone}${outcome.zero ? ' is-zero' : ''}${placement.bottom > 12 ? ' has-bottom-clearance' : ''}${placement.atTop ? ' at-top' : ''}`}
@@ -269,6 +274,8 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
       data-testid="command-outcome-bar"
       data-outcome-cmd={outcome.cmd}
       onMouseDown={(e) => e.stopPropagation()}
+      onMouseMove={dock ? e => e.stopPropagation() : undefined}
+      onMouseUp={dock ? e => e.stopPropagation() : undefined}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
@@ -399,4 +406,5 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
       )}
     </div>
   );
+  return dock ? createPortal(bar, dock) : bar;
 };

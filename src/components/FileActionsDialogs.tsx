@@ -33,6 +33,7 @@ import { trFmt } from '@core/i18n';
 import { PdfExportButton } from './PdfExportButton';
 import { SvgPurposeChoice, useRememberedSvgChoice, type SvgTextCount } from './SvgPurposeChoice';
 import type { BatchSource } from './batchSelection';
+import { buildSaveAsDxfDialogNotice } from '@export/exportFeedback';
 
 export interface FileTabSummary {
   readonly tabId: string;
@@ -90,6 +91,7 @@ export interface FileMenuDropdownProps extends FileMenuActions {
   defaultTemplatesOpen?: boolean;
   anchorRect: DOMRect | null;
   onClose: () => void;
+  returnFocusRef?: React.RefObject<HTMLElement | null>;
   uiLang?: AppLanguage;
   activeSaveFormat: DefaultDrawingFormat;
   tabCount: number;
@@ -217,6 +219,7 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
   defaultTemplatesOpen = false,
   anchorRect,
   onClose,
+  returnFocusRef,
   uiLang = 'en',
   activeSaveFormat,
   tabCount,
@@ -299,7 +302,7 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
         }
         const wasInMenu = Boolean(menuRef.current?.contains(document.activeElement));
         used(onClose);
-        if (wasInMenu) document.querySelector<HTMLElement>('[data-testid="ribbon-file-menu"]')?.focus();
+        if (wasInMenu) returnFocusRef?.current?.focus({ preventScroll: true });
         return;
       }
       // F1 opens Help on top: close the menu so it does not cover Help (the key still reaches Help).
@@ -335,7 +338,7 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('resize', onResize);
     };
-  }, [open, onClose, templatesOpen]);
+  }, [open, onClose, templatesOpen, returnFocusRef]);
 
   if (!open) return null;
 
@@ -701,6 +704,7 @@ export interface TabActionMenuProps {
   closableSavedTabCount: number;
   uiLang?: AppLanguage;
   onClose: () => void;
+  returnFocusRef?: React.RefObject<HTMLElement | null>;
   onSaveTab: (tabIdx: number) => void;
   onSaveAsTab: (tabIdx: number) => void;
   onExportPdfTab: (tabIdx: number) => void;
@@ -725,6 +729,7 @@ export const TabActionMenu: React.FC<TabActionMenuProps> = ({
   closableSavedTabCount,
   uiLang = 'en',
   onClose,
+  returnFocusRef,
   onSaveTab,
   onSaveAsTab,
   onExportPdfTab,
@@ -744,6 +749,11 @@ export const TabActionMenu: React.FC<TabActionMenuProps> = ({
 
   useEffect(() => {
     if (!open) return;
+    const getItems = () =>
+      Array.from(menuRef.current?.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)') ?? []);
+    const raf = requestAnimationFrame(() => {
+      getItems()[0]?.focus({ preventScroll: true });
+    });
     const onPointerDown = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
       if (menuRef.current?.contains(target)) return;
@@ -755,6 +765,20 @@ export const TabActionMenu: React.FC<TabActionMenuProps> = ({
         e.preventDefault();
         e.stopPropagation();
         onClose();
+        requestAnimationFrame(() => returnFocusRef?.current?.focus({ preventScroll: true }));
+        return;
+      }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
+        const items = getItems();
+        if (items.length === 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const cur = items.indexOf(document.activeElement as HTMLButtonElement);
+        let nextIdx = 0;
+        if (e.key === 'ArrowDown') nextIdx = cur >= 0 ? (cur + 1) % items.length : 0;
+        else if (e.key === 'ArrowUp') nextIdx = cur >= 0 ? (cur - 1 + items.length) % items.length : items.length - 1;
+        else if (e.key === 'End') nextIdx = items.length - 1;
+        items[nextIdx]?.focus({ preventScroll: true });
       }
     };
     const onResize = () => onClose();
@@ -762,11 +786,12 @@ export const TabActionMenu: React.FC<TabActionMenuProps> = ({
     window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('resize', onResize);
     return () => {
+      cancelAnimationFrame(raf);
       window.removeEventListener('mousedown', onPointerDown, true);
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('resize', onResize);
     };
-  }, [open, onClose]);
+  }, [open, onClose, returnFocusRef]);
 
   if (!open) return null;
 
@@ -874,6 +899,8 @@ export interface SaveAsDialogProps {
   desktop?: boolean;
   initialName: string;
   initialFormat: DefaultDrawingFormat;
+  /** Current tab filename (e.g. `Plan.f2d`) shown in the .f2d → DXF binding notice. */
+  currentTabFileName?: string;
   beditBlockName?: string | null;
   uiLang?: AppLanguage;
   /** Why the last save failed (shown inside the dialog, which stays open so another format or name can be chosen). */
@@ -942,6 +969,7 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
   desktop = false,
   initialName,
   initialFormat,
+  currentTabFileName,
   beditBlockName,
   uiLang = 'en',
   error = null,
@@ -1073,6 +1101,16 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
               </label>
             )}
             {arrayCopy && <div className="file-action-notice" role="status">{arrayCopy}</div>}
+            {initialFormat === 'f2d' && format === 'dxf' && !arrayCopy && (
+              <div className="file-action-notice" role="status" data-testid="save-as-dxf-notice" style={{ marginTop: 10 }}>
+                {buildSaveAsDxfDialogNotice({
+                  currentTabFileName: currentTabFileName ?? `${sanitizeDrawingBaseName(initialName, 'Drawing1')}.f2d`,
+                  targetFileName: safePreview,
+                  renameTab,
+                  lang: uiLang,
+                })}
+              </div>
+            )}
             {isNativeEditable && !copy2018 && !arrayCopy && (
               <label className="check-row" style={{ marginTop: 10 }}>
                 <input
@@ -1168,6 +1206,7 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
   const [paperSize, setPaperSize] = useState<PaperSizeName>(BATCH_PDF_DEFAULTS.paperSize);
   const [orientation, setOrientation] = useState<'landscape' | 'portrait'>(BATCH_PDF_DEFAULTS.orientation);
   const [monochrome, setMonochrome] = useState(BATCH_PDF_DEFAULTS.monochrome);
+  const [includeSheetBorder, setIncludeSheetBorder] = useState(BATCH_PDF_DEFAULTS.includeSheetBorder);
   const [includeTitleBlock, setIncludeTitleBlock] = useState(BATCH_PDF_DEFAULTS.includeTitleBlock);
   const [includeLayers, setIncludeLayers] = useState(BATCH_PDF_DEFAULTS.includeLayers);
   const [pdfA, setPdfA] = useState(BATCH_PDF_DEFAULTS.pdfA);
@@ -1203,8 +1242,8 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
   );
   // What the PDF gets, worked out the way the export does it: the page count, the sheets left out and the colour.
   const pdfPlan = useMemo(() => isPdf ? planBatchPdf(selectedTabs.map((t) => t.source), {
-    paperSize, orientation, monochrome, includeTitleBlock, includeLayers, pdfA, useDocLayoutSettings, includeAllLayouts,
-  }) : null, [isPdf, selectedTabs, paperSize, orientation, monochrome, includeTitleBlock, includeLayers, pdfA, useDocLayoutSettings, includeAllLayouts]);
+    paperSize, orientation, monochrome, includeTitleBlock, includeSheetBorder, includeLayers, pdfA, useDocLayoutSettings, includeAllLayouts,
+  }) : null, [isPdf, selectedTabs, paperSize, orientation, monochrome, includeTitleBlock, includeSheetBorder, includeLayers, pdfA, useDocLayoutSettings, includeAllLayouts]);
   const pdfSources = useMemo(() => isPdf ? selectedTabs.map(t => ({
     tabId: t.tabId, doc: t.source.doc, fileName: `${t.index + 1}. ${t.displayFileName}`, sheetNumber: '',
   })) : null, [isPdf, selectedTabs]);
@@ -1255,6 +1294,7 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
         orientation,
         monochrome,
         includeTitleBlock,
+        includeSheetBorder,
         includeLayers,
         pdfA,
         useDocLayoutSettings,
@@ -1476,6 +1516,10 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
                           onChange={(e) => setIncludeTitleBlock(e.target.checked)}
                         />
                         <span>{tr("Include Title Block")}</span>
+                      </label>
+                      <label className="check-row">
+                        <input type="checkbox" checked={includeSheetBorder} onChange={(e) => setIncludeSheetBorder(e.target.checked)} />
+                        <span>{tr("Print sheet border")}</span>
                       </label>
                     </>
                   )}

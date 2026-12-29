@@ -1,3 +1,5 @@
+import { lengthSpace } from '@core/coords';
+import { isLengthSpaceStep } from '../engine/commandStepComma';
 import { useFieldHistory } from './useFieldHistory';
 import { commandChoiceLabel, commandPrompt, commandHistoryLine, LIST_PEEK_ROWS, LIST_REPORT_HEADER } from '@core/commandDisplay';
 import { COMMAND_CATALOG, localizeCommandMeta, resolveCommandName } from '@core/commands';
@@ -68,6 +70,7 @@ interface CommandBarProps {
   aiEnabled?: boolean;
   inputRef: React.RefObject<HTMLInputElement | null>;
   historyExpanded?: boolean;
+  smartDimDockRef?: React.Ref<HTMLDivElement>;
   notice?: React.ReactNode;
   /** Drawing open errors: a full-width card above the history, never squeezed into the tools area. */
   drawingNotice?: React.ReactNode;
@@ -91,6 +94,7 @@ interface HistoryProps {
   // Include width changes in the same snapshot as the rows.
   besideTools: boolean;
   multipleNotices?: boolean;
+  ariaLabel?: string;
 }
 
 // Each pane owns its scroll intent. Snapshot the old DOM before React changes
@@ -176,7 +180,7 @@ class HistoryPane extends React.PureComponent<HistoryProps, {}, ReadingPosition>
   }
 
   render() {
-    const { lines, ids, emptyText } = this.props;
+    const { lines, ids, emptyText, ariaLabel } = this.props;
     const expanded = emptyText !== undefined;
     return (
       <div
@@ -184,6 +188,10 @@ class HistoryPane extends React.PureComponent<HistoryProps, {}, ReadingPosition>
         onScroll={() => this.remember(ids)}
         className={expanded ? 'cli-history-drawer-body' : 'cli-history'}
         data-testid={expanded ? undefined : 'cli-history'}
+        role={expanded ? undefined : 'log'}
+        aria-live={expanded ? undefined : 'polite'}
+        aria-relevant={expanded ? undefined : 'additions'}
+        aria-label={expanded ? undefined : ariaLabel}
       >
         {expanded && !lines.length && <div className="cli-history-empty">{emptyText}</div>}
         {lines.map((line, i) => (
@@ -224,6 +232,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   aiEnabled = false,
   inputRef,
   historyExpanded = false,
+  smartDimDockRef,
   notice,
   drawingNotice,
   multipleNotices,
@@ -236,7 +245,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   onEscape,
   onCancelCommand,
 }) => {
-  const { tr, localeRev } = useUiI18n();
+  const { tr, trFmt, localeRev } = useUiI18n();
   const logs = useMemo(() => uiLang === 'en' ? rawLogs : rawLogs.map(line => commandHistoryLine(line, uiLang)), [rawLogs, uiLang, localeRev]);
   const compact = useMemo(() => ({ lines: logs.slice(-40), ids: logIds.slice(-40) }), [logs, logIds]);
   // The compact history shows three rows. Show the newest LIST report whole above the command
@@ -550,6 +559,10 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       isCommandTextStep(activeCommand ?? null, text) || (activeCommand?.name === 'ROOMTAG' && text.trim().length > 0);
     // Keep a space typed right after a comma ("100, 50" or "95,5, 52,25") inside the input instead of splitting on
     // Space and submitting a dangling trailing comma ("95,5," -> komma-forvalg-tal-01).
+    // A plain number or coordinate commits immediately. A foot mark or a
+    // relative distance can still be followed by the fractional part.
+    if (e.key === ' ' && activeCommand && (/['′]/.test(text) || /^\s*@[^,;]+$/.test(text)) &&
+        lengthSpace(text, units) && isLengthSpaceStep(activeCommand)) return;
     const afterTrailingComma = Boolean(activeCommand) && /,\s*$/.test(text);
     if (e.key === 'Enter' || (e.key === ' ' && !isLispExpr && !isTextStep && !afterTrailingComma)) {
       if (e.key === ' ' && (isTextStep || afterTrailingComma)) return;
@@ -723,9 +736,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
           ))}
           {peekLines.length > LIST_PEEK_ROWS && (
             <div className="cli-log-line cli-list-peek-more">
-              {uiLang === 'da'
-                ? `… ${peekLines.length - LIST_PEEK_ROWS} linjer mere. F2 viser hele rapporten.`
-                : `… ${peekLines.length - LIST_PEEK_ROWS} more lines. F2 shows the full report.`}
+              {trFmt('… {count} more lines. F2 shows the full report.', { count: peekLines.length - LIST_PEEK_ROWS })}
             </div>
           )}
         </div>
@@ -737,7 +748,8 @@ export const CommandBar: React.FC<CommandBarProps> = ({
           {notice}
           {historyExpanded && popup}
         </div>
-        <HistoryPane besideTools={!!notice && !historyExpanded} multipleNotices={multipleNotices} {...compact} reset={logReset} />
+        <HistoryPane besideTools={!!notice && !historyExpanded} multipleNotices={multipleNotices} ariaLabel={tUi('cli.history.title', uiLang)} {...compact} reset={logReset} />
+        <div className="smartdim-dock" ref={smartDimDockRef} />
       </div>
 
       {/* Prompt + Clickable Option Chips + Input */}
