@@ -193,6 +193,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Laser Studio checks engraving against cutouts even with Preview off.** An engraving that touches a cut or lies in a hole can disappear when the part is cut. Studio now flags the risk in the file list, the drawing preview and the report, with Show to locate it. The check leaves the paths unchanged. If an older copy has no engraving paths, check the original file for missing text.
+
 - **Laser-Heal** keeps the drawing and command history unchanged when there is no plan step to undo. The number guide explains why two gaps and one join give three yellow marks. Batch JSON reports keep their original summary fields.
 - **Laser-Heal** now warns when engraving touches a cut or lies in a cutout. The preview and reports distinguish engraving risks from crossings between cut lines. If the check is inconclusive, the drawing is no longer marked ready. Cut and engraving paths stay in place.
 - **Dashed and compound hatches now cover large areas completely on screen, in PDF, SVG, and print.** Overly dense patterns on large areas (such as `DASH`, `DOTS`, `HEX`, `GRASS`, `ZIGZAG`, and `AR-BRICK` at scale 1 on a 20×20 m floor plan) no longer leave 35–60 % of the area blank or bloat PDFs to 30+ MB. They now thin uniformly in both directions across all pattern families so the pattern keeps its look, stays fast during zoom and pan, and covers 100 % of the area. The hatch's own scale is never changed silently (DXF and DWG keep your chosen scale), `HATCH` tells you which scale fits when a chosen scale is too dense, and normal hatches stay identical.

@@ -53,7 +53,23 @@ const runMark = (mark: CadEntity, outputFormat: AiLaserOptions['outputFormat'] =
   return prepareAiForLaser(d, opts({ laserHeal: true, layerRoles: { Art: 'cut', Logo: 'engrave' }, outputFormat }));
 };
 
-describe('Laser-Heal checks engraving independently of CUT crossings', () => {
+describe('Laser Studio checks engraving independently of the plan and CUT crossings', () => {
+  for (const laserHeal of [false, true]) {
+    it(`checks the same engraving without moving paths (laserHeal=${laserHeal})`, () => {
+      for (const [x1, x2, check] of [[32, 72, 'risk'], [45, 55, 'risk'], [32, 40, 'risk'], [12, 28, 'clear']] as const) {
+        const d = docWith([plate(), rect(40, 15, 20, 30), { ...line(x1, 25, x2, 25), layer: 'Logo' }]);
+        d.layers.push({ ...d.layers[d.layers.length - 1], name: 'Logo' });
+        const r = prepareAiForLaser(d, opts({ laserHeal, layerRoles: { Art: 'cut', Logo: 'engrave' } }));
+        expect(r.engravingCheck).toBe(check);
+        expect(r.ready).toBe(check === 'clear');
+        expect(Boolean(r.engravingSpot)).toBe(check === 'risk');
+        expect(r.stats.crossingsAfter).toBe(0);
+        expect(r.cutEntities).toHaveLength(2);
+        expect(r.engraveEntities).toHaveLength(1);
+        expect(r.engraveEntities[0]).toMatchObject({ type: 'line', p1: { x: x1, y: 25 }, p2: { x: x2, y: 25 } });
+      }
+    });
+  }
   for (const fmt of ['dxf-r12', 'dxf-r2000', 'svg'] as const) {
     it(`keeps paths but withholds readiness for engraving across or within a window (${fmt})`, () => {
       for (const mark of [line(32, 30, 72, 30), line(45, 28, 55, 28), line(30, 32, 40, 32), line(40, 22, 40, 35)]) {

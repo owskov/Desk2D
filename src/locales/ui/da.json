@@ -12864,5 +12864,7 @@
   "Same as the Laser-Heal rule \"Remove lines drawn twice or on top of others\"": "Samme som Laser-Heal-reglen \"Fjern linjer tegnet to gange eller oven i andre\"",
   "Removes lines drawn twice and joins crossing closed CUT shapes into one, so the laser never cuts the same line twice or cuts through the part.": "Fjerner linjer tegnet to gange og samler lukkede CUT-former, der krydser hinanden, til én, så laseren aldrig skærer samme linje to gange eller skærer gennem emnet.",
   "Engraving touches a cut or lies in a cutout. Part of it may be lost. Check the drawing before cutting.": "Graveringen rammer en skærelinje eller ligger i et hul. Noget kan gå tabt. Tjek tegningen før skæring.",
-  "Could not verify that the engraving stays on the part. Check the drawing before cutting.": "Det er uvist, om hele graveringen bliver på emnet. Tjek tegningen før skæring."
+  "Could not verify that the engraving stays on the part. Check the drawing before cutting.": "Det er uvist, om hele graveringen bliver på emnet. Tjek tegningen før skæring.",
+  "Text left out. Choose Engrave to include it.": "Tekst er udeladt. Vælg Gravér for at få den med.",
+  "No engraving paths. Expected text? Check the original file.": "Ingen graveringsbaner. Savner du tekst? Tjek originalfilen."
 }

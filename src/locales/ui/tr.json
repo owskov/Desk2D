@@ -12872,5 +12872,7 @@
   "Same as the Laser-Heal rule \"Remove lines drawn twice or on top of others\"": "Laser-Heal kuralı \"İki kez veya diğerlerinin üstüne çizilmiş çizgileri kaldır\" ile aynı",
   "Removes lines drawn twice and joins crossing closed CUT shapes into one, so the laser never cuts the same line twice or cuts through the part.": "İki kez çizilmiş çizgileri kaldırır ve kesişen kapalı CUT şekillerini tek bir şekilde birleştirir; böylece lazer aynı çizgiyi asla iki kez kesmez veya parçanın içinden geçmez.",
   "Engraving touches a cut or lies in a cutout. Part of it may be lost. Check the drawing before cutting.": "Kazıma bir kesim çizgisine değiyor veya bir boşlukta kalıyor. Bir kısmı kaybolabilir. Kesmeden önce çizimi kontrol edin.",
-  "Could not verify that the engraving stays on the part. Check the drawing before cutting.": "Kazımanın tamamının parça üzerinde kalacağı doğrulanamadı. Kesmeden önce çizimi kontrol edin."
+  "Could not verify that the engraving stays on the part. Check the drawing before cutting.": "Kazımanın tamamının parça üzerinde kalacağı doğrulanamadı. Kesmeden önce çizimi kontrol edin.",
+  "Text left out. Choose Engrave to include it.": "Metin dahil edilmedi. Eklemek için Kazı’yı seçin.",
+  "No engraving paths. Expected text? Check the original file.": "Kazıma yolu yok. Metin mi eksik? Özgün dosyayı kontrol edin."
 }

@@ -12873,5 +12873,7 @@
   "Same as the Laser-Heal rule \"Remove lines drawn twice or on top of others\"": "与 Laser-Heal 规则“删除画了两遍或叠在其他线上的线”相同",
   "Removes lines drawn twice and joins crossing closed CUT shapes into one, so the laser never cuts the same line twice or cuts through the part.": "删除画了两遍的线，并把相互交叉的闭合 CUT 形状合并为一个，使激光不会把同一条线切两次，也不会切穿零件。",
   "Engraving touches a cut or lies in a cutout. Part of it may be lost. Check the drawing before cutting.": "雕刻线接触切割线或位于镂空区域内，部分雕刻可能会丢失。切割前请检查图纸。",
-  "Could not verify that the engraving stays on the part. Check the drawing before cutting.": "无法确认雕刻内容是否会全部保留在工件上。切割前请检查图纸。"
+  "Could not verify that the engraving stays on the part. Check the drawing before cutting.": "无法确认雕刻内容是否会全部保留在工件上。切割前请检查图纸。",
+  "Text left out. Choose Engrave to include it.": "已排除文字。选择“雕刻”以包含文字。",
+  "No engraving paths. Expected text? Check the original file.": "没有雕刻路径。缺少文字？请检查原始文件。"
 }

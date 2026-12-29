@@ -1149,8 +1149,15 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               {tr("Open lines:")} {s.openCutsBefore}→<b className={s.openCutsAfter > 0 ? 'bfs-err-text' : ''}>{s.openCutsAfter}</b>
             </span>
             <span title={tr("Places where two cut outlines cross, before → after. After should be 0.")}>
-              {heal && 'CUT/CUT · '}{tr("Crossings:")} {s.crossingsBefore}→<b className={s.crossingsAfter > 0 ? 'bfs-err-text' : ''}>{s.crossingsAfter}</b>
+              {(heal || r.engravingCheck) && 'CUT/CUT · '}{tr("Crossings:")} {s.crossingsBefore}→<b className={s.crossingsAfter > 0 ? 'bfs-err-text' : ''}>{s.crossingsAfter}</b>
             </span>
+            {s.engraveCount === 0 && (
+              <span data-testid="ailaser-no-engraving">
+                {r.text?.leftOut.some((group) => group.kind === 'text')
+                  ? tr("Text left out. Choose Engrave to include it.")
+                  : tr("No engraving paths. Expected text? Check the original file.")}
+              </span>
+            )}
             {engravingWarning(r) && (
               <strong className="bfs-err-text" data-testid="ailaser-engraving-warning">
                 {r.engravingSpot

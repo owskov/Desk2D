@@ -12805,5 +12805,7 @@
   "Same as the Laser-Heal rule \"Remove lines drawn twice or on top of others\"": "To samo co reguła Laser-Heal „Usuń linie narysowane dwa razy lub na innych”",
   "Removes lines drawn twice and joins crossing closed CUT shapes into one, so the laser never cuts the same line twice or cuts through the part.": "Usuwa linie narysowane dwa razy i łączy przecinające się zamknięte kształty CUT w jeden, aby laser nigdy nie ciął tej samej linii dwa razy ani przez część.",
   "Engraving touches a cut or lies in a cutout. Part of it may be lost. Check the drawing before cutting.": "Grawer dotyka linii cięcia lub leży w otworze. Jego część może zostać utracona. Sprawdź rysunek przed cięciem.",
-  "Could not verify that the engraving stays on the part. Check the drawing before cutting.": "Nie udało się potwierdzić, czy cały grawer pozostanie na części. Sprawdź rysunek przed cięciem."
+  "Could not verify that the engraving stays on the part. Check the drawing before cutting.": "Nie udało się potwierdzić, czy cały grawer pozostanie na części. Sprawdź rysunek przed cięciem.",
+  "Text left out. Choose Engrave to include it.": "Pominięto tekst. Wybierz Graweruj, aby go uwzględnić.",
+  "No engraving paths. Expected text? Check the original file.": "Brak ścieżek grawerowania. Brakuje tekstu? Sprawdź oryginalny plik."
 }

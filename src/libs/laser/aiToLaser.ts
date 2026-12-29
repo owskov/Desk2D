@@ -521,7 +521,7 @@ export interface AiLaserResult {
   notes: string[];
   /** Same length as `notes`: which change spots each note describes (`null` = no location, e.g. scaling). */
   noteLinks: Array<AiLaserNoteLink | null>;
-  /** Separately checked from CUT/CUT crossings, only when the plan includes both operations. */
+  /** Separately checked from CUT/CUT crossings, whenever engraving and closed cuts are present, including Laser Studio without a repair plan. */
   engravingCheck?: 'clear' | 'risk' | 'unchecked';
   /** First confirmed conflict, for the existing Show action. */
   engravingSpot?: AiLaserChange;
@@ -9197,7 +9197,7 @@ function prepareAiForLaserPass(
   // Keep the CUT/CUT count and inside-first order independent of the engraving check.
   let engravingCheck: AiLaserResult['engravingCheck'];
   let engravingSpot: AiLaserChange | undefined;
-  if (options.laserHeal && optEngrave.length && optCutClosed.length) {
+  if (optEngrave.length && optCutClosed.length) {
     const check = checkEngraving(optEngrave, finalLoops, Math.max(0.05, sampleTol));
     if (typeof check === 'string') engravingCheck = check;
     else {
