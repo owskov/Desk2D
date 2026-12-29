@@ -1,5 +1,5 @@
 import React from 'react';
-import type { AsciiPointsParseResult } from '@export/asciiPoints';
+import { MAX_ASCII_INPUT_CHARS, MAX_ASCII_POINTS, MAX_LABELLED_POINTS, type AsciiPointsParseResult } from '@export/asciiPoints';
 import { useUiI18n } from './UiLanguageContext';
 
 /** How many of the read points the IMPORTPOINTS dialog shows before Import (billede-placering-01). */
@@ -64,8 +64,16 @@ export const PointsDelimiterField: React.FC<{
 };
 
 /** The first points read, with number, X, Y and Z, and the delimiter, so wrong columns show before Import. */
-export const PointsImportPreview: React.FC<{ parsed: AsciiPointsParseResult; chosen?: boolean }> = ({ parsed, chosen }) => {
+export const PointsImportPreview: React.FC<{ parsed: AsciiPointsParseResult; chosen?: boolean; tooManyLabels?: boolean }> = ({ parsed, chosen, tooManyLabels }) => {
   const { tr, trFmt } = useUiI18n();
+  if (parsed.limit || tooManyLabels) {
+    const message = parsed.limit === 'chars'
+      ? trFmt('The file exceeds {limit} characters. Split it into smaller files.', { limit: MAX_ASCII_INPUT_CHARS })
+      : parsed.limit === 'rows'
+        ? trFmt('The file exceeds {limit} data rows. Split it into smaller files.', { limit: MAX_ASCII_POINTS })
+        : trFmt('More than {limit} points with labels. Choose points without labels or split the file.', { limit: MAX_LABELLED_POINTS });
+    return <div data-testid="points-preview" role="alert" style={{ color: 'var(--amber)' }}>{message}</div>;
+  }
   const name = delimiterName(parsed.detectedDelimiter, tr);
   const shown = parsed.points.slice(0, POINTS_PREVIEW_ROWS);
   return (

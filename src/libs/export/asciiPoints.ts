@@ -10,8 +10,10 @@ import {
 
 export type AsciiPointImportMode = 'points' | 'polyline' | 'closed-polyline' | 'points-and-labels';
 export type AsciiPointFormat = 'auto' | 'xy' | 'xyz' | 'id-xy' | 'id-xyz' | 'id-xy-label' | 'pnezd' | 'penzd';
-const MAX_ASCII_POINTS = 100_000;
-const MAX_ASCII_INPUT_CHARS = 20 * 1024 * 1024;
+export const MAX_ASCII_POINTS = 1_000_000;
+// Each labelled point creates both a POINT and a TEXT entity.
+export const MAX_LABELLED_POINTS = 750_000;
+export const MAX_ASCII_INPUT_CHARS = 20 * 1024 * 1024;
 
 export interface ParsedAsciiPoint {
   index: number;
@@ -38,6 +40,7 @@ export interface AsciiPointsParseResult {
   detectedDelimiter: string;
   detectedFormat: Exclude<AsciiPointFormat, 'auto'>;
   warnings: string[];
+  limit?: 'rows' | 'chars';
 }
 
 export interface AsciiPointsImportOptions extends AsciiPointsParseOptions {
@@ -155,6 +158,33 @@ function normalizeToken(raw: string, allowDecimalComma: boolean): string {
   return s;
 }
 
+// Iterate over significant rows without retaining every line and every field.
+// Physical line numbers include comments and empty lines for diagnostics.
+function* coordinateRows(text: string) {
+  const end = /\r\n?|\n/g;
+  let start = text.charCodeAt(0) === 0xfeff ? 1 : 0;
+  let lineNumber = 0;
+  while (start < text.length) {
+    const next = end.exec(text);
+    const raw = text.slice(start, next?.index);
+    const trimmed = raw.trim();
+    lineNumber++;
+    if (trimmed && !trimmed.startsWith('#') && !trimmed.startsWith('//')) yield { raw, lineNumber };
+    if (!next) break;
+    start = end.lastIndex;
+  }
+}
+
+function pointFileLimit(limit: 'rows' | 'chars'): AsciiPointsParseResult {
+  const reason = limit === 'rows'
+    ? `The file exceeds ${MAX_ASCII_POINTS} data rows.`
+    : `The file exceeds ${MAX_ASCII_INPUT_CHARS} characters.`;
+  return {
+    points: [], skippedLines: 0, detectedDelimiter: ',', detectedFormat: 'xy', limit,
+    warnings: [`${reason} Split it into smaller files and try again.`],
+  };
+}
+
 /**
  * GAP-04: Parse ASCII / CSV survey & coordinate files (`X,Y`, `X,Y,Z`, `ID,X,Y`, `ID,X,Y,Z,Label`).
  * Zero dependencies, supports comma/semicolon/tab/whitespace delimiters, comments (`#`, `//`), and headers.
@@ -164,72 +194,43 @@ export function parseAsciiPoints(
   options: AsciiPointsParseOptions = {},
 ): AsciiPointsParseResult {
   const warnings: string[] = [];
-  if (text.length > MAX_ASCII_INPUT_CHARS) {
-    return {
-      points: [],
-      skippedLines: 0,
-      detectedDelimiter: ',',
-      detectedFormat: 'xy',
-      warnings: [`Input exceeds safety size limit (${Math.round(MAX_ASCII_INPUT_CHARS / (1024 * 1024))} MB).`],
-    };
+  if (text.length > MAX_ASCII_INPUT_CHARS) return pointFileLimit('chars');
+  const sample: string[] = [];
+  let rowCount = 0;
+  let firstNonIndented: string | undefined;
+  for (const { raw } of coordinateRows(text)) {
+    // At most one extra row can be a header. Verify it below before collecting points.
+    if (++rowCount > MAX_ASCII_POINTS + 1) return pointFileLimit('rows');
+    if (sample.length < 12) sample.push(raw);
+    if (firstNonIndented === undefined && /^\S/.test(raw)) firstNonIndented = raw;
   }
-  const rawLineEntries = text
-    .replace(/^\uFEFF/, '')
-    .replace(/\r\n?/g, '\n')
-    .split('\n')
-    .map((raw, idx) => ({ raw, lineNumber: idx + 1 }))
-    .filter(({ raw }) => {
-      const trimmed = raw.trim();
-      return trimmed.length > 0 && !trimmed.startsWith('#') && !trimmed.startsWith('//');
-    });
-
-  if (rawLineEntries.length === 0) {
+  if (!rowCount) {
     return { points: [], skippedLines: 0, detectedDelimiter: ',', detectedFormat: 'xy', warnings: ['Input contains no coordinate rows.'] };
   }
-  if (rawLineEntries.length > MAX_ASCII_POINTS + 1) {
-    return {
-      points: [],
-      skippedLines: 0,
-      detectedDelimiter: ',',
-      detectedFormat: 'xy',
-      warnings: [`Point count (${rawLineEntries.length}) exceeds safety limit (${MAX_ASCII_POINTS} points).`],
-    };
-  }
 
-  const rawLines = rawLineEntries.map((e) => e.raw);
   const chosen = options.delimiter && options.delimiter !== 'auto' ? options.delimiter : null;
   if (chosen && !isUsableAsciiDelimiter(chosen)) {
     warnings.push(`"${chosen}" cannot be used as a delimiter because it is part of a number; the delimiter was found automatically.`);
   }
-  const delim = chosen && isUsableAsciiDelimiter(chosen) ? chosen : detectDelimiter(rawLines);
+  const delim = chosen && isUsableAsciiDelimiter(chosen) ? chosen : detectDelimiter(sample);
   const allowDecComma = delim !== ',';
   const scale = options.scale && Number.isFinite(options.scale) && options.scale > 0 ? options.scale : 1;
 
-  const tokenized = rawLines.map((line) =>
-    splitRow(line, delim).map((tok) => normalizeToken(tok, allowDecComma)),
-  );
-
-  // In space-delimited files where rows normally start at column 0, a row with leading spaces and fewer
-  // tokens than expected has an empty first field (never silently shift Y,Z into X,Y).
-  if (delim === 'whitespace') {
-    const firstNonIndentedIdx = rawLines.findIndex((l) => /^\S/.test(l));
-    if (firstNonIndentedIdx >= 0) {
-      const expectedCols = tokenized[firstNonIndentedIdx].length;
-      for (let i = 0; i < rawLines.length; i++) {
-        if (/^ +/.test(rawLines[i]) && tokenized[i].length < expectedCols) {
-          tokenized[i] = ['', ...tokenized[i]];
-        }
-      }
-    }
-  }
+  const expectedCols = delim === 'whitespace' && firstNonIndented ? splitRow(firstNonIndented, delim).length : 0;
+  const tokenize = (raw: string) => {
+    const cols = splitRow(raw, delim).map((tok) => normalizeToken(tok, allowDecComma));
+    // Preserve a missing first coordinate in indented, space-delimited rows.
+    if (cols.length < expectedCols && raw.startsWith(' ')) cols.unshift('');
+    return cols;
+  };
 
   // Detect header row automatically only when first row has non-empty text labels and zero numeric tokens
   // (so a data row with one missing coordinate like ",20" or "\t20" is never silently swallowed as a header).
   let startIdx = 0;
   let headerHint: Exclude<AsciiPointFormat, 'auto'> | null = null;
   let headerColMap: { x: number; y: number; z?: number; id?: number; label?: number; headerLen: number } | null = null;
-  if (tokenized.length > 0 && options.skipHeader !== false) {
-    const first = tokenized[0];
+  if (options.skipHeader !== false) {
+    const first = tokenize(sample[0]);
     const numsInFirst = first.filter((c) => parseNum(c) !== null).length;
     const looksLikeHeader = numsInFirst === 0 && first.some((c) => c.length > 0);
     if (options.skipHeader === true || looksLikeHeader) {
@@ -304,34 +305,33 @@ export function parseAsciiPoints(
   const explicitFormat = options.format && options.format !== 'auto' ? options.format : null;
   let detectedFormat: Exclude<AsciiPointFormat, 'auto'> = explicitFormat ?? headerHint ?? 'xy';
   const activeHeaderMap = explicitFormat ? null : headerColMap;
-  if ((!options.format || options.format === 'auto') && !headerHint && startIdx < tokenized.length) {
-    // Scan ALL headerless data rows before importing any points so mixed-width rows (e.g. `10,20,30` followed by `101,5000,2000,12`) never silently misplace coordinates!
-    for (let r = startIdx; r < tokenized.length; r++) {
-      const row = tokenized[r];
-      if (row.length < 4) continue;
-      const rn0 = parseNum(row[0]);
-      const rn1 = parseNum(row[1]);
-      const rn2 = parseNum(row[2]);
-      if ((rn0 === null && rn1 !== null && rn2 !== null) || (rn0 !== null && rn1 !== null && rn2 !== null)) {
+  if (rowCount - startIdx > MAX_ASCII_POINTS) return pointFileLimit('rows');
+  if (!explicitFormat && !headerHint && startIdx < rowCount) {
+    // Check the entire file for ambiguous survey columns before placing any points.
+    let sampleRow: string[] | undefined;
+    let index = 0;
+    for (const { raw, lineNumber } of coordinateRows(text)) {
+      if (index++ < startIdx) continue;
+      const row = tokenize(raw);
+      if (sampleRow && row.length < 4) continue;
+      const n0 = parseNum(row[0]);
+      const n1 = parseNum(row[1]);
+      const n2 = parseNum(row[2]);
+      if (row.length >= 4 && n1 !== null && n2 !== null) {
         warnings.push(
-          `Ambiguous headerless 4+ column survey row on line ${rawLineEntries[r].lineNumber} (cannot distinguish PNEZD Northing/Easting from PENZD / ID,X,Y,Z without a header). Select an explicit format (PNEZD, PENZD, or ID,X,Y,Z).`,
+          `Ambiguous headerless 4+ column survey row on line ${lineNumber} (cannot distinguish PNEZD Northing/Easting from PENZD / ID,X,Y,Z without a header). Select an explicit format (PNEZD, PENZD, or ID,X,Y,Z).`,
         );
         return {
           points: [],
-          skippedLines: tokenized.length,
+          skippedLines: rowCount,
           detectedDelimiter: delim,
           detectedFormat: 'pnezd',
           warnings,
         };
       }
+      if (!sampleRow && n1 !== null && (n0 !== null || n2 !== null)) sampleRow = row;
     }
-    const sampleRow =
-      tokenized.slice(startIdx).find((r) => {
-        const rn0 = parseNum(r[0]);
-        const rn1 = parseNum(r[1]);
-        const rn2 = parseNum(r[2]);
-        return rn1 !== null && (rn0 !== null || rn2 !== null);
-      }) ?? tokenized[startIdx];
+    sampleRow ??= tokenize(sample[startIdx]);
     const n0 = parseNum(sampleRow[0]);
     const n1 = parseNum(sampleRow[1]);
     const n2 = parseNum(sampleRow[2]);
@@ -348,10 +348,12 @@ export function parseAsciiPoints(
   let skippedLines = startIdx;
   const MAX_LINE_WARNINGS = 20;
   let missingCoordWarnings = 0;
+  let overflowWarnings = 0;
 
-  for (let i = startIdx; i < tokenized.length; i++) {
-    const cols = tokenized[i];
-    const lineNumber = rawLineEntries[i].lineNumber;
+  let index = 0;
+  for (const { raw, lineNumber } of coordinateRows(text)) {
+    if (index++ < startIdx) continue;
+    const cols = tokenize(raw);
 
     let id: string | undefined;
     let x: number | null = null;
@@ -427,7 +429,7 @@ export function parseAsciiPoints(
     const sy = y * scale;
     if (!Number.isFinite(sx) || !Number.isFinite(sy)) {
       skippedLines++;
-      warnings.push(`Skipped non-finite scaled coordinate on line ${lineNumber}.`);
+      if (overflowWarnings++ < MAX_LINE_WARNINGS) warnings.push(`Skipped non-finite scaled coordinate on line ${lineNumber}.`);
       continue;
     }
 
@@ -447,6 +449,9 @@ export function parseAsciiPoints(
     );
   }
 
+  if (overflowWarnings > MAX_LINE_WARNINGS) {
+    warnings.push(`... and ${overflowWarnings - MAX_LINE_WARNINGS} more line(s) with non-finite scaled coordinates.`);
+  }
   if (points.length === 0) {
     warnings.push('No valid numeric X,Y coordinate rows were parsed.');
   }
@@ -476,13 +481,22 @@ export function importAsciiPointsToDocument(
   const parsed =
     typeof textOrPoints === 'string'
       ? parseAsciiPoints(textOrPoints, options)
-      : { points: [...textOrPoints], warnings: [] as string[] };
+      : { points: textOrPoints, warnings: [] as string[] };
 
   if (parsed.points.length === 0) {
     return { doc, createdIds: [], pointCount: 0, warnings: parsed.warnings };
   }
 
   const mode: AsciiPointImportMode = options.mode ?? 'points';
+  if (parsed.points.length > MAX_ASCII_POINTS) {
+    return { doc, createdIds: [], pointCount: 0, warnings: pointFileLimit('rows').warnings };
+  }
+  if (mode === 'points-and-labels' && parsed.points.length > MAX_LABELLED_POINTS) {
+    return {
+      doc, createdIds: [], pointCount: 0,
+      warnings: [`More than ${MAX_LABELLED_POINTS} points with labels. Choose points without labels or split the file.`],
+    };
+  }
   const targetLayer = options.layer?.trim() || 'SURVEY_POINTS';
   const existingLayer = doc.layers.find((l) => l.name.toLowerCase() === targetLayer.toLowerCase());
   const layerName = existingLayer ? existingLayer.name : targetLayer;

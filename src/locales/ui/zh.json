@@ -1,4 +1,7 @@
 {
+  "The file exceeds {limit} characters. Split it into smaller files.": "文件超过 {limit} 个字符。请拆分为较小的文件。",
+  "The file exceeds {limit} data rows. Split it into smaller files.": "文件超过 {limit} 行数据。请拆分为较小的文件。",
+  "More than {limit} points with labels. Choose points without labels or split the file.": "带标签的点超过 {limit} 个。请选择不带标签的点或拆分文件。",
   "The SVG exceeds {limit} elements. Groups and repeated copies also count. Split the file and try again.": "SVG 超过了 {limit} 个元素。组和重复的副本也计入总数。请拆分文件后重试。",
   "File too large": "文件过大",
   "Too many objects": "对象过多",
