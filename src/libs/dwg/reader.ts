@@ -1,4 +1,5 @@
 import { readCustomPattern, hideMaskFrames, restoreHatchLinks } from '@core/cadExchangeGeometry';
+import { TableImportLimitError } from '../dxf/tableImportLimit';
 import { PAPER_HEIGHT_APP, readPaperHeight } from '@core/paperHeight';
 import { DESK2D_TEXT_CAP_APPID, dxfFactorToLineSpacing, estimateTextWidth, restoreLegacyDesk2dMTextSpacing, TEXT_CHAR_WIDTH } from '@core/textMetrics';
 import { applyParsedDimAltPost, applyParsedDimPost, restoreBlockDimensionSpace } from '@core/entityOps';
@@ -669,6 +670,7 @@ const RESERVED_DWG_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const MAX_DWG_MINSERT_INSTANCES = 50_000;
 const MAX_DWG_TABLE_ROWS = 5_000;
 const MAX_DWG_TABLE_COLS = 2_000;
+const MAX_F2D_TABLE_COLS = 1_000;
 const MAX_DWG_TABLE_CELLS = 100_000;
 const MAX_DWG_TABLE_BLOCK_EXPANSION = 250_000;
 
@@ -1813,7 +1815,7 @@ function convertDwgEntity(
         !Number.isSafeInteger(neededCells) ||
         neededCells > remainingCells
       ) {
-        throw new Error(
+        throw new TableImportLimitError(
           `DWG import aborted: ACAD_TABLE (${rawRows}x${rawCols}) exceeds document safety budget (${MAX_DWG_TABLE_CELLS} cells).`,
         );
       }
@@ -1844,7 +1846,7 @@ function convertDwgEntity(
         if (blkEnts && blkEnts.length > 0) {
           if (budget) {
             if (blkEnts.length > budget.tableBlockEntsRemaining) {
-              throw new Error(
+              throw new TableImportLimitError(
                 `DWG import aborted: ACAD_TABLE block expansion exceeds document safety budget (${MAX_DWG_TABLE_BLOCK_EXPANSION} entities).`,
               );
             }
@@ -1857,6 +1859,11 @@ function convertDwgEntity(
             layer: ch.layer === '0' ? base.layer : ch.layer,
           }));
         }
+      }
+      // Keep the DWG budget for anonymous block geometry. Only an editable table
+      // must also fit the column limit checked by the F2D reader.
+      if (cols > MAX_F2D_TABLE_COLS) {
+        throw new TableImportLimitError(`DWG import aborted: ACAD_TABLE exceeds ${MAX_F2D_TABLE_COLS} editable columns.`);
       }
       return [
         {
@@ -3698,7 +3705,7 @@ export function validateDwgPtrBudgets(libredwg: LibreDwg, dwgPtr: number): void 
         !Number.isSafeInteger(needed) ||
         needed > tableCellsRemaining
       ) {
-        throw new Error(
+        throw new TableImportLimitError(
           `DWG import aborted [ERR_DWG_TABLE_BUDGET]: ACAD_TABLE (${rawRows}x${rawCols}) exceeds document safety budget (${MAX_DWG_TABLE_CELLS} cells).`,
         );
       }

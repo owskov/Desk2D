@@ -1,4 +1,6 @@
 {
+  "Table too large": "Tabel te groot",
+  "To keep all cells, split the table across separate drawings in the original program.": "Verdeel de tabel in het oorspronkelijke programma over meerdere tekeningen om alle cellen te behouden.",
   "e.g. {unit}": "bijv. {unit}",
   "{field} needs a valid length. The value is unchanged.": "Voer bij {field} een geldige lengte in. De waarde is niet gewijzigd.",
   "Cannot read {v0}. Try {v1} or {v2}.": "Kan {v0} niet lezen. Probeer {v1} of {v2}.",

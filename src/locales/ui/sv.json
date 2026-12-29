@@ -1,4 +1,6 @@
 {
+  "Table too large": "Tabellen är för stor",
+  "To keep all cells, split the table across separate drawings in the original program.": "Fördela tabellen på flera ritningar i det ursprungliga programmet så att alla celler kommer med.",
   "e.g. {unit}": "t.ex. {unit}",
   "{field} needs a valid length. The value is unchanged.": "Ange en giltig längd i {field}. Värdet är oförändrat.",
   "Cannot read {v0}. Try {v1} or {v2}.": "Kan inte läsa {v0}. Prova {v1} eller {v2}.",

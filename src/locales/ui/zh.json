@@ -1,4 +1,6 @@
 {
+  "Table too large": "表格过大",
+  "To keep all cells, split the table across separate drawings in the original program.": "请在原软件中将表格拆分到多个图形文件中，以保留所有单元格。",
   "e.g. {unit}": "例如 {unit}",
   "{field} needs a valid length. The value is unchanged.": "请在{field}中输入有效长度。原值未变。",
   "Cannot read {v0}. Try {v1} or {v2}.": "无法读取 {v0}。请尝试 {v1} 或 {v2}。",
