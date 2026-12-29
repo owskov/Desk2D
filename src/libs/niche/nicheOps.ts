@@ -150,6 +150,8 @@ export interface CutListReport {
 export interface CutListOptions {
   /** Default material for panels without their own cutListMeta.material. */
   material?: string;
+  /** An explicit material choice takes precedence over a nesting group (which may just be a layer name). */
+  materialChosen?: boolean;
   /** Default panel thickness in DOCUMENT units for panels without their own cutListMeta.thickness. */
   thickness?: number;
 }
@@ -369,7 +371,9 @@ export function generateWoodworkingCutList(
     totalAreaM2 += areaM2;
     holeCount += holes.length * qty;
     const partName = meta.partName?.trim() || e.nestCopy?.partName || order.get(e.id)?.name || `Panel ${idx++}`;
-    const material = meta.material ?? e.nestCopy?.material ?? rowMaterial(meta);
+    const groupMaterial = opts.materialChosen ? undefined : e.nestCopy?.material;
+    const material = meta.material?.trim() ? meta.material : groupMaterial ?? rowMaterial(meta);
+    if (!meta.material?.trim() && groupMaterial !== undefined) needsStockInput = true;
     const group = panel && JSON.stringify([partName, material, meta.thickness ?? defaultThickness,
       meta.grainAngleDeg, kerfMm, panelShapeKey(panel, holes, toMm)]);
     const previous = group && groups.get(group);

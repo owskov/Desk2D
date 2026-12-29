@@ -85,11 +85,12 @@ function doctorReport(doc: CadDocument, scopeIds: readonly string[] | undefined)
 
 const cutListMemo = new WeakMap<CadDocument, { key: string; report: CutListReport }>();
 /** Without material / thickness the report picks the default itself: the panels' own thickness when they all have one. */
-function cutListReport(doc: CadDocument, scopeIds: readonly string[] | undefined, material?: string, thickness?: number): CutListReport {
-  const key = `${scopeIds ? scopeIds.join('|') : '*'}::${material ?? '\u0000'}::${thickness ?? '\u0000'}`;
+function cutListReport(doc: CadDocument, scopeIds: readonly string[] | undefined, material?: string, thickness?: number, materialChosen = false): CutListReport {
+  const key = `${scopeIds ? scopeIds.join('|') : '*'}::${material ?? '\u0000'}::${thickness ?? '\u0000'}::${materialChosen}`;
   const hit = cutListMemo.get(doc);
   if (hit && hit.key === key) return hit.report;
   const report = generateWoodworkingCutList(doc, scopeIds, {
+    materialChosen,
     ...(material !== undefined ? { material } : {}),
     ...(thickness !== undefined ? { thickness } : {}),
   });
@@ -398,9 +399,9 @@ function semicolonOption(language = readAppLanguage()) {
   return decimalMarkForLang(language) === '.' ? [{ label: `${trUi('Save CSV', language)} (; 1.5)`, keyword: 'CSVSEMI' }] : [];
 }
 
-function placeCutListState(state: ActiveCommandState, material: string, thickness: number, doc: CadDocument, confirmed: boolean): CommandActionResult {
+function placeCutListState(state: ActiveCommandState, material: string, thickness: number, doc: CadDocument, choice?: ActiveCommandState['cutListChoice']): CommandActionResult {
   const units = doc.settings.units;
-  const offerCsv = confirmed || !cutListReport(doc, scopeOf(state), material, thickness).needsStockInput;
+  const offerCsv = choice === 'stock' || !cutListReport(doc, scopeOf(state), material, thickness, !!choice).needsStockInput;
   const nextState: ActiveCommandState = {
     ...state,
     step: 1,
@@ -408,7 +409,7 @@ function placeCutListState(state: ActiveCommandState, material: string, thicknes
     pendingText: material,
     numbers: [thickness],
     cutListLanguage: readAppLanguage(),
-    cutListStockConfirmed: confirmed,
+    cutListChoice: choice,
     prompt: `CUTLIST (${[material, thickness, units].filter((x) => x !== '').join(' ')}): Click where to place the table (top-left corner) [${offerCsv ? 'Save CSV/' : ''}Cancel]:`,
     options: [...(offerCsv ? [{ label: 'Save CSV', keyword: 'CSV' }, ...semicolonOption()] : []), { label: 'Cancel', keyword: 'CANCEL' }],
   };
@@ -444,12 +445,15 @@ function handleCutListInput(state: ActiveCommandState, raw: string, up: string, 
     return { ...doctor, logs: ['CUTLIST: Geometry Doctor preview for the open outlines — the cut list continues after Apply.', ...(doctor.logs ?? [])] };
   }
   if (state.mode === 'MATERIAL') {
-    if (up === '') return placeCutListState(state, material, thickness, doc, false);
+    if (up === '') return placeCutListState(state, material, thickness, doc);
     const parsed = parseStock(raw, doc.settings.units);
     if (!parsed) return { nextState: state, logs: ['CUTLIST: Type a material and thickness, e.g. "Plywood 18", or press Enter for the default.'] };
     const nextMaterial = parsed.material ?? material;
     const nextThk = Number((parsed.thickness ?? thickness).toPrecision(4));
-    return placeCutListState(state, nextMaterial, nextThk, doc, !!parsed.material && parsed.thickness !== undefined);
+    // A code such as S235 alone isn't confirmation of material S and a thickness of 235.
+    const confirmed = !!parsed.material && parsed.thickness !== undefined && /^[\s,;]/.test(raw.trim().slice(parsed.material.length));
+    const choice = confirmed ? 'stock' : parsed.material && parsed.thickness === undefined ? 'material' : undefined;
+    return placeCutListState(state, nextMaterial, nextThk, doc, choice);
   }
   if (state.mode === 'PLACE') {
     if (up === '') return { nextState: null, logs: ['CUTLIST: Cancelled (no table placed).'] };
@@ -457,9 +461,9 @@ function handleCutListInput(state: ActiveCommandState, raw: string, up: string, 
       // The same rows as the table, as a file Excel opens right (BOM, CRLF): ';' and decimal commas when the app's
       // language or the PC's language writes a decimal comma, else ',' and points. The history names the format, and
       // the other format is one click away.
-      const report = cutListReport(doc, scopeIds, material, thickness);
+      const report = cutListReport(doc, scopeIds, material, thickness, !!state.cutListChoice);
       if (report.rows.length === 0) return { nextState: null, logs: ['CUTLIST: The panels changed — nothing left to list.'] };
-      if (!state.cutListStockConfirmed && report.needsStockInput) {
+      if (state.cutListChoice !== 'stock' && report.needsStockInput) {
         const retry = startCutList(doc, new Set(scopeIds));
         return { ...retry, logs: [...(retry.logs ?? []), stockInputHint] };
       }
@@ -508,7 +512,7 @@ function handleCutListPoint(state: ActiveCommandState, worldPt: Point2D, doc: Ca
   const stock = getDefaultCutListStock(doc.settings.units);
   const material = state.pendingText ?? stock.material;
   const thickness = state.numbers?.[0] ?? stock.thickness;
-  const report = cutListReport(doc, scopeIds, material, thickness);
+  const report = cutListReport(doc, scopeIds, material, thickness, !!state.cutListChoice);
   if (report.rows.length === 0) return { nextState: null, logs: ['CUTLIST: The panels changed — nothing left to list.'] };
   const tbl = { ...cutListToTableEntity(report, doc, worldPt, state.cutListLanguage), cutList: { language: state.cutListLanguage ?? readAppLanguage() } };
   const { minX, minY, maxX, maxY } = entityBBox(tbl, doc);
@@ -551,7 +555,7 @@ function otherThicknessNote(report: CutListReport, doc: CadDocument): string[] {
 function cutListPreview(state: ActiveCommandState, cursor: Point2D, doc: CadDocument): CommandPreview | null {
   if (state.mode !== 'PLACE') return null;
   const stock = getDefaultCutListStock(doc.settings.units);
-  const report = cutListReport(doc, scopeOf(state), state.pendingText ?? stock.material, state.numbers?.[0] ?? stock.thickness);
+  const report = cutListReport(doc, scopeOf(state), state.pendingText ?? stock.material, state.numbers?.[0] ?? stock.thickness, !!state.cutListChoice);
   if (report.rows.length === 0) return null;
   return { entities: [cutListToTableEntity(report, doc, cursor, state.cutListLanguage)], rubberBands: [] };
 }

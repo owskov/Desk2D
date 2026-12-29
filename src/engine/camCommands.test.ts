@@ -121,7 +121,7 @@ describe('CUTLIST', () => {
     const doc = createBlankDocument('stock', 'mm');
     doc.entities.push({ ...rect(doc, 0, 0, 300, 200), layer: 'STEEL_3MM' });
     const first = startCommand('CUTLIST', doc, new Set()).nextState!;
-    for (const input of ['', 'STEEL', '3']) {
+    for (const input of ['', 'STEEL', '3', 'S235']) {
       const place = handleCommandInput(first, input, doc, null, 2).nextState!;
       expect(place.mode).toBe('PLACE');
       expect(place.prompt).not.toContain('Save CSV');
@@ -139,6 +139,30 @@ describe('CUTLIST', () => {
       const csv = handleCommandInput(place, 'CSV', doc, null, 2).downloadFile!;
       expect(csv.text).toContain(input.split(' ')[0]);
     }
+  });
+
+  it('uses the chosen stock for nested parts without a cut list, even when the sheet has a layer name', () => {
+    const doc = createBlankDocument('separate sheets', 'mm');
+    for (const [sheet, material] of ['STEEL_3MM', 'CUT', 'NESTED'].entries()) {
+      doc.entities.push({
+        ...rect(doc, sheet * 250, 0, 180, 125),
+        nestCopy: { run: 'a', role: 'part', sheet, material, partName: `Panel ${sheet}` },
+        ...(sheet === 2 ? { cutListMeta: { material: 'ALU', thickness: 5 } } : {}),
+      });
+    }
+    const first = startCommand('CUTLIST', doc, new Set(doc.entities.map(e => e.id))).nextState!;
+    const place = handleCommandInput(first, 'S235 4', doc, null, 2).nextState!;
+    const csv = handleCommandInput(place, 'CSV', doc, null, 2).downloadFile!;
+    const placed = handleCommandInput(place, '0,-50', doc, null, 2).docPatch!(doc);
+    const table = placed.entities.find((e): e is TableEntity => e.type === 'table')!;
+    const rows = table.cells.slice(1).map(row => row.slice(0, 3));
+    expect(rows).toEqual([['Panel 0', 'S235', '4'], ['Panel 1', 'S235', '4'], ['Panel 2', 'ALU', '5']]);
+    const separator = csv.text.split('\n')[1].includes(';') ? ';' : ',';
+    for (const row of rows) expect(csv.text).toContain(row.join(separator));
+    const partial = handleCommandInput(first, 'STEEL', doc, null, 2).nextState!;
+    expect(partial.options.some(o => o.keyword === 'CSV')).toBe(false);
+    const placedPartial = handleCommandInput(partial, '0,-50', doc, null, 2).docPatch!(doc);
+    expect(placedPartial.entities.find((e): e is TableEntity => e.type === 'table')!.cells[1][1]).toBe('STEEL');
   });
 
   it('checks every scoped panel and rechecks its stock when downloading', () => {

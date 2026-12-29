@@ -528,8 +528,8 @@ export interface ActiveCommandState {
   pendingText?: string;
   /** CUTLIST table language, captured once for both the canvas ghost and the placed table. */
   cutListLanguage?: AppLanguage;
-  /** A material and a thickness were explicitly chosen together for this cut list. */
-  cutListStockConfirmed?: boolean;
+  /** Only a complete stock choice confirms both material and thickness for direct CSV. */
+  cutListChoice?: 'material' | 'stock';
   /** CUTLIST: the format of the last saved CSV (';' + decimal commas, or ',' + points); the other is one click away. */
   cutListCsvFormat?: 'semicolon' | 'comma';
   /** Deferred block definition for live PLACEBLOCK ghost preview (registered atomically on first stamp!) */
