@@ -1,3 +1,4 @@
+import { ShareReviewDialog } from './CompareDataDialogs';
 import { dimensionPrecision } from './DimensionFormat';
 import { formatNumberForInput } from './numberInputModel';
 import { isImperialUnits } from '@core/coords';
@@ -250,6 +251,7 @@ export type ActiveDialog =
   | 'help'
   | 'feedback'
   | 'superhatch'
+  | 'shareViewer'
   | 'package'
   | 'update'
   | V3DialogName;
@@ -290,6 +292,7 @@ interface DialogsProps {
   selectedIds: Set<string>;
   cursorWorld: Point2D;
   onClose: () => void;
+  onSaveReview: (selected: ReadonlySet<CadEntity>) => void;
   /** `nestChoice`: the Sheets only / Whole drawing answer given in the PDF dialog after 2D Nesting. */
   onExportPdf: (layout: LayoutConfig, nestChoice?: 'sheets' | 'whole', plotArea?: PlotAreaChoice, update?: LayoutConfig, names?: { footer?: string; fileSheet?: string }) => void;
   /** Start interactive 2-corner window pick on Model Space, returning to the PDF dialog on completion or Esc. */
@@ -726,7 +729,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         className={`modal-card${dialog === 'help' ? ' modal-help' : ''}${dialog === 'plot' ? ' modal-plot' : ''}${dialog === 'feedback' ? ' modal-feedback' : ''}${dialog === 'palettes' ? ' modal-palettes' : ''}${dialog === 'superhatch' ? ' modal-superhatch' : ''}${dialog === 'update' ? ' modal-update' : ''}${dialog === 'unfold' ? ' modal-unfold' : ''}${dialog === 'fingerBox' ? ' modal-fingerbox' : ''}${docked ? ' modal-docked' : ''}`}
         role="dialog"
         aria-modal={docked ? 'false' : 'true'}
-        aria-labelledby={modalTitleId ?? (dialog === 'unfold' ? 'unfold-title' : dialog === 'workingDrawing' ? 'sheet-heading' : dialog === 'update' ? 'desk2d-modal-title' : dialog === 'help' ? 'help-modal-title' : undefined)}
+        aria-labelledby={modalTitleId ?? (dialog === 'shareViewer' ? 'share-review-title' : dialog === 'unfold' ? 'unfold-title' : dialog === 'workingDrawing' ? 'sheet-heading' : dialog === 'update' ? 'desk2d-modal-title' : dialog === 'help' ? 'help-modal-title' : undefined)}
         tabIndex={-1}
         onMouseDown={(e) => e.stopPropagation()}
       >
@@ -1027,6 +1030,9 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onLog={props.onLog}
             onClose={onClose}
           />
+        )}
+        {dialog === 'shareViewer' && (
+          <ShareReviewDialog key={doc.id} doc={doc} onClose={onClose} onSave={props.onSaveReview} />
         )}
         {dialog === 'package' && (
           <PackageExportDialog
