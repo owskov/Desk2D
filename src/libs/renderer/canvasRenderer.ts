@@ -251,6 +251,8 @@ export interface UxCanvasOverlay {
   activeIndex?: number;
   highlightIds?: ReadonlySet<string>;
   activeHighlightId?: string | null;
+  /** A frame around a wire can look like another connection. Keep the active stroke alone. */
+  hideActiveHighlightBox?: boolean;
   /** Wave 1B: Non-mutating live preview entities (e.g. Array ghost preview, capped at 250 for 120 FPS). */
   ghostEntities?: readonly CadEntity[];
   flash?: UxOutcomeFlash | null;
@@ -5076,7 +5078,7 @@ function drawUxCanvasOverlay(
         parentColor: isActive ? accentAmber : accentCyan,
         forceColor: isActive ? accentAmber : accentCyan,
       });
-      if (isActive) {
+      if (isActive && !ux.hideActiveHighlightBox) {
         const bb = entityBBox(ent, doc);
         if (bb) drawBox(bb, accentAmber, 2.5, false);
       }

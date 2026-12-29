@@ -89,8 +89,8 @@ interface Declaration {
   important: boolean;
 }
 
-export const CASCADED = /^(display|visibility|opacity|fill-opacity|stroke-opacity|fill|stroke|color|stroke-width|transform|transform-origin)$/;
-const AFFECTS_PAINT = /(?:display|visibility|opacity|fill|stroke(?:-width)?|color|transform(?:-origin)?|\ball)\s*(?:\/\*\*\/\s*)*:|\\/i;
+export const CASCADED = /^(display|visibility|opacity|fill-opacity|stroke-opacity|fill|stroke|color|stroke-width|transform|transform-origin|transform-box)$/;
+const AFFECTS_PAINT = /(?:display|visibility|opacity|fill|stroke(?:-width)?|color|transform(?:-origin|-box)?|\ball)\s*(?:\/\*\*\/\s*)*:|\\/i;
 
 export function visibilityValue(value: string): string {
   const decoded = decodeName(value.trim()).toLowerCase();
@@ -123,7 +123,9 @@ function declarations(style: string): Declaration[] {
     }
     const keyword = /^(inherit|initial|unset|revert)$/i.test(value);
     if (/^revert-layer$/i.test(value)) throw UNRESOLVED_DISPLAY;
-    if (property === 'display' || property === 'visibility') {
+    if (property === 'transform-box') {
+      if (!keyword && !/^(?:fill|view|stroke|border|content)-box$/i.test(value)) continue;
+    } else if (property === 'display' || property === 'visibility') {
       if (!keyword && !(property === 'display' ? DISPLAY_VALUE : /^(visible|hidden|collapse)$/i).test(value)) {
         if (/[\s(\\]/.test(value) || /^(table-|ruby|math)/i.test(value)) throw UNRESOLVED_DISPLAY;
         continue;
@@ -206,7 +208,7 @@ export class SvgStyleRules {
       }
       const values = declarations(body);
       if (!values.length) continue;
-      if (values.some(d => d.property === 'transform' || d.property === 'transform-origin')) this.hasTransforms = true;
+      if (values.some(d => d.property.startsWith('transform'))) this.hasTransforms = true;
       if (head.length > 100_000) throw UNRESOLVED_DISPLAY;
       for (const item of head.split(',')) {
         if (this.order >= 50_000) throw UNRESOLVED_DISPLAY;
