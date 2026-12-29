@@ -1281,6 +1281,11 @@ export async function runDeepFeaturesSuite({ recordHistory = false, releaseCandi
         assert(before.entities.length === 3, `Expected 3 drawn entities, got ${before.entities.length}`);
         await submitCli(page, 'LASERHEAL');
         await page.locator('[data-testid="batch-file-studio"]').waitFor({ state: 'visible', timeout: 6000 });
+        // The studio starts empty and offers the open drawing only when it has something to clean (laser-heal-ux-01).
+        const suggest = page.locator('[data-testid="ailaser-suggest"][data-state="done"]');
+        await suggest.waitFor({ state: 'visible', timeout: 10000 });
+        assert(Number(await suggest.getAttribute('data-count')) >= 1, 'The open drawing with a too-small hole must be offered for cleaning');
+        await page.locator('[data-testid="ailaser-suggest-load"]').click();
         await page.waitForFunction(() => {
           const st = document.querySelector('[data-testid="ailaser-heal-status"]');
           const c = document.querySelector('[data-testid="ailaser-heal-found-microHoles"]');
@@ -1294,6 +1299,8 @@ export async function runDeepFeaturesSuite({ recordHistory = false, releaseCandi
         assert(mid.entities.length === 3, 'The Laser-Heal analysis must not change the drawing');
         const undo0 = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().undoDepth);
         await page.locator('[data-testid="ailaser-heal-apply"]').click();
+        // One file: Laser-Heal steps aside with a bar (laser-heal-ux-01); close the studio from it.
+        await page.locator('[data-testid="bfs-peek-close"]').click({ timeout: 6000 });
         await page.locator('[data-testid="batch-file-studio"]').waitFor({ state: 'detached', timeout: 6000 });
         const after = await getActiveDoc(page);
         const undo1 = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().undoDepth);

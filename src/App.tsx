@@ -2560,7 +2560,10 @@ export const App: React.FC = () => {
   const [engraveTabId, setEngraveTabId] = useState<string | null>(null);
   // Drawing tab the Illustrator → Laser studio was opened on: "Back to the studio" returns to it.
   const [aiLaserTabId, setAiLaserTabId] = useState<string | null>(null);
-  const [aiLaserNotice, setAiLaserNotice] = useState<{ id: number; text: string } | null>(null);
+  const [aiLaserNotice, setAiLaserNotice] = useState<{ id: number; text: string; resetApplied?: boolean } | null>(null);
+  // Opened from the Pre-Export Check's "Clean up in Laser Studio…": the user chose the drawing, so Laser-Heal loads it
+  // straight away instead of only suggesting it (laser-heal-ux-01).
+  const [aiLaserLoadDrawing, setAiLaserLoadDrawing] = useState(false);
   const returnToAiLaserTab = () => {
     if (aiLaserTabId === null || aiLaserTabId === currentTabIdRef.current) return;
     const index = tabsRef.current.findIndex((t) => t.tabId === aiLaserTabId);
@@ -2571,7 +2574,8 @@ export const App: React.FC = () => {
     // Its drawing was closed meanwhile: the studio now works on the open drawing — say so (council R2).
     setAiLaserTabId(currentTabIdRef.current);
     // Shown inside the studio, which comes back right now — a canvas notice would sit behind it (council R3).
-    setAiLaserNotice((n) => ({ id: (n?.id ?? 0) + 1, text: trUi('The drawing Laser Studio was opened on has been closed — Apply now adds to the drawing that is open now. Ctrl+Z undoes it.', uiLang) }));
+    // What was applied went away with that drawing: no row stays marked as applied (laser-heal-ux-01).
+    setAiLaserNotice((n) => ({ id: (n?.id ?? 0) + 1, text: trUi('The drawing Laser Studio was opened on has been closed, and with it what you applied there. Apply now adds to the drawing that is open now. Ctrl+Z undoes it.', uiLang), resetApplied: true }));
   };
   const [dialogTab, setDialogTab] = useState<string | undefined>(undefined);
   // CNC / CAM Studio → 2D Nesting with the router's gap, or the earlier nest to repeat with it (cam-tommer-afstand-01).
@@ -2893,6 +2897,7 @@ export const App: React.FC = () => {
     else if (dialog !== 'aiToLaser' && !aiLaserParked && aiLaserTabId !== null) {
       setAiLaserTabId(null);
       setAiLaserNotice(null);
+      setAiLaserLoadDrawing(false);
     }
   }, [dialog, aiLaserParked, aiLaserTabId, currentTab.tabId]);
   useEffect(() => {
@@ -11475,6 +11480,7 @@ export const App: React.FC = () => {
         appendLogs(['WIREREPORT: Click where the wire list table goes (top-left corner) · Esc = cancel.']);
       } else if (action.startsWith('command:')) {
         const cmd = action.slice('command:'.length);
+        if (cmd === 'AILASER') setAiLaserLoadDrawing(true);
         setTimeout(() => runCommandByNameRef.current?.(cmd), 0);
       }
     },
@@ -17533,6 +17539,7 @@ export const App: React.FC = () => {
               if (action.startsWith('command:')) {
                 closeToolPanel();
                 const cmd = action.slice('command:'.length);
+                if (cmd === 'AILASER') setAiLaserLoadDrawing(true);
                 setTimeout(() => runCommandByNameRef.current?.(cmd), 0);
               }
             }}
@@ -19165,6 +19172,7 @@ export const App: React.FC = () => {
           selectedIds={selectedIds}
           uiLang={uiLang}
           laserHeal={isFeatureEnabled('laser_heal', showPreviewFeatures)}
+          loadDrawing={aiLaserLoadDrawing}
           onApplyDoc={(updater, logMsg, applyOpts) => {
             const hadIds = new Set(doc.entities.map((e) => e.id));
             commitDocChange(updater, true, {

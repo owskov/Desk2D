@@ -11,6 +11,7 @@ import {
   nextBatchIndex,
   sortBatchItems,
   summarizeBatch,
+  batchReportSummary,
   uniquifyBatchFileNames,
   type BatchSource,
 } from './batchModel';
@@ -49,7 +50,8 @@ describe('batchModel', () => {
     const c = { ...createBatchItem(fileSrc('bad.dxf')), status: 'error' as const, error: 'parse failed', include: false };
     expect([a, b, c].filter((i) => batchItemMatchesFilter(i, 'warnings', '')).map((i) => i.fileName)).toEqual(['flange.dxf']);
     expect([a, b, c].filter((i) => batchItemMatchesFilter(i, 'errors', '')).map((i) => i.fileName)).toEqual(['bad.dxf']);
-    expect([a, b, c].filter((i) => batchItemMatchesFilter(i, 'unreviewed', '')).length).toBe(2);
+    // laser-heal-ux-01: the error file has no result to review, so only the warning file is left.
+    expect([a, b, c].filter((i) => batchItemMatchesFilter(i, 'unreviewed', '')).map((i) => i.fileName)).toEqual(['flange.dxf']);
     expect([a, b, c].filter((i) => batchItemMatchesFilter(i, 'excluded', '')).map((i) => i.fileName)).toEqual(['bad.dxf']);
     expect([a, b, c].filter((i) => batchItemMatchesFilter(i, 'noted', '')).map((i) => i.fileName)).toEqual(['bracket.dxf']);
     expect([a, b, c].filter((i) => batchItemMatchesFilter(i, 'all', 'rev b')).map((i) => i.fileName)).toEqual(['bracket.dxf']);
@@ -91,6 +93,22 @@ describe('batchModel', () => {
     expect(lines[1]).toContain('"has, comma ""quote"""');
     expect(lines[1].endsWith(',3')).toBe(true);
     expect(lines[2].endsWith(',')).toBe(true);
+  });
+
+  // laser-heal-ux-01: a file with an error has no result to look at, so it is neither counted as reviewable nor listed
+  // under »Not reviewed«.
+  it('counts reviewed files out of the files that have a result', () => {
+    const ok = { ...createBatchItem(fileSrc('a.dxf')), status: 'ready' as const, reviewed: true };
+    const warn = { ...createBatchItem(fileSrc('b.dxf')), status: 'warning' as const };
+    const bad = { ...createBatchItem(fileSrc('c.dxf')), status: 'error' as const, error: 'x' };
+    const summary = summarizeBatch([ok, warn, bad]);
+    expect(batchReportSummary(summary)).toEqual({
+      total: 3, ready: 1, warning: 1, error: 1, pending: 0, included: 3, reviewed: 1, saveable: 2,
+    });
+    expect(summary).toMatchObject({ total: 3, reviewable: 2, reviewed: 1 });
+    expect(batchItemMatchesFilter(warn, 'unreviewed', '')).toBe(true);
+    expect(batchItemMatchesFilter(bad, 'unreviewed', '')).toBe(false);
+    expect(batchItemMatchesFilter(ok, 'unreviewed', '')).toBe(false);
   });
 
   it('counts only saveable files without a current save as unsaved', () => {

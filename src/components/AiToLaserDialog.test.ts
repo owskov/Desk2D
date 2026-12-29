@@ -64,3 +64,9 @@ it('blocks an empty import and distinguishes it from an empty analysis', async (
   expect(op.applyToDrawing!.canApply(item)).toBe(false);
   expect(panel()).toContain('Nothing to cut here');
 });
+
+it('names Laser-Heal reports independently of the internal batch operation id', async () => {
+  const { op } = await analyse(false);
+  expect(op.reportBase).toBe('Laser-Heal');
+  expect(op.archiveName?.(['door_laser.dxf'])).toBe('door_laser.zip');
+});

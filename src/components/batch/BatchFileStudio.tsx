@@ -39,6 +39,7 @@ import {
   isBatchItemSaveable,
   sortBatchItems,
   summarizeBatch,
+  batchReportSummary,
   countUnsavedOutput,
   uniquifyBatchFileNames,
   type BatchItem,
@@ -100,6 +101,8 @@ export interface BatchItemApi {
   apply?: () => void;
   /** Whether `apply` would do something right now (the footer button's enabled state). */
   canApply?: boolean;
+  /** This item's result is in the drawing now (applied and not undone). */
+  applied?: boolean;
 }
 
 export interface BatchRuleToggle<R> {
@@ -160,6 +163,8 @@ export interface BatchOperation<R> {
   subtitle?: string;
   /** Optional extra line in the empty list (e.g. where the files usually come from). */
   emptyHint?: React.ReactNode;
+  /** Optional short line next to Save that says what Save does (laser-heal-ux-01). */
+  saveHint?: string;
   /** `<input accept>` list, e.g. `.dxf,.dwg`. */
   accept: string;
   acceptLabel: string;
@@ -216,7 +221,12 @@ export interface BatchOperation<R> {
    */
   renderSidePanel?: (item: BatchItem<R> | null, api: BatchItemApi | null) => React.ReactNode;
   /** Optional batch-wide inspection controls above the file list. */
-  renderListTools?: (items: readonly BatchItem<R>[], selected: BatchItem<R> | null) => React.ReactNode;
+  renderListTools?: (items: readonly BatchItem<R>[], selected: BatchItem<R> | null, ctx: { addSources: (sources: BatchSource[]) => void }) => React.ReactNode;
+  /**
+   * Replaces the general "No files yet" text of the empty list (laser-heal-ux-01: what to do first, and a
+   * suggestion for the open drawing). The add buttons stay below it.
+   */
+  emptyContent?: (ctx: { addSources: (sources: BatchSource[]) => void }) => React.ReactNode;
   /** Visually highlight related rows without selecting them or changing filters. */
   isRowHighlighted?: (item: BatchItem<R>) => boolean;
   /**
@@ -244,7 +254,14 @@ export interface BatchOperation<R> {
   itemVerb?: BatchItemVerb;
   reportFields?: (item: BatchItem<R>) => Record<string, string | number>;
   /** Extra metadata in the JSON report (profile, output settings…). */
-  reportMeta?: () => Record<string, unknown>;
+  reportMeta?: (items: readonly BatchItem<R>[]) => Record<string, unknown>;
+  /** Extra structured per-file data for JSON, separate from the flat CSV columns. */
+  reportItemMeta?: (item: BatchItem<R>) => Record<string, unknown>;
+  archiveName?: (names: string[]) => string;
+  compactSettings?: boolean;
+  reportBase?: string;
+  /** A warning shown in full inside the details need not appear a second time below them. */
+  warningInDetails?: (item: BatchItem<R>, warning: string) => boolean;
   /** Operation settings (profile picker, output options) shown in a collapsible panel. */
   settingsPanel?: React.ReactNode;
   /**
@@ -269,6 +286,13 @@ export interface BatchOperation<R> {
      * e.g. in its side panel), so the studio shows one commit button, not two with the same effect.
      */
     footerButton?: boolean;
+    /**
+     * Default false: Apply on the only file closes the studio. `true`: it steps aside like with several files, so
+     * the user can look at the result and go back to the studio (laser-heal-ux-01).
+     */
+    stayAfterApply?: boolean;
+    /** Text of the bar shown while the studio steps aside after Apply (default: a general text). */
+    appliedHint?: string;
   };
 }
 
@@ -304,8 +328,11 @@ export interface BatchFileStudioProps<R> {
    * Apply was undone becomes applicable again; Redo restores the post-Apply value and marks it applied again.
    */
   drawingToken?: unknown;
-  /** A message from the parent shown as a banner inside the studio (a new `id` shows it again). */
-  notice?: { id: number; text: string } | null;
+  /**
+   * A message from the parent shown as a banner inside the studio (a new `id` shows it again). `resetApplied`: the
+   * drawing that held the applied results is gone, so no row counts as applied any more.
+   */
+  notice?: { id: number; text: string; resetApplied?: boolean } | null;
   /** Optional callback fired whenever the active/selected row changes (e.g. for live rule previews). */
   onSelectionChange?: (item: BatchItem<R> | null) => void;
 }
@@ -470,7 +497,16 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   // inside the studio, not behind it on the canvas (council R3).
   const noticeId = props.notice?.id;
   useEffect(() => {
-    if (noticeId !== undefined && props.notice) setBanner({ kind: 'warn', text: props.notice.text });
+    if (noticeId !== undefined && props.notice) {
+      setBanner({ kind: 'warn', text: props.notice.text });
+      if (props.notice.resetApplied) {
+        // laser-heal-ux-01: the result went away with its drawing tab — the row may be applied again.
+        applyTokensRef.current.clear();
+        appliedRevBackup.current.clear();
+        lastAppliedRef.current = null;
+        setApplied(new Map());
+      }
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [noticeId]);
   /**
@@ -488,7 +524,9 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   const [notesPending, setNotesPending] = useState(0);
   const [saving, setSaving] = useState(false);
   const [dragOver, setDragOver] = useState(false);
-  const [showSettings, setShowSettings] = useState(true);
+  const [showSettings, setShowSettings] = useState(() =>
+    !operation.compactSettings || typeof window === 'undefined' || window.innerHeight > 780,
+  );
   const [lastSaveRev, setLastSaveRev] = useState(0);
   const [editRev, setEditRev] = useState(0);
   /** Notes live only in the report: their own revision, "saved" only when a report was written/downloaded. */
@@ -751,6 +789,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   }, [items, filter, search, sortKey, sortDir, columnById, orderIndex, selectedId]);
 
   const selected = useMemo(() => items.find((it) => it.id === selectedId) ?? null, [items, selectedId]);
+  const extraWarnings = selected?.warnings.filter(w => !operation.warningInDetails?.(selected, w)) ?? [];
   const onSelectionChangeRef = useRef(props.onSelectionChange);
   onSelectionChangeRef.current = props.onSelectionChange;
   useEffect(() => {
@@ -1309,6 +1348,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     // Declared further down; only called from event handlers after render.
     apply: operation.applyToDrawing && id === selectedId ? () => applySelected() : undefined,
     canApply: operation.applyToDrawing && id === selectedId ? canApplySelected : undefined,
+    applied: operation.applyToDrawing ? applied.has(id) : undefined,
   });
 
   const setOverride = (item: BatchItem<R>, ruleId: string, value: boolean | undefined) => {
@@ -1348,7 +1388,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   };
 
   // ---- report + save ----
-  const reportBase = `${operation.id}-report`;
+  const reportBase = operation.reportBase ?? `${operation.id}-report`;
   const buildReports = (list: readonly BatchItem<R>[], op: BatchOperation<R> = opRef.current, notSaved: readonly string[] = []) => {
     const rows = list.map((it) => ({ ...baseBatchReportRow(it), ...(op.reportFields?.(it) ?? {}) }));
     const csv = buildBatchCsv(rows);
@@ -1357,10 +1397,10 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         operation: op.id,
         title: op.title,
         createdAt: new Date().toISOString(),
-        ...(op.reportMeta?.() ?? {}),
-        summary: summarizeBatch(list, effectiveCanSave(op)),
+        ...(op.reportMeta?.(list) ?? {}),
+        summary: batchReportSummary(summarizeBatch(list, effectiveCanSave(op))),
         ...(notSaved.length > 0 ? { notSaved } : {}),
-        items: rows,
+        items: op.reportItemMeta ? rows.map((row, i) => ({ ...row, ...op.reportItemMeta?.(list[i]) })) : rows,
       },
       null,
       2,
@@ -1662,7 +1702,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         const zipEntries: Array<{ name: string; data: Uint8Array | string }> = snap.files.map((f) => ({ name: f.fileName, data: f.bytes }));
         if (snap.reports) zipEntries.push({ name: `${reportBase}.csv`, data: snap.reports.csv }, { name: `${reportBase}.json`, data: snap.reports.json });
         const zip = createZipArchive(zipEntries);
-        const zipName = `${operation.id}-${snap.files.length}-${snap.files.length === 1 ? 'file' : 'files'}.zip`;
+        const zipName = operation.archiveName?.(snap.files.map(f => f.fileName)) ?? `${operation.id}-${snap.files.length}-${snap.files.length === 1 ? 'file' : 'files'}.zip`;
         onDownload(new Blob([zip as unknown as BlobPart], { type: 'application/zip' }), zipName);
         markSaved(snap);
         const msg = zipSavedText(snap.files.length, zipName, Boolean(snap.reports), lang);
@@ -1997,11 +2037,14 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     // after re-processing that old snapshot) would add its joined contours a second time.
     const appliedRev = revRef.current.get(selected.id) ?? 0;
     setApplied((m) => new Map(m).set(selected.id, appliedRev));
+    // Applying a result means it was looked at: it no longer counts as not reviewed (UX test R5).
+    if (!selected.reviewed) setItems((prev) => prev.map((it) => (it.id === selected.id ? { ...it, reviewed: true } : it)));
     // Close only when nothing else is in the studio: any other file (processed or not) or a note
     // keeps it open, so Apply never throws batch work away.
     const otherWork = items.some((it) => it.id !== selected.id) || selected.note.trim() !== '';
     if (!otherWork) {
-      onClose();
+      if (applyAction.stayAfterApply && props.onPeekChange) setPeek(true);
+      else onClose();
       return;
     }
     setBanner({
@@ -2123,7 +2166,12 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                   aria-label={trFmt("Save {v0}", { v0: it.fileName }, lang)}
                   data-testid="bfs-include"
                   checked={it.include}
-                  onChange={(e) => rowActionsRef.current.patchItem(it.id, { include: e.target.checked })}
+                  // Picking on mouse-down can scroll the row out from under the pointer before mouse-up.
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onChange={(e) => {
+                    rowActionsRef.current.patchItem(it.id, { include: e.target.checked });
+                    rowActionsRef.current.pick(it.id);
+                  }}
                 />
                 {/* A ticked row that Save will still leave out (operation's saveBlocker) must not look "will be saved". */}
                 {it.include && blocked && (
@@ -2245,15 +2293,43 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   return (
     <>
     {peek && (
-      <div className="bfs-peek-bar" role="region" aria-label={operation.title} data-testid="bfs-peek-bar">
+      <div className="bfs-peek-bar" data-operation={operation.id} role="region" aria-label={operation.title} data-testid="bfs-peek-bar">
         <span className="bfs-peek-text" data-testid="bfs-peek-text">
           {lastAppliedRef.current !== null && !applied.has(lastAppliedRef.current)
             ? __tr("Undone — the drawing is back as before. Go back to the studio to apply again or pick another file.")
-            : __tr("Applied — the result is shown in the drawing (Ctrl+Z undoes it). Your other files are still in the studio.")}
+            : applyAction?.appliedHint
+              ? items.length > 1
+                ? `${applyAction.appliedHint} ${__tr("Your other files are still in the studio.")}`
+                : applyAction.appliedHint
+              : __tr("Applied — the result is shown in the drawing (Ctrl+Z undoes it). Your other files are still in the studio.")}
         </span>
         <button type="button" className="btn-primary" data-testid="bfs-peek-back" autoFocus onClick={() => setPeek(false)}>
           {trFmt("Back to {v0}", { v0: operation.title }, props.uiLang)}
         </button>
+        {applyAction?.stayAfterApply && (
+          <button
+            type="button"
+            className="btn-secondary"
+            data-testid="bfs-peek-close"
+            title={__tr("Closes the studio. What you applied stays in the drawing.")}
+            onClick={() => {
+              // Files whose result is in the drawing are not lost work: close without asking when they are the
+              // only unsaved ones (as Apply on a single file always did). Anything else still asks first.
+              const onlyApplied =
+                !saving &&
+                !notesUnsaved &&
+                items.every((it) => applied.has(it.id) || it.savedAs || !isBatchItemSaveable(it, canSave));
+              if (onlyApplied) {
+                onClose();
+                return;
+              }
+              setPeek(false);
+              requestClose();
+            }}
+          >
+            {__tr("Close the studio")}
+          </button>
+        )}
       </div>
     )}
     <div
@@ -2325,7 +2401,13 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           <div className="bfs-title">
             <h3 id={titleId} style={{ margin: 0 }}>{operation.title}</h3>
             <span className="bfs-subtitle" data-testid="bfs-summary">
-              {countFiles(summary.total)} · {summary.ready} {__tr("OK ·")} {summary.warning} {__tr("to check")} · {countErrors(summary.error)} · {summary.reviewed}/{summary.total} {__tr("reviewed")}
+              {countFiles(summary.total)} · {summary.ready} {__tr("OK ·")} {summary.warning} {__tr("to check")} · {countErrors(summary.error)} ·{' '}
+              <span
+                data-testid="bfs-summary-reviewed"
+                title={__tr("Files whose result you have opened in the preview. A file counts again when its result changes (for example after new settings). Files with an error have no result and are not counted.")}
+              >
+                {summary.reviewed}/{summary.reviewable} {__tr("reviewed")}
+              </span>
               {processingCount > 0 ? ` · ${__tr("processing")} ${summary.total - processingCount}/${summary.total}…` : ''}
             </span>
           </div>
@@ -2363,7 +2445,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
             {filterChip('all', __tr("All"), summary.total)}
             {filterChip('warnings', __tr("To check"), summary.warning)}
             {filterChip('errors', __tr("Errors"), summary.error)}
-            {filterChip('unreviewed', __tr("Not reviewed"), summary.total - summary.reviewed)}
+            {filterChip('unreviewed', __tr("Not reviewed"), summary.reviewable - summary.reviewed)}
             {filterChip('noted', `${__tr("With note")} (${notedCount})`)}
             {filterChip('excluded', __tr("Excluded"), summary.total - summary.included)}
           </div>
@@ -2393,13 +2475,19 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
 
         <div className="bfs-body">
           <div className="bfs-list-pane">
-            {operation.renderListTools?.(items, visible.length ? selected : null)}
+            {operation.renderListTools?.(items, visible.length ? selected : null, { addSources })}
             {items.length === 0 ? (
               <div className="bfs-empty" data-testid="bfs-empty">
-                <div className="bfs-empty-title">{__tr("No files yet")}</div>
-                <div>
-                  {__tr("Drop")} {operation.acceptLabel} {__tr("files or a whole folder here, or use the buttons below. 100+ files are fine — nothing is written until you press")} <b>{__tr("Save")}</b>.
-                </div>
+                {operation.emptyContent ? (
+                  operation.emptyContent({ addSources })
+                ) : (
+                  <>
+                    <div className="bfs-empty-title">{__tr("No files yet")}</div>
+                    <div>
+                      {__tr("Drop")} {operation.acceptLabel} {__tr("files or a whole folder here, or use the buttons below. 100+ files are fine — nothing is written until you press")} <b>{__tr("Save")}</b>.
+                    </div>
+                  </>
+                )}
                 {operation.emptyHint && <div className="bfs-dim" data-testid="bfs-empty-hint">{operation.emptyHint}</div>}
                 <div className="bfs-empty-actions">
                   <button type="button" className="mini-btn accent" onClick={() => fileInputRef.current?.click()}>
@@ -2554,7 +2642,10 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                   }
                   onClick={() => setPreviewExpanded((v) => !v)}
                 >
-                  {previewExpanded ? (__tr("⤡ Split")) : __tr("⤢ Full")}
+                  <svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6">
+                    <path d={previewExpanded ? 'M1 6h5V1m4 0v5h5m0 4h-5v5m-4 0v-5H1' : 'M1 6V1h5m4 0h5v5m0 4v5h-5m-4 0H1v-5'} />
+                  </svg>{' '}
+                  {(previewExpanded ? __tr("⤡ Split") : __tr("⤢ Full")).replace(/[⤡⤢]/g, '').trim()}
                 </button>
               )}
             </div>
@@ -2729,9 +2820,9 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
             {selected && (selected.status === 'ready' || selected.status === 'warning') && (
               <div className="bfs-details">
                 {operation.renderDetails?.(selected, itemApi(selected.id))}
-                {selected.warnings.length > 0 && (
+                {extraWarnings.length > 0 && (
                   <ul className="bfs-warn-list" data-testid="bfs-warnings">
-                    {selected.warnings.map((w, i) => (
+                    {extraWarnings.map((w, i) => (
                       <li key={i}>⚠ {shown(w)}</li>
                     ))}
                   </ul>
@@ -2883,6 +2974,11 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
             </button>
           </div>
           <div className="bfs-footer-actions">
+            {operation.saveHint && (
+              <span className="bfs-dim bfs-save-hint" data-testid="bfs-save-hint">
+                {operation.saveHint}
+              </span>
+            )}
             {unreviewedSaveable > 0 && processingCount === 0 && (
               <span className="bfs-dim" data-testid="bfs-unreviewed-note" title={__tr("Files you have not opened in the preview yet")}>
                 {unreviewedSaveable} {__tr("not reviewed")}

@@ -2932,7 +2932,8 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
     expect(jabRes.ready).toBe(true);
     expect(jabRes.cutEntities.length).toBe(1);
     expect(jabRes.scoreEntities.length).toBe(0);
-    expect(jabRes.stats.duplicatesRemoved).toBe(1);
+    // Counted in drawn paths: the two arcs on top of the circle are 2 lines the user can find (laser-heal-ux-01).
+    expect(jabRes.stats.duplicatesRemoved).toBe(2);
 
     const openEllBezDoc = createBlankDocument('ClosedBezierPlusOpenEllipse', 'mm');
     openEllBezDoc.entities = [
@@ -3182,7 +3183,8 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
     expect(jbRes.ready).toBe(true);
     expect(jbRes.cutEntities.length).toBe(1);
     expect(jbRes.scoreEntities.length).toBe(0);
-    expect(jbRes.stats.duplicatesRemoved).toBe(1);
+    // Two drawn quarter curves on the circle: 2 lines in the drawing (laser-heal-ux-01).
+    expect(jbRes.stats.duplicatesRemoved).toBe(2);
 
     // 69. Neon R19 P2-2: Freshly sampled parametric curves skip cleanMicroSegments(0.02) so curveToleranceMm = 0.005 holds!
     const thinEllDoc = createBlankDocument('ThinEllipse005', 'mm');
@@ -3320,7 +3322,8 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
     expect(abRes.ready).toBe(true);
     expect(abRes.cutEntities.length).toBe(1);
     expect(abRes.scoreEntities.length).toBe(0);
-    expect(abRes.stats.duplicatesRemoved).toBe(1);
+    // An arc and a curve drawn on the circle: 2 lines in the drawing (laser-heal-ux-01).
+    expect(abRes.stats.duplicatesRemoved).toBe(2);
 
     const k20 = (4 / 3) * Math.tan(Math.PI / 8) * 20;
     const b90 = Math.tan(Math.PI / 8);
@@ -4564,7 +4567,9 @@ describe('AI-to-Laser Studio Engine (aiToLaser.ts)', () => {
         minWebMm: 0,
       });
       expect(pRes.stats.joinedSegments).toBe(2);
-      expect(pRes.stats.duplicatesRemoved).toBe(1);
+      // Counted in drawn lines (laser-heal-ux-01): 0–10 and 20–30 lie on the two long lines — 2 lines the user can
+      // find, in every order.
+      expect(pRes.stats.duplicatesRemoved).toBe(2);
     }
 
     // 113. Sol R30 P1-1: Interior crossing near end of a 100,000 mm edge (t = 5e-7, 0.05 mm from start) is detected

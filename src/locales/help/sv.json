@@ -1291,7 +1291,7 @@
     },
     "laser-heal": {
       "title": "Laser-Heal — åtgärdsplan utifrån snittbredden i Laser Studio (LASERHEAL)",
-      "summary": "Preview-funktion: en åtgärdsplan utifrån snittbredden i Laser Studio som hittar damm, små glipor, mikrohål, dubbla snitt, ultraspetsiga hörn, överdetaljerade kurvor, tunna springor och lösa öar, visar fynd, rekommenderat värde och ditt värde för varje regel och tillämpar planen på ritningen i ett ångra-steg.",
+      "summary": "Preview-funktion: en plan i Laser-studion utifrån laserns snittbredd (kerf), som hittar små lösa bitar, små glipor, hål som är för små för att skäras, linjer ritade två gånger, mycket spetsiga hörn, kurvor med för många punkter, tunna slitsar och lösa inre delar. Varje regel visar vad den hittade, det rekommenderade värdet och ditt värde, och resultatet hamnar i ritningen i ett ångra-steg.",
       "keywords": [
         "laserheal",
         "heal",
@@ -1306,12 +1306,15 @@
       ],
       "steps": [
         "Laser-Heal är en Preview-funktion: slå på Inställningar → Visa förhands- / experimentella funktioner. Öppna sedan Utdata → Laser-Heal (under Exportera DXF) eller Verktyg → Laser Studio, eller skriv LASERHEAL. Åtgärdsplanen visas i Laser Studio under fillistan.",
-        "Läs Laser-Heal-åtgärdsplanen under fillistan. Ange snittbredden (kerf, vanligen 0,1–0,3 mm): varje regel får ett rekommenderat värde utifrån den. Varje regel visar antal fynd, rekommendationen och Ditt värde — avmarkera en regel för att hoppa över den eller skriv ett eget värde. Ritningen ändras inte än.",
-        "Förinställningen sätter också motsvarande Laser-Heal-bockar; glip-, kurv- och bryggvärden redigeras i planen.",
-        "Klicka på Utför på ritningen för att ersätta den aktiva ytan med rena CUT/SCORE/ENGRAVE-lager i ett ångra-steg (Ctrl+Z) — vyn zoomar till resultatet. En fil du har lagt till placeras bredvid den befintliga ritningen; med flera filer kliver studion åt sidan så att du kan kontrollera resultatet, och Tillbaka hämtar batchen igen. Eller klicka på Spara för att exportera laserklar DXF R12, DXF R2000 eller 1:1 mm SVG (enskild fil eller batch-ZIP + CSV/JSON-rapport)."
+        "Utan filer visar studion tre korta steg. Har den öppna ritningen något att rensa föreslår den Rensa den öppna ritningen. Annars lägger du till din fil med + Lägg till filer… (.ai, .svg, .pdf, .dxf, .dwg) eller drar den till listan.",
+        "Läs planen under fillistan. Ange snittbredden (kerf, vanligen 0,1–0,3 mm): varje regel får ett rekommenderat värde utifrån den. Varje regel visar hur många ställen den hittade, rekommendationen och Ditt värde — avmarkera en regel för att hoppa över den eller skriv ett eget värde. Ritningen ändras inte ännu. Ctrl+Z i studion ångrar din senaste ändring i planen, ett steg i taget, och rör aldrig ritningen.",
+        "Förinställningen sätter också motsvarande bockar i planen; värden för glipor, kurvor och broar redigeras i planen. När en regel i planen också sätter ett fält under Regler och utdata står det på båda ställena. Dina inställningar sparas till nästa gång på den här datorn; Standardinställningar hämtar startvärdena igen.",
+        "Klicka på Utför på ritningen för att lägga in resultatet i ritningen som CUT/SCORE/ENGRAVE-lager i ett ångra-steg (Ctrl+Z) — vyn zoomar till resultatet. En fil du har lagt till placeras bredvid den befintliga ritningen. Studion kliver åt sidan så att du kan kontrollera resultatet: Tillbaka till… hämtar studion igen, Stäng studion avslutar. Eller klicka på Spara för att skriva nya laserfiler — DXF R12, DXF R2000 eller 1:1 mm SVG (en fil, eller ZIP + CSV/JSON-rapport för flera) — utan att ändra ritningen."
       ],
       "tips": [
-        "Laser-Heal-reglerna: radera mikrostreck och damm, stäng små glipor, ta bort mikrohål som inte kan skäras, ta bort dubbla snitt och överlapp, trubba av ultraspetsiga hörn (< 20°) och mikrohack på konturer med raka kanter, jämna ut överdetaljerade kurvor, flytta tunna raka springor till en SCORE-linje och sätt schablonbryggor på lösa inre öar. Klicka på ett tal under Fynd för att zooma till platserna."
+        "Reglerna: ta bort små lösa bitar, stäng små glipor, ta bort hål som är för små för att skäras, ta bort linjer ritade två gånger eller ovanpå andra, runda av mycket spetsiga hörn (under 20°) och små hack på konturer med raka kanter, jämna ut kurvor med för många punkter, gör tunna raka slitsar till en SCORE-linje och håll lösa inre delar fast med små broar. Klicka på en siffra under Fynd för att zooma till ställena. Vad betyder siffrorna? förklarar varje siffra i översikten.",
+        "CUT/CUT räknar korsningar mellan skärlinjer. ENGRAVE/CUT varnar om gravyr kan gå förlorad i ett hål. Kontrollera ritningen före skärning. Gravyren flyttas inte när du sparar.",
+        "De gula markeringarna visar både stängda glapp och sammanfogningar. Två glapp och en sammanfogning ger till exempel tre markeringar."
       ]
     },
     "dxf-laser-cleanup": {

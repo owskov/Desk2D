@@ -67,6 +67,9 @@ export default {
     };
     /** Saves the one file in the list as `format` (report off, so the file itself downloads) and returns its text. */
     const save = async (format) => {
+      // A compact window starts collapsed. Subsequent saves keep the panel open.
+      const toggle = studio.getByTestId('bfs-toggle-settings');
+      if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
       await page.getByTestId('ailaser-format').selectOption(format);
       const report = page.getByTestId('bfs-include-report');
       if (await report.isChecked()) await report.uncheck();
@@ -109,7 +112,7 @@ export default {
           await studio.waitFor({ state: 'visible', timeout: 5000 });
           const title = (await studio.locator('.bfs-header h3').innerText()).trim();
           assert(title === 'Laser Studio', `Studio title "${title}"`);
-          assert(/\.DXF/.test(await studio.innerText()), 'The empty studio says it takes DXF files');
+          assert(/\.dxf\b/i.test(await studio.getByTestId('ailaser-start').innerText()), 'The empty studio says it takes DXF files');
 
           await dropFile('plyta.dxf', makePolishPlateDxf());
           // Before a choice: the yellow warning, never green.

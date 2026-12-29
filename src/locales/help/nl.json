@@ -1315,7 +1315,7 @@
     },
     "laser-heal": {
       "title": "Laser-Heal — Actieplan op basis van de snijbreedte in Laser Studio (LASERHEAL)",
-      "summary": "Preview-functie: een actieplan op basis van de snijbreedte in Laser Studio dat stof, kleine openingen, microgaten, dubbele sneden, ultrascherpe hoeken, te gedetailleerde krommen, dunne spleten en losse eilanden vindt, per regel de bevindingen, de aanbevolen waarde en jouw waarde toont, en het plan in één ongedaan-maakstap op de tekening toepast.",
+      "summary": "Preview-functie: een plan in Laser Studio, op basis van de snijbreedte van je laser (kerf), dat kleine losse stukjes, kleine openingen, gaten die te klein zijn om te snijden, dubbel getekende lijnen, heel scherpe punten, curven met te veel punten, smalle sleuven en losse binnendelen vindt. Elke regel toont wat hij vond, de aanbevolen waarde en jouw waarde, en het resultaat komt in één ongedaan-makenstap in je tekening.",
       "keywords": [
         "laserheal",
         "heal",
@@ -1330,12 +1330,15 @@
       ],
       "steps": [
         "Laser-Heal is een Preview-functie: zet Instellingen → Voorvertoning / Experimentele functies tonen aan. Open daarna Uitvoer → Laser-Heal (onder ‘DXF exporteren’) of Extra → Laser Studio, of typ LASERHEAL. Het actieplan verschijnt in Laser Studio onder de bestandslijst.",
-        "Lees het Laser-Heal-actieplan onder de bestandslijst. Stel de snedebreedte in (kerf, meestal 0,1–0,3 mm): elke regel krijgt daaruit een aanbevolen waarde. Elke regel toont hoeveel plekken hij vond, de aanbeveling en Jouw waarde — vink een regel uit om hem over te slaan of typ je eigen waarde. De tekening verandert nog niet.",
-        "De voorinstelling zet ook de bijbehorende Laser-Heal-vinkjes; opening-, kromme- en brugwaarden bewerk je in het plan.",
-        "Klik op Plan op tekening toepassen om het actieve canvas in één ongedaan-makenstap (Ctrl+Z) te vervangen door schone CUT/SCORE/ENGRAVE-lagen — de weergave zoomt naar het resultaat. Een toegevoegd bestand wordt naast de bestaande tekening geplaatst; bij meerdere bestanden gaat de studio opzij zodat je het resultaat kunt controleren, en Terug haalt de batch terug. Of klik op Opslaan om lasergerede DXF R12, DXF R2000 of 1:1 mm SVG te exporteren (één bestand of batch-ZIP + CSV/JSON-rapport)."
+        "Zonder bestanden toont de studio drie korte stappen. Heeft je geopende tekening iets om op te schonen, dan biedt hij Geopende tekening opschonen aan. Voeg anders je bestand toe met + Bestanden toevoegen… (.ai, .svg, .pdf, .dxf, .dwg) of sleep het op de lijst.",
+        "Lees het plan onder de bestandslijst. Stel de snedebreedte in (kerf, meestal 0,1–0,3 mm): elke regel krijgt daaruit een aanbevolen waarde. Elke regel toont hoeveel plekken hij vond, de aanbeveling en Jouw waarde — vink een regel uit om hem over te slaan of typ je eigen waarde. De tekening verandert nog niet. Ctrl+Z in de studio maakt je laatste planwijziging ongedaan, stap voor stap, en raakt de tekening nooit aan.",
+        "De voorinstelling zet ook de bijbehorende vinkjes in het plan; waarden voor openingen, curven en bruggen bewerk je in het plan. Als een planregel ook een veld onder Regels & uitvoer instelt, staat dat op beide plaatsen. Je instellingen blijven op deze computer bewaard voor de volgende keer; Standaardinstellingen zet de beginwaarden terug.",
+        "Klik op Plan op tekening toepassen om het resultaat als CUT/SCORE/ENGRAVE-lagen in één ongedaan-makenstap (Ctrl+Z) in je tekening te zetten — de weergave zoomt naar het resultaat. Een toegevoegd bestand komt naast de bestaande tekening. De studio gaat opzij zodat je het resultaat kunt controleren: Terug naar… haalt de studio terug, Studio sluiten stopt. Of klik op Opslaan om nieuwe laserbestanden te schrijven — DXF R12, DXF R2000 of 1:1 mm SVG (één bestand, of een ZIP + CSV/JSON-rapport voor meerdere) — zonder je tekening te wijzigen."
       ],
       "tips": [
-        "Laser-Heal-regels: microstreepjes en stof verwijderen, kleine openingen sluiten, microgaten die niet te snijden zijn verwijderen, dubbele sneden en overlappingen verwijderen, ultrascherpe hoeken (< 20°) en microinkepingen op contouren met rechte randen afstompen, overgedetailleerde krommen gladmaken, dunne rechte sleuven vervangen door één SCORE-lijn en sjabloonbruggen op losse binneneilanden plaatsen. Klik op een getal onder Gevonden om naar de plekken te zoomen."
+        "De regels: kleine losse stukjes verwijderen, kleine openingen sluiten, gaten die te klein zijn om te snijden verwijderen, lijnen die dubbel of over andere getekend zijn verwijderen, heel scherpe punten (onder 20°) en kleine inkepingen op contouren met rechte randen afronden, curven met te veel punten gladmaken, smalle rechte sleuven omzetten in één SCORE-lijn en losse binnendelen met kleine bruggen vasthouden. Klik op een getal onder Gevonden om naar die plekken te zoomen. Wat betekenen de getallen? legt elk getal in het overzicht uit.",
+        "CUT/CUT telt kruisingen tussen snijcontouren. ENGRAVE/CUT waarschuwt als een gravure in een uitsparing verloren kan gaan. Controleer de tekening voor het snijden. Opslaan verplaatst de gravure niet.",
+        "Gele markeringen geven zowel gesloten openingen als verbindingen aan. Twee openingen en één verbinding geven bijvoorbeeld drie markeringen."
       ]
     },
     "dxf-laser-cleanup": {

@@ -135,6 +135,8 @@ export class PanelUndo {
       this.steps.push(last);
     }
     const result = undoCommandStep(this.name, this.steps);
+    // Consume an empty studio Undo at the opening boundary. A null result would undo the drawing.
+    if (!last && this.name === 'AITOLASER') result.logs = [];
     this.steps = result.remaining;
     if (last?.prevState.applied) this.pendingPair = last;
     else if (last?.prevState.replay.length || last?.prevState.selection) this.future.push({ entry: last, next: this.next });

@@ -199,7 +199,7 @@ export const AI_LASER_PRESETS: readonly AiLaserPresetSpec[] = [
     labelEn: 'Auto Cut + Score (Recommended)',
     labelDa: 'Auto Skær + Rids (Anbefalet)',
     descEn: 'Auto-closes micro-gaps, routes internal open details to SCORE, merges overlapping cuts, bridges floating islands, and fits smooth laser arcs (<= 0.03 mm).',
-    descDa: 'Lukker mikrogab, flytter interne åbne detaljer til SCORE, samler overlappende snit, brobygger løse øer og optimerer kurver med glatte buer (<= 0,03 mm).',
+    descDa: 'Lukker små gab, flytter interne åbne detaljer til SCORE, samler overlappende snit, brobygger løse øer og optimerer kurver med glatte buer (<= 0,03 mm).',
     options: {
       preset: 'auto',
       ignoreHiddenLayers: true,
@@ -266,7 +266,7 @@ export const AI_LASER_PRESETS: readonly AiLaserPresetSpec[] = [
     labelEn: 'Preserve Exact Curves (R2000 / SVG)',
     labelDa: 'Bevar eksakte kurver (R2000 / SVG)',
     descEn: 'Keeps native NURBS splines, circles & arcs intact, routes internal open details to SCORE, closes micro-gaps, removes duplicates & warns on overlaps/islands.',
-    descDa: 'Bevarer NURBS-splines, cirkler og buer 100 % eksakt, flytter interne åbne detaljer til SCORE, lukker mikrogab, fjerner dubletter og advarer om overlap/øer.',
+    descDa: 'Bevarer NURBS-splines, cirkler og buer 100 % eksakt, flytter interne åbne detaljer til SCORE, lukker små gab, fjerner dubletter og advarer om overlap/øer.',
     options: {
       preset: 'exact-curves',
       ignoreHiddenLayers: true,
@@ -456,6 +456,7 @@ export type AiLaserChangeSub =
   | 'slit'
   /** Smoothed path whose arc fit really reduced its node count (Laser-Heal "over-detailed curve"). */
   | 'simplified'
+  | 'engraving-cut'
   | 'small-hole';
 
 /** One located change (in output mm coordinates, Y up). Computed once per processing run. */
@@ -520,6 +521,10 @@ export interface AiLaserResult {
   notes: string[];
   /** Same length as `notes`: which change spots each note describes (`null` = no location, e.g. scaling). */
   noteLinks: Array<AiLaserNoteLink | null>;
+  /** Separately checked from CUT/CUT crossings, whenever engraving and closed cuts are present, including Laser Studio without a repair plan. */
+  engravingCheck?: 'clear' | 'risk' | 'unchecked';
+  /** First confirmed conflict, for the existing Show action. */
+  engravingSpot?: AiLaserChange;
   ready: boolean;
   /** Index in `notes` of the "scaled to target width" note (lets the target-width check correct it). */
   scaleNoteIdx?: number;
@@ -2541,6 +2546,87 @@ function addOutlineGapBridges(
   return out;
 }
 
+/**
+ * Number of drawn lines removed as doubles (laser-heal-ux-01), counted the way the user can find them in the drawing
+ * and independent of the order of the lines: the lines involved are taken longest first, and a line counts when it
+ * lies completely on lines already kept. A removed piece of a line that only partly overlapped another counts as one
+ * line too, unless it belongs to such a double.
+ */
+export function countDrawnDoubles(
+  removals: ReadonlyArray<{ roots: readonly string[]; bbox: BBox | null }>,
+  kept: ReadonlySet<string>,
+  drawn: ReadonlyMap<string, CadEntity>,
+  tolMm = 0.05,
+): number {
+  if (removals.length === 0) return 0;
+  const touch = (a: BBox, b: BBox, pad = 0.2) =>
+    a.minX <= b.maxX + pad && b.minX <= a.maxX + pad && a.minY <= b.maxY + pad && b.minY <= a.maxY + pad;
+  const removedBoxes = removals.map((r) => r.bbox).filter((b): b is BBox => b !== null);
+  const ids = new Set<string>();
+  for (const r of removals) for (const id of r.roots) ids.add(id);
+  // Kept lines under a removed piece take part too (the copy that stays is one of the overlapping lines).
+  for (const id of kept) {
+    if (ids.has(id)) continue;
+    const e = drawn.get(id);
+    const bb = e ? entityExactBBox(e, tolMm) : null;
+    if (bb && removedBoxes.some((b) => touch(b, bb))) ids.add(id);
+  }
+  type Cand = { id: string; pts: Point2D[]; closed: boolean; len: number; bbox: BBox; key: string };
+  const cands: Cand[] = [];
+  for (const id of ids) {
+    const e = drawn.get(id);
+    if (!e) continue;
+    const sp = sampleEntityPoints(e, Math.min(0.01, tolMm));
+    if (sp.pts.length < 2) continue;
+    const bbox = entityExactBBox(e, tolMm);
+    if (!bbox) continue;
+    const len = polylinePerimeter(sp.pts, sp.closed);
+    // Geometry, not id, breaks ties, so equal copies are taken in the same order whatever order they were drawn in.
+    const key = `${bbox.minX.toFixed(3)},${bbox.minY.toFixed(3)},${bbox.maxX.toFixed(3)},${bbox.maxY.toFixed(3)},${sp.closed ? 1 : 0}`;
+    cands.push({ id, pts: sp.pts, closed: sp.closed, len, bbox, key });
+  }
+  cands.sort((a, b) => b.len - a.len || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  const keptCands: Cand[] = [];
+  const doubles = new Set<string>();
+  const covTol = Math.max(0.1, tolMm * 2);
+  const onKept = (p: Point2D): boolean => {
+    for (const k of keptCands) {
+      if (p.x < k.bbox.minX - covTol || p.x > k.bbox.maxX + covTol || p.y < k.bbox.minY - covTol || p.y > k.bbox.maxY + covTol) continue;
+      const n = k.pts.length;
+      const segs = k.closed ? n : n - 1;
+      for (let i = 0; i < segs; i++) if (pointToSegDist(p, k.pts[i], k.pts[(i + 1) % n]).d <= covTol) return true;
+    }
+    return false;
+  };
+  for (const c of cands) {
+    let covered = true;
+    const n = c.pts.length;
+    const segs = c.closed ? n : n - 1;
+    for (let i = 0; i < segs && covered; i++) {
+      const a = c.pts[i];
+      const b = c.pts[(i + 1) % n];
+      const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 0.5));
+      for (let k = 0; k <= steps; k++) {
+        const t = k / steps;
+        if (!onKept({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })) {
+          covered = false;
+          break;
+        }
+      }
+    }
+    if (covered) doubles.add(c.id);
+    else keptCands.push(c);
+  }
+  const doubleBoxes = cands.filter((c) => doubles.has(c.id)).map((c) => c.bbox);
+  const partly = new Set<string>();
+  for (const r of removals) {
+    if (r.roots.some((id) => doubles.has(id) || partly.has(id))) continue;
+    if (r.bbox && doubleBoxes.some((b) => touch(b, r.bbox!, 1e-6))) continue;
+    partly.add(r.roots[0]);
+  }
+  return doubles.size + partly.size;
+}
+
 function joinOpenEntities(
   items: Array<{ entity: CadEntity; sourceLayer: string }>,
   tolMm: number,
@@ -2558,6 +2644,8 @@ function joinOpenEntities(
   joinedOutIds: Set<string>;
   /** For each new output path: the ids of the input items it is built from (Laser-Heal counts closed gaps by this). */
   joinedOutSources: Map<string, Set<string>>;
+  /** A piece made by splitting an input path where another path overlaps it → the id of that input path. */
+  pieceSource: Map<string, string>;
 } {
   const curvedSourceIds = new Set<string>();
   const joinedSegKinds = new Map<string, JoinSegKind[]>();
@@ -2565,7 +2653,7 @@ function joinOpenEntities(
   const joinedOutSources = new Map<string, Set<string>>();
   const shapeTol = shapeTolMm ?? tolMm;
   if (items.length < 2 || tolMm <= 0) {
-    return { joined: items, joinedCount: 0, curvedSourceIds, joinedSegKinds, joinedOutIds, joinedOutSources };
+    return { joined: items, joinedCount: 0, curvedSourceIds, joinedSegKinds, joinedOutIds, joinedOutSources, pieceSource: new Map() };
   }
 
   let used = new Uint8Array(items.length);
@@ -4989,7 +5077,7 @@ function joinOpenEntities(
     }
   }
 
-  return { joined: out, joinedCount: joinedOrigIds.size, curvedSourceIds, joinedSegKinds, joinedOutIds, joinedOutSources };
+  return { joined: out, joinedCount: joinedOrigIds.size, curvedSourceIds, joinedSegKinds, joinedOutIds, joinedOutSources, pieceSource: origIdByEntId };
 }
 
 /** Expand an open stroke into a closed laser-cut slot of width `slotWidthMm` with rounded caps. */
@@ -5258,6 +5346,71 @@ function rayFirstHitDist(
     }
   }
   return bestT;
+}
+
+/** A separate check on the finished paths. Never clip or move an engraving.
+ * A stroke can run all the way through a window with both endpoints on the plate.
+ * If no edge touches, one point suffices to classify the whole connected stroke. */
+function checkEngraving(
+  marks: readonly CadEntity[], loops: readonly LoopRecord[], tolerance: number,
+): Point2D | 'clear' | 'unchecked' {
+  // Allow for chord error on both paths, including the step caps in sampleEntityPoints.
+  function uncertainty(e: CadEntity): number {
+    if (e.type === 'line') return 0;
+    if (e.type === 'circle' || e.type === 'arc') return Math.max(tolerance, e.radius * (1 - Math.cos(Math.PI / 2048)));
+    if (e.type !== 'polyline') return tolerance;
+    let pad = 0;
+    for (let i = 0; i < e.vertices.length; i++) {
+      const a = e.vertices[i], b = e.vertices[(i + 1) % e.vertices.length];
+      const bulge = Math.abs(a.bulge ?? 0);
+      if (!bulge) continue;
+      const chord = dist(a, b);
+      const radius = chord * (1 + bulge * bulge) / (4 * bulge);
+      const halfStep = Math.max(0.001, 2 * Math.atan(bulge) / 1024);
+      pad = Math.max(pad, bulge <= 1e-6 ? chord * bulge / 2 : Math.max(tolerance, radius * (1 - Math.cos(halfStep))));
+    }
+    return pad;
+  }
+
+  const margins = loops.map(l => uncertainty(l.entity));
+  let budget = 2_000_000;
+  let uncertain = false;
+  for (const mark of marks) {
+    const { pts, closed, truncated } = sampleEntityPoints(mark, tolerance);
+    const box = bboxOfPts(pts);
+    if (!box || pts.length < 2 || truncated || pts.some(p => !Number.isFinite(p.x) || !Number.isFinite(p.y))) return 'unchecked';
+    const pad = uncertainty(mark);
+    let depth = -1;
+    for (let k = 0; k < loops.length; k++) {
+      if (--budget < 0) return 'unchecked';
+      const loop = loops[k];
+      const margin = pad + margins[k] + 1e-6;
+      if (!bboxesOverlap(box, loop.bbox, margin)) continue;
+      const edge = loop.pts;
+      if (pointInPolygon(pts[0], edge)) depth = Math.max(depth, loop.depth);
+      for (let i = 0; i < pts.length - (closed ? 0 : 1); i++) {
+        const a = pts[i], b = pts[(i + 1) % pts.length];
+        for (let j = 0; j < edge.length; j++) {
+          if (--budget < 0) return 'unchecked';
+          const c = edge[j], d = edge[(j + 1) % edge.length];
+          if (Math.max(a.x,b.x) + margin < Math.min(c.x,d.x) || Math.max(c.x,d.x) + margin < Math.min(a.x,b.x) ||
+              Math.max(a.y,b.y) + margin < Math.min(c.y,d.y) || Math.max(c.y,d.y) + margin < Math.min(a.y,b.y)) continue;
+          const hit = segIntersectPoint(a, b, c, d, true);
+          if (hit) return hit;
+          const ac = pointToSegDist(a, c, d).d, bc = pointToSegDist(b, c, d).d;
+          const ca = pointToSegDist(c, a, b).d, da = pointToSegDist(d, a, b).d;
+          if (ac <= 1e-6) return a;
+          if (bc <= 1e-6) return b;
+          if (ca <= 1e-6) return c;
+          if (da <= 1e-6) return d;
+          if (Math.min(ac, bc, ca, da) <= margin) uncertain = true;
+        }
+      }
+    }
+    if (depth % 2 === 1) return pts[0];
+    if (depth < 0) uncertain = true;
+  }
+  return uncertain ? 'unchecked' : 'clear';
 }
 
 /** Check whether an open segment `(p0, p1)` strictly crosses any edge of `poly`. */
@@ -6735,7 +6888,7 @@ function prepareAiForLaserPass(
   let removedPathsStored = 0;
   let removedDChars = 0;
   const previewTol = Math.max(0.08, sampleTol * 2);
-  const pushChange = (c: Omit<AiLaserChange, 'd'>, removedEntity?: CadEntity) => {
+  const pushChange = (c: Omit<AiLaserChange, 'd'>, removedEntities?: CadEntity | readonly CadEntity[]) => {
     changeCounts[c.kind]++;
     const key = `${c.kind}:${c.sub}`;
     const stored = changeStored.get(key) ?? 0;
@@ -6745,21 +6898,27 @@ function prepareAiForLaserPass(
     }
     changeStored.set(key, stored + 1);
     let d: string | undefined;
-    if (
-      removedEntity &&
-      removedPathsStored < AI_LASER_MAX_REMOVED_PATHS &&
-      // Estimate first, so an outline that cannot fit is never serialised at all (no allocation spike on dense files).
-      removedDChars + estimatePreviewDChars(removedEntity) <= AI_LASER_MAX_REMOVED_D_CHARS
-    ) {
+    const list = removedEntities === undefined ? [] : Array.isArray(removedEntities) ? removedEntities : [removedEntities as CadEntity];
+    for (const removedEntity of list) {
+      if (
+        removedPathsStored >= AI_LASER_MAX_REMOVED_PATHS ||
+        // Estimate first, so an outline that cannot fit is never serialised at all (no allocation spike on dense files).
+        removedDChars + estimatePreviewDChars(removedEntity) > AI_LASER_MAX_REMOVED_D_CHARS
+      ) {
+        break;
+      }
       // Hard limit inside the serialiser: it stops as soon as the outline would exceed the remaining budget.
       const remaining = AI_LASER_MAX_REMOVED_D_CHARS - removedDChars;
-      d = entityToPreviewD(removedEntity, previewTol, remaining) || undefined;
-      if (d) {
-        removedDChars += d.length;
+      const part = entityToPreviewD(removedEntity, previewTol, remaining);
+      if (part) {
+        // Several pieces of one drawn line form one spot with one outline.
+        d = d ? `${d} ${part}` : part;
+        removedDChars += part.length;
         removedPathsStored++;
       } else {
         // An outline that did not fit still uses up its estimated share, so repeated huge outlines stop early.
         removedDChars += Math.min(remaining, estimatePreviewDChars(removedEntity));
+        break;
       }
     }
     changeList.push(d ? { ...c, d } : c);
@@ -6776,15 +6935,22 @@ function prepareAiForLaserPass(
   };
   /** Laser-Heal: ids of paths removed after joining (a gap the joiner closed on one of them went with it). */
   let removedAfterGaps: Set<string> | null = null;
-  const pushRemoved = (e: CadEntity, sub: AiLaserChangeSub) => {
-    removedAfterGaps?.add(e.id);
+  /** One removed spot: an entity, or the pieces of one drawn line (one spot, one zoom box around them all). */
+  const pushRemoved = (what: CadEntity | readonly CadEntity[], sub: AiLaserChangeSub) => {
+    const list = Array.isArray(what) ? what : [what as CadEntity];
+    for (const e of list) removedAfterGaps?.add(e.id);
     if (countIfCapped('removed', sub)) return;
-    const bb = entityExactBBox(e, sampleTol);
+    let bb: BBox | null = null;
+    for (const e of list) {
+      const b = entityExactBBox(e, sampleTol);
+      if (!b) continue;
+      bb = bb ? { minX: Math.min(bb.minX, b.minX), minY: Math.min(bb.minY, b.minY), maxX: Math.max(bb.maxX, b.maxX), maxY: Math.max(bb.maxY, b.maxY) } : b;
+    }
     if (!bb) {
       changeCounts.removed++;
       return;
     }
-    pushChange({ kind: 'removed', sub, at: bboxCenter(bb), bbox: bb }, e);
+    pushChange({ kind: 'removed', sub, at: bboxCenter(bb), bbox: bb }, list);
   };
   /**
    * An entity with a located change is about to be replaced, removed or re-tagged by a later step:
@@ -6922,7 +7088,16 @@ function prepareAiForLaserPass(
   // 4. Smart Open-Path Triage (Pre-Dedupe Open -> Join -> Auto-Close Micro-Gaps -> Route Internal Details)
   /** Slots this step makes on purpose from open strokes ("expand to slot"): never undone by the thin-slit rule. */
   const expandedSlots = new Set<CadEntity>();
+  /**
+   * What was removed as a double, by the drawn paths it came from (see {@link countDrawnDoubles}): the count is in
+   * lines the user can find in the drawing, not in the pieces the joiner split them into (laser-heal-ux-01).
+   */
+  const dupRemovals: Array<{ roots: readonly string[]; bbox: BBox | null }> = [];
   let duplicatesRemoved = 0;
+  /** Joined / split path id → the drawn paths it is made of (filled after joining). */
+  const drawnPathsOf = new Map<string, readonly string[]>();
+  const drawnPaths = (e: CadEntity): readonly string[] => drawnPathsOf.get(e.id) ?? [e.id];
+  const drawnById = new Map<string, CadEntity>();
   const createDedupeFn = () => {
     interface DedupeEntry {
       pts: Point2D[];
@@ -6966,7 +7141,7 @@ function prepareAiForLaserPass(
             }
           }
           if (isDup) {
-            duplicatesRemoved++;
+            dupRemovals.push({ roots: drawnPaths(getEnt(item)), bbox: entityExactBBox(getEnt(item), sampleTol) });
             retireTag(getEnt(item));
             pushRemoved(getEnt(item), 'duplicate');
             continue;
@@ -6999,14 +7174,13 @@ function prepareAiForLaserPass(
   }
   const healEndGaps: HealEndGap[] = gapPaths.length > 1 ? findEndGaps(gapPaths, LASER_JOIN_CONTACT_MM, joinTol) : [];
   const healGapsJoined: Array<{ gap: HealEndGap; outId: string }> = [];
-  // Laser-Heal: how many drawn paths a joined path is made of, so a removed duplicate counts in drawn paths whether
-  // or not the gap rule joined its copies first (the duplicates count does not move with the gap rule; council R5).
-  const healJoinedSourceCount = new Map<string, number>();
   if (healEndGaps.length > 0) removedAfterGaps = new Set();
   // "Close gaps" between loose pieces of an outline (LINE/ARC from another CAD program): a gap up to the value
   // between the ends of DIFFERENT paths is bridged with a short straight piece before joining, when that closes a
   // contour (see `findOutlineGapBridges`). The joiner then builds the closed contour itself, so duplicates on the
   // edge are recognised against it. The gap between the two ends of one path is closed further below as before.
+  // The drawn paths before joining, for counting removed doubles as lines the user can find.
+  for (const c of cutOpen) drawnById.set(c.entity.id, c.entity);
   const outlineBridges = addOutlineGapBridges(cutOpen, joinTol, options.closeMicroGapMm, curveSampleTol);
   if (outlineBridges.length > 0) {
     removedAfterGaps ??= new Set();
@@ -7042,7 +7216,10 @@ function prepareAiForLaserPass(
     joinedSegments = Math.max(0, jRes.joinedCount - outlineGapsJoined.length);
     for (const id of jRes.curvedSourceIds) curvedSourceIds.add(id);
     joinedSegKinds = jRes.joinedSegKinds;
-    if (options.laserHeal) for (const [id, src] of jRes.joinedOutSources) healJoinedSourceCount.set(id, src.size);
+    // A removed double counts in drawn paths whether or not the gap rule joined its copies first (council R5), and a
+    // piece split off a drawn line counts as that line.
+    for (const [id, src] of jRes.pieceSource) if (id !== src) drawnPathsOf.set(id, [src]);
+    for (const [id, src] of jRes.joinedOutSources) drawnPathsOf.set(id, [...src]);
     if (healEndGaps.length > 0) {
       const outsBySource = new Map<string, CadEntity[]>();
       for (const j of jRes.joined) {
@@ -7216,6 +7393,7 @@ function prepareAiForLaserPass(
       return { pts, segKinds, len, bbox: bb, bbDiag };
     });
     const droppedOpen = new Uint8Array(cutOpen.length);
+    const removedPieces = new Map<string, CadEntity[]>();
     const isSegCovered = (
       p: Point2D,
       q: Point2D,
@@ -7333,12 +7511,18 @@ function prepareAiForLaserPass(
         }
         if (allCovered) {
           droppedOpen[oi] = 1;
-          duplicatesRemoved += healJoinedSourceCount.get(cutOpen[oi].entity.id) ?? 1;
+          const roots = drawnPaths(cutOpen[oi].entity);
+          dupRemovals.push({ roots, bbox: entityExactBBox(cutOpen[oi].entity, sampleTol) });
           retireTag(cutOpen[oi].entity);
-          pushRemoved(cutOpen[oi].entity, 'duplicate');
+          // One spot per drawn line: the pieces of one doubled line are shown (and zoomed to) together.
+          const key = [...roots].sort().join('|');
+          const group = removedPieces.get(key);
+          if (group) group.push(cutOpen[oi].entity);
+          else removedPieces.set(key, [cutOpen[oi].entity]);
         }
       }
     }
+    for (const pieces of removedPieces.values()) pushRemoved(pieces, 'duplicate');
     cutOpen = cutOpen.filter((_, oi) => !droppedOpen[oi]);
   }
 
@@ -7554,11 +7738,21 @@ function prepareAiForLaserPass(
   progress(5);
   // 5. Duplicate Elimination (Double-Cut Prevention via boundary-safe 2D spatial grid + exact verification)
   if (options.removeDuplicates) {
+    for (const list of [cutClosed.map((x) => x.entity), cutOpen.map((x) => x.entity), scoreItems, engraveItems]) {
+      for (const e of list) if (!drawnPathsOf.has(e.id) && !drawnById.has(e.id)) drawnById.set(e.id, e);
+    }
     const dedupeList = createDedupeFn();
     cutClosed = dedupeList(cutClosed, (x) => x.entity);
     cutOpen = dedupeList(cutOpen, (x) => x.entity);
     scoreItems = dedupeList(scoreItems, (x) => x);
     engraveItems = dedupeList(engraveItems, (x) => x);
+  }
+  if (dupRemovals.length > 0) {
+    const kept = new Set<string>();
+    for (const list of [cutClosed.map((x) => x.entity), cutOpen.map((x) => x.entity), scoreItems, engraveItems]) {
+      for (const e of list) for (const id of drawnPaths(e)) kept.add(id);
+    }
+    duplicatesRemoved = countDrawnDoubles(dupRemovals, kept, drawnById, sampleTol);
   }
 
   // 5b. Laser-Heal (F-002): micro-holes and thin slits on the final closed CUT loops (incl. loops joined from pieces
@@ -8806,7 +9000,7 @@ function prepareAiForLaserPass(
   if (microGapsClosed > 0) {
     notes.push(
       da
-        ? `Lukkede automatisk ${pl(microGapsClosed, '', '', 'mikrogab', 'mikrogab')} (≤ ${options.closeMicroGapMm} mm).`
+        ? `Lukkede automatisk ${pl(microGapsClosed, '', '', 'lille gab', 'små gab')} (≤ ${options.closeMicroGapMm} mm).`
         : `Auto-closed ${pl(microGapsClosed, 'micro-gap', 'micro-gaps', '', '')} (<= ${options.closeMicroGapMm} mm).`,
     );
     noteLinks.push({ kind: 'closed', subs: ['gap'] });
@@ -8852,10 +9046,15 @@ function prepareAiForLaserPass(
     noteLinks.push({ kind: 'repaired', subs: ['slot'] });
   }
   if (duplicatesRemoved > 0) {
+    // Counted in lines the user can find in the drawing (laser-heal-ux-01), in the UI language.
     notes.push(
-      da
-        ? `Fjernede ${pl(duplicatesRemoved, '', '', 'dobbelt-skæring', 'dobbelt-skæringer')}.`
-        : `Removed ${pl(duplicatesRemoved, 'duplicate/overlapping double-cut path', 'duplicate/overlapping double-cut paths', '', '')}.`,
+      trFmt(
+        duplicatesRemoved === 1
+          ? 'Removed 1 line that was drawn twice or on top of another.'
+          : 'Removed {count} lines that were drawn twice or on top of others.',
+        { count: duplicatesRemoved },
+        lang,
+      ),
     );
     noteLinks.push({ kind: 'removed', subs: ['duplicate'] });
   }
@@ -8995,7 +9194,24 @@ function prepareAiForLaserPass(
     );
   }
 
+  // Keep the CUT/CUT count and inside-first order independent of the engraving check.
+  let engravingCheck: AiLaserResult['engravingCheck'];
+  let engravingSpot: AiLaserChange | undefined;
+  if (optEngrave.length && optCutClosed.length) {
+    const check = checkEngraving(optEngrave, finalLoops, Math.max(0.05, sampleTol));
+    if (typeof check === 'string') engravingCheck = check;
+    else {
+      engravingCheck = 'risk';
+      engravingSpot = { kind: 'warning', sub: 'engraving-cut', at: check, bbox: pointBox(check, 5) };
+    }
+    if (engravingCheck === 'clear' && (finalLoops.length !== optCutClosed.length || optCutOpen.length ||
+        qaIncomplete || curveSamplingTruncated || crossingsAfter || selfIntersectionsAfter)) engravingCheck = 'unchecked';
+    if (engravingCheck === 'risk') warnings.unshift(trFmt("Engraving touches a cut or lies in a cutout. Part of it may be lost. Check the drawing before cutting.", {}, lang));
+    if (engravingCheck === 'unchecked') warnings.unshift(trFmt("Could not verify that the engraving stays on the part. Check the drawing before cutting.", {}, lang));
+  }
+
   const ready =
+    (!engravingCheck || engravingCheck === 'clear') &&
     cutEntities.length > 0 &&
     optCutOpen.length === 0 &&
     selfIntersectionsAfter === 0 &&
@@ -9010,6 +9226,8 @@ function prepareAiForLaserPass(
     layers,
     cutEntities,
     scoreEntities: optScore,
+    engravingCheck,
+    engravingSpot,
     engraveEntities: optEngrave,
     allEntities,
     stats,
