@@ -438,6 +438,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Drawings embedded in a PDF.** PDF Import now clips strokes and fills to each embedded drawing's frame, including rotated and nested frames. Earlier imports may contain hidden line extensions. Reimport the original PDF and verify the lengths before cutting.
 - SVG import now combines overlapping shapes in a clip path. Lines and fills stay continuous across the overlap, while separate shapes still leave a gap.
 - Laser Clean shows how many drawing objects are selected and lets you switch to the whole drawing. Saving one file downloads a DXF directly unless you include a report. Laser DXF copies omit unused blocks and layers without changing the drawing.
+- Dragging a grip on a fully bound plate could report conflicting constraints or omit the dimensions holding the point when the computer was busy.
 
 ## [1.0.0-beta.39] - 2026-12-26
 
