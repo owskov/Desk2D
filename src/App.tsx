@@ -2352,10 +2352,15 @@ export const App: React.FC = () => {
   const setUserAliases = useCallback((next: Record<string, string>) => {
     setUserAliasesState(writeUserAliases(next));
   }, []);
-  const focusSidePanel = useCallback((id: 'props' | 'layers') => {
+  const focusSidePanel = useCallback((id: SidePanelId, target: 'control' | 'panel' = 'control') => {
     requestAnimationFrame(() => {
       const panel = document.querySelector<HTMLElement>(`[data-side-panel="${id}"]`);
       if (!panel) return;
+      // Entering an auto-hide field uses the first Escape to leave the field instead of closing the panel.
+      if (target === 'panel') {
+        panel.focus({ preventScroll: true });
+        return;
+      }
       // Focus the first non-text control (e.g. Layer <select> when objects are selected) or the panel container
       // itself when empty, so a second Ctrl+1 immediately toggles Properties closed instead of hitting a text input.
       const preferred = panel.querySelector<HTMLElement>(
@@ -15448,7 +15453,7 @@ export const App: React.FC = () => {
           const willOpen = !showPropsPanelRef.current;
           const wasInProps = Boolean(target?.closest('[data-side-panel="props"]'));
           togglePropsPanel();
-          if (willOpen) focusSidePanel('props');
+          if (willOpen) focusSidePanel('props', panelAutoHide.props && !isNarrowViewport ? 'panel' : 'control');
           else if (wasInProps || !target || target === document.body) cliInputRef.current?.focus({ preventScroll: true });
           return;
         }
@@ -15664,6 +15669,9 @@ export const App: React.FC = () => {
     applyActionResult,
     effectiveAliases,
     togglePropsPanel,
+    focusSidePanel,
+    panelAutoHide.props,
+    isNarrowViewport,
     closeLayersPanel,
     closePropsPanelByUser,
     safeIdx,
