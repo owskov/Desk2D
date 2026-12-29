@@ -1,4 +1,6 @@
 {
+  "File too large": "Bestand te groot",
+  "Too many objects": "Te veel objecten",
   "The file exceeds {limit} MiB. Split it into smaller files in the original program.": "Het bestand is groter dan {limit} MiB. Splits het in het oorspronkelijke programma op in kleinere bestanden.",
   "The drawing exceeds {limit} objects. Export fewer layers or split the drawing.": "De tekening bevat meer dan {limit} objecten. Exporteer minder lagen of splits de tekening op.",
   "Table too large": "Tabel te groot",

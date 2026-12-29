@@ -1,4 +1,6 @@
 {
+  "File too large": "Filen er for stor",
+  "Too many objects": "For mange objekter",
   "The file exceeds {limit} MiB. Split it into smaller files in the original program.": "Filen er større enn {limit} MiB. Del den opp i mindre filer i det opprinnelige programmet.",
   "The drawing exceeds {limit} objects. Export fewer layers or split the drawing.": "Tegningen har flere enn {limit} objekter. Eksporter færre lag eller del opp tegningen.",
   "Table too large": "Tabellen er for stor",

@@ -21,6 +21,8 @@ describe('drawing open guidance', () => {
     expect(card(failures, 'en')).toContain('500000 objects. Export fewer layers');
     expect(card(failures, 'en')).not.toContain('complete copy');
     expect(card(failures, 'da')).toContain('Eksportér færre lag');
+    expect(technicalDetail(failures[0], 'da')).toBe('PDF · Filen er for stor');
+    expect(technicalDetail(failures[1], 'da')).toBe('AI · For mange objekter');
     expect(drawingFailure('cut.ai', new Error(VECTOR_COUNT_ERROR + ' private')).reason).toBe('read');
   });
 

@@ -1,4 +1,6 @@
 {
+  "File too large": "Plik jest za duży",
+  "Too many objects": "Za dużo obiektów",
   "The file exceeds {limit} MiB. Split it into smaller files in the original program.": "Plik przekracza {limit} MiB. Podziel go na mniejsze pliki w programie źródłowym.",
   "The drawing exceeds {limit} objects. Export fewer layers or split the drawing.": "Rysunek zawiera ponad {limit} obiektów. Wyeksportuj mniej warstw lub podziel rysunek.",
   "Table too large": "Tabela jest za duża",

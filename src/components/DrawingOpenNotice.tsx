@@ -55,8 +55,8 @@ export function technicalDetail({ reason, template, format: kind, name }: Failur
     : kind === 'other' ? (/\.([^.]+)$/.exec(name)?.[1].toUpperCase() ?? '?')
     : 'F2D / JSON';
   const detail = {
-    vectorSize: trUi('Size', lang),
-    vectorCount: trUi('Objects', lang),
+    vectorSize: trUi('File too large', lang),
+    vectorCount: trUi('Too many objects', lang),
     tableLimit: trUi('Table too large', lang),
     json: trUi('Invalid or incomplete JSON', lang),
     version: trUi('Unsupported file version', lang),

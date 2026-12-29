@@ -1,4 +1,6 @@
 {
+  "File too large": "Dosya çok büyük",
+  "Too many objects": "Çok fazla nesne",
   "The file exceeds {limit} MiB. Split it into smaller files in the original program.": "Dosya {limit} MiB sınırını aşıyor. Kaynak programda daha küçük dosyalara bölün.",
   "The drawing exceeds {limit} objects. Export fewer layers or split the drawing.": "Çizimde {limit} taneden fazla nesne var. Daha az katman dışa aktarın veya çizimi bölün.",
   "Table too large": "Tablo çok büyük",
