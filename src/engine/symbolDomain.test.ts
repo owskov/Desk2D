@@ -39,7 +39,7 @@ import {
 } from '@niche/index';
 import { parseDwg, writeDwg, writeDwgR2000 } from '@dwg/index';
 import { expectGrowth } from '../test-support/growth';
-import { bboxIntersects } from '@geom/index';
+import { bboxIntersects, bboxFromPoints, distPointToSegment } from '@geom/index';
 import { parseDxf } from '@dxf/parser';
 import { summarizeDxfExportSimplifications, writeDxf } from '@dxf/writer';
 import { createPlaceBlockCommandState, handleCommandInput, handleCommandPoint, isCommandTextStep, rescalePlaceBlockState, startCommand, type CommandPointMeta } from './commandRunner';
@@ -359,18 +359,23 @@ describe('Symbol library & smart domain tools', () => {
       const [a, b] = branchLabels(drawing);
       return bboxIntersects(entityBBoxOf(a, drawing), entityBBoxOf(b, drawing));
     };
+    // Each number reads as its own wire's: nearer to it than to any other wire, and never on top of a wire.
     const expectLabelsOutsideBranches = (drawing: CadDocument) => {
-      const branches = drawing.wireNets!.slice(1).map((net) => {
-        const wire = drawing.entities.find((e) => e.id === net.entityId) as PolylineEntity;
-        const vertical = wire.vertices.find((a, i) => {
-          const b = wire.vertices[i + 1];
-          return b && a.x === b.x && Math.abs(a.y - b.y) >= 80;
-        })!;
-        const label = drawing.entities.find((e) => e.id === net.labelEntityId) as TextEntity;
-        return { x: vertical.x, bounds: entityBBoxOf(label, drawing) };
-      }).sort((a, b) => a.x - b.x);
-      expect(branches[0].bounds.maxX).toBeLessThan(branches[0].x);
-      expect(branches[1].bounds.minX).toBeGreaterThan(branches[1].x);
+      const wires = drawing.wireNets!.map((net) => (drawing.entities.find((e) => e.id === net.entityId) as PolylineEntity).vertices);
+      const toWire = (p: { x: number; y: number }, pts: readonly { x: number; y: number }[]) => Math.min(...pts.slice(1).map((b, i) => distPointToSegment(p, pts[i], b)));
+      drawing.wireNets!.forEach((net, i) => {
+        if (i === 0) return;
+        const box = entityBBoxOf(drawing.entities.find((e) => e.id === net.labelEntityId) as TextEntity, drawing);
+        const centre = { x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 };
+        const own = toWire(centre, wires[i]);
+        wires.forEach((other, j) => { if (j !== i) expect(toWire(centre, other), `${net.wireNumber} vs wire ${j + 1}`).toBeGreaterThan(own); });
+        for (const pts of wires) {
+          for (let k = 1; k < pts.length; k++) {
+            const seg = bboxFromPoints([pts[k - 1], pts[k]]);
+            expect(bboxIntersects(seg, box), `${net.wireNumber} on a wire`).toBe(false);
+          }
+        }
+      });
     };
     expect(branchLabels(doc).map((label) => label.text)).toEqual(['W002', 'W003']);
     expect(branchesOverlap(doc)).toBe(false);
@@ -953,6 +958,8 @@ describe('Symbol library & smart domain tools', () => {
     const wire = doc.entities.find((e) => e.id === doc.wireNets![0].entityId) as { vertices: Array<{ x: number; y: number }> };
     const v = wire.vertices;
     expect(Math.hypot(v[1].x - v[0].x, v[1].y - v[0].y)).toBeLessThanOrEqual(0.012 + 1e-12);
+    expect(Math.hypot(v[1].x - v[0].x, v[1].y - v[0].y)).toBeGreaterThanOrEqual(0.002 - 1e-12);
+    expect(v[1].x).toBeGreaterThan(v[0].x);
     const xs = v.map((p) => p.x);
     expect(Math.min(...xs)).toBeGreaterThan(-0.02);
     expect(Math.max(...xs)).toBeLessThan(0.14);
