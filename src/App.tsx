@@ -193,6 +193,7 @@ import {
   bindOpenedDrawing,
   type SaveOrigin,
   DrawingSettings,
+  type UnitChangeOptions,
   DwgCompareResult,
   enterBlockEditorSession,
   describeBlockContents,
@@ -3699,6 +3700,13 @@ export const App: React.FC = () => {
           rightDockBeforeToolRef.current.layers = true;
         }
         setShowAiPanel(false);
+      } else if (id === 'styles' && layersTakesRightDock() && ['in', 'ft'].includes(liveDocRef.current.settings.units)) {
+        // Keep the measured span in view while comparing styles, without moving the camera.
+        const dockBefore = rightDockBeforeToolRef.current;
+        setShowLayersPanel(wasLayers => {
+          if (wasLayers) dockBefore.layers = true;
+          return false;
+        });
       }
       toolPanelSeqRef.current += 1;
       setToolPanel({ id, tab, openSeq: toolPanelSeqRef.current });
@@ -10349,6 +10357,15 @@ export const App: React.FC = () => {
     );
   }, [gapFor, activeCommand?.name, currentTab.tabId, doc.entities]);
 
+  // The layer action belongs to the dimension just drawn. Once another edit has
+  // replaced it at the top of Undo, don't leave its old move action over the drawing.
+  useEffect(() => {
+    if (commandOutcome?.dimLayerNotice && commandOutcome.undoDepth !== undefined &&
+        commandOutcome.undoDepth !== undoStack.length && (doc.settings.units === 'in' || doc.settings.units === 'ft')) {
+      setCommandOutcome(previous => previous === commandOutcome ? null : previous);
+    }
+  }, [commandOutcome, undoStack.length, doc.settings.units]);
+
   // Clear stale outcome banners & transient flashes when switching tabs
   useEffect(() => {
     setCommandOutcome((prev) => (prev && prev.tabId && prev.tabId !== currentTab.tabId ? null : prev));
@@ -11806,7 +11823,7 @@ export const App: React.FC = () => {
         'UNDO', 'REDO', 'ZE', 'ZA', 'ZW', 'ZOOM', 'PAN', 'ISOPLANE',
         'ORTHO', 'GRID', 'SNAP', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT', 'CONSTRAINTINFER',
         'LIST', 'COUNT', 'DIST', 'ID', 'AREA', 'MEASUREGEOM', 'VIEW', 'REGEN', 'REDRAW',
-        'DIMSTYLE', 'STYLE', 'LAYERSTATE', 'PLOTSTYLE', 'CTB', 'ALIASEDIT', 'CUI',
+        'DIMSTYLE', 'DIMLUNIT', 'STYLE', 'LAYERSTATE', 'PLOTSTYLE', 'CTB', 'ALIASEDIT', 'CUI',
         'COMPARE', 'DWGCOMPARE', 'DATAEXTRACTION', 'DX', 'PREEXPORTAUDIT', ...SHEET_PAPER_SPACE_SAFE_COMMANDS, ...(ENABLE_AI || LOCAL_CHAT ? ['AICHAT'] : []), ...(ENABLE_MCP ? ['AICONNECT', 'AISCRIPT'] : []),
         // Block fields only change block definitions / attribute values (title blocks usually sit on a layout).
         'ATTDEF', 'ATTEDIT', 'ATTSYNC',
@@ -11994,8 +12011,10 @@ export const App: React.FC = () => {
       }
       // One-line `ZOOM P` / `ZOOM O` (also transparent inside another command) answer the ZOOM prompt at once.
       const zoomOption = resolved === 'ZOOM' && strippedTokens.length === 2 && /^(P|PREVIOUS|O|OBJECT)$/i.test(strippedTokens[1]) ? strippedTokens[1] : null;
-      if (zoomOption && res.nextState) {
-        res = handleCommandInputInSpace(res.nextState, zoomOption, doc, null, 10 / Math.max(doc.camera.zoom, MIN_CAMERA_ZOOM));
+      const inlineOption = (resolved === 'DIMLUNIT' || resolved === 'UNITSWITCH') && strippedTokens.length === 2
+        ? strippedTokens[1] : zoomOption;
+      if (inlineOption && res.nextState) {
+        res = handleCommandInputInSpace(res.nextState, inlineOption, doc, null, 10 / Math.max(doc.camera.zoom, MIN_CAMERA_ZOOM));
       }
       // `DRAWORDER F` / `B` / `A` / `U` (the right-click menu items): with objects selected, the option is answered at once.
       const drawOrderOption = resolved === 'DRAWORDER' && strippedTokens.length === 2 && /^(F|FRONT|B|BACK|A|ABOVE|U|UNDER)$/i.test(strippedTokens[1]) ? strippedTokens[1] : null;
@@ -12436,6 +12455,12 @@ export const App: React.FC = () => {
   );
   const appendCommaRefusalLog = useCallback(
     (typed: string, reason?: 'separator-number-only' | 'separator-invalid-coord') => {
+      if (reason === 'separator-invalid-coord' && (doc.settings.units === 'in' || doc.settings.units === 'ft') &&
+          /['"′″]/.test(typed)) {
+        appendLogs([trFmt('Cannot read {v0}. Try {v1} or {v2}.',
+          { v0: typed, v1: `@16'-0",0`, v2: '@5/16",0' }, uiLang)]);
+        return;
+      }
       const hints = suggestCommaHintExamples(typed);
       if (reason === 'separator-number-only') {
         appendLogs([
@@ -12464,7 +12489,7 @@ export const App: React.FC = () => {
         ]);
       }
     },
-    [appendLogs, uiLang],
+    [appendLogs, uiLang, doc.settings.units],
   );
   const submitTypedInput = useCallback(
     (rawInput: string, inputMeta: CommandPointMeta | undefined, fromCursorField: boolean, chosen?: TypedCommaMode) => {
@@ -12574,7 +12599,9 @@ export const App: React.FC = () => {
         };
       }
       // Typed text, and a pasted single value such as 12,5 (also with a line break from a spreadsheet cell), use the choice.
-      if (!origin?.pasted || isSinglePastedValue(rawInput)) { submitTypedInput(origin?.pasted ? rawInput.trim() : rawInput, inputMeta, false); return; }
+      const pastedLength = (doc.settings.units === 'in' || doc.settings.units === 'ft') &&
+        /['"′″]/.test(rawInput) && !/[\r\n]/.test(rawInput.trim());
+      if (!origin?.pasted || isSinglePastedValue(rawInput) || pastedLength) { submitTypedInput(origin?.pasted ? rawInput.trim() : rawInput, inputMeta, false); return; }
       // A pasted command list is always read as x,y, whatever the choice (#252), and the history says so where one number was asked.
       const expectsNumber = Boolean(activeCommand) && !isCommandTextStep(activeCommand!, rawInput) && commandStepCommaRole(activeCommand) !== 'point';
       const { readings } = withTypedCommaMode('separator', () => handleCliSubmit(rawInput, inputMeta));
@@ -15047,7 +15074,7 @@ export const App: React.FC = () => {
 
   // Settings & Layer updaters
   const updateSettings = useCallback(
-    (patch: Partial<DrawingSettings>, opts?: { adaptSizes?: boolean; convertDrawing?: boolean }) => {
+    (patch: Partial<DrawingSettings>, opts?: UnitChangeOptions) => {
       let promptUnits: CadUnit | null = null;
       const changedUnit = patch.units !== undefined && patch.units !== doc.settings.units;
       const scaleChanged =
@@ -15066,7 +15093,7 @@ export const App: React.FC = () => {
       if (promptUnits) {
         const targetUnit = promptUnits as CadUnit;
         const msg = trFmt(
-          'Units set to {units}. Existing dimensions were kept unchanged.',
+          'Units set to {units}. Coordinates are unchanged.',
           { units: targetUnit },
           uiLang,
         );
@@ -16767,10 +16794,8 @@ export const App: React.FC = () => {
             selectedIds={selectedIds}
             blockEditorFields={currentTab.beditSession?.fields}
             uiLang={uiLang}
-            onUpdateEntities={(updater) => commitDocChange((d) => mapSpaceEntities(d, updater), true, { undoLabel: 'Properties' })}
-            onUpdateDoc={(patch, opts) =>
-              commitDocChange(patch, true, { undoLabel: 'Properties', ...(opts?.onOutcome ? { onOutcome: opts.onOutcome } : {}) })
-            }
+            onUpdateEntities={(updater, undoLabel) => commitDocChange((d) => mapSpaceEntities(d, updater), true, { undoLabel: undoLabel ?? 'Properties' })}
+            onUpdateDoc={(patch, opts) => commitDocChange(patch, true, { ...opts, undoLabel: opts?.undoLabel ?? 'Properties' })}
             onAddBlockField={() => openModal('attributes', 'define')}
             onUpdateCustomProperties={(nextProps) =>
               commitDocChange(
@@ -16819,7 +16844,7 @@ export const App: React.FC = () => {
           activeCommand={activeCommand}
           theme={theme}
           modalOpen={Boolean((dialog && dialog !== 'parameters' && dialog !== 'constraints') || confirmRequest || downloadQuestion || closeConfirmState || windowClosePrompt || commaQuestion)}
-          keepDrawingWhole={fileCardShown}
+          keepDrawingWhole={fileCardShown || (activeCommand?.name === 'SMARTDIM' && !!activeCommand.pendingEntities?.length)}
           promptDock={activeCommand?.name === 'SMARTDIM' ? smartDimDock : null}
           quickMeasureActive={activeCommand?.name === 'MEASUREGEOM' && activeCommand.mode === 'QUICK'}
           compareOverlay={currentTab.compareOverlay}
@@ -19434,7 +19459,7 @@ export const App: React.FC = () => {
           }}
         />
       )}
-      <CommaChoiceDialog request={commaQuestion} onChoose={handleCommaChoice} onCancel={handleCommaQuestionCancel} />
+      <CommaChoiceDialog units={doc.settings.units} request={commaQuestion} onChoose={handleCommaChoice} onCancel={handleCommaQuestionCancel} />
       {/* Feedback opened from a tool's own ⚑ Feedback button: stacks above the still-open tool (no work lost). */}
       <ContextFeedbackHost
         doc={exportableDoc}

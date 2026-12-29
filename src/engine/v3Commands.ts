@@ -1,3 +1,4 @@
+import { chooseLinearFormat, linearFormats } from '@core/dimensionUnits';
 import { prepareSplitTransfer, splitWarnings } from '@core/splitTransfer';
 import { resolveSplitPair } from '@parametric/splitPair';
 import { acceptsPaperHeight, validPaperHeight } from '@core/paperHeight';
@@ -2530,6 +2531,14 @@ export function tryStartV3Command(
         ],
       };
     }
+    case 'DIMLUNIT':
+      return {
+        nextState: {
+          name: 'DIMLUNIT', step: 0, points: [],
+          prompt: `DIMLUNIT: 2 Decimal / 3 Engineering / 4 Architectural / 5 Fractional <${doc.dimStyle.unitFormat ?? 2}>`,
+          options: linearFormats.map((label, index) => ({ label, keyword: String(index + 2) })),
+        },
+      };
     case 'DIMSCALE': {
       const cur = doc.dimStyle?.scale > 0 && Number.isFinite(doc.dimStyle.scale) ? doc.dimStyle.scale : 1;
       return {
@@ -4579,6 +4588,18 @@ export function tryHandleV3CommandInput(
       };
     }
 
+    case 'DIMLUNIT': {
+      const raw = rawInput.trim();
+      if (!raw) return { nextState: null };
+      const index = linearFormats.findIndex((name, i) => raw === String(i + 2) || raw.toLowerCase() === name.toLowerCase());
+      if (index < 0) return { nextState: state, logs: ['DIMLUNIT: 2 Decimal / 3 Engineering / 4 Architectural / 5 Fractional'] };
+      const format = index + 2;
+      return {
+        nextState: null, pushUndo: true,
+        docPatch: d => upsertDimStyle(d, { ...d.dimStyle, ...chooseLinearFormat(d.dimStyle, d.settings.units, format) }, true),
+        logs: [historyLine('DIMLUNIT = {format} ({name})', { format, name: historyPart(linearFormats[index]) })],
+      };
+    }
     case 'DIMSCALE': {
       const cur = doc.dimStyle?.scale > 0 && Number.isFinite(doc.dimStyle.scale) ? doc.dimStyle.scale : 1;
       const raw = rawInput.trim();

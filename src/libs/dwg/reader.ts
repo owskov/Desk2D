@@ -2709,6 +2709,7 @@ function convertDwgDatabase(
   if (hdr?.PDSIZE && hdr.PDSIZE > 0) hdrSettings.pdsize = hdr.PDSIZE;
   // PDMODE as in a DXF ($PDMODE): the point style typed with PDMODE or set in Units & Styles comes back on opening.
   if (Number.isInteger(hdr?.PDMODE) && hdr.PDMODE >= 0 && hdr.PDMODE <= 100) hdrSettings.pdmode = hdr.PDMODE;
+  if (Number.isInteger(hdr?.LUNITS) && hdr.LUNITS >= 1 && hdr.LUNITS <= 5) hdrSettings.lengthFormat = hdr.LUNITS;
   if (hdr?.LUPREC !== undefined && Number.isFinite(hdr.LUPREC) && hdr.LUPREC >= 0 && hdr.LUPREC <= 8) {
     hdrSettings.precision = hdr.LUPREC;
   }
@@ -2769,6 +2770,7 @@ function convertDwgDatabase(
     if (Number.isFinite(rawDs.DIMDEC) && rawDs.DIMDEC >= 0 && rawDs.DIMDEC <= 8) ds.precision = rawDs.DIMDEC;
     if (Number.isFinite(rawDs.DIMLFAC) && Math.abs(rawDs.DIMLFAC) > 1e-9) ds.linearFactor = rawDs.DIMLFAC;
     if (Number.isFinite(rawDs.DIMRND) && rawDs.DIMRND >= 0) ds.roundOff = rawDs.DIMRND;
+    if ([0, 1, 2].includes(rawDs.DIMFRAC)) ds.fractionFormat = rawDs.DIMFRAC;
     if (Number.isFinite(rawDs.DIMLUNIT) && rawDs.DIMLUNIT >= 1 && rawDs.DIMLUNIT <= 6) ds.unitFormat = rawDs.DIMLUNIT;
     if (Number.isFinite(rawDs.DIMZIN) && rawDs.DIMZIN >= 0) ds.zeroSuppression = rawDs.DIMZIN;
     const dsSep = dimDecimalSeparatorFromFile(rawDs.DIMDSEP);
@@ -2833,6 +2835,7 @@ function convertDwgDatabase(
     if (hdr?.DIMRND !== undefined && Number.isFinite(hdr.DIMRND) && hdr.DIMRND >= 0) {
       doc.dimStyle.roundOff = hdr.DIMRND;
     }
+    if ([0, 1, 2].includes(hdr?.DIMFRAC)) doc.dimStyle.fractionFormat = hdr.DIMFRAC;
     if (hdr?.DIMLUNIT !== undefined && Number.isFinite(hdr.DIMLUNIT) && hdr.DIMLUNIT >= 1 && hdr.DIMLUNIT <= 6) {
       doc.dimStyle.unitFormat = hdr.DIMLUNIT;
     }
@@ -3742,6 +3745,12 @@ export function convertLibreDwgPtrToCadDocument(
 ): { doc: CadDocument; unknownEntityCount: number; sourceLosses: DwgSourceLosses; replaced: OpenReplacements } {
   validateDwgPtrBudgets(libredwg, dwgPtr);
   const { database, stats } = libredwg.convertEx(dwgPtr);
+  // convertEx omits DIMFRAC from HEADER. The raw header is needed for drawings
+  // with no matching DIMSTYLE table entry.
+  if (database.header && versionHint && versionHint >= 'AC1015' && libredwg.dwg_dynapi_header_data) {
+    const fraction = libredwg.dwg_dynapi_header_data(dwgPtr, 'DIMFRAC');
+    if (fraction === 0 || fraction === 1 || fraction === 2) Object.assign(database.header, { DIMFRAC: fraction });
+  }
   injectInventorBlockReferences(libredwg, dwgPtr, database);
   applyDwgLinetypeFlags(libredwg, dwgPtr, database);
   const ang2lnMap = extractAng2LnMap(libredwg, dwgPtr);
