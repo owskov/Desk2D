@@ -161,6 +161,30 @@ function resetCtx(): void {
 
 beforeEach(resetCtx);
 
+describe('Active entity highlight', () => {
+  it.each([true, false])('keeps the path visible with hideActiveHighlightBox=%s', (hideActiveHighlightBox) => {
+    const doc = createBlankDocument();
+    doc.camera = { x: 0, y: 0, zoom: 1 };
+    const line = {
+      ...makeBaseProps(doc), type: 'polyline' as const, closed: false,
+      vertices: [{ x: 40, y: 0 }, { x: 40, y: 30 }, { x: -40, y: 30 }, { x: -40, y: -30 }],
+    };
+    doc.entities.push(line);
+    renderCadOverlay(ctx, 320, 200, doc, {
+      theme: 'dark', selectedIds: new Set(), hoveredId: null, hoveredGrip: null, activeGrip: null,
+      previewEntities: [], rubberBands: [], selectionBox: null, cursorScreen: null, cursorWorld: null,
+      basePoint: null, activeCommand: null, showCrosshair: false, snap: null,
+      uxOverlay: {
+        highlightIds: new Set([line.id]), activeHighlightId: line.id,
+        ...(hideActiveHighlightBox && { hideActiveHighlightBox }),
+      },
+    });
+    expect(rec.named('stroke').some(c => c.state.strokeStyle === '#fbbf24')).toBe(true);
+    expect(rec.named('strokeRect').filter(c => c.state.strokeStyle === '#fbbf24'))
+      .toHaveLength(hideActiveHighlightBox ? 0 : 1);
+  });
+});
+
 describe('SHEETSET index on the model canvas', () => {
   it.each([
     ['dark', '#111122', 'BYLAYER', false, screenInkColor('#111122', 'dark')],
