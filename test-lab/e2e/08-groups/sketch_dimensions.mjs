@@ -804,20 +804,27 @@ export default {
 
       await recordStep('Sketch Dim', 'Driving distances', 'Parallel gap, two points, Escape and Undo / Redo', async () => {
         await key('Escape');
-        for (const input of ['ZOOM', 'W', '-30,350', '220,500']) await submitCli(page, input);
-        for (const [a, b] of [['0,400', '100,400'], ['10,430', '110,430'], ['130,400', '130,420'], ['160,460', '180,460']]) {
+        // The radius step selected decimal comma. Separate coordinates unambiguously.
+        for (const input of ['ZOOM', 'W', '-30;350', '220;500']) await submitCli(page, input);
+        const before = (await getActiveDoc(page)).entities.length;
+        for (const [a, b] of [['0;400', '100;400'], ['10;430', '110;430'], ['130;400', '130;420'], ['160;460', '180;460']]) {
           for (const input of ['LINE', a, b]) await submitCli(page, input);
           await key('Escape');
         }
+        const lines = (await getActiveDoc(page)).entities.slice(before);
+        assert(lines.length === 4 && lines.every(e => e.type === 'line'), 'Expected four lines for the distance checks');
         const depth = (await state()).undoDepth;
         const field = page.getByTestId('sketch-dim-place-box-input');
         await startTool();
         await page.locator('.cli-opt-chip', { hasText: /^Parallel distance$/ }).click();
         await click(50, 400);
+        await expectStep('PICK_GAP', 'First parallel edge');
         await click(130, 410);
         await expectStep('PICK_GAP', 'Non-parallel second pick');
         await click(50, 430);
+        await expectStep('PLACE', 'Second parallel edge');
         await click(-12, 415);
+        await expectStep('VALUE', 'Place gap');
         assert(Number(await field.inputValue()) === 30 && await placeBox.isVisible(), 'The gap is 30, not the distance between endpoints');
         await field.fill('45');
         await key('Enter');
@@ -827,7 +834,9 @@ export default {
         await page.locator('.cli-opt-chip', { hasText: /^Point distance$/ }).click();
         await click(130, 420);
         await click(160, 460);
+        await expectStep('PLACE', 'Second endpoint');
         await click(170, 425);
+        await expectStep('VALUE', 'Place point distance');
         assert(Number(await field.inputValue()) === 50, 'Euclidean distance must be 50');
         await key('Escape');
         await expectStep('PICK', 'Esc cancels point dimension');
