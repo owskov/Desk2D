@@ -2455,11 +2455,27 @@ body {
   border-radius: 3px;
   font-size: 10px;
 }
+/* Let long linetype names shrink before they push Plot out of the dock. */
+.layer-plot-row {
+  flex-wrap: wrap;
+}
+.layer-plot-row select {
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.layer-plot-row select + select {
+  flex: none;
+}
+.layer-plot-row .print-check + select {
+  flex-basis: 100%;
+}
 .print-check {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 3px;
   font-size: 10px;
+  white-space: nowrap;
   color: var(--text-dim);
 }
 
@@ -11741,8 +11757,9 @@ body {
 }
 
 /* ===== AI -> Laser Studio (src/components/AiToLaserDialog.tsx) ===== */
-.bfs-modal[data-operation="laser-clean"]:not(.bfs-preview-expanded),
-.bfs-modal[data-operation="ai-to-laser"]:not(.bfs-preview-expanded) { width: min(1680px, 98vw); max-width: 98vw; height: min(980px, 95vh); max-height: 95vh; }
+.bfs-modal[data-operation="laser-clean"]:not(.bfs-preview-expanded) { width: min(1680px, 98vw); max-width: 98vw; height: min(980px, 95vh); max-height: 95vh; }
+/* Laser studio: use the screen width (1920 × 1080 gives 1880 px) and the height; 1366 × 768 keeps every button in view. */
+.bfs-modal[data-operation="ai-to-laser"]:not(.bfs-preview-expanded) { width: min(1880px, 98vw); max-width: 98vw; height: min(1040px, 96vh); max-height: 96vh; }
 .bfs-modal[data-operation="ai-to-laser"] .bfs-toolbar { padding: 6px 12px; gap: 5px; }
 .bfs-modal[data-operation="ai-to-laser"] .bfs-settings { padding: 5px 12px; max-height: 22vh; }
 .bfs-modal[data-operation="ai-to-laser"]:not(.bfs-preview-expanded) .bfs-body { grid-template-columns: minmax(0, 1.04fr) minmax(0, 1.16fr); }
@@ -11758,6 +11775,12 @@ body {
 .bfs-modal[data-operation="ai-to-laser"] .bfs-preview-bar { top: -6px; padding: 2px 0; gap: 5px; }
 .bfs-modal[data-operation="ai-to-laser"]:not(.bfs-preview-expanded) .bfs-compare-side .bfs-canvas { height: clamp(140px, 25vh, 340px); }
 .bfs-modal[data-operation="ai-to-laser"]:not(.bfs-preview-expanded) .bfs-slider-stack { height: clamp(154px, 29vh, 380px); }
+@media (min-height: 900px) {
+  .bfs-modal[data-operation="ai-to-laser"]:not(.bfs-preview-expanded) .bfs-compare-side .bfs-canvas { height: clamp(140px, 34vh, 460px); }
+  .bfs-modal[data-operation="ai-to-laser"]:not(.bfs-preview-expanded) .bfs-slider-stack { height: clamp(154px, 38vh, 500px); }
+}
+/* Show the whole preset name (e.g. "Auto Cut + Score (Recommended)") instead of cutting it off. */
+.bfs-modal[data-operation="ai-to-laser"] select[data-testid="ailaser-preset"] { field-sizing: content; min-width: 12em; max-width: 100%; }
 .bfs-modal[data-operation="ai-to-laser"] .bfs-compare-slider input[type="range"] { width: 100%; margin: 2px 0 0; }
 .bfs-modal[data-operation="ai-to-laser"] .bfs-overrides { padding: 3px 8px; font-size: 11.5px; }
 .ailaser-settings { gap: 4px; font-size: 11.5px; }
@@ -11766,6 +11789,7 @@ body {
 .ailaser-rule-hint { color: var(--text-muted); font-size: 11px; }
 .ailaser-settings input.ailaser-num { width: 58px; }
 .ailaser-settings select { max-width: 195px; font-size: 11.5px; }
+.ailaser-settings select[data-testid="ailaser-merge-overlaps"] { field-sizing: content; min-width: 12em; max-width: min(36em, 80vw); }
 .ailaser-details { gap: 4px; }
 /* Laser-Heal action plan (F-002): under the file list, the selected file's plan with its own Apply. */
 /* The plan takes the free height under the file list (no dead space below it), scrolls if it must, and keeps its
@@ -11784,7 +11808,8 @@ body {
 .ailaser-heal-table th.num { text-align: right; }
 .ailaser-heal-on { width: 22px; text-align: center; }
 .ailaser-heal-rule { line-height: 1.25; cursor: help; }
-.ailaser-heal-table tr.off .ailaser-heal-rule { color: var(--text-dim); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--text-dim) 60%, transparent); }
+.ailaser-heal-table tr.off .ailaser-heal-rule { color: var(--text-dim); }
+.ailaser-heal-table tr.off .ailaser-heal-rule-text { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--text-dim) 60%, transparent); }
 .ailaser-heal-value { display: inline-flex; align-items: center; gap: 3px; }
 .ailaser-heal-value input.edited { border-color: var(--accent); font-weight: 600; }
 .ailaser-heal-zoom {
@@ -11796,11 +11821,11 @@ body {
 .ailaser-heal-skipped { color: var(--text-dim); }
 .ailaser-heal-foot {
   display: flex; align-items: center; gap: 2px 8px; flex-wrap: wrap;
-  position: sticky; bottom: 0; z-index: 1; margin-top: auto; padding: 5px 0 7px; background: var(--bg-panel); border-top: 1px solid var(--border-subtle);
+  position: sticky; bottom: 0; z-index: 1; margin-top: 8px; padding: 5px 0 7px; background: var(--bg-panel); border-top: 1px solid var(--border-subtle);
 }
 .ailaser-heal-foot .ailaser-heal-apply { align-self: flex-end; }
 .ailaser-heal-value input.ailaser-num, .ailaser-heal-kerf input.ailaser-num { width: 56px; }
-.ailaser-heal-status { flex: 1 1 200px; font-size: 11.5px; line-height: 1.3; color: var(--text-dim); }
+.ailaser-heal-status { flex: 1 1 100%; font-size: 11.5px; line-height: 1.3; color: var(--text-dim); }
 .ailaser-heal-status.ok { color: #22c55e; }
 .ailaser-heal-status.err { color: #f87171; }
 [data-theme="light"] .ailaser-heal-status.ok { color: #15803d; }
@@ -11808,6 +11833,21 @@ body {
 .ailaser-heal-apply { font-weight: 600; padding: 4px 14px; }
 .ailaser-heal-target { flex-basis: 100%; text-align: right; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ailaser-heal-range { flex-basis: 100%; font-size: 11.5px; color: #f59e0b; }
+.ailaser-heal-linked { display: block; font-size: 11px; color: #f59e0b; margin-top: 1px; }
+[data-theme="light"] .ailaser-heal-linked { color: #b45309; }
+.ailaser-linked-note { margin-left: 6px; font-size: 11px; color: #f59e0b; }
+[data-theme="light"] .ailaser-linked-note { color: #b45309; }
+.ailaser-heal-remembered { font-size: 11px; }
+.ailaser-heal-apply-what { font-size: 11px; max-width: 34em; }
+.ailaser-heal-apply-what.done { color: #22c55e; }
+[data-theme="light"] .ailaser-heal-apply-what.done { color: #15803d; }
+.bfs-save-hint { font-size: 11px; max-width: 44em; align-self: center; line-height: 1.25; }
+.ailaser-start { display: grid; gap: 10px; max-width: 36em; text-align: left; }
+.ailaser-start .bfs-empty-title { text-align: center; }
+.ailaser-start-steps { margin: 0; padding-left: 22px; display: grid; gap: 6px; line-height: 1.4; }
+.ailaser-suggest { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 10px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-panel-alt); }
+.ailaser-suggest[data-state="done"][data-count]:not([data-count="0"]) { border-color: color-mix(in srgb, #f59e0b 55%, var(--border)); }
+.ailaser-list-tools { display: flex; gap: 6px; padding: 4px 6px; }
 [data-theme="light"] .ailaser-heal-range { color: #b45309; }
 /* With a side panel (the Laser-Heal plan), the file list takes only the room its rows need, so the plan sits
    right under the files instead of below an empty block (UX test R1, 1920×1080). */
@@ -11821,6 +11861,24 @@ body {
   .bfs-modal[data-operation="ai-to-laser"] .bfs-row td { padding: 3px 3px; }
   .bfs-modal[data-operation="ai-to-laser"] .bfs-sort-btn, .bfs-modal[data-operation="ai-to-laser"] .bfs-th-plain { padding-inline: 3px; }
 }
+.bfs-modal[data-operation="ai-to-laser"]:has(.ailaser-heal) .bfs-table .bfs-file { white-space: normal; overflow-wrap: anywhere; }
+/* Keep the eight plan rows clear of the pinned action, including after a value is edited. */
+@media (max-height: 780px) {
+  .bfs-modal[data-operation="ai-to-laser"]:has(.ailaser-heal) .bfs-side-panel { padding: 3px 6px 0; scroll-padding-bottom: 90px; }
+  .ailaser-heal { gap: 2px; font-size: 11.5px; }
+  .ailaser-heal-head { gap: 2px 6px; }
+  .ailaser-heal-title { font-size: 12px; }
+  .ailaser-heal-table td { padding-block: 1px; }
+  .ailaser-heal-foot { margin-top: auto; padding-block: 3px; }
+  .ailaser-heal-apply-what { max-width: 30em; }
+  .bfs-modal[data-operation="ai-to-laser"]:has(.ailaser-heal):not(.bfs-preview-expanded) .bfs-compare-side .bfs-canvas { height: 21vh; }
+}
+@media (max-width: 1500px) {
+  .bfs-modal[data-operation="ai-to-laser"]:has(.ailaser-heal):not(.bfs-preview-expanded) .bfs-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .bfs-modal[data-operation="ai-to-laser"]:has(.ailaser-heal) .bfs-table .bfs-row td { padding-inline: 2px; }
+  .bfs-modal[data-operation="ai-to-laser"]:has(.ailaser-heal) .bfs-table .bfs-sort-btn { padding-inline: 2px; font-size: 10.5px; }
+  .bfs-modal[data-operation="ai-to-laser"]:has(.ailaser-heal) .bfs-table .bfs-th { white-space: normal; }
+}
 /* Disabled actions in the batch studio must look disabled, not only explain it in a tooltip (user test R1). */
 .bfs-modal .btn-secondary:disabled,
 .bfs-modal .mini-btn:disabled {
@@ -11832,6 +11890,9 @@ body {
   display: flex; flex-wrap: wrap; align-items: center; gap: 3px 10px;
   font-size: 11.5px; color: var(--text-main);
 }
+.ailaser-numbers-help { font-size: 11.5px; color: var(--text-muted); margin: 2px 0 4px; }
+.ailaser-numbers-help > summary { cursor: pointer; color: var(--accent, #3b82f6); width: max-content; }
+.ailaser-numbers-help > ul { margin: 4px 0 0; padding-left: 18px; display: grid; gap: 2px; color: var(--text-main); }
 .ailaser-badge {
   display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 10px;
   font-size: 11px; font-weight: 600; border: 1px solid var(--border);
@@ -11943,6 +12004,10 @@ body {
 }
 .ailaser-note-btn:hover, .ailaser-note-btn.active { border-color: var(--border); background: var(--bg-panel); color: var(--text-main); }
 .ailaser-note-text { overflow: hidden; text-overflow: ellipsis; }
+[data-testid="ailaser-engraving-warning"] .ailaser-note-btn { white-space: normal; color: inherit; text-align: left; }
+[data-testid="ailaser-engraving-warning"] .ailaser-note-text { overflow: visible; }
+.bfs-modal[data-operation="ai-to-laser"] .bfs-table .bfs-remove { margin-inline-start: 5px; }
+.bfs-preview-bar svg { vertical-align: middle; }
 .ailaser-note-pos { flex: 0 0 auto; color: var(--accent); font-weight: 600; white-space: nowrap; }
 .ailaser-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
@@ -15921,6 +15986,8 @@ div.ribbon-smart-wide {
   font-size: 12.5px;
   color: var(--text-main);
 }
+/* Clear the three history lines above the command bar. */
+.bfs-peek-bar[data-operation="ai-to-laser"] { bottom: 124px; width: min(760px, calc(100vw - 32px)); }
 .bfs-peek-text { flex: 1 1 auto; line-height: 1.35; }
 .bfs-peek-bar .btn-primary { white-space: nowrap; }
 /* ATTEDIT with several copies selected: the dialog stands beside the drawing, so the copy it marks stays visible. */

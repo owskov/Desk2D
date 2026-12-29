@@ -436,6 +436,10 @@ export default {
           await clickRibbonTab(page, 'Tools');
           await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="AILASER"]').first().click();
           await studio.waitFor({ state: 'visible', timeout: 5000 });
+          // With Preview on (Laser-Heal) the open drawing is suggested, not loaded by itself (laser-heal-ux-01).
+          await page.waitForFunction(() => document.querySelector('[data-testid="ailaser-suggest-load"]') || document.querySelector('[data-testid="bfs-row"]'), null, { timeout: 15000 });
+          const load = page.getByTestId('ailaser-suggest-load');
+          if (await load.isVisible().catch(() => false)) await load.click();
         };
         const saveFile = async () => {
           // A fresh Studio session must ask about the generated layer, even after refreshing stale toolpaths.

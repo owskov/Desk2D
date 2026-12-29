@@ -1307,7 +1307,7 @@
     },
     "laser-heal": {
       "title": "Laser-Heal — Maßnahmenplan nach Schnittspalt im Laser Studio (LASERHEAL)",
-      "summary": "Preview-Funktion: ein Maßnahmenplan nach Schnittspalt im Laser Studio, der Staub, kleine Lücken, Mikrolöcher, Doppelschnitte, ultraspitze Ecken, überdetaillierte Kurven, dünne Schlitze und lose Inseln findet, für jede Regel Funde, empfohlenen Wert und Ihren Wert zeigt und den Plan in einem Rückgängig-Schritt auf die Zeichnung anwendet.",
+      "summary": "Preview-Funktion: ein Plan im Laser-Studio auf Basis der Schnittbreite Ihres Lasers (Kerf), der kleine lose Reste, kleine Lücken, zu kleine Löcher, doppelt gezeichnete Linien, sehr spitze Ecken, Kurven mit zu vielen Punkten, schmale Schlitze und lose Innenteile findet. Jede Regel zeigt, was sie gefunden hat, den empfohlenen Wert und Ihren Wert, und das Ergebnis kommt in einem Rückgängig-Schritt in Ihre Zeichnung.",
       "keywords": [
         "laserheal",
         "heal",
@@ -1322,12 +1322,15 @@
       ],
       "steps": [
         "Laser-Heal ist eine Preview-Funktion: Aktivieren Sie Einstellungen → Vorschau- / Experimentelle Funktionen anzeigen. Öffnen Sie dann Ausgabe → Laser-Heal (unter „DXF exportieren“) oder Extras → Laser Studio, oder geben Sie LASERHEAL ein. Der Maßnahmenplan erscheint im Laser Studio unter der Dateiliste.",
-        "Lesen Sie den Laser-Heal-Maßnahmenplan unter der Dateiliste. Geben Sie den Schnittspalt an (Kerf, typisch 0,1–0,3 mm): Jede Regel erhält daraus einen empfohlenen Wert. Jede Regel zeigt die Anzahl der Funde, die Empfehlung und Ihren Wert — entfernen Sie das Häkchen, um eine Regel zu überspringen, oder geben Sie einen eigenen Wert ein. Die Zeichnung ändert sich noch nicht.",
-        "Die Voreinstellung setzt auch die passenden Laser-Heal-Häkchen; Lücken-, Kurven- und Stegwerte werden im Plan bearbeitet.",
-        "Klicken Sie auf Plan auf Zeichnung anwenden, um die aktive Zeichenfläche in einem Rückgängig-Schritt (Ctrl+Z) durch saubere CUT/SCORE/ENGRAVE-Layer zu ersetzen — die Ansicht zoomt auf das Ergebnis. Eine hinzugefügte Datei wird neben der vorhandenen Zeichnung platziert; bei mehreren Dateien tritt das Studio zur Seite, damit Sie das Ergebnis prüfen können, und Zurück holt den Stapel wieder. Oder klicken Sie auf Speichern, um laserfertige DXF R12, DXF R2000 oder 1:1-mm-SVG zu exportieren (Einzeldatei oder Batch-ZIP + CSV/JSON-Bericht)."
+        "Ohne Dateien zeigt das Studio drei kurze Schritte. Hat Ihre geöffnete Zeichnung etwas zu bereinigen, bietet es Geöffnete Zeichnung bereinigen an. Sonst fügen Sie Ihre Datei mit + Dateien hinzufügen… (.ai, .svg, .pdf, .dxf, .dwg) hinzu oder ziehen sie auf die Liste.",
+        "Lesen Sie den Plan unter der Dateiliste. Geben Sie den Schnittspalt an (Kerf, typisch 0,1–0,3 mm): Jede Regel erhält daraus einen empfohlenen Wert. Jede Regel zeigt, wie viele Stellen sie gefunden hat, die Empfehlung und Ihren Wert — entfernen Sie das Häkchen, um eine Regel zu überspringen, oder geben Sie einen eigenen Wert ein. Die Zeichnung ändert sich noch nicht. Ctrl+Z im Studio macht Ihre letzte Änderung am Plan rückgängig, einen Schritt nach dem anderen, und ändert nie die Zeichnung.",
+        "Die Voreinstellung setzt auch die passenden Häkchen im Plan; Werte für Lücken, Kurven und Brücken bearbeiten Sie im Plan. Wenn eine Regel im Plan auch ein Feld unter Regeln & Ausgabe setzt, steht das an beiden Stellen. Ihre Einstellungen bleiben auf diesem Computer für das nächste Mal erhalten; Standardeinstellungen holt die Startwerte zurück.",
+        "Klicken Sie auf Plan auf Zeichnung anwenden, um das Ergebnis als CUT/SCORE/ENGRAVE-Layer in einem Rückgängig-Schritt (Ctrl+Z) in Ihre Zeichnung zu legen — die Ansicht zoomt auf das Ergebnis. Eine hinzugefügte Datei wird neben die vorhandene Zeichnung gelegt. Das Studio tritt zur Seite, damit Sie das Ergebnis prüfen können: Zurück zu… holt das Studio zurück, Studio schließen beendet es. Oder klicken Sie auf Speichern, um neue Laserdateien zu schreiben — DXF R12, DXF R2000 oder 1:1-mm-SVG (eine Datei, oder ZIP + CSV/JSON-Bericht für mehrere) —, ohne Ihre Zeichnung zu ändern."
       ],
       "tips": [
-        "Laser-Heal-Regeln: Mikrostriche und Staub löschen, kleine Lücken schließen, nicht schneidbare Mikrolöcher entfernen, Doppelschnitte und Überlappungen entfernen, ultraspitze Ecken (< 20°) und Mikrokerben an geradkantigen Konturen abstumpfen, überdetaillierte Kurven glätten, dünne gerade Schlitze als eine SCORE-Linie übernehmen und Schablonenstege an losen inneren Inseln setzen. Klicken Sie auf eine Zahl unter Funde, um zu den Stellen zu zoomen."
+        "Die Regeln: kleine lose Reste entfernen, kleine Lücken schließen, zu kleine Löcher entfernen, doppelt oder übereinander gezeichnete Linien entfernen, sehr spitze Ecken (unter 20°) und kleine Kerben an geradlinigen Konturen abrunden, Kurven mit zu vielen Punkten glätten, schmale gerade Schlitze in eine SCORE-Linie umwandeln und lose Innenteile mit kleinen Brücken halten. Klicken Sie auf eine Zahl unter Funde, um zu den Stellen zu zoomen. Was bedeuten die Zahlen? erklärt jede Zahl in der Übersicht.",
+        "CUT/CUT zählt Kreuzungen zwischen Schnittkonturen. ENGRAVE/CUT warnt vor Gravuren, die in einem Ausschnitt verloren gehen können. Prüfen Sie die Zeichnung vor dem Schneiden. Beim Speichern bleibt die Gravur an ihrer Position.",
+        "Gelbe Markierungen zeigen geschlossene Lücken und Verbindungen. Zwei Lücken und eine Verbindung ergeben zum Beispiel drei Markierungen."
       ]
     },
     "dxf-laser-cleanup": {

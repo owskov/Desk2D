@@ -1278,7 +1278,7 @@
     },
     "laser-heal": {
       "title": "Laser-Heal — Plano de ação pela largura de corte no Estúdio Laser (LASERHEAL)",
-      "summary": "Função Preview: um plano de ação pela largura de corte no Estúdio Laser que encontra poeira, pequenas aberturas, microfuros, cortes duplos, cantos ultra-agudos, curvas com detalhe excessivo, fendas finas e ilhas soltas, mostra para cada regra as deteções, o valor recomendado e o seu valor, e aplica o plano ao desenho num único passo de Anular.",
+      "summary": "Recurso Preview: um plano no Estúdio Laser, baseado na largura de corte do seu laser (kerf), que encontra pedacinhos soltos, pequenas aberturas, furos pequenos demais para cortar, linhas desenhadas duas vezes, pontas muito agudas, curvas com pontos demais, fendas finas e peças internas soltas. Cada regra mostra o que encontrou, o valor recomendado e o seu valor, e o resultado entra no desenho em um único passo de Desfazer.",
       "keywords": [
         "laserheal",
         "heal",
@@ -1293,12 +1293,15 @@
       ],
       "steps": [
         "O Laser-Heal é uma função Preview: ative Configurações → Mostrar recursos de prévia / experimentais. Depois abra Saída → Laser-Heal (abaixo de Exportar DXF) ou Ferramentas → Estúdio Laser, ou digite LASERHEAL. O plano de ação aparece no Estúdio Laser, abaixo da lista de arquivos.",
-        "Leia o plano de ação Laser-Heal abaixo da lista de arquivos. Defina a largura do corte (kerf, normalmente 0,1–0,3 mm): cada regra obtém dela um valor recomendado. Cada regra mostra quantos pontos encontrou, a recomendação e Seu valor — desmarque uma regra para a ignorar ou escreva o seu próprio valor. O desenho ainda não muda.",
-        "A predefinição também marca as regras Laser-Heal correspondentes; os valores de aberturas, curvas e pontes editam-se no plano.",
-        "Clique em Aplicar plano ao desenho para substituir a área de desenho ativa por camadas CUT/SCORE/ENGRAVE limpas em um único passo de desfazer (Ctrl+Z) — a vista aplica zoom no resultado. Um arquivo adicionado é colocado ao lado do desenho existente; com vários arquivos o estúdio afasta-se para que possa verificar o resultado, e Voltar traz o lote de volta. Ou clique em Salvar para exportar DXF R12, DXF R2000 ou SVG 1:1 mm prontos para laser (arquivo único ou ZIP em lote + relatório CSV/JSON)."
+        "Sem arquivos, o estúdio mostra três passos curtos. Se o desenho aberto tiver algo para limpar, ele oferece Limpar o desenho aberto. Caso contrário, adicione seu arquivo com + Adicionar arquivos… (.ai, .svg, .pdf, .dxf, .dwg) ou solte-o na lista.",
+        "Leia o plano abaixo da lista de arquivos. Defina a largura do corte (kerf, normalmente 0,1–0,3 mm): cada regra obtém dela um valor recomendado. Cada regra mostra quantos pontos encontrou, a recomendação e Seu valor — desmarque uma regra para ignorá-la ou digite seu próprio valor. O desenho ainda não muda. Ctrl+Z no estúdio desfaz sua última alteração no plano, um passo de cada vez, e nunca mexe no desenho.",
+        "A predefinição também marca as caixas correspondentes no plano; os valores de aberturas, curvas e pontes são editados no plano. Quando uma regra do plano também define um campo em Regras e saída, os dois lugares dizem isso. Suas configurações ficam guardadas para a próxima vez neste computador; Configurações padrão traz de volta os valores iniciais.",
+        "Clique em Aplicar plano ao desenho para colocar o resultado no desenho como camadas CUT/SCORE/ENGRAVE em um único passo de Desfazer (Ctrl+Z) — a vista aproxima o resultado. Um arquivo adicionado é colocado ao lado do desenho existente. O estúdio sai da frente para você conferir o resultado: Voltar a… traz o estúdio de volta, Fechar o estúdio termina. Ou clique em Salvar para gravar novos arquivos de laser — DXF R12, DXF R2000 ou SVG 1:1 mm (um arquivo, ou um ZIP + relatório CSV/JSON para vários) — sem alterar o desenho."
       ],
       "tips": [
-        "Regras Laser-Heal: apagar micro-traços e pó, fechar pequenas aberturas, remover micro-furos que não podem ser cortados, remover cortes duplos e sobreposições, quebrar cantos ultra-agudos (< 20°) e micro-entalhes em contornos de lados retos, suavizar curvas demasiado detalhadas, passar fendas retas finas para uma linha SCORE e adicionar pontes de estêncil a ilhas interiores soltas. Clique num número em Ocorrências para fazer zoom aos pontos."
+        "As regras: remover pedacinhos soltos, fechar pequenas aberturas, remover furos pequenos demais para cortar, remover linhas desenhadas duas vezes ou sobre outras, arredondar pontas muito agudas (abaixo de 20°) e pequenos entalhes em contornos de lados retos, suavizar curvas com pontos demais, transformar fendas retas finas em uma linha SCORE e segurar peças internas soltas com pequenas pontes. Clique em um número em Ocorrências para aproximar esses pontos. O que significam os números? explica cada número do resumo.",
+        "CUT/CUT conta os cruzamentos entre contornos de corte. ENGRAVE/CUT avisa se a gravação se pode perder numa abertura. Verifique o desenho antes de cortar. Guardar não desloca a gravação.",
+        "As marcas amarelas indicam tanto os espaços fechados como as uniões. Por exemplo, dois espaços e uma união dão três marcas."
       ]
     },
     "dxf-laser-cleanup": {

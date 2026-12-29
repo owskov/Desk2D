@@ -1,3 +1,4 @@
+import { deepStrictEqual } from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -167,22 +168,44 @@ export default {
         });
 
         await ctx.recordStep(`Preview gate ${viewport.width}`, 'Save As .f2d and reopen (Preview off)', 'Preview object opens, shows and saves', async () => {
-          const [tbl] = await tables();
+          const expected = await tables();
+          assert(expected.length === 1, 'Expected exactly one placed table before Save As');
+          const tab = await page.locator('.doc-tab.active').elementHandle();
+          const originalLabel = await tab.innerText();
+          assert(originalLabel.includes('*'), 'The placed table must mark its drawing as modified');
+          const verify = page.getByTestId('file-notice-download-verified');
+          assert(!await verify.isVisible(), 'An earlier download is still awaiting verification');
           await page.evaluate(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined, configurable: true }));
           await cli.press('Control+Shift+s');
           await page.getByTestId('save-as-filename-input').fill('PreviewTable');
           await page.getByTestId('save-as-fmt-f2d').click();
           const [download] = await Promise.all([page.waitForEvent('download', { timeout: 8000 }), page.getByTestId('save-as-confirm-btn').click()]);
           assert(download.suggestedFilename() === 'PreviewTable.f2d', `Saved as ${download.suggestedFilename()}`);
-          const file = await download.path();
-          await page.getByTestId('confirm-dialog-confirm').click();
-          const saved = fs.readFileSync(file, 'utf8');
-          assert(saved.includes('"table"'), 'The saved .f2d must contain the table');
-          await page.getByTestId('file-open-input').setInputFiles({ name: 'PreviewTable-copy.f2d', mimeType: 'application/octet-stream', buffer: Buffer.from(saved, 'utf8') });
-          await page.waitForFunction(() => document.querySelector('.doc-tab.active')?.textContent.includes('PreviewTable-copy'), null, { timeout: 6000 });
-          const [reopened] = await tables();
-          assert(reopened && JSON.stringify(reopened.cells) === JSON.stringify(tbl.cells) && reopened.rows === tbl.rows && reopened.cols === tbl.cols,
-            `Reopened table differs: ${JSON.stringify(reopened)}`);
+          const buffer = fs.readFileSync(await download.path());
+          const saved = JSON.parse(buffer.toString('utf8')).document;
+          deepStrictEqual(saved.entities.filter(e => e.type === 'table'), expected, 'Saved table differs from the drawing');
+
+          // A normal browser Save As asks in the file notice. The drawing stays dirty until verification.
+          await verify.waitFor({ state: 'visible', timeout: 6000 });
+          assert((await verify.innerText()).trim() === 'Download verified', 'Expected the Download verified action');
+          assert(!await page.locator('.modal-card:visible, [data-testid="confirm-dialog"]:visible').count(), 'Save As must not block drawing');
+          assert(await tab.evaluate((el, label) => el.matches('.doc-tab.active') && el.innerText === label, originalLabel),
+            'The same modified drawing must stay active until verification');
+          assert((await page.getByTestId('file-notice').innerText()).includes('PreviewTable.f2d'), 'Wrong download awaiting verification');
+          await verify.click({ timeout: 6000 });
+          await verify.waitFor({ state: 'hidden', timeout: 6000 });
+          await page.waitForFunction(el => el.isConnected && el.matches('.doc-tab.active') &&
+            el.querySelector('.doc-tab-btn')?.textContent === 'PreviewTable.f2d', tab, { timeout: 6000 });
+
+          // A distinct name forces the downloaded bytes to open in a new tab.
+          const tabCount = await page.locator('.doc-tab').count();
+          await page.getByTestId('file-open-input').setInputFiles({ name: 'PreviewTable-copy.f2d', mimeType: 'application/octet-stream', buffer });
+          await page.waitForFunction(() => document.querySelector('.doc-tab.active .doc-tab-btn')?.textContent === 'PreviewTable-copy.f2d', null, { timeout: 6000 });
+          assert(await page.locator('.doc-tab').count() === tabCount + 1, 'Expected a separate tab for the downloaded file');
+          assert(!(await previewOn()), 'Preview must stay off on reopen');
+          const actual = await tables();
+          deepStrictEqual(actual, expected, 'Reopened table differs from the drawing');
+          const [reopened] = actual;
           // Shown: the table's frame is drawn on the canvas.
           await typeCommand('ZE');
           const drawn = await page.evaluate(([x, y]) => {
@@ -200,7 +223,7 @@ export default {
           }, [reopened.position.x, reopened.position.y]);
           assert(drawn > 0, 'The reopened table is not drawn at its corner');
           await shot('reopened-table-preview-off');
-          return 'Saved .f2d holds the table; reopened with Preview off, same cells, drawn on the canvas';
+          return 'Download verified, complete table preserved in the file and drawn after reopening with Preview off';
         });
 
         await ctx.recordStep(`Preview gate ${viewport.width}`, 'Danish UI', 'Notice and button in Danish', async () => {

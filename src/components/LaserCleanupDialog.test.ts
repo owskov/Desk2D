@@ -15,7 +15,7 @@ vi.mock('./batch/BatchFileStudio', () => ({
     studio = props;
     const { operation, initialSources } = props;
     const { items } = appendBatchSources([], [...(initialSources ?? []), { kind: 'file', file: new File([], 'other.dxf') }]);
-    return createElement(Fragment, null, operation.renderListTools?.(items, items[row] ?? null));
+    return createElement(Fragment, null, operation.renderListTools?.(items, items[row] ?? null, { addSources: vi.fn() }));
   },
 }));
 

@@ -239,6 +239,11 @@ export default {
   async run(ctx) {
     const { context, page, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 720 }, enablePreview: true });
     const assert = ctx.assert;
+    const showSettings = async (target = page) => {
+      const toggle = target.getByTestId('bfs-toggle-settings');
+      if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
+      await target.getByTestId('ailaser-format').waitFor({ state: 'visible', timeout: 5000 });
+    };
     try {
       await ctx.startBlankViaRibbon(page);
       const aiBuf1 = buildSyntheticComplexAi('Art');
@@ -295,15 +300,16 @@ export default {
         assert(/laser-ready|laserklar/i.test(badgeText), `Expected laser-ready badge, got "${badgeText}"`);
 
         const scoreText = await page.locator('[data-testid="ailaser-scorebar"]').innerText();
-        // kontrol-foer-eksport-laser-01: "Open" counts separate pieces before → after joining (now "Open pieces"); the file
-        // itself is shown by the Pre-Export Check rules (open ends, small gaps, double paths).
-        assert(/Open pieces:\s*1→0|Åbne stykker:\s*1→0/i.test(scoreText), `Expected Open pieces 1->0 in scoreboard, got "${scoreText}"`);
-        assert(/(In the file|I filen):\s*\d+ (open ends|åbne ender) · \d+ (small gaps|små mellemrum) · \d+ (double paths|dobbelte stier)/i.test(scoreText), `Expected the file check in the scoreboard, got "${scoreText}"`);
+        // kontrol-foer-eksport-laser-01 / laser-heal-ux-01: "Open lines" counts lines that do not close before → after joining;
+        // "In the file now" shows the file itself by the Pre-Export Check rules in plain words.
+        assert(/Open lines:\s*1→0|Åbne linjer:\s*1→0/i.test(scoreText), `Expected Open lines 1->0 in scoreboard, got "${scoreText}"`);
+        assert(/(In the file now|I filen nu):\s*\d+ (loose line ends|løse linjeender) · \d+ (small gaps|små gab) · \d+ (doubled lines|dobbelte linjer)/i.test(scoreText), `Expected the file check in the scoreboard, got "${scoreText}"`);
         assert(/Crossings:\s*1→0|Kryds:\s*1→0/i.test(scoreText), `Expected Crossings 1->0 in scoreboard, got "${scoreText}"`);
-        assert(/Islands:\s*1→0|Øer:\s*1→0/i.test(scoreText), `Expected Islands 1->0 in scoreboard, got "${scoreText}"`);
+        assert(/Loose parts:\s*1→0|Løse dele:\s*1→0/i.test(scoreText), `Expected Loose parts 1->0 in scoreboard, got "${scoreText}"`);
         // "Show changes" is on by default: bridge tabs are drawn as change markers (filled squares) in the After view.
         assert((await page.locator('[data-testid="ailaser-chg-mark"][data-kind="bridge"]').count()) === 2, 'Expected 2 stencil bridge change markers in after preview by default');
         // Toggle Bridge Count 2 -> 1 -> 2 and verify live bridge marker count updates
+        await showSettings();
         const bridgeCountSel = page.locator('[data-testid="ailaser-bridge-count"]');
         assert((await bridgeCountSel.count()) === 1, 'Missing Bridge Count (1/2) UI selector');
         await bridgeCountSel.selectOption('1');
@@ -463,6 +469,7 @@ export default {
         await ctx.waitRaf(page);
 
         // Verify Presets: Cut Only ignores Engrave/Score, Preserve Exact Curves switches format to dxf-r2000
+        await showSettings();
         const presetSel = page.locator('[data-testid="ailaser-preset"]');
         const formatSel = page.locator('[data-testid="ailaser-format"]');
         await presetSel.selectOption('cut-only');
@@ -513,8 +520,25 @@ export default {
         // Uncheck Report + leave 1 file included -> verify direct single-file .svg download (NOT a ZIP!)
         await formatSel.selectOption('svg');
         await page.locator('[data-testid="bfs-include-report"]').uncheck();
-        await page.locator('[data-testid="bfs-include"]').nth(1).uncheck();
+        // Return the space to the file list before aiming at the second checkbox.
+        const settingsToggle = page.getByTestId('bfs-toggle-settings');
+        if ((await settingsToggle.getAttribute('aria-expanded')) === 'true') await settingsToggle.click();
         await ctx.waitRaf(page);
+        const secondRow = page.getByTestId('bfs-row').nth(1);
+        const secondTick = secondRow.getByTestId('bfs-include');
+        assert((await secondRow.getAttribute('aria-selected')) === 'false', 'Second file should not be selected yet');
+        await secondTick.hover();
+        await page.mouse.down();
+        try {
+          await ctx.waitRaf(page);
+          assert((await secondRow.getAttribute('aria-selected')) === 'false', 'Pressing the checkbox must not scroll to the row before release');
+        } finally {
+          await page.mouse.up();
+        }
+        await ctx.waitRaf(page);
+        const included = await secondTick.isChecked();
+        const selected = await secondRow.getAttribute('aria-selected');
+        assert(!included && selected === 'true', `One click excludes the second file and selects its row (included=${included}, selected=${selected})`);
         const [directSvgDl] = await Promise.all([
           page.waitForEvent('download', { timeout: 8000 }),
           page.locator('[data-testid="bfs-save"]').click(),
@@ -895,6 +919,7 @@ export default {
           await page.locator('[data-testid^="ailaser-note-zoom-"][data-kind="bridge"]').click();
           await ctx.waitRaf(page);
           assert((await page.locator('[data-testid="bfs-after"] [data-testid="ailaser-chg-focus"]').count()) === 1, 'Focus box expected after clicking the bridge line');
+          await showSettings();
           const bridgeCountSel2 = page.locator('[data-testid="ailaser-bridge-count"]');
           await bridgeCountSel2.selectOption('1');
           await page.waitForFunction(() => document.querySelectorAll('[data-testid="bfs-after"] [data-testid="ailaser-chg-mark"][data-kind="bridge"]').length === 1, null, { timeout: 8000 });
@@ -981,6 +1006,50 @@ export default {
           await ctx.waitRaf(page);
           const o1920 = await noOverflow();
           assert(o1920 === 'ok', `1920 overflow: ${o1920}`);
+          // laser-heal-ux-01 point 6: the studio uses the width of a 1920 × 1080 screen and gives the pictures room;
+          // on 1366 × 768 the buttons that finish the work stay in view without scrolling.
+          const studioSpace = () =>
+            page.evaluate(() => {
+              const box = (sel) => {
+                const el = document.querySelector(sel);
+                if (!el || !el.offsetParent) return null;
+                const r = el.getBoundingClientRect();
+                return { w: Math.round(r.width), h: Math.round(r.height), bottom: Math.round(r.bottom), right: Math.round(r.right) };
+              };
+              const preset = document.querySelector('[data-testid="ailaser-preset"]');
+              return {
+                vw: innerWidth,
+                vh: innerHeight,
+                modal: box('[data-testid="batch-file-studio"]'),
+                canvas: box('.bfs-compare-side .bfs-canvas'),
+                buttons: ['ailaser-heal-apply', 'bfs-save'].map((id) => ({ id, box: box(`[data-testid="${id}"]`) })),
+                // A select does not scroll, so measure the chosen name against the room it has (arrow ≈ 24 px).
+                presetCut: preset
+                  ? (() => {
+                      const c = document.createElement('canvas').getContext('2d');
+                      c.font = getComputedStyle(preset).font;
+                      const text = preset.options[preset.selectedIndex]?.text || '';
+                      return c.measureText(text).width + 24 > preset.clientWidth;
+                    })()
+                  : null,
+              };
+            });
+          const wide = await studioSpace();
+          assert(wide.modal && wide.modal.w >= 1800, `At 1920 × 1080 the studio must use the width (≥ 1800 px): ${JSON.stringify(wide.modal)}`);
+          assert(wide.canvas && wide.canvas.h >= 330, `At 1920 × 1080 the Before/After pictures must be large (≥ 330 px high): ${JSON.stringify(wide.canvas)}`);
+          assert(wide.presetCut === false, 'The preset name must not be cut off');
+          await page.setViewportSize({ width: 1366, height: 768 });
+          await ctx.waitRaf(page);
+          await ctx.waitRaf(page);
+          const small = await studioSpace();
+          for (const b of small.buttons) {
+            if (!b.box) continue; // Apply exists only with the plan
+            assert(b.box.bottom <= small.vh && b.box.right <= small.vw, `At 1366 × 768 ${b.id} must be in view: ${JSON.stringify(b.box)}`);
+          }
+          assert(small.buttons.some((b) => b.id === 'bfs-save' && b.box), 'Save must be shown at 1366 × 768');
+          await page.setViewportSize({ width: 1920, height: 1080 });
+          await ctx.waitRaf(page);
+          await ctx.waitRaf(page);
           await shot('ailaser-changes-overview');
           await gapBtn.click();
           await ctx.waitRaf(page);
@@ -1116,15 +1185,16 @@ export default {
           await ctx.waitRaf(page);
           const islandsText = async () => {
             const t = await page.locator('[data-testid="ailaser-scorebar"]').innerText();
-            return (/(?:Islands|Øer):\s*(\d+)→(\d+)/.exec(t) || []).slice(1).map(Number);
+            return (/(?:Loose parts|Løse dele):\s*(\d+)→(\d+)/.exec(t) || []).slice(1).map(Number);
           };
           const waitIslands = async (after) => {
             await page.waitForFunction(
-              (want) => /(?:Islands|Øer):\s*\d+→(\d+)/.exec(document.querySelector('[data-testid="ailaser-scorebar"]')?.textContent || '')?.[1] === String(want),
+              (want) => /(?:Loose parts|Løse dele):\s*\d+→(\d+)/.exec(document.querySelector('[data-testid="ailaser-scorebar"]')?.textContent || '')?.[1] === String(want),
               after,
               { timeout: 15000 },
             );
           };
+          await showSettings();
           const hold = page.locator('[data-testid="ailaser-hold-inner-islands"]');
           assert((await hold.count()) === 1, 'Missing "Hold inner islands via neighbours" checkbox next to the bridge options');
           assert(await hold.isChecked(), '"Hold inner islands via neighbours" must be on by default (Auto preset)');
@@ -1153,11 +1223,11 @@ export default {
           );
           await waitIslands(0);
           const [before, onAfter] = await islandsText();
-          assert(before >= 12 && onAfter === 0, `With the option on every island must be held, got Islands ${before}->${onAfter}`);
+          assert(before >= 12 && onAfter === 0, `With the option on every island must be held, got Loose parts ${before}->${onAfter}`);
           // Mouse: switch it off, the two middle islands are loose again (beta.35 behaviour) and the warning says so.
           await label.click();
           await page.waitForFunction(() => {
-            const m = /(?:Islands|Øer):\s*\d+→(\d+)/.exec(document.querySelector('[data-testid="ailaser-scorebar"]')?.textContent || '');
+            const m = /(?:Loose parts|Løse dele):\s*\d+→(\d+)/.exec(document.querySelector('[data-testid="ailaser-scorebar"]')?.textContent || '');
             return m && Number(m[1]) > 0;
           }, null, { timeout: 15000 });
           const [, offAfter] = await islandsText();
@@ -1166,8 +1236,8 @@ export default {
           assert(/could not be held by the automatic stencil bridges|holdes ikke af de automatiske stensil-broer/.test(offText), 'Option off: expected the "not held by the stencil bridges" warning');
           // laser-broer-optaelling: "bridged" counts only the held islands (before − loose), never every island.
           const scoreOff = await page.locator('[data-testid="ailaser-scorebar"]').innerText();
-          const bridgedOff = Number((/(?:Islands|Øer):\s*\d+→\d+\s*\((\d+)/.exec(scoreOff) || [])[1]);
-          assert(bridgedOff === before - offAfter, `Option off: expected "(${before - offAfter} bridged)", got "${scoreOff.replace(/\s+/g, ' ')}"`);
+          const bridgedOff = Number((/(?:Loose parts|Løse dele):\s*\d+→\d+\s*\((\d+)/.exec(scoreOff) || [])[1]);
+          assert(bridgedOff === before - offAfter, `Option off: expected "(${before - offAfter} held by bridges)", got "${scoreOff.replace(/\s+/g, ' ')}"`);
           assert(
             new RegExp(`(?:to hold|til) ${before - offAfter} (?:floating inner islands|løse indre øer)\\.`).test(offText),
             `Option off: the bridge note must say it holds ${before - offAfter} islands`,
@@ -1207,11 +1277,16 @@ export default {
         await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="AILASER"]').first().click();
         const studio = page.locator('[data-testid="batch-file-studio"]');
         await studio.waitFor({ state: 'visible', timeout: 5000 });
+        // laser-heal-ux-01: with nothing selected the studio suggests the open drawing; one click loads it.
+        await page.getByTestId('ailaser-suggest-load').click({ timeout: 15000 });
         await page.locator('[data-testid="ailaser-ready-badge"]').waitFor({ state: 'visible', timeout: 8000 });
 
         const applyBtn = page.locator('[data-testid="ailaser-heal-apply"]');
         assert(await applyBtn.isEnabled(), 'Expected Apply plan to drawing enabled for open drawing');
         await applyBtn.click();
+        // One file: Laser-Heal steps aside (laser-heal-ux-01); the bar closes the studio without asking, as the
+        // applied drawing is the result.
+        await page.getByTestId('bfs-peek-close').click();
         await studio.waitFor({ state: 'detached', timeout: 5000 });
         await ctx.waitRaf(page);
         await ctx.waitRaf(page);
@@ -1306,7 +1381,10 @@ export default {
         for (let i = 0; i < data.length; i += 16) if (Math.abs(data[i] - r0) + Math.abs(data[i + 1] - g0) + Math.abs(data[i + 2] - b0) > 25) diff++;
         return diff;
       });
-      const openAilaser = async (tab = 'Tools') => {
+      // laser-heal-ux-01: Laser-Heal remembers its settings on this computer. Each step starts from the defaults
+      // unless it checks the memory itself ({ keepSettings: true }).
+      const openAilaser = async (tab = 'Tools', { keepSettings = false } = {}) => {
+        if (!keepSettings) await page.evaluate(() => localStorage.removeItem('desk2d.laserHeal.settings.v1'));
         await ctx.clickRibbonTab(page, tab);
         // Output's entry is the Preview Laser-Heal button (LASERHEAL); Tools keeps the Core AILASER button.
         const cmd = tab === 'Output' ? 'LASERHEAL' : 'AILASER';
@@ -1338,6 +1416,7 @@ export default {
           assert(c0.dust === 3 && c0.microHoles === 3 && c0.slits === 1 && c0.gaps === 1, `Laser-Heal demo counts off: ${JSON.stringify(c0)}`);
           const statusText = await page.locator('[data-testid="ailaser-heal-status"]').innerText();
           assert(/8 of 8 rules/.test(statusText) && /Apply plan/.test(statusText), `Plan status should summarise findings: "${statusText}"`);
+          assert((await page.getByTestId('ailaser-numbers-help').textContent()).includes('two gaps and one join make three marks'), 'The legend must explain why it can have more marks than gaps');
           // The analysis never changes the drawing.
           assert((await summary()).entityCount === before.entityCount, 'Laser-Heal analysis must not change the drawing');
           // Plan panel fits the list column (no horizontal overflow) at 1280x720.
@@ -1389,7 +1468,7 @@ export default {
 
           // Target width = the finished width, even though Laser-Heal blunts the sharp outer tip (UX test R1: 199.5).
           const tw = page.locator('[data-testid="ailaser-target-width"]');
-          if (!(await tw.isVisible())) await page.locator('[data-testid="bfs-toggle-settings"]').click();
+          await showSettings();
           await tw.click({ clickCount: 3 });
           await page.keyboard.type('200');
           await page.keyboard.press('Enter');
@@ -1420,7 +1499,24 @@ export default {
           const gapsInput = page.locator('[data-testid="ailaser-heal-value-gaps"]');
           await gapsInput.click({ clickCount: 3 });
           await page.keyboard.type('0.1');
+          // laser-heal-ux-01: the plan says what Apply does, and Save says it leaves the drawing alone.
+          const what = (await page.getByTestId('ailaser-heal-apply-what').innerText()).trim();
+          assert(/Adds the cleaned file to your drawing, beside what is there\. Ctrl\+Z undoes it\./.test(what), `Apply must say what it does for a file: "${what}"`);
+          const saveHint = (await page.getByTestId('bfs-save-hint').innerText()).trim();
+          assert(/Save writes the ticked files as new laser files\. Your drawing is not changed\./.test(saveHint), `Save must say what it does: "${saveHint}"`);
           await page.locator('[data-testid="ailaser-heal-apply"]').click();
+          // One file: the studio steps aside with the colours explained, a way back and a way out.
+          await page.locator('[data-testid="bfs-peek-bar"]').waitFor({ state: 'visible', timeout: 8000 });
+          const peek1 = (await page.getByTestId('bfs-peek-text').innerText()).trim();
+          assert(/^Applied to your drawing: red = CUT, blue = SCORE, green = ENGRAVE\. Ctrl\+Z undoes it\.$/.test(peek1), `Peek bar after one file: "${peek1}"`);
+          assert(await page.getByTestId('bfs-peek-back').isVisible(), 'One file applied: a way back to the studio');
+          await page.getByTestId('bfs-peek-back').click();
+          await studio.waitFor({ state: 'visible', timeout: 4000 });
+          const done = (await page.getByTestId('ailaser-heal-apply-what').innerText()).trim();
+          assert(/Already in your drawing/.test(done) && (await page.getByTestId('ailaser-heal-apply').isDisabled()), `Back in the studio the applied file says it is in the drawing: "${done}"`);
+          await page.keyboard.press('Escape');
+          const discard = page.locator('[data-testid="bfs-confirm-discard"]');
+          if (await discard.isVisible().catch(() => false)) await discard.click();
           await studio.waitFor({ state: 'detached', timeout: 8000 });
           await ctx.waitRaf(page);
           await ctx.waitRaf(page);
@@ -1438,6 +1534,148 @@ export default {
           await page.keyboard.press('Control+z');
           await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().entityCount === n, before.entityCount, { timeout: 5000 });
           return `Plan ${JSON.stringify(c0)} with no drawing change, zoom 1/3 + Esc, value edit 0→reset 3, kerf 0.08→0.15, Dust off = skipped, Apply plan → ${after.entities.length} entities on [${[...layers].join(', ')}] (${px} px), 1 undo step`;
+        },
+      );
+
+      // laser-heal-ux-01: Ctrl+Z inside the studio undoes plan changes one at a time (a ticked rule, the field it
+      // sets with it, a typed value) and never undoes anything in the drawing behind the studio.
+      await ctx.recordStep(
+        'Laser-Heal: Ctrl+Z steps back through plan changes, never the drawing',
+        'blank -> RECTANG -> Tools -> Illustrator -> Laser -> drop SVG -> untick Gaps -> untick Double cuts -> type Dust 0.4 -> Ctrl+Z x4 -> Ctrl+Y -> Esc',
+        'AILASER (Laser-Heal) / UNDO',
+        async () => {
+          await ctx.startBlankViaRibbon(page);
+          for (const l of ['RECTANG', '0,0', '80,50']) await ctx.submitCli(page, l);
+          await ctx.waitRaf(page);
+          const s0 = await summary();
+          assert(s0.entityCount === 1, `Expected the 1 drawn rectangle, got ${s0.entityCount}`);
+          await openAilaser();
+          await page.locator('[data-testid="bfs-file-input"]').setInputFiles({
+            name: 'laser-heal-demo.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(LASER_HEAL_DEMO_SVG, 'utf8'),
+          });
+          await page.locator('[data-testid="bfs-row"]', { hasText: 'laser-heal-demo' }).first().click();
+          await page.locator('[data-testid="ailaser-heal"]').waitFor({ state: 'visible', timeout: 8000 });
+          await waitHealReady();
+          await showSettings();
+          const look = () => page.evaluate(() => ({
+            gaps: document.querySelector('[data-testid="ailaser-heal-row-gaps"]')?.getAttribute('data-on'),
+            dup: document.querySelector('[data-testid="ailaser-heal-row-duplicates"]')?.getAttribute('data-on'),
+            overlaps: document.querySelector('[data-testid="ailaser-merge-overlaps"]')?.value,
+            dust: document.querySelector('[data-testid="ailaser-heal-value-dust"]')?.value,
+          }));
+          const waitLook = async (want, label) => {
+            await page.waitForFunction((w) => {
+              const v = {
+                gaps: document.querySelector('[data-testid="ailaser-heal-row-gaps"]')?.getAttribute('data-on'),
+                dup: document.querySelector('[data-testid="ailaser-heal-row-duplicates"]')?.getAttribute('data-on'),
+                overlaps: document.querySelector('[data-testid="ailaser-merge-overlaps"]')?.value,
+                dust: document.querySelector('[data-testid="ailaser-heal-value-dust"]')?.value,
+              };
+              return Object.keys(w).every((k) => v[k] === w[k]);
+            }, want, { timeout: 5000 }).catch(async () => { throw new Error(`${label}: expected ${JSON.stringify(want)}, got ${JSON.stringify(await look())}`); });
+          };
+          const start = await look();
+          assert(start.gaps === '1' && start.dup === '1' && start.overlaps !== 'off', `Plan should start with Gaps and Double cuts on: ${JSON.stringify(start)}`);
+          await page.locator('[data-testid="ailaser-heal-on-gaps"]').click();
+          await waitLook({ ...start, gaps: '0' }, 'Gaps off');
+          await page.locator('[data-testid="ailaser-heal-on-duplicates"]').click();
+          await waitLook({ ...start, gaps: '0', dup: '0', overlaps: 'off' }, 'Double cuts off');
+          // The other field it changes says so, in the plan row and next to the field itself.
+          const linked = (await page.getByTestId('ailaser-heal-linked-duplicates').innerText()).trim();
+          assert(/Also sets Overlaps in Rules & Output to: Off \(warn only\)/.test(linked), `Unticking double cuts must say it sets Overlaps: "${linked}"`);
+          const why = (await page.getByTestId('ailaser-linked-note-duplicates').innerText()).trim();
+          assert(/Set by the plan: "Remove lines drawn twice or on top of others" is unticked/.test(why), `Overlaps must say why it is Off: "${why}"`);
+          await setNumber('ailaser-heal-value-dust', 0.4);
+          await waitLook({ ...start, gaps: '0', dup: '0', overlaps: 'off', dust: '0.4' }, 'Dust 0.4');
+          const steps = [
+            [{ ...start, gaps: '0', dup: '0', overlaps: 'off' }, 'Ctrl+Z 1 (dust value back)'],
+            [{ ...start, gaps: '0' }, 'Ctrl+Z 2 (Double cuts and Overlaps back together)'],
+            [start, 'Ctrl+Z 3 (Gaps back)'],
+          ];
+          for (const [want, label] of steps) {
+            await page.keyboard.press('Control+z');
+            await waitLook(want, label);
+            assert((await summary()).entityCount === s0.entityCount, `${label} must not change the drawing`);
+          }
+          // Nothing left to undo in the studio: one more Ctrl+Z leaves the plan and the drawing as they are.
+          const emptyHistory = (await summary()).lastLogs;
+          await page.keyboard.press('Control+z');
+          await ctx.waitRaf(page);
+          await ctx.waitRaf(page);
+          await waitLook(start, 'Ctrl+Z 4 (nothing left)');
+          const s4 = await summary();
+          assert(Array.isArray(emptyHistory) && JSON.stringify(s4.lastLogs) === JSON.stringify(emptyHistory), 'Empty studio Undo must leave command history untouched');
+          assert(s4.entityCount === s0.entityCount && s4.undoDepth === s0.undoDepth, `An extra Ctrl+Z in the studio must not undo the drawing: ${JSON.stringify({ before: [s0.entityCount, s0.undoDepth], after: [s4.entityCount, s4.undoDepth] })}`);
+          await page.keyboard.press('Control+y');
+          await waitLook({ ...start, gaps: '0' }, 'Ctrl+Y (Gaps off again)');
+          const close = async () => {
+            await page.keyboard.press('Escape');
+            const confirm = page.locator('[data-testid="bfs-confirm-discard"]');
+            if (await confirm.isVisible().catch(() => false)) await confirm.click();
+            await page.locator('[data-testid="batch-file-studio"]').waitFor({ state: 'detached', timeout: 4000 });
+          };
+          await close();
+          assert((await summary()).entityCount === s0.entityCount, 'Closing the studio leaves the drawing as it was');
+          // The choice is remembered on this computer: a new studio starts with Gaps off and says so; Default settings
+          // brings everything back.
+          await openAilaser('Tools', { keepSettings: true });
+          await page.locator('[data-testid="bfs-file-input"]').setInputFiles({
+            name: 'laser-heal-demo.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(LASER_HEAL_DEMO_SVG, 'utf8'),
+          });
+          await page.locator('[data-testid="bfs-row"]', { hasText: 'laser-heal-demo' }).first().click();
+          await page.locator('[data-testid="ailaser-heal"]').waitFor({ state: 'visible', timeout: 8000 });
+          await showSettings();
+          await waitLook({ ...start, gaps: '0' }, 'Reopened: Gaps still off');
+          assert(await page.getByTestId('ailaser-heal-remembered').isVisible(), 'A reopened studio must say it uses the settings from last time');
+          await page.getByTestId('ailaser-heal-defaults').click();
+          await waitLook(start, 'Default settings');
+          assert((await page.getByTestId('ailaser-heal-defaults').count()) === 0, 'Default settings disappears once everything is default');
+          await close();
+          // Back to a blank drawing for the next step: now Ctrl+Z belongs to the drawing again and removes the rectangle.
+          await page.keyboard.press('Control+z');
+          await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 0, null, { timeout: 5000 });
+          return `Gaps off → Double cuts off (Overlaps follows, said in the plan and at the field) → Dust 0.4; Ctrl+Z ×3 steps back one change at a time, the 4th does nothing; Ctrl+Y redoes; reopened studio remembers Gaps off, Default settings resets; the rectangle behind stays (${s0.entityCount} entity, undo depth ${s0.undoDepth})`;
+        },
+      );
+
+      // laser-heal-ux-01: a result that went away with its closed drawing tab must not stand as applied.
+      await ctx.recordStep(
+        'Laser-Heal: a result lost with its closed drawing is no longer marked as applied',
+        'blank -> Illustrator -> Laser -> drop SVG -> Apply plan (studio steps aside) -> New drawing -> close the first drawing (Discard) -> Illustrator -> Laser -> notice, Apply available again -> Esc',
+        'AILASER (Laser-Heal)',
+        async () => {
+          await ctx.startBlankViaRibbon(page);
+          const tabIndexA = await page.evaluate(() => [...document.querySelectorAll('.doc-tab')].indexOf(document.querySelector('.doc-tab.active')));
+          assert(tabIndexA >= 0, 'No active drawing tab');
+          await openAilaser();
+          await page.locator('[data-testid="bfs-file-input"]').setInputFiles({
+            name: 'laser-heal-demo.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(LASER_HEAL_DEMO_SVG, 'utf8'),
+          });
+          await page.locator('[data-testid="bfs-row"]', { hasText: 'laser-heal-demo' }).first().click();
+          await waitHealReady();
+          await page.locator('[data-testid="ailaser-heal-apply"]').click();
+          await page.locator('[data-testid="bfs-peek-bar"]').waitFor({ state: 'visible', timeout: 8000 });
+          assert((await summary()).entityCount > 0, 'Apply plan put the result in the first drawing');
+          await page.getByTestId('ribbon-new').click();
+          await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 0, null, { timeout: 8000 });
+          const tabCount = await page.locator('.doc-tab').count();
+          await page.locator('.doc-tab').nth(tabIndexA).locator('.doc-tab-close').click();
+          await page.getByTestId('confirm-dialog-confirm').click();
+          await page.waitForFunction((n) => document.querySelectorAll('.doc-tab').length === n - 1, tabCount, { timeout: 4000 });
+          await openAilaser();
+          const banner = (await page.getByTestId('bfs-banner').innerText()).trim();
+          assert(/has been closed, and with it what you applied there/.test(banner), `The studio must say the applied result went away: "${banner}"`);
+          await page.locator('[data-testid="bfs-row"]', { hasText: 'laser-heal-demo' }).first().click();
+          await waitHealReady();
+          const what = (await page.getByTestId('ailaser-heal-apply-what').innerText()).trim();
+          assert(!/Already in your drawing/.test(what), `The row must not stand as applied after its drawing was closed: "${what}"`);
+          assert(await page.getByTestId('ailaser-heal-apply').isEnabled(), 'Apply plan is available again for the open drawing');
+          await page.keyboard.press('Escape');
+          const discard = page.locator('[data-testid="bfs-confirm-discard"]');
+          if (await discard.isVisible().catch(() => false)) await discard.click();
+          await page.locator('[data-testid="batch-file-studio"]').waitFor({ state: 'detached', timeout: 4000 });
+          assert((await summary()).entityCount === 0, 'The new drawing is untouched');
+          return `Applied in the first drawing, closed it from its tab; the studio came back saying so, the file is not marked applied and Apply works on the open drawing`;
         },
       );
 
@@ -1566,6 +1804,7 @@ export default {
           assert(c.microHoles === 2 && c.slits === 1 && c.dust === 0, `Plan must cover only the selection: ${JSON.stringify(c)}`);
           const undo0 = (await summary()).undoDepth;
           await page.locator('[data-testid="ailaser-heal-apply"]').click();
+          await page.getByTestId('bfs-peek-close').click();
           await studio.waitFor({ state: 'detached', timeout: 5000 });
           await ctx.waitRaf(page);
           const doc1 = await ctx.getActiveDoc(page);
@@ -1582,6 +1821,11 @@ export default {
 
           // A file added to a drawing that already has geometry lands beside it, not on top of it (UX test R1).
           const studio2 = await openAilaser();
+          // Nothing selected: the drawing (with its micro-holes) is suggested; one click loads it (laser-heal-ux-01).
+          const suggest = (await page.getByTestId('ailaser-suggest').innerText({ timeout: 15000 })).trim();
+          await page.waitForFunction(() => document.querySelector('[data-testid="ailaser-suggest"]')?.getAttribute('data-state') === 'done', null, { timeout: 15000 });
+          assert(/Your open drawing has \d+ things? to clean\./.test((await page.getByTestId('ailaser-suggest').innerText()).trim()), `The open drawing must be suggested with what it has to clean: "${suggest}"`);
+          await page.getByTestId('ailaser-suggest-load').click();
           await page.locator('[data-testid="bfs-file-input"]').setInputFiles({
             name: 'clean-plate.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(LASER_HEAL_CLEAN_SVG, 'utf8'),
           });
@@ -1630,7 +1874,7 @@ export default {
           await page.waitForFunction(() => /No Laser-Heal problems/.test(document.querySelector('[data-testid="ailaser-heal-status"]')?.textContent || ''), null, { timeout: 8000 })
             .catch(async () => { throw new Error(`Open-detail status: ${await page.locator('[data-testid="ailaser-heal-status"]').textContent()}`); });
           assert(!/already clean/.test(await page.locator('[data-testid="ailaser-heal-status"]').innerText()), 'A file with other repairs must not be called "already clean"');
-          // Per-file exception for "Remove double cuts and overlaps": the plan's Found cell must follow it, never
+          // Per-file exception for "Remove lines drawn twice or on top of others": the plan's Found cell must follow it, never
           // claim "already clean" while two overlapping CUT contours stay (council R2).
           await page.locator('[data-testid="bfs-file-input"]').setInputFiles({
             name: 'overlap.svg', mimeType: 'image/svg+xml',
@@ -1691,7 +1935,8 @@ export default {
         await studio.waitFor({ state: 'visible', timeout: 5000 });
         await page.getByTestId('ailaser-file-check').waitFor({ state: 'visible', timeout: 8000 });
         const fileCheck = (await page.getByTestId('ailaser-file-check').innerText()).replace(/\s+/g, ' ');
-        assert(/0 open ends · 0 small gaps · 1 double paths/.test(fileCheck), `Laser Studio does not show the same findings as the check: ${fileCheck}`);
+        assert(/0 loose line ends · 0 small gaps · 1 doubled lines/.test(fileCheck), `Laser Studio does not show the same findings as the check: ${fileCheck}`);
+        await showSettings();
         const thick = page.getByTestId('ailaser-sheet-thickness');
         await thick.fill('3');
         await thick.press('Enter');
@@ -1821,10 +2066,7 @@ export default {
           const healAt = studioText.search(/Laser-Heal/i);
           assert(healAt < 0, `Core: the studio never names Laser-Heal: "…${studioText.slice(Math.max(0, healAt - 80), healAt + 80)}…"`);
           // The Core settings are back where they were: gap, curve tolerance, bridge width, remove duplicates.
-          if (!(await cp.locator('[data-testid="ailaser-close-gap"]').isVisible())) {
-            const toggle = cp.locator('[data-testid="bfs-settings-toggle"]');
-            if (await toggle.count()) await toggle.click();
-          }
+          await showSettings(cp);
           for (const id of ['ailaser-close-gap', 'ailaser-curve-tol', 'ailaser-bridge-width', 'ailaser-remove-dups']) {
             assert((await cp.locator(`[data-testid="${id}"]`).count()) === 1, `Core setting ${id} missing`);
           }

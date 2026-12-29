@@ -2219,6 +2219,17 @@ export async function runCadWorkflowsSuite({
         await submitCli(page, '100,0');
         await submitCli(page, '');
         await submitCli(page, 'SELECTALL');
+        const lineId = (await getActiveDoc(page)).entities.find(e => e.type === 'line').id;
+        const assertLineSelected = async () => {
+          const ids = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds);
+          assert(ids?.length === 1 && ids[0] === lineId, `Expected only ${lineId} selected, got ${JSON.stringify(ids)}`);
+        };
+        // A pinned dock still sends the keyboard straight to the selected line's layer.
+        await page.keyboard.press('Control+1');
+        await page.locator(props).waitFor({ state: 'detached', timeout: 3000 });
+        await page.keyboard.press('Control+1');
+        await page.locator(`${props}:not(.dock-flyout) [data-testid="props-layer"]:focus`).waitFor({ timeout: 3000 });
+        await assertLineSelected();
         await page.locator('[data-testid="dock-pin-props"]').click();
         const vp3 = await box('.cad-viewport');
         await page.mouse.move(vp3.left + vp3.width / 2, 450);
@@ -2251,23 +2262,31 @@ export async function runCadWorkflowsSuite({
         await submitCli(page, 'SELECTALL');
         await tabProps.click();
         await startX.waitFor({ timeout: 3000 });
-        await startX.click();
+        await startX.fill('17');
         await page.keyboard.press('Escape');
         await waitRaf(page);
         assert((await page.locator(`${props}.dock-flyout`).count()) === 1, 'First Esc in a field must keep the flyout open');
-        const selAfterFirstEsc = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds?.length ?? -1);
-        assert(selAfterFirstEsc === 1, `First Esc in a field must not clear the canvas selection (got ${selAfterFirstEsc})`);
+        assert(Number(await startX.inputValue()) === 0, 'First Esc must discard the uncommitted Start X edit');
+        await assertLineSelected();
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('[data-side-panel="props"]'), null, { timeout: 3000 });
-        // Opened with Ctrl+1 (focus stays outside the flyout): Esc closes the flyout first and keeps the selection
+        await assertLineSelected();
+        // Ctrl+1 opens the flyout without editing a field. One Esc must close it.
         await page.locator('.cad-viewport').hover();
         await page.evaluate(() => document.activeElement?.blur()); // focus on the page, not on the tab or panel
         await page.keyboard.press('Control+1');
-        await page.waitForSelector(`${props}.dock-flyout`, { timeout: 3000 });
+        const focusedFlyout = page.locator(`${props}.dock-flyout:focus`);
+        await focusedFlyout.waitFor({ timeout: 3000 });
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('[data-side-panel="props"]'), null, { timeout: 3000 });
-        const selAfterCtrl1Esc = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds?.length ?? -1);
-        assert(selAfterCtrl1Esc === 1, `Esc that closes a Ctrl+1 flyout must not clear the selection (got ${selAfterCtrl1Esc})`);
+        await assertLineSelected();
+        await page.keyboard.press('Control+1');
+        await focusedFlyout.waitFor({ timeout: 3000 });
+        await page.keyboard.press('Tab');
+        await page.locator(`${props} [data-testid="dock-pin-props"]:focus`).waitFor({ timeout: 3000 });
+        await page.keyboard.press('Control+1');
+        await page.locator(props).waitFor({ state: 'detached', timeout: 3000 });
+        await assertLineSelected();
         // Keep Properties unpinned for the phone check below (saved layout says auto-hide)
 
         // J. Phone width: floating tabs, both panels on the same side can be switched directly from their tabs

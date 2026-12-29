@@ -63,6 +63,7 @@ export default {
       await clickRibbonTab(page, 'Tools');
       await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="AILASER"]').first().click();
       await studio.waitFor({ state: 'visible', timeout: 5000 });
+      await page.getByTestId('ailaser-suggest-load').click({ timeout: 15000 });
       await page.getByTestId('ailaser-ready-badge').waitFor({ state: 'visible', timeout: 10000 });
       const plate = page.locator('[data-testid="laser-plan-unknown"][data-layer="PLADE"]');
       await plate.waitFor({ state: 'visible' });
@@ -71,6 +72,7 @@ export default {
       await plate.waitFor({ state: 'detached' });
       const footer = page.getByTestId('bfs-apply-drawing');
       await ((await footer.count()) > 0 ? footer : page.getByTestId('ailaser-heal-apply')).click();
+      await page.getByTestId('bfs-peek-close').click({ timeout: 8000 });
       await studio.waitFor({ state: 'detached', timeout: 5000 });
       await waitRaf(page);
     };

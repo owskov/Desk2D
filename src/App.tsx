@@ -2352,10 +2352,15 @@ export const App: React.FC = () => {
   const setUserAliases = useCallback((next: Record<string, string>) => {
     setUserAliasesState(writeUserAliases(next));
   }, []);
-  const focusSidePanel = useCallback((id: 'props' | 'layers') => {
+  const focusSidePanel = useCallback((id: SidePanelId, target: 'control' | 'panel' = 'control') => {
     requestAnimationFrame(() => {
       const panel = document.querySelector<HTMLElement>(`[data-side-panel="${id}"]`);
       if (!panel) return;
+      // Entering an auto-hide field uses the first Escape to leave the field instead of closing the panel.
+      if (target === 'panel') {
+        panel.focus({ preventScroll: true });
+        return;
+      }
       // Focus the first non-text control (e.g. Layer <select> when objects are selected) or the panel container
       // itself when empty, so a second Ctrl+1 immediately toggles Properties closed instead of hitting a text input.
       const preferred = panel.querySelector<HTMLElement>(
@@ -2560,7 +2565,9 @@ export const App: React.FC = () => {
   const [engraveTabId, setEngraveTabId] = useState<string | null>(null);
   // Drawing tab the Illustrator → Laser studio was opened on: "Back to the studio" returns to it.
   const [aiLaserTabId, setAiLaserTabId] = useState<string | null>(null);
-  const [aiLaserNotice, setAiLaserNotice] = useState<{ id: number; text: string } | null>(null);
+  const [aiLaserNotice, setAiLaserNotice] = useState<{ id: number; text: string; resetApplied?: boolean } | null>(null);
+  // Audit & Fix and Pre-Export Check explicitly choose the drawing instead of merely suggesting it.
+  const [aiLaserLoadDrawing, setAiLaserLoadDrawing] = useState(false);
   const returnToAiLaserTab = () => {
     if (aiLaserTabId === null || aiLaserTabId === currentTabIdRef.current) return;
     const index = tabsRef.current.findIndex((t) => t.tabId === aiLaserTabId);
@@ -2571,7 +2578,8 @@ export const App: React.FC = () => {
     // Its drawing was closed meanwhile: the studio now works on the open drawing — say so (council R2).
     setAiLaserTabId(currentTabIdRef.current);
     // Shown inside the studio, which comes back right now — a canvas notice would sit behind it (council R3).
-    setAiLaserNotice((n) => ({ id: (n?.id ?? 0) + 1, text: trUi('The drawing Laser Studio was opened on has been closed — Apply now adds to the drawing that is open now. Ctrl+Z undoes it.', uiLang) }));
+    // What was applied went away with that drawing: no row stays marked as applied (laser-heal-ux-01).
+    setAiLaserNotice((n) => ({ id: (n?.id ?? 0) + 1, text: trUi('The drawing Laser Studio was opened on has been closed, and with it what you applied there. Apply now adds to the drawing that is open now. Ctrl+Z undoes it.', uiLang), resetApplied: true }));
   };
   const [dialogTab, setDialogTab] = useState<string | undefined>(undefined);
   // CNC / CAM Studio → 2D Nesting with the router's gap, or the earlier nest to repeat with it (cam-tommer-afstand-01).
@@ -2893,6 +2901,7 @@ export const App: React.FC = () => {
     else if (dialog !== 'aiToLaser' && !aiLaserParked && aiLaserTabId !== null) {
       setAiLaserTabId(null);
       setAiLaserNotice(null);
+      setAiLaserLoadDrawing(false);
     }
   }, [dialog, aiLaserParked, aiLaserTabId, currentTab.tabId]);
   useEffect(() => {
@@ -10398,7 +10407,8 @@ export const App: React.FC = () => {
   const audit = commandOutcome?.audit;
   const auditWithCleanup = commandOutcome && audit?.counts && (audit.counts.doubles || audit.counts.gaps)
     && commandOutcome.tabId === currentTab.tabId && commandOutcome.auditEntities === doc.entities
-    && !activeCommand && !doc.activeTraceId && isCommandVisibleInUi('AILASER', showPreviewFeatures)
+    // A parked studio would resume its existing batch, possibly on a different drawing.
+    && !aiLaserParked && !activeCommand && !doc.activeTraceId && isCommandVisibleInUi('AILASER', showPreviewFeatures)
     ? {
         ...commandOutcome,
         extraAction: {
@@ -10408,6 +10418,7 @@ export const App: React.FC = () => {
           onClick: () => {
             setCommandOutcome(null);
             setSelectedIds(new Set(audit.scopeIds ?? []));
+            setAiLaserLoadDrawing(true);
             openModal('aiToLaser');
           },
         },
@@ -11475,6 +11486,7 @@ export const App: React.FC = () => {
         appendLogs(['WIREREPORT: Click where the wire list table goes (top-left corner) · Esc = cancel.']);
       } else if (action.startsWith('command:')) {
         const cmd = action.slice('command:'.length);
+        if (cmd === 'AILASER') setAiLaserLoadDrawing(true);
         setTimeout(() => runCommandByNameRef.current?.(cmd), 0);
       }
     },
@@ -15448,7 +15460,7 @@ export const App: React.FC = () => {
           const willOpen = !showPropsPanelRef.current;
           const wasInProps = Boolean(target?.closest('[data-side-panel="props"]'));
           togglePropsPanel();
-          if (willOpen) focusSidePanel('props');
+          if (willOpen) focusSidePanel('props', panelAutoHide.props && !isNarrowViewport ? 'panel' : 'control');
           else if (wasInProps || !target || target === document.body) cliInputRef.current?.focus({ preventScroll: true });
           return;
         }
@@ -15664,6 +15676,9 @@ export const App: React.FC = () => {
     applyActionResult,
     effectiveAliases,
     togglePropsPanel,
+    focusSidePanel,
+    panelAutoHide.props,
+    isNarrowViewport,
     closeLayersPanel,
     closePropsPanelByUser,
     safeIdx,
@@ -17533,6 +17548,7 @@ export const App: React.FC = () => {
               if (action.startsWith('command:')) {
                 closeToolPanel();
                 const cmd = action.slice('command:'.length);
+                if (cmd === 'AILASER') setAiLaserLoadDrawing(true);
                 setTimeout(() => runCommandByNameRef.current?.(cmd), 0);
               }
             }}
@@ -19165,6 +19181,7 @@ export const App: React.FC = () => {
           selectedIds={selectedIds}
           uiLang={uiLang}
           laserHeal={isFeatureEnabled('laser_heal', showPreviewFeatures)}
+          loadDrawing={aiLaserLoadDrawing}
           onApplyDoc={(updater, logMsg, applyOpts) => {
             const hadIds = new Set(doc.entities.map((e) => e.id));
             commitDocChange(updater, true, {

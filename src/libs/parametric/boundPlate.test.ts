@@ -5,7 +5,7 @@
  * Fixtures: a rectangle (one closed polyline, as RECTANG draws it) and an L-figure (six lines joined at their ends, as
  * LINE draws it), each with 0, 1 or 4 holes bound 15 (A) from the edges, fully bound (B, H) or partially bound (no H).
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBlankDocument, type CadDocument, type CadEntity, type ParametricConstraint } from '../core/types';
 import { resolveParameters } from './expressions';
 import { solveVariableChange } from './variableChange';
@@ -477,6 +477,43 @@ describe('grips on a bound figure: the figure stays, free corners follow', () =>
     doc.entities = [...doc.entities, circle('free', 100, 60)];
     expect(planBoundGrip(doc, 'free', 'center', { x: 110, y: 70 }).kind).toBe('ordinary');
   });
+});
+
+describe('elapsed time cannot change which dimensions hold a grip', () => {
+  afterEach(() => vi.restoreAllMocks());
+  for (const shape of SHAPES) {
+    for (const where of ['corner', 'edge', 'middle'] as const) {
+      const g = GRIPS[shape][where];
+      if (!g) continue;
+      it(`${shape}, 4 holes, full: grip on the ${where} names the same dimensions, also after save and reopen`, () => {
+        const fresh = plate(shape, 4, 'full');
+        const reopened = deserializeProject(serializeProject(fresh));
+        const ids = where === 'middle'
+          ? fresh.constraints!.filter(c => c.entityIds.includes('h1') && (c.kind === 'horizontalDist' || c.kind === 'verticalDist')).map(c => c.id)
+          : shape === 'rect' ? ['dB', 'dH'] : where === 'edge' ? ['dB', 'dC'] : ['dH'];
+        const answer = (doc: CadDocument) => {
+          const res = planBoundGrip(doc, g.id, g.grip, g.to);
+          expect(corners(doc, shape)).toEqual(expectedCorners(shape, 200, 120));
+          expect(centres(doc)).toEqual(expectedHoles(shape, 4, 200, 120));
+          expect(res).toMatchObject({ kind: 'held', blockerIds: ids });
+          return res;
+        };
+        const expected = answer(fresh);
+        if (where === 'edge') {
+          expect(expected).toMatchObject({
+            message: expect.stringContaining('"Length / distance = B (200)" and "Length / distance = C (120)"'),
+            actionLabel: 'Change B',
+          });
+        }
+        // Advance beyond the former 150 ms deadline between any two clock reads, without sleeping.
+        let t = 0;
+        vi.spyOn(performance, 'now').mockImplementation(() => (t += 1000));
+        vi.spyOn(Date, 'now').mockImplementation(() => (t += 1000));
+        expect(answer(fresh)).toEqual(expected);
+        expect(answer(reopened)).toEqual(expected);
+      });
+    }
+  }
 });
 
 describe('"already determined" says which hole or edge and shows the free holes', () => {

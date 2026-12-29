@@ -199,9 +199,17 @@ function freedom(
 }
 
 /**
+ * A deadline can expire before even the first dimension is checked, turning a held grip into a rejection.
+ * Count work instead. Allow fewer rank checks on large figures (100 checks for 80 objects) and cap the
+ * more expensive trial solves separately, including when rank analysis is unavailable.
+ */
+const MAX_RANK_WORK = 8000;
+const MAX_TRIAL_SOLVES = 8;
+
+/**
  * The dimensions that hold the dragged point: without each of them the same grip would change the figure. Only rules
  * whose removal frees the dragged object are tried (a rank test), each along the directions the grip could not go;
- * the ones on the dragged object first. At most two are named (and at most ~150 ms are spent looking).
+ * the ones on the dragged object first. At most two are named, within `MAX_RANK_WORK` and `MAX_TRIAL_SOLVES`.
  */
 function holdingDimensions(
   doc: CadDocument,
@@ -213,8 +221,6 @@ function holdingDimensions(
 ): ParametricConstraint[] {
   const dims = figure.constraints.filter((c) => c.category === 'dimensional');
   dims.sort((a, b) => Number(!a.entityIds.includes(entityId)) - Number(!b.entityIds.includes(entityId)));
-  const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
-  const t0 = now();
   const found: ParametricConstraint[] = [];
   const target = doc.entities.find((e) => e.id === entityId);
   const from = gripPoint(doc, entityId, gripId);
@@ -224,14 +230,20 @@ function holdingDimensions(
     .filter((d) => Math.hypot(d.x, d.y) > SAME)
     .sort((a, b) => Math.hypot(b.x, b.y) - Math.hypot(a.x, a.y));
   const base = freedom(doc, figure, entityId, holds);
+  const rankCost = Math.max(1, figure.entities.length);
+  let rankWork = 0;
+  let solves = 0;
   for (const c of dims) {
-    if (found.length >= 2 || now() - t0 > 150) break;
+    if (found.length >= 2) break;
     if (base.exact) {
+      rankWork += rankCost;
+      if (rankWork > MAX_RANK_WORK) break;
       const f = freedom(doc, figure, entityId, holds, c.id);
       if (f.exact && f.remaining <= base.remaining + 1e-6) continue;
     }
     const without: CadDocument = { ...doc, constraints: (doc.constraints ?? []).filter((x) => x.id !== c.id) };
     for (const d of steps) {
+      if (++solves > MAX_TRIAL_SOLVES) return found;
       const res = solveHeld(without, entityId, gripId, { x: from.x + d.x, y: from.y + d.y }, holds);
       const after = res.rolledBack ? undefined : res.doc.entities.find((e) => e.id === entityId);
       if (after && moved(target, after) > SAME) {

@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { entityBBox, isEntityVisible, type CadDocument } from '@core/index';
+import { isEntityVisible, type CadDocument } from '@core/index';
 import type { UxCanvasOverlay, UxInspectMarker } from '@renderer/index';
 import { autoNumberWireNets, duplicateWireNumbers, findDuplicateDesignators, fixComponentDesignators, generateElectricalCrossRefReport, selectedWireConnection, setWireNumber, wireReportToTableEntity } from '@niche/index';
 import { historyLine, historyLineCount } from '@core/historyMessage';
@@ -133,14 +133,12 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
     ]);
   };
 
-  // Keep the selected wire outlined while the user inspects a different row.
+  // Keep both sets of terminals visible while inspecting another row.
   const markers = useMemo(() => {
     const items: UxInspectMarker[] = [];
     const mark = (id: string, hover: boolean) => {
       const line = doc.entities.find(entity => entity.id === id);
       if (!line || !isEntityVisible(line, doc)) return;
-      const box = !hover && entityBBox(line, doc);
-      if (box) items.push({ kind: 'match', box });
       const wire = selectedWireConnection(doc, new Set([id]));
       for (const pin of wire?.terminals ?? []) {
         items.push({ ...pin, terminal: true, kind: hover ? 'issue' : 'match' });
@@ -152,7 +150,7 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
   }, [doc, selectedLine, preview]);
   useEffect(() => {
     onUxOverlayChange?.(markers || preview
-      ? { markers, highlightIds: preview?.ids, activeHighlightId: preview?.line }
+      ? { markers, highlightIds: preview?.ids, activeHighlightId: preview?.line, hideActiveHighlightBox: true }
       : null);
   }, [markers, preview, onUxOverlayChange]);
   useEffect(() => () => onUxOverlayChange?.(null), [onUxOverlayChange]);

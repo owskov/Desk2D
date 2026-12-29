@@ -23,6 +23,24 @@ describe('Command panel history', () => {
     expect(history.canUndoDocument(stack)).toBe(false);
   });
 
+  it('keeps an empty laser plan silent without swallowing an Apply or losing Redo', () => {
+    const stack = [createBlankDocument()];
+    const history = new PanelUndo('AITOLASER', stack);
+    const selection = new Set(['part']);
+    const restore = vi.fn(), replay = vi.fn();
+    expect(history.undo(stack, selection)?.logs).toEqual([]);
+    history.record(restore, replay);
+    history.undo(stack, selection);
+    expect(restore).toHaveBeenCalledOnce();
+    expect(history.undo(stack, selection)?.logs).toEqual([]);
+    expect(history.canUndoDocument(stack)).toBe(false);
+    expect(history.redoDraft([])).toBe(true);
+    expect(replay).toHaveBeenCalledOnce();
+    const applied = [...stack, createBlankDocument()];
+    history.sync(applied);
+    expect(history.undo(applied, selection)).toBeNull();
+  });
+
   it('can undo its own two edits at a capped depth but never a pre-existing edit', () => {
     const a = createBlankDocument(), b = createBlankDocument(), c = createBlankDocument(), d = createBlankDocument();
     const history = new PanelUndo('CAMSTUDIO', [a, b]);
