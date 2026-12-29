@@ -46,7 +46,7 @@ function academyCommands() {
   const out = new Map();
   for (const block of src.split('commandFilm({').slice(1)) {
     const slug = /slug: '([a-z0-9-]+)'/.exec(block)?.[1];
-    const cmd = /academyCommand: '([A-Z0-9]+)'/.exec(block.split('}),')[0])?.[1];
+    const cmd = /academy(?:Command|Button): '([A-Z0-9]+)'/.exec(block.split('}),')[0])?.[1];
     if (slug && cmd) out.set(slug, cmd);
   }
   return out;
@@ -161,6 +161,9 @@ export default {
             } else {
               await clickRibbonTool(page, via[1]);
             }
+          } else if (cmd === 'WORKINGDRAWING') {
+            await clickRibbonTab(page, 'Annotate');
+            await clickRibbonTool(page, /^Working Drawing$/);
           } else if (cmd === 'OSNAP') {
             await page.locator('.st-btn').filter({ hasText: /^OSNAP$/ }).click(); // status bar, as F3
           } else {
@@ -187,13 +190,14 @@ export default {
           const shown = await panel.getAttribute('data-academy-slug');
           assert(shown === slug, `${cmd} (${how}) showed "${shown}", expected ${slug}`);
           const title = await page.getByTestId('academy-film-title').innerText();
-          assert(title.toUpperCase().includes(cmd) || (cmd === 'SMARTDIM' && /Smart Dimension/i.test(title)) || (cmd === 'OSNAP' && /Object Snap/i.test(title)),
+          assert(title.toUpperCase().replace(/\s/g, '').includes(cmd) || (cmd === 'OSNAP' && /Object Snap/i.test(title)),
             `${cmd}: panel title "${title}" does not name the command`);
           // Commands that open a modal with a backdrop (GEAR, STDPART, BLOCK, FIND, VIEW, COUNT, AUDIT, QSELECT, export)
           // cover the docked Academy column while open; close the modal with its button first so the poster is clickable.
           const modalBackdrop = page.locator('.modal-backdrop').first();
           if (await modalBackdrop.isVisible().catch(() => false)) {
-            const closeBtn = page.locator('.modal-header button[aria-label]').first();
+            // Studio dialogs have a maximize button before the close button.
+            const closeBtn = modalBackdrop.locator('.modal-header button[aria-label]').last();
             if (await closeBtn.isVisible().catch(() => false)) await closeBtn.click();
             await waitRaf(page);
           }

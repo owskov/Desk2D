@@ -4976,7 +4976,7 @@
         "kicker": "Command guide · 1 min",
         "langBadge": "Audio in 6 languages · Subtitles in 19",
         "title": "How to Use DIMDIAMETER (DDI)",
-        "summary": "Dimension a 60 mm center bore via Annotate -> Diameter, place a readable 16 mm bolt-hole diameter with CLI DDI, and call out a 130 mm flange OD."
+        "summary": "Use DIMDIAMETER to dimension the center bore, bolt holes and outside diameter of a flange."
       },
       "da": {
         "kicker": "Kommandoguide · 1 min",
@@ -5273,13 +5273,13 @@
         "kicker": "Command guide · 1 min",
         "langBadge": "Audio in 6 languages · Subtitles in 19",
         "title": "How to Use ATTDEF (ATT)",
-        "summary": "Attach editable attribute fields (TAG, SIZE) to blocks so every copy updates automatically."
+        "summary": "Use ATTDEF to add editable attributes to a block and update its copies."
       },
       "da": {
         "kicker": "Kommandoguide · 1 min",
         "langBadge": "Lyd på 6 sprog · Undertekster på 19",
         "title": "Sådan bruger du ATTDEF (ATT)",
-        "summary": "Tilføj genbrugelige attributfelter (TAG, SIZE) direkte på blokke med auto-synk til alle kopier."
+        "summary": "Tilføj genbrugelige attributfelter direkte på blokke med auto-synk til alle kopier."
       }
     },
     {
@@ -5759,13 +5759,13 @@
         "kicker": "Command guide · 1 min",
         "langBadge": "Audio in 6 languages · Subtitles in 19",
         "title": "How to Use ARC (A)",
-        "summary": "Draw 3-point arches, exact Start-End-Radius (SER) arcs, and 90-degree Center-Start-End (C) door swings cleanly with OSNAP."
+        "summary": "Use ARC to draw a three-point arc, set a radius between two endpoints and show a 90-degree door swing with OSNAP."
       },
       "da": {
         "kicker": "Kommandoguide · 1 min",
         "langBadge": "Lyd på 6 sprog · Undertekster på 19",
         "title": "Sådan bruger du ARC (A)",
-        "summary": "Tegn præcise 3-punkts buer, Start-End-Radius (SER) med fast radius og 90 graders dørsving med Center (C) og OSNAP."
+        "summary": "Tegn en bue gennem tre punkter, angiv en fast radius mellem to endepunkter, og tegn et dørsving på 90 grader."
       }
     },
     {
@@ -5786,13 +5786,13 @@
         "kicker": "Command guide · 1 min",
         "langBadge": "Audio in 6 languages · Subtitles in 19",
         "title": "How to Use POLYGON (POL)",
-        "summary": "Create exact inscribed hexagons (I · R40), circumscribed wrench-nut hexagons (C · R32), and 5-sided Edge polygons (E)."
+        "summary": "Create exact inscribed hexagons (I), circumscribed wrench-nut hexagons (C), and 5-sided Edge polygons (E)."
       },
       "da": {
         "kicker": "Kommandoguide · 1 min",
         "langBadge": "Lyd på 6 sprog · Undertekster på 19",
         "title": "Sådan bruger du POLYGON (POL)",
-        "summary": "Tegn indskrevne sekskanter (I · R40), omskrevne møtrik-sekskanter (C · R32) og femkanter direkte på kant (E)."
+        "summary": "Tegn indskrevne sekskanter (I), omskrevne møtrik-sekskanter (C) og femkanter direkte på kant (E)."
       }
     },
     {
@@ -5894,13 +5894,13 @@
         "kicker": "Command guide · 1 min",
         "langBadge": "Audio in 6 languages · Subtitles in 19",
         "title": "How to Use PDFCLIP",
-        "summary": "Crop an attached PDF underlay to the exact detail you want to trace using verb-first Insert → PDF Clip or CLI PDFCLIP, and restore anytime with OFF in Desk2D."
+        "summary": "Use PDFCLIP to crop a PDF underlay to the detail you need, then restore the full page."
       },
       "da": {
         "kicker": "Kommandoguide · 1 min",
         "langBadge": "Lyd på 6 sprog · Undertekster på 19",
         "title": "Sådan bruger du PDFCLIP",
-        "summary": "Beskær et vedhæftet PDF-underlag til præcis den detalje, du skal tegne efter via Insert → PDF Clip eller CLI PDFCLIP, og gendan straks med OFF i Desk2D."
+        "summary": "Beskær et PDF-underlag med PDFCLIP, og vis hele siden igen, når du er færdig."
       }
     },
     {
@@ -5921,13 +5921,13 @@
         "kicker": "Command guide · 1 min",
         "langBadge": "Audio in 6 languages · Subtitles in 19",
         "title": "How to Use CAL (QC)",
-        "summary": "Compute exact dimensions and convert engineering units (mm, in, cm, m, ft) right inside your drawing using Home → Calc or CLI CAL in Desk2D."
+        "summary": "Use CAL to calculate dimensions and convert between metric and imperial units in your drawing."
       },
       "da": {
         "kicker": "Kommandoguide · 1 min",
         "langBadge": "Lyd på 6 sprog · Undertekster på 19",
         "title": "Sådan bruger du CAL (QC)",
-        "summary": "Regn mål og omregn enheder (mm, tommer, cm, m, ft) direkte inde i tegningen via Home → Calc eller CLI CAL i Desk2D."
+        "summary": "Brug CAL til at beregne mål og omregne mellem millimeter, tommer og fod i tegningen."
       }
     },
     {
@@ -5948,13 +5948,13 @@
         "kicker": "Command guide · 1 min",
         "langBadge": "Audio in 6 languages · Subtitles in 19",
         "title": "How to Use SYMOFFSET (SO)",
-        "summary": "Offset any centerline equally to both sides in a single click using Power Edit → Two-Side Offset or CLI SYMOFFSET in Desk2D."
+        "summary": "Use SYMOFFSET to offset a centerline equally to both sides in one click."
       },
       "da": {
         "kicker": "Kommandoguide · 1 min",
         "langBadge": "Lyd på 6 sprog · Undertekster på 19",
         "title": "Sådan bruger du SYMOFFSET (SO)",
-        "summary": "Forskyd en centerlinje lige langt ud til begge sider i ét klik via Power Edit → Two-Side Offset eller CLI SYMOFFSET i Desk2D."
+        "summary": "Brug SYMOFFSET til at forskyde en centerlinje lige langt til begge sider med ét klik."
       }
     },
     {

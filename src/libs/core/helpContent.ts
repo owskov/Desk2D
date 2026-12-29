@@ -75,6 +75,8 @@ export interface HelpVideoTutorial {
    * starts that command. Only one-command guides set it; at most one film per command (helpVideoLinks.test.ts).
    */
   academyCommand?: string;
+  /** Ribbon-only dialog with its own guide, without a command-line entry. */
+  academyButton?: 'WORKINGDRAWING';
   /** Matching HelpArticle IDs that link directly to this tutorial. */
   articleIds: readonly string[];
   /** Highlight as recommended starting walkthrough. */

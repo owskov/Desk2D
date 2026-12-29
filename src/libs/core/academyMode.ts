@@ -103,7 +103,7 @@ export function isAcademyModeActive(showPreviewFeatures: boolean, academyMode: b
 /**
  * The short guide for a command (LINE → "How to Use LINE (L)"), or `null` when the catalog has no guide for it.
  *
- * A film is picked only by its explicit `academyCommand` field, never by the order of `relatedCommands`: a film
+ * A film is picked by its explicit command or dialog button, never by the order of `relatedCommands`: a film
  * that merely uses the command (a working drawing for SMARTDIM, a bolt-circle flange for CIRCLE) would teach
  * something else, so the panel shows its neutral empty state instead. helpVideoLinks.test.ts keeps one film per
  * command and checks each one against YouTube. Films for hidden Preview tools stay hidden in the same way as in
@@ -116,7 +116,9 @@ export function pickAcademyFilm(
 ): HelpVideoTutorial | null {
   const cmd = command.trim().toUpperCase();
   if (!cmd || ACADEMY_IGNORED_COMMANDS.has(cmd)) return null;
-  return getVisibleHelpVideos(showPreviewFeatures, lang).find((film) => film.academyCommand === cmd) ?? null;
+  return getVisibleHelpVideos(showPreviewFeatures, lang).find(
+    (film) => film.academyCommand === cmd || film.academyButton === cmd,
+  ) ?? null;
 }
 
 /** True when starting `command` should leave the panel as it is (Academy, Help, Undo and similar). */

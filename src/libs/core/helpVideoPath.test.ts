@@ -19,6 +19,10 @@ describe('The route under each guide video', () => {
       const buttons = new Map(getHelpFunctions(ctx).map(fn => [fn.id, fn]));
       const videos = getVisibleHelpVideos(showPreviewFeatures, lang);
       const articles = new Set(getVisibleHelpArticles(showPreviewFeatures).map(a => a.id));
+      const sheet = pickAcademyFilm('WORKINGDRAWING', showPreviewFeatures, lang);
+      expect(sheet?.slug).toBe('cmd-workingdrawing');
+      expect(sheet?.academyCommand).toBeUndefined();
+      expect(sheet?.articleIds.some(id => articles.has(id))).toBe(true);
       if (showPreviewFeatures) expect(videos).toHaveLength(HELP_VIDEO_TUTORIALS.length);
       for (const video of videos) {
         if (!video.academyCommand) continue;
@@ -31,7 +35,11 @@ describe('The route under each guide video', () => {
         const path = helpVideoPath(video, { ...ctx, narrow }, buttons);
         expect(path, video.slug).toBeDefined();
         const { place, steps, preview } = path!;
-        expect(video.relatedCommands).toContain(place.cmd);
+        if (video.slug === 'cmd-workingdrawing') {
+          expect(place.cmd).toBe('WORKINGDRAWING');
+          expect(place.tab).toBe('annotate');
+          expect(steps.at(-1)).toBe(trUi('Working Drawing', lang));
+        } else expect(video.relatedCommands).toContain(place.cmd);
         if (video.academyCommand) expect(place.cmd).toBe(video.academyCommand);
         if (video.requiresFeatures?.includes('experimental_ai')) expect(place.cmd).toBe('AICONNECT');
         expect(preview).toBe(isCommandInPreview(place.cmd));
