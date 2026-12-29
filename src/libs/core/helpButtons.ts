@@ -228,6 +228,15 @@ export function helpVideoPath(
   ctx: HelpPlaceContext,
   buttons: ReadonlyMap<string, HelpFunction>,
 ) {
+  // The dialog button sits directly below Smart Dimension and has no CLI hint.
+  if (video.academyButton === 'WORKINGDRAWING') {
+    const adjacent = buttons.get('SMARTDIM');
+    if (!adjacent) return undefined;
+    const group = adjacent.places.find(p => p.tab === 'annotate') ?? adjacent.hiddenPlaces.find(p => p.tab === 'annotate');
+    if (!group) return undefined;
+    const place: HelpPlace = { ...group, cmd: video.academyButton, icon: 'PLOT', label: 'Working Drawing', l10n: undefined };
+    return { place, steps: placeSteps(place, ctx), preview: false, hidden: !adjacent.places.includes(group) };
+  }
   const commands = video.academyCommand ? [video.academyCommand] : video.relatedCommands;
   for (const id of commands) {
     const fn = buttons.get(id);

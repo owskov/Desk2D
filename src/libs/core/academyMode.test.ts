@@ -117,9 +117,8 @@ describe('Academy Mode', () => {
   });
 
   it('never shows a task film that only uses the command (User Test r1 B4)', () => {
-    // Commands without a one-command guide of their own must show the empty state, never a task film that merely
-    // uses the command (such as a survey import for AREA, or the tour for ZOOM).
-    for (const cmd of ['ARC', 'ROTATE', 'AREA', 'ZOOM', 'ORTHO', 'TRIM', 'POLYGON']) {
+    // The tour uses ZOOM and the LINE guide mentions ORTHO. Neither is a dedicated guide.
+    for (const cmd of ['ZOOM', 'ORTHO']) {
       expect(pickAcademyFilm(cmd, true), cmd).toBeNull();
     }
     // Commands that now have their own command guide open that guide directly.
@@ -131,6 +130,13 @@ describe('Academy Mode', () => {
       ['DIST', 'cmd-dist'],
       ['INSERT', 'cmd-insert'],
       ['DIMANGULAR', 'cmd-dimangular'],
+      ['ARC', 'cmd-arc'],
+      ['ROTATE', 'cmd-rotate'],
+      ['AREA', 'cmd-area'],
+      ['TRIM', 'cmd-trim'],
+      ['POLYGON', 'cmd-polygon'],
+      ['ID', 'cmd-id'],
+      ['LAYER', 'cmd-layer'],
     ] as const) {
       expect(pickAcademyFilm(cmd, true)?.slug, cmd).toBe(slug);
     }
@@ -144,7 +150,7 @@ describe('Academy Mode', () => {
   });
 
   it('shows no film for commands without one and leaves Academy, Help and Undo alone', () => {
-    expect(pickAcademyFilm('ID', true)).toBeNull();
+    expect(pickAcademyFilm('BREAK', true)).toBeNull();
     expect(pickAcademyFilm('NOSUCHCOMMAND', true)).toBeNull();
     expect(pickAcademyFilm('', true)).toBeNull();
     for (const cmd of ['ACADEMY', 'HELP', 'UNDO', 'REDO', 'OPTIONS']) {

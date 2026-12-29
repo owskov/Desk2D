@@ -46,7 +46,7 @@ function academyCommands() {
   const out = new Map();
   for (const block of src.split('commandFilm({').slice(1)) {
     const slug = /slug: '([a-z0-9-]+)'/.exec(block)?.[1];
-    const cmd = /academyCommand: '([A-Z0-9]+)'/.exec(block.split('}),')[0])?.[1];
+    const cmd = /academy(?:Command|Button): '([A-Z0-9]+)'/.exec(block.split('}),')[0])?.[1];
     if (slug && cmd) out.set(slug, cmd);
   }
   return out;
@@ -75,6 +75,7 @@ export default {
       .map((v) => [String(v.slug || v.id).replace(/^minute-/, '').replace(/-3min$/, ''), v]));
     const { onRequest } = await import(pathToFileURL(path.join(REPO, 'website/functions/v/[slug].js')).href);
     const films = academyCommands();
+    const places = readJson('src/libs/core/helpPlaces.json').places;
     assert(films.size >= 20, `Expected the one-command films in helpVideoCatalog.ts, found ${films.size}`);
 
     /** The video a /v/ URL really leads to, checked against youtube.json and youtube-verified.json. */
@@ -160,24 +161,44 @@ export default {
             } else {
               await clickRibbonTool(page, via[1]);
             }
-          } else {
-            assert(cmd === 'OSNAP', `No way to start ${cmd} in this section`);
+          } else if (cmd === 'WORKINGDRAWING') {
+            await clickRibbonTab(page, 'Annotate');
+            await clickRibbonTool(page, /^Working Drawing$/);
+          } else if (cmd === 'OSNAP') {
             await page.locator('.st-btn').filter({ hasText: /^OSNAP$/ }).click(); // status bar, as F3
+          } else {
+            // Exercise the same Ribbon route Help displays, including tools inside a flyout.
+            const place = places.find(p => p.cmd === cmd && p.at === 'ribbon' && p.mode !== 'core');
+            assert(place, `No Ribbon route for ${cmd}`);
+            await page.locator(`[data-ribbon-tab="${place.tab}"]`).click();
+            // Some groups (e.g. Wiring) collapse into a flyout on narrow screens.
+            if (place.slideId) await page.getByTestId(place.slideId).click();
+            else if (place.narrowSlideId && await page.getByTestId(place.narrowSlideId).isVisible()) {
+              await page.getByTestId(place.narrowSlideId).click();
+            }
+            const button = page.locator(`.cad-ribbon-strip [data-ribbon-cmd="${cmd}"]:visible`).first();
+            if (cmd === 'PDFIMPORT') {
+              const [picker] = await Promise.all([page.waitForEvent('filechooser'), button.click()]);
+              await picker.setFiles([]);
+            } else {
+              await button.click();
+            }
           }
           await waitRaf(page);
-          const how = via ? `Ribbon ${via[0]} › ${via[1].source}` : 'status bar OSNAP';
+          const how = via ? `Ribbon ${via[0]} › ${via[1].source}` : cmd === 'OSNAP' ? 'status bar OSNAP' : `Ribbon ${cmd}`;
           const opened = await panel.waitFor({ state: 'visible', timeout: 4000 }).then(() => true, () => false);
           assert(opened, `${cmd} (${how}) showed no Academy film; typing ${cmd} shows ${slug}`);
           const shown = await panel.getAttribute('data-academy-slug');
           assert(shown === slug, `${cmd} (${how}) showed "${shown}", expected ${slug}`);
           const title = await page.getByTestId('academy-film-title').innerText();
-          assert(title.toUpperCase().includes(cmd) || (cmd === 'SMARTDIM' && /Smart Dimension/i.test(title)) || (cmd === 'OSNAP' && /Object Snap/i.test(title)),
+          assert(title.toUpperCase().replace(/\s/g, '').includes(cmd) || (cmd === 'OSNAP' && /Object Snap/i.test(title)),
             `${cmd}: panel title "${title}" does not name the command`);
           // Commands that open a modal with a backdrop (GEAR, STDPART, BLOCK, FIND, VIEW, COUNT, AUDIT, QSELECT, export)
           // cover the docked Academy column while open; close the modal with its button first so the poster is clickable.
           const modalBackdrop = page.locator('.modal-backdrop').first();
           if (await modalBackdrop.isVisible().catch(() => false)) {
-            const closeBtn = page.locator('.modal-header button[aria-label]').first();
+            // Studio dialogs have a maximize button before the close button.
+            const closeBtn = modalBackdrop.locator('.modal-header button[aria-label]').last();
             if (await closeBtn.isVisible().catch(() => false)) await closeBtn.click();
             await waitRaf(page);
           }
@@ -215,15 +236,12 @@ export default {
         assert(afterExport === 'cmd-dxfout', `Export DXF after COPY left "${afterExport}" in the Academy panel`);
         const close = page.locator('.modal-header button[aria-label]').first();
         if (await close.isVisible().catch(() => false)) await close.click();
-        // A dialog button (MText has no film of its own) shows the "no film yet" note, not the DXF film.
+        // A dialog button must replace the export guide with its own guide.
         await clickRibbonTab(page, 'Annotate');
         await clickRibbonTool(page, /^MText$/);
         await waitRaf(page);
         const afterMtext = await panel.getAttribute('data-academy-slug').catch(() => null);
-        // "Pop out by itself" (the standard view) folds the column to its strip when a command has no film.
-        const folded = /\bis-collapsed\b/.test((await panel.getAttribute('class').catch(() => '')) || '');
-        assert(afterMtext === '' && (folded || (await page.getByTestId('academy-empty').isVisible())),
-          `MText (Ribbon Annotate) left "${afterMtext}" in the Academy panel instead of its "no film yet" note`);
+        assert(afterMtext === 'cmd-mtext', `MText (Ribbon Annotate) left "${afterMtext}" in the Academy panel`);
         await page.keyboard.press('Escape');
         if (await close.isVisible().catch(() => false)) await close.click();
         await page.keyboard.press('F3');
@@ -231,7 +249,7 @@ export default {
         const afterF3 = await panel.getAttribute('data-academy-slug').catch(() => null);
         await page.keyboard.press('F3'); // object snaps back as they were
         assert(afterF3 === 'cmd-osnap', `F3 left "${afterF3}" in the Academy panel, expected cmd-osnap`);
-        return 'Export DXF replaced the COPY film with the DXF film; MText showed its "no film yet" note; F3 showed the OSNAP film';
+        return 'Export DXF, MText and F3 each replaced the previous film with their own guide';
       });
 
       await ctx.recordStep('Film links', 'Ribbon > Help > Videos > Watch on YouTube', 'Every F1 Help film', async () => {

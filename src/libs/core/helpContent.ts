@@ -75,6 +75,8 @@ export interface HelpVideoTutorial {
    * starts that command. Only one-command guides set it; at most one film per command (helpVideoLinks.test.ts).
    */
   academyCommand?: string;
+  /** Ribbon-only dialog with its own guide, without a command-line entry. */
+  academyButton?: 'WORKINGDRAWING';
   /** Matching HelpArticle IDs that link directly to this tutorial. */
   articleIds: readonly string[];
   /** Highlight as recommended starting walkthrough. */
@@ -2137,7 +2139,8 @@ export function searchHelpContent(
   }
   scoredArticles.sort((a, b) => b.score - a.score);
 
-  const scoredVideos: Array<{ item: HelpVideoTutorial; score: number }> = [];
+  const scoredVideos: Array<{ item: HelpVideoTutorial; score: number; exactPhrase: boolean }> = [];
+  const phrase = tokens.length > 1 ? fold(trimmed) : '';
   for (const vid of helpVideos) {
     const score = scoreTokens(tokens, [
       ...(vid.academyCommand ? [{ text: vid.academyCommand.toLowerCase(), weight: 12 }] : []),
@@ -2149,9 +2152,10 @@ export function searchHelpContent(
       { text: vid.summary.toLowerCase(), weight: 4 },
       { text: vid.slug.toLowerCase(), weight: 6 },
     ], fold);
-    if (score > 0) scoredVideos.push({ item: vid, score });
+    // An exact phrase ("layer state") is more specific than two partial hits in a command ("LAYERSTATE").
+    if (score > 0) scoredVideos.push({ item: vid, score, exactPhrase: !!phrase && vid.keywords.some(k => fold(k) === phrase) });
   }
-  scoredVideos.sort((a, b) => b.score - a.score);
+  scoredVideos.sort((a, b) => Number(b.exactPhrase) - Number(a.exactPhrase) || b.score - a.score);
 
   const scoredCommands: Array<{ item: CommandMeta; score: number }> = [];
   for (let i = 0; i < localizedCommands.length; i++) {

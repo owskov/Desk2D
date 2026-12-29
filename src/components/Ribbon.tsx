@@ -754,6 +754,14 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
     }),
     [activeCommand, uiLang, localeRev, props.customAliases, doc.customAliases, props.lispCommands, onRunCommand, props.onToolButton],
   );
+  const openPlot = () => {
+    props.onToolButton?.('PLOT');
+    props.onOpenDialog('plot');
+  };
+  const toggleLayers = () => {
+    props.onToolButton?.('LAYER');
+    props.onToggleLayersPanel();
+  };
   const toggleFileMenu = () => {
     const anchor = fileMenuBtnRef.current?.getBoundingClientRect() ?? null;
     setFileMenuOpen((prev) => {
@@ -846,7 +854,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             hintCmd="PLOT"
             data-testid="ribbon-pdf"
             className="qat-btn"
-            onClick={() => props.onOpenDialog('plot')}
+            onClick={openPlot}
             title="Plot / Vector PDF (Ctrl+P)"
           >
             <CadIcon name="PLOT" size={14} /> <TopbarLabel>PDF</TopbarLabel>
@@ -1223,7 +1231,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   hintLabel="Layers"
                   suppressHintOnClick={props.showLayersPanel}
                   className={`cad-tool-btn large ${props.showLayersPanel ? 'active' : ''}`}
-                  onClick={props.onToggleLayersPanel}
+                  onClick={toggleLayers}
                   data-dock-toggle="layers"
                 >
                   <CadIcon name="LAYER" size={18} />
@@ -1805,7 +1813,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   hintLabel="Layers"
                   suppressHintOnClick={props.showLayersPanel}
                   className={`cad-tool-btn large ${props.showLayersPanel ? 'active' : ''}`}
-                  onClick={props.onToggleLayersPanel}
+                  onClick={toggleLayers}
                   data-dock-toggle="layers"
                 >
                   <CadIcon name="LAYER" size={18} />
@@ -2239,7 +2247,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
         onSaveAll={props.onSaveAll}
         onSaveAllToFolder={props.onSaveAllToFolder}
         onSaveTemplate={props.onSaveTemplate}
-        onOpenPlot={() => props.onOpenDialog('plot')}
+        onOpenPlot={openPlot}
         onOpenBatchPdf={props.onOpenBatchPdf}
         onOpenBatchExport={props.onOpenBatchExport}
         onOpenSplitParts={feat('split_parts') ? () => props.onOpenDialog('splitParts') : undefined}
@@ -2247,7 +2255,10 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
         onExportDxf={props.onExportDxf}
         onExportSvg={props.onExportSvg}
         onExportPng={props.onExportPng}
-        onExportETransmit={props.onExportETransmit}
+        onExportETransmit={() => {
+          props.onToolButton?.('ETRANSMIT');
+          props.onExportETransmit();
+        }}
         onOpenAgentConnect={aiEnabled && COMPILE_ENABLE_MCP ? props.onOpenAgentConnect : undefined}
         onOpenRename={props.onOpenRenameDrawing}
         onDuplicateTab={props.onDuplicateTab}

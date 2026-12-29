@@ -63,8 +63,7 @@ export function itemSlug(item) {
 /** Compare published video manifest items against the repo catalogs. */
 export function comparePublishedCatalog({ published, youtubeJson, youtubeVerifiedJson, helpSlugs }) {
   const liveVideos = (youtubeJson?.videos || []).filter((v) => v.status === 'live');
-  const youtubeIds = new Set(liveVideos.map((v) => v.youtubeId));
-  const youtubeSlugs = new Set(liveVideos.map(redirectSlug));
+  const liveBySlug = new Map(liveVideos.map((v) => [redirectSlug(v), v.youtubeId]));
   const verifiedMap = youtubeVerifiedJson?.videos || {};
 
   const publicLong = [];
@@ -91,9 +90,9 @@ export function comparePublishedCatalog({ published, youtubeJson, youtubeVerifie
   for (const item of publicLong) {
     const slug = itemSlug(item);
     const id = item.youtubeId;
-    const inYoutube = youtubeIds.has(id) || youtubeSlugs.has(slug);
+    const inYoutube = Boolean(id) && liveBySlug.get(slug) === id;
     const inHelp = helpSlugs.has(slug);
-    const inVerified = Boolean(verifiedMap[id]?.public === true);
+    const inVerified = verifiedMap[id]?.public === true && (!verifiedMap[id].slug || verifiedMap[id].slug === slug);
 
     if (!inYoutube) missingInYoutube.push({ ...item, slug });
     if (!inHelp) missingInHelp.push({ ...item, slug });
@@ -317,6 +316,9 @@ export function syncRepoCatalog({
   const taskSnippets = [];
 
   for (const item of report.missingInYoutube) {
+    if (youtubeJson.videos.some((v) => v.youtubeId === item.youtubeId || redirectSlug(v) === item.slug)) {
+      throw new Error(`Conflicting video ID or slug for ${item.slug}. Review the existing entry before syncing.`);
+    }
     youtubeJson.videos.push(buildYoutubeEntry(item));
     addedYoutube++;
   }

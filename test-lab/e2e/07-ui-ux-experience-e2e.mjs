@@ -2523,7 +2523,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           // A command without a guide of its own: in the view "Manually" the open panel stays open with its neutral
           // note and its fold button (the standard view folds it to the strip, F-061).
           await page.getByTestId('academy-view-manual').click();
-          await submitCli(page, 'ID');
+          await submitCli(page, 'BREAK');
           await panel.waitFor({ state: 'visible', timeout: 5000 });
           await page.getByTestId('academy-empty').waitFor({ state: 'visible', timeout: 5000 });
           failures.push(...(await runAudit(`${theme} empty`, ['.academy-empty', '.academy-kicker', '.academy-cmd-chip', '.academy-view-label', '.academy-view-btn.is-on', '.academy-view-btn:not(.is-on)', '.academy-width-btn'])));
