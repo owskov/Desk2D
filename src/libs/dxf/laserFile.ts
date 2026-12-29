@@ -3,7 +3,7 @@ import { remapDynamicVisibilityIndices } from '@core/blockOps';
 import { getLayer } from '@core/colors';
 import { isDrawingNoteLayer } from '@core/cutLayerNames';
 import { attributeDefKeys, attributeKey, insertAttributeSlots, resolveBlockAttributeTexts } from '@core/entityOps';
-import { entityTableReferences, purgeDocument } from '@core/modifyOps';
+import { entityTableReferences, isClosedCurveEntity, isTrimmableCurve, purgeDocument } from '@core/modifyOps';
 import { tableNameKey } from '@core/tableNames';
 import { isHostSharedLayer, xrefChildDoc, xrefHasOwnLayers } from '@core/xrefLayers';
 import type { BlockDefinition, CadDocument, CadEntity, InsertEntity, Layer } from '@core/types';
@@ -39,16 +39,24 @@ export function withoutLaserFileExtras(doc: CadDocument): CadDocument {
 
 const defaultLayer = (l: Layer) => l.visible !== false && !l.frozen && l.printable !== false;
 
-/** An insert whose entire definition was filtered out is not an exportable part. */
-export function hasLaserGeometry(doc: CadDocument): boolean {
+function someLaserEntity(doc: CadDocument, matches: (e: CadEntity) => boolean): boolean {
   const { visitEntity, blocks } = entityTableReferences(doc);
-  const path = (e: CadEntity): boolean => e.type === 'xref' ? e.entities.some(path)
-    : e.type !== 'insert' && e.type !== 'dimension';
+  const path = (e: CadEntity): boolean => e.type === 'xref' ? e.entities.some(path) : matches(e);
   for (const e of doc.entities) {
     if (path(e)) return true;
     visitEntity(e);
   }
   return blocks.some(block => block.entities.some(path));
+}
+
+/** An insert whose entire definition was filtered out is not an exportable part. */
+export function hasLaserGeometry(doc: CadDocument): boolean {
+  return someLaserEntity(doc, e => e.type !== 'insert' && e.type !== 'dimension');
+}
+
+/** DXF keeps individual curves even when a CAM tolerance would join their endpoints. */
+export function hasPotentialOpenPaths(doc: CadDocument): boolean {
+  return someLaserEntity(doc, e => isTrimmableCurve(e) && !isClosedCurveEntity(e));
 }
 
 /** Offer used drawing layers, including reachable block contents, not editing defaults or abandoned blocks. */

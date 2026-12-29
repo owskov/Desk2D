@@ -754,7 +754,7 @@ import { DesktopAppNudge } from './components/DesktopAppNudge';
 import { ResultFeedbackPrompt, type ResultFeedbackCloseReason } from './components/ResultFeedbackPrompt';
 import { FloatingCardSlot } from './components/FloatingCardSlot';
 import { guessedSheetPapers } from '@dxf/sheetPaper';
-import { hasLaserFileExtras, hasLaserGeometry, laserFileExtras, laserDxfDocument, laserFileDocument, laserLayerOptions, type LaserFileExtras } from '@dxf/laserFile';
+import { hasLaserFileExtras, hasLaserGeometry, hasPotentialOpenPaths, laserFileExtras, laserDxfDocument, laserFileDocument, laserLayerOptions, type LaserFileExtras } from '@dxf/laserFile';
 import { laserSelection, type LaserCount } from '@dxf/laserSelection';
 import { laserQuestion } from '@dxf/laserQuestion';
 import { ActiveDialog, type BlockCreateDraft, Dialogs, type ModalDialog, type MTextDraft } from './components/Dialogs';
@@ -6578,12 +6578,17 @@ export const App: React.FC = () => {
         hasBends ? trUi('The laser file always omits lines and labels on BEND.', uiLang) : '',
       ].filter(Boolean).join(' ');
       let keep = false;
+      type PathChoice = 'include' | 'omit' | 'whole';
+      let paths: PathChoice | undefined;
       const show = () => {
         const copy = laserFileDocument(doc, true, omitted);
-        const scope = ids.size ? laserSelection(copy, ids) : null;
-        const selected = scope?.selected;
         const empty = !hasLaserGeometry(copy);
-        const options = layers.length ? (
+        const openPaths = hasPotentialOpenPaths(copy);
+        const counts = ids.size || openPaths ? laserSelection(copy, ids) : null;
+        const scope = ids.size ? counts : null;
+        const selected = scope?.selected;
+        const withOpen = scope?.withOpen;
+        const layerOptions = layers.length ? (
           <fieldset className="laser-file-layers">
             <legend>{trUi('Layers', uiLang)}</legend>
             {layers.map(l => (
@@ -6591,6 +6596,7 @@ export const App: React.FC = () => {
                 <input type="checkbox" checked={!omitted.has(l.key)} onChange={event => {
                   if (event.target.checked) omitted.delete(l.key);
                   else omitted.add(l.key);
+                  paths = undefined;
                   show();
                 }} />
                 <span>{l.name}</span>
@@ -6605,26 +6611,55 @@ export const App: React.FC = () => {
         const all = trUi('Whole drawing', uiLang) + (scope ? ` (${scope.whole.parts})` : '');
         const choice = selected?.parts === 1 ? trUi('Only the selected part', uiLang) : trUi('Only the selection', uiLang);
         const askExtras = !scope && x;
+        const invalidSelection = scope && !selected && !withOpen
+          ? trUi('No cutting outline selected. Select a part instead of dimensions or guides, or save the whole drawing.', uiLang) : '';
+        const pathWarning = !openPaths ? '' : scope
+          ? trUi('The whole drawing may include open paths that are not in the part count.', uiLang)
+          : trUi('Nothing is selected. The whole drawing may include open paths. Cancel to select parts first.', uiLang);
+        const totals = (c: LaserCount, open: number) => trFmt('Parts {v0} · Holes {v1} · Open paths {v2}',
+          { v0: c.parts, v1: c.holes, v2: open }, uiLang);
+        const radio = (value: PathChoice, label: string, c: LaserCount, open: number) => (
+          <label className="check-row">
+            <input type="radio" name="laser-paths" value={value} checked={paths === value}
+              onChange={() => { paths = value; show(); }} />
+            <span>{label}<br />{totals(c, open)}</span>
+          </label>
+        );
+        const options = withOpen && scope ? <>
+          <fieldset className="laser-file-layers">
+            <legend>{trUi('What should the laser file contain?', uiLang)}</legend>
+            {radio('include', trUi('Selection including selected open paths', uiLang), withOpen, withOpen.open)}
+            {selected && radio('omit', trUi('Selection without selected open paths', uiLang), selected, selected.open)}
+            {radio('whole', trUi('Whole drawing', uiLang), scope.whole, scope.wholeOpen)}
+          </fieldset>
+          {layerOptions}
+        </> : layerOptions;
+        const output = paths === 'whole' ? null : paths === 'include' ? withOpen : selected;
         setDownloadQuestion({
           title: trUi('Laser file (DXF)', uiLang),
           message: empty ? trUi('Choose a layer with geometry to save.', uiLang)
-            : scope && !selected
-              ? trUi('No cutting outline selected. Select a part instead of dimensions or guides, or save the whole drawing.', uiLang)
-              : trUi('What should the laser file contain?', uiLang),
+            : withOpen ? selected ? trUi('Choose whether to include the selected open paths.', uiLang)
+              : trUi('The selection contains open paths but no closed outlines. Cancel to select again.', uiLang)
+            : invalidSelection || pathWarning || trUi('What should the laser file contain?', uiLang),
           detail: [
+            invalidSelection && pathWarning,
+            !withOpen && openPaths && counts && [
+              selected && `${choice} — ${totals(selected, selected.open)}`,
+              `${trUi('Whole drawing', uiLang)} — ${totals(counts.whole, counts.wholeOpen)}`,
+            ].filter(Boolean).join('. '),
             selected?.addedHoles ? camAddedHolesText(selected.addedHoles, uiLang).trim() : '',
             extras, warning, trUi('Check all paths before cutting. The DXF does not set machine operations.', uiLang),
           ].filter(Boolean).join(' '),
           options,
           checkbox: scope && x ? { label: trUi('Keep them', uiLang), onChange: value => { keep = value; } } : undefined,
-          confirmLabel: askExtras ? trUi('Leave them out', uiLang) : scope ? `${choice} (${selected?.parts ?? 0})` : all,
-          confirmTone: 'primary', defaultFocus: empty || (scope && !selected) ? 'cancel' : 'confirm',
-          confirmDisabled: empty || (!!scope && !selected),
-          secondaryLabel: askExtras ? trUi('Keep them', uiLang) : scope ? all : undefined,
+          confirmLabel: withOpen ? trUi('Save DXF', uiLang) : askExtras ? trUi('Leave them out', uiLang) : scope ? `${choice} (${selected?.parts ?? 0})` : all,
+          confirmTone: 'primary', defaultFocus: empty || withOpen || (scope ? !selected : openPaths) ? 'cancel' : 'confirm',
+          confirmDisabled: empty || (withOpen ? !paths : !!scope && !selected),
+          secondaryLabel: askExtras ? trUi('Keep them', uiLang) : scope && !withOpen ? all : undefined,
           secondaryDisabled: empty,
           cancelLabel: trUi('Cancel', uiLang),
           onCancel: () => resolve(null),
-          onConfirm: () => resolve({ doc: selected?.doc ?? copy, keep, count: selected ?? scope?.whole }),
+          onConfirm: () => resolve({ doc: output?.doc ?? copy, keep, count: output ?? scope?.whole }),
           onSecondary: () => resolve({ doc: copy, keep: !!askExtras || keep, count: scope?.whole }),
         });
       };
@@ -7085,13 +7120,13 @@ export const App: React.FC = () => {
         const ids = snapshotTab.beditSession || isCadDoc(overrideDoc) ? EMPTY_ID_SET : snapshotTab.selectedIds;
         const available = laserFileDocument(targetDoc, true, new Set());
         const layers = laserLayerOptions(targetDoc, available);
-        // Keep the one-click export of a plain drawing on the single default layer.
+        // Only a plain drawing without potential open paths can skip the scope question.
         const chooseLayers = layers.length !== 1 || layers[0].name !== '0' || !layers[0].included;
         if (!hasLaserGeometry(available)) {
           setFileNotice(trUi('Draw or open a part first. Make sure its layers are visible and printable.', uiLang, 'app.history'));
           return false;
         }
-        if (chooseLayers || ids.size || question) {
+        if (chooseLayers || ids.size || question || hasPotentialOpenPaths(available)) {
           const answer = await askLaserFile(targetDoc, question, ids, layers, omitIso);
           if (!answer) {
             appendLogs([`Save cancelled ("${targetDoc.name}.dxf").`]);

@@ -1,13 +1,17 @@
-import { type CamContour, analyzeCamContours, expandPartsWithHoles, isCamMarkingEntity, resolveCamContourIds } from '@cam/camOps';
+import { type CamContour, analyzeCamContours, expandPartsWithHoles, isCamMarkingEntity, isCamPartCandidate, resolveCamContourIds } from '@cam/camOps';
 import { isEntityVisible } from '@core/colors';
 import { collectModelOnlyBlockNames, entityBBox, resolveInsertEntities } from '@core/entityOps';
+import { isClosedCurveEntity, isTrimmableCurve } from '@core/modifyOps';
 import type { CadDocument, CadEntity } from '@core/types';
 import { pointInPolygon } from '@geom/index';
 
 export interface LaserCount { parts: number; holes: number }
+interface LaserCopy extends LaserCount { addedHoles: number; open: number; doc: CadDocument }
 export interface LaserSelection {
   whole: LaserCount;
-  selected: (LaserCount & { addedHoles: number; doc: CadDocument }) | null;
+  wholeOpen: number;
+  selected: LaserCopy | null;
+  withOpen: LaserCopy | null;
 }
 
 /** Analyse block contents in world coordinates, but keep the original inserts in the file. */
@@ -40,12 +44,17 @@ export function laserSelection(doc: CadDocument, selectedIds: ReadonlySet<string
     count[kind]++;
     for (const id of c.sourceEntityIds) include.add(owner(id));
   }
-  if (!include.size) return { whole, selected: null };
+  // Edges joined into a contour belong to that contour. Never split an insert to remove a child.
+  const loose = model.entities.filter(e => !analysis.contourByEntityId.has(e.id)
+    && isTrimmableCurve(e) && !isClosedCurveEntity(e));
+  const pickedOpen = new Set(loose.filter(e => !parent.has(e.id) && selectedIds.has(e.id)
+    && isCamPartCandidate(model, e, true)).map(e => e.id));
 
   // Match nesting: assign a mark by its centre to the innermost contour. Do not copy a
   // neighbouring sign's label, a label in a cut-out or a mark on an unselected island.
   for (const e of model.entities) {
-    if (include.has(owner(e.id)) || !(e.type === 'text' || e.type === 'mtext' || isCamMarkingEntity(e))) continue;
+    if (!expanded.size) break;
+    if (pickedOpen.has(e.id) || include.has(owner(e.id)) || !(e.type === 'text' || e.type === 'mtext' || isCamMarkingEntity(e))) continue;
     if (!isEntityVisible(e, model)) continue;
     const b = entityBBox(e, model);
     const p = { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 };
@@ -58,8 +67,14 @@ export function laserSelection(doc: CadDocument, selectedIds: ReadonlySet<string
     if (inner && inner.depth % 2 === 0 && expanded.has(inner.id)) include.add(owner(e.id));
   }
   // Keep the extras available to the checkbox until the scope and extras have both been chosen.
-  const entities = doc.entities.filter(e => include.has(e.id) || e.type === 'dimension');
-  return { whole, selected: { ...count, addedHoles: expanded.size - chosen.length, doc: { ...doc, entities } } };
+  const copy = (): LaserCopy => ({
+    ...count, addedHoles: expanded.size - chosen.length,
+    open: loose.filter(e => include.has(owner(e.id))).length,
+    doc: { ...doc, entities: doc.entities.filter(e => include.has(e.id) || e.type === 'dimension') },
+  });
+  const selected = include.size ? copy() : null;
+  for (const id of pickedOpen) include.add(id);
+  return { whole, wholeOpen: loose.length, selected, withOpen: pickedOpen.size ? copy() : null };
 }
 
 /** The writer also emits unused blocks. Remove definitions from unselected parts and omitted sheets. */

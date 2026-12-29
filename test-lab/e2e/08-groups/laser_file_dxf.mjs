@@ -180,6 +180,39 @@ export default {
         return 'Automatic download without sheet viewports';
       });
 
+      await recordStep('An open path beside a part', 'Laser file (DXF) > Cancel or Whole drawing', 'No implicit download', async () => {
+        await ctx.startBlankViaRibbon(page);
+        for (const t of ['RECTANG', '0,0', '80,40', 'LINE', '0,50', '80,50']) await submitCli(page, t);
+        await page.keyboard.press('Escape');
+        await clickRibbonTab(page, 'Output');
+        const from = downloads.length;
+        await laserBtn.click();
+        const text = await asked(4000);
+        assert(text.includes('Nothing is selected') && text.includes('open paths') && text.includes('Whole drawing'), text);
+        assert(await page.getByTestId('confirm-dialog-cancel').evaluate(b => b === document.activeElement), 'Cancel should be focused');
+        await page.keyboard.press('Escape');
+        await question.waitFor({ state: 'hidden' });
+        assert(downloads.length === from, 'Dismissed laser export wrote a file');
+        await laserBtn.click();
+        await page.getByTestId('confirm-dialog-confirm').click();
+        const file = await takeDownload(from);
+        assert(count(file, 'LWPOLYLINE') === 1 && count(file, 'LINE') === 1, 'Whole drawing must keep the open path');
+        await page.keyboard.press('Control+a');
+        for (const [option, lines] of [['including', 1], ['without', 0]]) {
+          const index = downloads.length;
+          await laserBtn.click();
+          const prompt = await asked(4000);
+          const save = page.getByTestId('confirm-dialog-confirm');
+          assert(prompt.includes('Open paths 1') && prompt.includes('Open paths 0'), prompt);
+          assert(await save.isDisabled() && downloads.length === index, 'Must choose whether to include the line');
+          await question.getByRole('radio', { name: new RegExp('Selection ' + option) }).check();
+          await save.click();
+          const selected = await takeDownload(index);
+          assert(count(selected, 'LWPOLYLINE') === 1 && count(selected, 'LINE') === lines, 'Wrong open path choice');
+        }
+        return 'Escape cancelled, whole and both explicit selection choices verified';
+      });
+
       await recordStep('One selected outline', 'Laser file (DXF) > Only the selected part', 'Scope and extras in one question', async () => {
         await ctx.startBlankViaRibbon(page);
         for (const t of ['RECTANG', '0,0', '600,200', 'CIRCLE', '100,100', '4', 'CIRCLE', '500,100', '4',

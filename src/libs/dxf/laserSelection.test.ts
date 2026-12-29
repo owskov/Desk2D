@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { createBlankDocument, type CadEntity } from '@core/types';
 import { makeBaseProps } from '@core/entityOps';
 import { laserSelection, retainLaserBlocks } from './laserSelection';
-import { withoutLaserFileExtras } from './laserFile';
+import { hasPotentialOpenPaths, laserFileDocument, withoutLaserFileExtras } from './laserFile';
 import { parseDxf } from './parser';
 import { writeDxf } from './writer';
 
@@ -33,6 +33,40 @@ it('reopens one sign with its six holes and engraving, leaving the other sign in
   expect(doc.entities).toHaveLength(10);
 });
 
+it('distinguishes open paths from part counts, including when both choices have the same count', () => {
+  const doc = signs();
+  const arc: CadEntity = { ...makeBaseProps(doc), id: 'arc', type: 'arc', center: { x: 0, y: 0 },
+    radius: 400, startAngle: 0.8, endAngle: 2.4 };
+  const ids = new Set(doc.entities.map(e => e.id));
+  doc.entities.push(arc);
+  const { whole, selected } = laserSelection(doc, ids);
+  expect(selected?.parts).toBe(whole.parts);
+  expect(hasPotentialOpenPaths(doc)).toBe(true);
+  expect(hasPotentialOpenPaths(selected!.doc)).toBe(false);
+  expect(hasPotentialOpenPaths({ ...doc, entities: [arc] })).toBe(true);
+  expect(parseDxf(writeDxf(withoutLaserFileExtras(doc))).entities.at(-1)).toMatchObject({ type: 'arc', radius: 400 });
+  arc.layer = 'GUIDE';
+  expect(hasPotentialOpenPaths(laserFileDocument(doc, false, new Set(['GUIDE'])))).toBe(false);
+});
+
+it('offers a selected arc with or without a part and never adds its neighbours', () => {
+  const doc = signs();
+  doc.entities.push({ ...makeBaseProps(doc), id: 'arc', type: 'arc', center: { x: 0, y: 0 },
+    radius: 400, startAngle: 0.8, endAngle: 2.4 });
+  const before = structuredClone(doc);
+  const both = laserSelection(doc, new Set(['large', 'arc']));
+  expect(both.whole).toEqual({ parts: 2, holes: 7 });
+  expect(both.wholeOpen).toBe(1);
+  expect(both.selected).toMatchObject({ parts: 1, holes: 6, open: 0 });
+  expect(both.withOpen).toMatchObject({ parts: 1, holes: 6, open: 1 });
+  expect(both.withOpen!.doc.entities.map(e => e.id)).toEqual([...both.selected!.doc.entities.map(e => e.id), 'arc']);
+  const only = laserSelection(doc, new Set(['arc']));
+  expect(only.selected).toBeNull();
+  expect(only.withOpen).toMatchObject({ parts: 0, holes: 0, open: 1 });
+  expect(parseDxf(writeDxf(only.withOpen!.doc)).entities).toMatchObject([{ type: 'arc', radius: 400 }]);
+  expect(doc).toEqual(before);
+});
+
 it('carries loose engraving and ordinary text, and does not add the same hole twice', () => {
   const doc = signs();
   doc.entities[7].layer = '0';
@@ -40,6 +74,9 @@ it('carries loose engraving and ordinary text, and does not add the same hole tw
   const { selected } = laserSelection(doc, new Set(['large', 'h35']));
   expect(selected?.addedHoles).toBe(5);
   expect(selected?.doc.entities.map(e => e.id)).toEqual(['large', 'h35', 'h85', 'h135', 'h185', 'h235', 'h285', 'label', 'mark']);
+  const explicit = laserSelection(doc, new Set(['large', 'mark']));
+  expect(explicit.withOpen?.doc.entities).toEqual(selected?.doc.entities);
+  expect(explicit.selected?.doc.entities.some(e => e.id === 'mark')).toBe(false);
 });
 
 it('does not silently switch to the full drawing for dimensions or guides', () => {
@@ -47,6 +84,7 @@ it('does not silently switch to the full drawing for dimensions or guides', () =
   doc.entities.push({ ...makeBaseProps(doc), id: 'guide', type: 'line', layer: 'DEFPOINTS', p1: { x: 0, y: 0 }, p2: { x: 900, y: 0 } },
     { id: 'dim', type: 'dimension', layer: 'DIMENSIONS' } as CadEntity);
   expect(laserSelection(doc, new Set(['guide', 'dim'])).selected).toBeNull();
+  expect(laserSelection(doc, new Set(['guide', 'dim'])).withOpen).toBeNull();
 });
 
 it('expands one edge of a chain and leaves detached block definitions out of the copy', () => {
@@ -57,6 +95,7 @@ it('expands one edge of a chain and leaves detached block definitions out of the
   })));
   doc.blocks.UNUSED = { name: 'UNUSED', basePoint: vertices[0], entities: doc.entities.slice(-2) };
   const { selected } = laserSelection(doc, new Set(['edge1']));
+  expect(laserSelection(doc, new Set(['edge1'])).withOpen).toBeNull();
   expect(selected).toMatchObject({ parts: 1, holes: 6 });
   expect(selected?.doc.entities.filter(e => e.type === 'line')).toHaveLength(4);
   expect(retainLaserBlocks(selected!.doc).blocks).toEqual({});
