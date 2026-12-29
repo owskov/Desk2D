@@ -8138,6 +8138,7 @@
   "cmd.history::No panels found. Draw a closed polyline, rectangle or circle, then run CUTLIST again.": "Geen panelen gevonden. Teken een gesloten polylijn, rechthoek of cirkel en voer CUTLIST dan opnieuw uit.",
   "cmd.history::CUTLIST: Cancelled.": "CUTLIST: Geannuleerd.",
   "cmd.history::CUTLIST: Geometry Doctor preview for the open outlines — the cut list continues after Apply.": "CUTLIST: Voorvertoning van Geometriedokter voor de open contouren — de zaaglijst gaat verder na Toepassen.",
+  "cmd.history::CUTLIST: If a panel needs a stock choice, select or enter both material and thickness to save CSV directly. Check each row before cutting.": "CUTLIST: Ontbreken er plaatgegevens, kies of typ dan zowel materiaal als dikte om direct als CSV op te slaan. Controleer elke rij vóór het snijden.",
   "cmd.history::CUTLIST: Type a material and thickness, e.g. \"Plywood 18\", or press Enter for the default.": "CUTLIST: Typ een materiaal en dikte, bijv. \"Multiplex 18\", of druk op Enter voor de standaard.",
   "cmd.history::CUTLIST: Cancelled (no table placed).": "CUTLIST: Geannuleerd (geen tabel geplaatst).",
   "cmd.history::CUTLIST: Click on the canvas (or type x,y) to place the table, or Cancel.": "CUTLIST: Klik op het canvas (of typ x,y) om de tabel te plaatsen, of Annuleren.",

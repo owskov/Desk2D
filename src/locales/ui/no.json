@@ -8138,6 +8138,7 @@
   "cmd.history::No panels found. Draw a closed polyline, rectangle or circle, then run CUTLIST again.": "Fant ingen paneler. Tegn en lukket polylinje, et rektangel eller en sirkel, og kjør deretter CUTLIST på nytt.",
   "cmd.history::CUTLIST: Cancelled.": "CUTLIST: Avbrutt.",
   "cmd.history::CUTLIST: Geometry Doctor preview for the open outlines — the cut list continues after Apply.": "CUTLIST: Forhåndsvisning fra Geometridoktor for de åpne konturene — kappelisten fortsetter etter Bruk.",
+  "cmd.history::CUTLIST: If a panel needs a stock choice, select or enter both material and thickness to save CSV directly. Check each row before cutting.": "CUTLIST: Hvis en plate mangler materialvalg, velg eller skriv inn både materiale og tykkelse for å lagre CSV direkte. Kontroller hver rad før skjæring.",
   "cmd.history::CUTLIST: Type a material and thickness, e.g. \"Plywood 18\", or press Enter for the default.": "CUTLIST: Skriv et materiale og en tykkelse, f.eks. \"Kryssfiner 18\", eller trykk Enter for standard.",
   "cmd.history::CUTLIST: Cancelled (no table placed).": "CUTLIST: Avbrutt (ingen tabell plassert).",
   "cmd.history::CUTLIST: Click on the canvas (or type x,y) to place the table, or Cancel.": "CUTLIST: Klikk på tegneflaten (eller skriv x,y) for å plassere tabellen, eller Avbryt.",

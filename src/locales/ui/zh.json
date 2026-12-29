@@ -8127,6 +8127,7 @@
   "cmd.history::No panels found. Draw a closed polyline, rectangle or circle, then run CUTLIST again.": "未找到面板。请绘制闭合多段线、矩形或圆，然后再次运行 CUTLIST。",
   "cmd.history::CUTLIST: Cancelled.": "CUTLIST：已取消。",
   "cmd.history::CUTLIST: Geometry Doctor preview for the open outlines — the cut list continues after Apply.": "CUTLIST：开放轮廓的几何诊断预览——单击“应用”后将继续生成下料清单。",
+  "cmd.history::CUTLIST: If a panel needs a stock choice, select or enter both material and thickness to save CSV directly. Check each row before cutting.": "CUTLIST: 如果板材信息不全，请选择或输入材料和厚度，以直接保存 CSV 文件。切割前请逐行核对。",
   "cmd.history::CUTLIST: Type a material and thickness, e.g. \"Plywood 18\", or press Enter for the default.": "CUTLIST：请输入材料和厚度，例如“Plywood 18”，或按 Enter 使用默认值。",
   "cmd.history::CUTLIST: Cancelled (no table placed).": "CUTLIST：已取消（未放置表格）。",
   "cmd.history::CUTLIST: Click on the canvas (or type x,y) to place the table, or Cancel.": "CUTLIST：请在画布上单击（或输入 x,y）以放置表格，或单击“取消”。",

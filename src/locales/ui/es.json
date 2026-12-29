@@ -8138,6 +8138,7 @@
   "cmd.history::No panels found. Draw a closed polyline, rectangle or circle, then run CUTLIST again.": "No se encontraron paneles. Dibuje una polilínea cerrada, un rectángulo o un círculo y vuelva a ejecutar CUTLIST.",
   "cmd.history::CUTLIST: Cancelled.": "CUTLIST: Cancelado.",
   "cmd.history::CUTLIST: Geometry Doctor preview for the open outlines — the cut list continues after Apply.": "CUTLIST: Vista previa de Doctor de geometría para los contornos abiertos — la lista de corte continúa tras Aplicar.",
+  "cmd.history::CUTLIST: If a panel needs a stock choice, select or enter both material and thickness to save CSV directly. Check each row before cutting.": "CUTLIST: Si faltan datos de un panel, seleccione o escriba el material y el espesor para guardar el CSV directamente. Revise cada fila antes de cortar.",
   "cmd.history::CUTLIST: Type a material and thickness, e.g. \"Plywood 18\", or press Enter for the default.": "CUTLIST: Escriba un material y un grosor, p. ej. \"Contrachapado 18\", o pulse Enter para usar el predeterminado.",
   "cmd.history::CUTLIST: Cancelled (no table placed).": "CUTLIST: Cancelado (no se colocó ninguna tabla).",
   "cmd.history::CUTLIST: Click on the canvas (or type x,y) to place the table, or Cancel.": "CUTLIST: Haga clic en el lienzo (o escriba x,y) para colocar la tabla, o pulse Cancelar.",

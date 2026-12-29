@@ -8127,6 +8127,7 @@
   "cmd.history::No panels found. Draw a closed polyline, rectangle or circle, then run CUTLIST again.": "Panel bulunamadı. Kapalı bir çoklu çizgi, dikdörtgen veya daire çizin, ardından CUTLIST komutunu yeniden çalıştırın.",
   "cmd.history::CUTLIST: Cancelled.": "CUTLIST: İptal edildi.",
   "cmd.history::CUTLIST: Geometry Doctor preview for the open outlines — the cut list continues after Apply.": "CUTLIST: Açık konturlar için Geometri doktoru önizlemesi — kesim listesi Uygula'dan sonra devam eder.",
+  "cmd.history::CUTLIST: If a panel needs a stock choice, select or enter both material and thickness to save CSV directly. Check each row before cutting.": "CUTLIST: Panel bilgileri eksikse CSV dosyasını doğrudan kaydetmek için hem malzemeyi hem de kalınlığı seçin veya girin. Kesmeden önce her satırı kontrol edin.",
   "cmd.history::CUTLIST: Type a material and thickness, e.g. \"Plywood 18\", or press Enter for the default.": "CUTLIST: Bir malzeme ve kalınlık yazın, örn. \"Kontrplak 18\", veya varsayılan için Enter tuşuna basın.",
   "cmd.history::CUTLIST: Cancelled (no table placed).": "CUTLIST: İptal edildi (tablo yerleştirilmedi).",
   "cmd.history::CUTLIST: Click on the canvas (or type x,y) to place the table, or Cancel.": "CUTLIST: Tabloyu yerleştirmek için çizim alanına tıklayın (veya x,y yazın) ya da İptal.",

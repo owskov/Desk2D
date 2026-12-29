@@ -398,18 +398,24 @@ function semicolonOption(language = readAppLanguage()) {
   return decimalMarkForLang(language) === '.' ? [{ label: `${trUi('Save CSV', language)} (; 1.5)`, keyword: 'CSVSEMI' }] : [];
 }
 
-function placeCutListState(state: ActiveCommandState, material: string, thickness: number, units: string): ActiveCommandState {
-  return {
+function placeCutListState(state: ActiveCommandState, material: string, thickness: number, doc: CadDocument, confirmed: boolean): CommandActionResult {
+  const units = doc.settings.units;
+  const offerCsv = confirmed || !cutListReport(doc, scopeOf(state), material, thickness).needsStockInput;
+  const nextState: ActiveCommandState = {
     ...state,
     step: 1,
     mode: 'PLACE',
     pendingText: material,
     numbers: [thickness],
     cutListLanguage: readAppLanguage(),
-    prompt: `CUTLIST (${[material, thickness, units].filter((x) => x !== '').join(' ')}): Click where to place the table (top-left corner) [Save CSV/Cancel]:`,
-    options: [{ label: 'Save CSV', keyword: 'CSV' }, ...semicolonOption(), { label: 'Cancel', keyword: 'CANCEL' }],
+    cutListStockConfirmed: confirmed,
+    prompt: `CUTLIST (${[material, thickness, units].filter((x) => x !== '').join(' ')}): Click where to place the table (top-left corner) [${offerCsv ? 'Save CSV/' : ''}Cancel]:`,
+    options: [...(offerCsv ? [{ label: 'Save CSV', keyword: 'CSV' }, ...semicolonOption()] : []), { label: 'Cancel', keyword: 'CANCEL' }],
   };
+  return offerCsv ? { nextState } : { nextState, logs: [stockInputHint] };
 }
+
+const stockInputHint = 'CUTLIST: If a panel needs a stock choice, select or enter both material and thickness to save CSV directly. Check each row before cutting.';
 
 function handleCutListInput(state: ActiveCommandState, raw: string, up: string, doc: CadDocument): CommandActionResult | null {
   const scopeIds = scopeOf(state);
@@ -438,12 +444,12 @@ function handleCutListInput(state: ActiveCommandState, raw: string, up: string, 
     return { ...doctor, logs: ['CUTLIST: Geometry Doctor preview for the open outlines — the cut list continues after Apply.', ...(doctor.logs ?? [])] };
   }
   if (state.mode === 'MATERIAL') {
-    if (up === '') return { nextState: placeCutListState(state, material, thickness, doc.settings.units) };
+    if (up === '') return placeCutListState(state, material, thickness, doc, false);
     const parsed = parseStock(raw, doc.settings.units);
     if (!parsed) return { nextState: state, logs: ['CUTLIST: Type a material and thickness, e.g. "Plywood 18", or press Enter for the default.'] };
     const nextMaterial = parsed.material ?? material;
     const nextThk = Number((parsed.thickness ?? thickness).toPrecision(4));
-    return { nextState: placeCutListState(state, nextMaterial, nextThk, doc.settings.units) };
+    return placeCutListState(state, nextMaterial, nextThk, doc, !!parsed.material && parsed.thickness !== undefined);
   }
   if (state.mode === 'PLACE') {
     if (up === '') return { nextState: null, logs: ['CUTLIST: Cancelled (no table placed).'] };
@@ -453,6 +459,10 @@ function handleCutListInput(state: ActiveCommandState, raw: string, up: string, 
       // the other format is one click away.
       const report = cutListReport(doc, scopeIds, material, thickness);
       if (report.rows.length === 0) return { nextState: null, logs: ['CUTLIST: The panels changed — nothing left to list.'] };
+      if (!state.cutListStockConfirmed && report.needsStockInput) {
+        const retry = startCutList(doc, new Set(scopeIds));
+        return { ...retry, logs: [...(retry.logs ?? []), stockInputHint] };
+      }
       const lang = state.cutListLanguage ?? readAppLanguage();
       const local = up === 'CSVSEMI';
       const auto = excelCsvFormatFor(lang);

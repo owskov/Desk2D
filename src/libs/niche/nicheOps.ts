@@ -139,6 +139,8 @@ export interface CutListReport {
   thickness: number;
   /** Panels listed with their own thickness from the drawing (e.g. Box Maker plates). */
   ownThicknessCount: number;
+  /** A thickness is missing or the stock prompt offers a material for unlabelled panels. */
+  needsStockInput: boolean;
   /** The different thicknesses of the listed panels in mm, thinnest first (a 3 mm and a 6 mm box give [3, 6]). */
   thicknessesMm: number[];
   /** Panels of another own thickness that did not get the chosen material (only when the panels' own thicknesses differ). */
@@ -315,8 +317,11 @@ export function generateWoodworkingCutList(
   const otherThickness = (meta: NonNullable<CadEntity['cutListMeta']>) =>
     mixedOwn && typeof meta.thickness === 'number' && Math.abs(meta.thickness - defaultThickness) > Math.max(1e-9, defaultThickness * 1e-6);
   let otherThicknessCount = 0;
+  let needsStockInput = !allOwn;
   const rowMaterial = (meta: NonNullable<CadEntity['cutListMeta']>): string => {
-    if (!defaultMaterial || !otherThickness(meta)) return defaultMaterial;
+    if (!defaultMaterial) return '';
+    needsStockInput = true;
+    if (!otherThickness(meta)) return defaultMaterial;
     otherThicknessCount++;
     return '';
   };
@@ -414,6 +419,7 @@ export function generateWoodworkingCutList(
     thicknessMm: Number((defaultThickness * toMm).toFixed(2)),
     thickness: defaultThickness,
     ownThicknessCount: ownThickness.length,
+    needsStockInput,
     thicknessesMm: [...new Set(rows.map((r) => r.thicknessMm))].sort((a, b) => a - b),
     otherThicknessCount,
   };

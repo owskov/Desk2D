@@ -117,6 +117,50 @@ describe('CUTLIST', () => {
     expect(again.nextState?.prompt).toContain('1 panel');
   });
 
+  it('requires an explicit stock choice for direct CSV, but still places a table with the suggested stock', () => {
+    const doc = createBlankDocument('stock', 'mm');
+    doc.entities.push({ ...rect(doc, 0, 0, 300, 200), layer: 'STEEL_3MM' });
+    const first = startCommand('CUTLIST', doc, new Set()).nextState!;
+    for (const input of ['', 'STEEL', '3']) {
+      const place = handleCommandInput(first, input, doc, null, 2).nextState!;
+      expect(place.mode).toBe('PLACE');
+      expect(place.prompt).not.toContain('Save CSV');
+      expect(place.options.map(o => o.keyword)).toEqual(['CANCEL']);
+      for (const cmd of ['CSV', 'CSVSEMI', 'CSVOTHER', 'SAVE CSV', 'S']) {
+        const denied = handleCommandInput(place, cmd, doc, null, 2);
+        expect(denied.downloadFile).toBeUndefined();
+        expect(denied.nextState?.mode).toBe('MATERIAL');
+      }
+      expect(handleCommandInput(place, '0,-50', doc, null, 2).docPatch).toBeDefined();
+    }
+    for (const input of ['STEEL 3', 'Plywood 18']) {
+      const place = handleCommandInput(first, input, doc, null, 2).nextState!;
+      expect(place.options.some(o => o.keyword === 'CSV')).toBe(true);
+      const csv = handleCommandInput(place, 'CSV', doc, null, 2).downloadFile!;
+      expect(csv.text).toContain(input.split(' ')[0]);
+    }
+  });
+
+  it('checks every scoped panel and rechecks its stock when downloading', () => {
+    const doc = createBlankDocument('mixed-stock', 'mm');
+    const steel = { ...rect(doc, 0, 0, 80, 80), cutListMeta: { material: 'STEEL', thickness: 3 } };
+    const aluminium = { ...rect(doc, 120, 0, 100, 100), cutListMeta: { material: 'ALU', thickness: 5 } };
+    doc.entities.push(steel, aluminium);
+    const begin = (drawing: typeof doc, ids: string[] = []) => handleCommandInput(
+      startCommand('CUTLIST', drawing, new Set(ids)).nextState!, '', drawing, null, 2).nextState!;
+    const known = begin(doc);
+    const csv = handleCommandInput(known, 'CSV', doc, null, 2).downloadFile!.text;
+    expect(csv).toContain('STEEL');
+    expect(csv).toContain('ALU');
+    expect(csv).not.toContain('Plywood');
+    for (const cutListMeta of [undefined, { thickness: 5 }, { material: 'ALU' }]) {
+      const mixed = { ...doc, entities: [steel, { ...aluminium, cutListMeta }] };
+      expect(begin(mixed).prompt).not.toContain('Save CSV');
+      expect(begin(mixed, [steel.id]).prompt).toContain('Save CSV');
+      expect(handleCommandInput(known, 'CSV', mixed, null, 2).downloadFile).toBeUndefined();
+    }
+  });
+
   it('treats CUTLIST material prompt as a text step (spaces allowed) and uses unit-appropriate examples', () => {
     const mmDoc = createBlankDocument('d-mm', 'mm');
     mmDoc.entities.push(rect(mmDoc, 0, 0, 300, 200));
