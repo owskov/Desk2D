@@ -126,6 +126,7 @@ const NOT_DRAWN_TAGS = new Set([
 const RAW_TEXT_TAGS = new Set(['script', 'style']);
 const MAX_NODES = 400_000;
 const MAX_USE_DEPTH = 16;
+const MAX_CLIP_DEPTH = 16;
 const MAX_ELEMENT_VISITS = 400_000;
 
 const emptySkipped = (): SvgSkippedCounts => ({
@@ -1754,10 +1755,12 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
   // Collect a complete compound path before painting it. The holes belong to
   // this one paint operation, never to the next element on the same layer.
   const paintShape = (ctx: WalkCtx, shapes: CadEntity[], box: Bounds, props: Props) => {
-    const color = paintColor(ctx.fill, ctx.current);
-    const alpha = ctx.opacity * ctx.fillOpacity * paintAlpha(ctx.fill, ctx.current);
+    const fill = options.outlinesOnly ? 'none' : ctx.fill;
+    const color = paintColor(fill, ctx.current);
+    const alpha = ctx.opacity * ctx.fillOpacity * paintAlpha(fill, ctx.current);
     const stroke = paintColor(ctx.stroke, ctx.current);
-    const drawStroke = stroke && ctx.strokeOpacity * paintAlpha(ctx.stroke, ctx.current) > 0 && parseFloat(ctx.paintWidth) !== 0;
+    const drawStroke = options.outlinesOnly ||
+      (stroke && ctx.strokeOpacity * paintAlpha(ctx.stroke, ctx.current) > 0 && parseFloat(ctx.paintWidth) !== 0);
     const clip = ctx.clip;
     const viewport = ctx.viewport;
     const strokeShape = viewport ? (e: CadEntity) => clipStroke(e, viewport) : commit;
@@ -1778,7 +1781,7 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
     }
     const extend = (pts: Point2D[]) => { for (const p of pts) drawing.add(p.x, p.y); };
     if (ctx.clipTarget) {
-      const loops = paintedLoops(raw, ctx.rule);
+      const loops = paintedLoops(raw, ctx.rule, clip);
       if (!loops) skipped.clipPaths++;
       else if (loops.length) {
         ctx.clipTarget.loopCount += loops.length;
@@ -1786,8 +1789,8 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
       }
       return;
     }
-    if (isUrl(ctx.fill) && alpha > 0) skipped.gradients++;
-    else if (!isNone(ctx.fill) && alpha > 0) {
+    if (isUrl(fill) && alpha > 0) skipped.gradients++;
+    else if (!isNone(fill) && alpha > 0) {
       let loops = color && !stopped && !vertexTruncated ? paintedLoops(raw, ctx.rule, clip) : null;
       if (loops?.length && viewport) loops = booleanLoops2D(loops, [viewport], 'intersect');
       if (!loops || !color) skipped.fills++;
@@ -1803,7 +1806,7 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
         if (clip || viewport) loops.forEach(extend);
         else drawing.merge(box);
       }
-    } else if (alpha === 0 && !isNone(ctx.fill)) skipped.fills++;
+    } else if (alpha === 0 && !isNone(fill)) skipped.fills++;
     if (drawStroke) {
       if (!clip && !viewport) drawing.merge(box);
       for (let i = 0; i < shapes.length; i++) {
@@ -1852,6 +1855,43 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
         skipped.invalidLengths++;
       }
     }
+  };
+
+  // Track only the active reference path. Siblings can reuse the same clip
+  // definition in different coordinate systems.
+  const activeClips = new Set<SvgNode>();
+  const applyClip = (ctx: WalkCtx, clip: string | undefined): boolean => {
+    if (!clip || isNone(clip)) return true;
+    const ref = /^url\(\s*#([^\s)]+)\s*\)$/.exec(clip);
+    const target = ref && ids.get(ref[1]);
+    if (!target || target.tag !== 'clippath' || target.attrs.clipPathUnits === 'objectBoundingBox') {
+      skipped.clipPaths++;
+      return !ctx.clipTarget;
+    }
+    if (activeClips.has(target) || activeClips.size >= MAX_CLIP_DEPTH) {
+      skipped.clipPaths++;
+      return false;
+    }
+    const clipTarget: ClipTarget = { regions: [], loopCount: 0 };
+    // Build the definition in the referencing element's space. Apply its
+    // consumer's inherited clip once, after uniting the clipped children.
+    const definition: WalkCtx = {
+      ...ctx, hidden: false, clip: undefined, clipTarget,
+      matrix: matMultiply(ctx.matrix, parseSvgTransform(target.attrs.transform)),
+      rule: target.attrs['clip-rule'] === 'evenodd' ? 'evenodd' : 'nonzero',
+    };
+    activeClips.add(target);
+    try {
+      if (!applyClip(definition, resolvedStyle(target)['clip-path'] ?? target.attrs['clip-path'])) return false;
+      walk(target, definition);
+    } finally {
+      activeClips.delete(target);
+    }
+    const loops = clipTarget.loopCount <= 256 ? unionClipRegions(clipTarget.regions) : null;
+    if (!loops) { skipped.clipPaths++; return false; }
+    if (!loops.length || stopped) return false;
+    ctx.clip = ctx.clip ? booleanLoops2D(ctx.clip, loops, 'intersect') : loops;
+    return ctx.clip.length > 0;
   };
 
   const visitNode = (
@@ -1964,21 +2004,7 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
     };
     const mask = style.mask ?? attrs.mask;
     if (mask && !isNone(mask)) skipped.masks++;
-    const clip = style['clip-path'] ?? attrs['clip-path'];
-    if (clip && !isNone(clip) && !ctx.clipTarget) {
-      const ref = /^url\(\s*#([^\s)]+)\s*\)$/.exec(clip);
-      const target = ref && ids.get(ref[1]);
-      if (target && target.tag === 'clippath' && target.attrs.clipPathUnits !== 'objectBoundingBox') {
-        const clipTarget: ClipTarget = { regions: [], loopCount: 0 };
-        // The clip definition does not inherit visibility from its consumer.
-        walk(target, { ...ctx, hidden: false, clipTarget, matrix: matMultiply(mat, parseSvgTransform(target.attrs.transform)),
-          rule: target.attrs['clip-rule'] === 'evenodd' ? 'evenodd' : 'nonzero' });
-        const loops = clipTarget.loopCount <= 256 ? unionClipRegions(clipTarget.regions) : null;
-        if (!loops) { skipped.clipPaths++; return; }
-        ctx.clip = parent.clip ? booleanLoops2D(parent.clip, loops, 'intersect') : loops;
-        if (!ctx.clip.length) return;
-      } else skipped.clipPaths++;
-    }
+    if (!applyClip(ctx, style['clip-path'] ?? attrs['clip-path'])) return;
     if (ctx.clipTarget && (attrs['clip-rule'] ?? style['clip-rule']) === 'evenodd') ctx.rule = 'evenodd';
     if (ctx.clipTarget && (tag === 'text' || tag === 'image')) return;
     if (!ctx.clipTarget && tag === 'rect' && !options.outlinesOnly && isNone(paint.stroke) &&
@@ -2002,8 +2028,8 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
         (tag === 'line' || isNone(paint.fill) || !paint.fillOpacity || !paintAlpha(paint.fill, paint.current)) &&
         ['path', 'polygon', 'polyline', 'rect', 'circle', 'ellipse', 'line', 'text'].includes(tag)) return;
     if (['path', 'polygon', 'polyline', 'rect', 'circle', 'ellipse', 'line'].includes(tag)) {
-      const strokeOnly = options.outlinesOnly || (!ctx.clip && !ctx.clipTarget && isNone(paint.fill) &&
-        !isNone(paint.stroke) && strokeAlpha && parseFloat(paint.paintWidth) !== 0);
+      const strokeOnly = !ctx.clip && !ctx.clipTarget && (options.outlinesOnly ||
+        (isNone(paint.fill) && !isNone(paint.stroke) && strokeAlpha && parseFloat(paint.paintWidth) !== 0));
       if (strokeOnly && !ctx.viewport) {
         drawShape(node, mat, props, ctx, xLength, yLength);
         return;
