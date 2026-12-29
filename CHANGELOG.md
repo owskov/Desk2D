@@ -198,6 +198,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Engrave several signs at once. Paste one name per part, check the numbered preview and use the largest text height that fits them all.
 
 ### Fixed
+- Dragging a grip on a fully bound plate could report conflicting constraints or omit the dimensions holding the point when the computer was busy.
 - Dimensions on the offline review page use the app language’s decimal mark unless the dimension or style specifies one.
 - Review instructions use neutral wording and the same Save label as the offline page.
 - Review Trace controls and comment counts follow the app language.
