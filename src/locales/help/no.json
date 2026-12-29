@@ -1948,7 +1948,7 @@
     },
     "Esc (in a side panel)": {
       "keys": "Esc (i et sidepanel)",
-      "action": "Lukk panelet (QuickCalc, Lag, Egenskaper); en kommando som kjører, fortsetter",
+      "action": "Lukk panelet som har fokus uten å avbryte kommandoen som kjører. Bruk Ctrl+1 etter feltredigering i Egenskaper.",
       "context": "Paneler",
       "keywords": [
         "lukk",

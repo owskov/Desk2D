@@ -1891,7 +1891,7 @@
     },
     "Esc (in a side panel)": {
       "keys": "Esc (bir yan panelde)",
-      "action": "O paneli kapat (QuickCalc, Katmanlar, Özellikler); çalışan komut devam eder",
+      "action": "Çalışan komutu durdurmadan odaklanılan paneli kapatın. Özellikler panelinde bir alanı düzenledikten sonra Ctrl+1 tuşlarına basın.",
       "context": "Paneller",
       "keywords": [
         "kapat",

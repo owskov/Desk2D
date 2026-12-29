@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AppLanguage } from '@core/i18n';
+import { loadAppLanguage, SUPPORTED_APP_LANGUAGES, trUi, type AppLanguage } from '@core/i18n';
 import { parseDxf } from '../libs/dxf';
 import { readSheetProfiles, storeSheetProfile } from '@core/sheetProfiles';
 import { defaultSheet } from '@core/workingDrawing';
@@ -24,12 +24,23 @@ function memoryStorage() {
   };
 }
 
-// The language select is the only one with the values en and da.
-function sheetLanguage(lang: AppLanguage) {
+function renderPlate(lang: AppLanguage) {
   const dialog = createElement(WorkingDrawingDialog, {
     doc: plate(), otherDocs: [], selectedIds: new Set<string>(), onClose: () => {}, onLog: () => {}, onCommitDoc: () => {},
   });
-  const html = renderToStaticMarkup(createElement(UiLanguageProvider, { lang, children: dialog }));
+  return renderToStaticMarkup(createElement(UiLanguageProvider, { lang, children: dialog }));
+}
+
+it.each(SUPPORTED_APP_LANGUAGES)('uses the singular for the one hole in the plate in %s', async lang => {
+  await loadAppLanguage(lang);
+  const html = renderPlate(lang);
+  expect(html).toContain(trUi('1 hole ·', lang));
+  if (lang === 'da') expect(html).toContain('1 hul ·');
+});
+
+// The language select is the only one with the values en and da.
+function sheetLanguage(lang: AppLanguage) {
+  const html = renderPlate(lang);
   const chosen = /<option value="(en|da)" selected="">/.exec(html);
   return chosen?.[1];
 }

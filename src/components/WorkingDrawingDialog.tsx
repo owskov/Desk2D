@@ -187,7 +187,10 @@ export function WorkingDrawingDialog({doc,otherDocs,otherTabIds,selectedIds,onCl
           <p>{tr("Standards to review · local checks only")}</p>
           {draftingStandards.map(s=><label key={s} className="sheet-choice"><input type="checkbox" checked={profile.standards.includes(s)}
             onChange={e=>setProfile({...profile,standards:e.target.checked?[...profile.standards,s]:profile.standards.filter(v=>v!==s)})}/>{s}</label>)}
-          <div className="sheet-audit">{check.dimensions} {tr("existing dimensions ·")} {check.toleranced} {tr("with tolerances ·")} {check.framesChecked} {tr("GD&amp;T frames")}
+          <div className="sheet-audit">
+            {check.dimensions === 1 ? tr('1 existing dimension ·') : <>{check.dimensions} {tr("existing dimensions ·")}</>}{' '}
+            {check.toleranced} {tr("with tolerances ·")}{' '}
+            {check.framesChecked === 1 ? tr('1 GD&T frame') : <>{check.framesChecked} {tr("GD&amp;T frames")}</>}
             {check.warnings.map(w=><div key={w}>⚠ {display(w)}</div>)}
           </div>
         </details>
@@ -222,7 +225,12 @@ export function WorkingDrawingDialog({doc,otherDocs,otherTabIds,selectedIds,onCl
           {check.warnings.map(w=><div key={w}>⚠ {display(w)}</div>)}</div></>}
         {!existing && (plan.doc ? <>
           <div className="sheet-checks" aria-live="polite">
-            <strong>{plan.report.paperSize} · {plan.report.scale} · {plan.report.units} · {plan.report.dimensions} {tr("new dimensions ·")} {plan.report.holes} {tr("holes ·")} {plan.report.details.length} {tr("details")}</strong>
+            <strong>
+              {plan.report.paperSize} · {plan.report.scale} · {plan.report.units} ·{' '}
+              {plan.report.dimensions === 1 ? tr('1 new dimension ·') : <>{plan.report.dimensions} {tr("new dimensions ·")}</>}{' '}
+              {plan.report.holes === 1 ? tr('1 hole ·') : <>{plan.report.holes} {tr("holes ·")}</>}{' '}
+              {plan.report.details.length === 1 ? tr('1 detail') : <>{plan.report.details.length} {tr("details")}</>}
+            </strong>
             <div>{tr("Check references, dimensions and print size. Update the table manually if the part changes.")}</div>
             {plan.report.patterns.map(p=><div key={p}>{display(p)} · {plan.report.units}</div>)}
             {plan.report.warnings.map((w,i)=><div key={i}>⚠ {display(w)}</div>)}

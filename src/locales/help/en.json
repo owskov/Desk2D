@@ -1922,7 +1922,7 @@
       ]
     },
     "Esc (in a side panel)": {
-      "action": "Close That Panel (QuickCalc, Layers, Properties); a Running Command Keeps Going",
+      "action": "Close the focused panel without stopping the current command. After editing a field in Properties, use Ctrl+1.",
       "context": "Panels",
       "keywords": [
         "close",

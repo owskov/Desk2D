@@ -4552,7 +4552,7 @@ const UnitsModal: React.FC<{
                 />
                 <span>
                   <strong>{trBi('Show the Quick Bar', 'Vis hurtigbåndet', uiLang)}</strong>{' '}
-                  <span className="preview-badge">{trBi('Preview', 'Preview', uiLang)}</span>
+                  <span className="preview-badge">{__tr("Preview feature")}</span>
                 </span>
               </label>
               <label className="check-inline" style={{ marginLeft: 22 }}>
@@ -4667,7 +4667,7 @@ const UnitsModal: React.FC<{
                         ) : graduated ? (
                           <span className="gate-status core">{__tr("Approved")}</span>
                         ) : (
-                          <span className="gate-status preview">{__tr("Preview")}</span>
+                          <span className="gate-status preview">{__tr("Preview feature")}</span>
                         )}
                       </td>
                       <td>{spec.l3TestLabVerified ? '✓' : '—'}</td>

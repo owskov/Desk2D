@@ -1788,7 +1788,7 @@ export const HELP_SHORTCUTS: readonly HelpShortcut[] = [
   { keys: 'Ctrl+A', action: 'Select All Visible Unlocked Entities', context: 'Selection', keywords: ['select', 'all'] },
   { keys: 'Delete', action: 'Erase Selected Entities', context: 'Edit', keywords: ['delete', 'erase', 'remove'] },
   { keys: 'Esc', action: 'Cancel Active Command / Clear Selection', context: 'Global', keywords: ['cancel', 'escape', 'stop', 'clear'] },
-  { keys: 'Esc (in a side panel)', action: 'Close That Panel (QuickCalc, Layers, Properties); a Running Command Keeps Going', context: 'Panels', keywords: ['close', 'panel', 'escape', 'quickcalc', 'layers', 'properties'] },
+  { keys: 'Esc (in a side panel)', action: 'Close the focused panel without stopping the current command. After editing a field in Properties, use Ctrl+1.', context: 'Panels', keywords: ['close', 'panel', 'escape', 'quickcalc', 'layers', 'properties'] },
   { keys: 'Ctrl+1', action: 'Show / Hide Properties (focuses Properties when opening)', context: 'Panels', keywords: ['properties', 'panel', 'inspector'] },
   { keys: 'Arrow Keys / Home / End', action: 'Navigate Ribbon tabs, Drawing tabs, and open menus', context: 'Navigation', keywords: ['keyboard', 'tabs', 'menu', 'arrow', 'accessibility'] },
   { keys: 'Enter / Space', action: 'Confirm Input or Repeat Last Command', context: 'Command Line', keywords: ['confirm', 'repeat', 'enter', 'space'] },

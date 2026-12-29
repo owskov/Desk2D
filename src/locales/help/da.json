@@ -1971,7 +1971,7 @@
     },
     "Esc (in a side panel)": {
       "keys": "Esc (i et sidepanel)",
-      "action": "Luk panelet (Regnemaskine, Lag, Egenskaber); en kørende kommando fortsætter",
+      "action": "Luk panelet med fokus uden at afbryde den aktive kommando. Brug Ctrl+1 efter feltredigering i Egenskaber.",
       "context": "Paneler",
       "keywords": [
         "luk",

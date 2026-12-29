@@ -1891,7 +1891,7 @@
     },
     "Esc (in a side panel)": {
       "keys": "Esc（在侧面板中）",
-      "action": "关闭所在面板（QuickCalc、图层、特性）；正在运行的命令继续",
+      "action": "关闭当前焦点所在的面板，不中断正在执行的命令。在“特性”中编辑字段后，请按 Ctrl+1。",
       "context": "面板",
       "keywords": [
         "关闭",

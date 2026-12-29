@@ -1003,7 +1003,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
             type="button"
             className="dock-close"
             onClick={onClose}
-            title={dockCloseTitle(tr("Properties"), uiLang, 'Ctrl+1')}
+            title={dockCloseTitle(tr("Properties"), uiLang, tr('Ctrl+1 after editing a field'))}
             aria-label={tr("Close Properties")}
           >
             ✕
@@ -1436,7 +1436,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   )}
                 </fieldset>
               )}
-              {single && numField('LT Scale', single.ltscale, (v) => updateSingle((c) => { c.ltscale = Math.max(0.05, v); }), 0.1)}
+              {single && numField('LT Scale', single.ltscale, (v) => updateSingle((c) => { c.ltscale = Math.max(0.05, v); }), 0.1,
+                tr('Tab applies the value and moves to the next field. Enter applies it and moves to the command line. Esc cancels the edit.'))}
               {single && numField('Transp %', Math.round((single.transparency ?? 0) * 100), (v) => updateSingle((c) => { c.transparency = Math.max(0, Math.min(0.9, v / 100)); }), 5)}
 
               {single && single.type === 'insert' && (doc.blocks[single.blockName]?.dynamicParams?.length ?? 0) > 0 && (

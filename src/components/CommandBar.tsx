@@ -635,7 +635,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
                 <span className="cli-auto-alias">({entry.validAliases.join(', ')})</span>
               )}
               {showPreviewFeatures && isCommandInPreview(s.name) && (
-                <span className="preview-badge">{tr("Preview")}</span>
+                <span className="preview-badge">{tr("Preview feature")}</span>
               )}
               <span className="cli-auto-desc">{localizeCommandMeta(s, uiLang).description}</span>
             </button>

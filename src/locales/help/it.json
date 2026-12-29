@@ -1893,7 +1893,7 @@
     },
     "Esc (in a side panel)": {
       "keys": "Esc (in un pannello laterale)",
-      "action": "Chiudi quel pannello (QuickCalc, Layer, Proprietà); un comando in corso continua",
+      "action": "Chiudi il pannello attivo senza interrompere il comando in corso. Dopo aver modificato un campo in Proprietà, usa Ctrl+1.",
       "context": "Pannelli",
       "keywords": [
         "chiudi",
