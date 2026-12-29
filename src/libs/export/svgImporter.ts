@@ -92,6 +92,8 @@ export interface SvgSkippedCounts {
 }
 
 export interface SvgImportResult {
+  /** Plain data so worker and synchronous imports give the same refusal. */
+  limit?: { kind: 'elements' | 'objects'; max: number };
   doc: CadDocument;
   entityCount: number;
   layersCreated: string[];
@@ -124,11 +126,20 @@ const NOT_DRAWN_TAGS = new Set([
 ]);
 /** Raw-text elements: their content is skipped up to the closing tag, so `<` inside them never makes a tag. */
 const RAW_TEXT_TAGS = new Set(['script', 'style']);
-const MAX_NODES = 400_000;
+// Source tags include the root and definitions. The second budget counts
+// traversal below the root, including repeated visits through <use>.
+const MAX_NODES = 500_000;
 const MAX_USE_DEPTH = 16;
 const MAX_CLIP_DEPTH = 16;
-const MAX_ELEMENT_VISITS = 400_000;
+const MAX_ELEMENT_VISITS = 500_000;
+const MAX_MEASURED_ELEMENTS = 400_000;
 const MAX_SVG_LENGTH = 10_000_000;
+
+class SvgLimitError extends Error {
+  constructor(readonly limit: NonNullable<SvgImportResult['limit']>) {
+    super(`SVG exceeds ${limit.max} ${limit.kind}. Split the drawing into smaller files.`);
+  }
+}
 
 const emptySkipped = (): SvgSkippedCounts => ({
   backgrounds: 0, glyphs: 0, fills: 0, gradients: 0, invalidLengths: 0, images: 0, masks: 0, clipPaths: 0, textPaths: 0, foreignObjects: 0, scripts: 0, externalRefs: 0,
@@ -454,7 +465,7 @@ function tagEnd(text: string, from: number): number {
 const LENGTH_WITH_UNIT = /\s(?:x[12]?|y[12]?|c[xy]|d[xy]|r[xy]?|width|height|font-size|stroke-width)\s*=\s*["']\s*[+.\deE-]+\s*(?:%|(?:mm|cm|in|pt|pc|px|em|ex)\b)/i;
 const STYLE_LENGTH_WITH_UNIT = /(?:font-size|stroke-width)\s*:\s*[+.\deE-]+\s*(?:%|(?:mm|cm|in|pt|pc|px|em|ex)\b)/i;
 
-function parseSvgTree(text: string, skipped: SvgSkippedCounts, warnings: string[]) {
+function parseSvgTree(text: string, skipped: SvgSkippedCounts) {
   let unitless = true;
   const root: SvgNode = { tag: '#root', attrs: Object.create(null) as Record<string, string>, children: [] };
   const stack: SvgNode[] = [root];
@@ -508,10 +519,7 @@ function parseSvgTree(text: string, skipped: SvgSkippedCounts, warnings: string[
       }
       continue;
     }
-    if (++count > MAX_NODES) {
-      warnings.push(`SVG import reached the element safety cap (${MAX_NODES}); the rest of the file was skipped.`);
-      break;
-    }
+    if (++count > MAX_NODES) throw new SvgLimitError({ kind: 'elements', max: MAX_NODES });
     const node: SvgNode = { tag, attrs: parseAttrs(spaceIdx < 0 ? '' : body.slice(spaceIdx + 1)), children: [] };
     if (unitless && (LENGTH_WITH_UNIT.test(body) || STYLE_LENGTH_WITH_UNIT.test(node.attrs.style ?? ''))) unitless = false;
     if (stack.length > 1) node.parent = stack[stack.length - 1];
@@ -1524,9 +1532,10 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
   try {
     return readSvg(svgText, name, options);
   } catch (error) {
-    if (error !== UNRESOLVED_DISPLAY) throw error;
+    if (error !== UNRESOLVED_DISPLAY && !(error instanceof SvgLimitError)) throw error;
     return {
-      doc: createBlankDocument(name, options.targetUnits ?? 'mm'), entityCount: 0, layersCreated: [], warnings: [DISPLAY_WARNING],
+      doc: createBlankDocument(name, options.targetUnits ?? 'mm'), entityCount: 0, layersCreated: [],
+      ...(error instanceof SvgLimitError ? { limit: error.limit, warnings: [error.message] } : { warnings: [DISPLAY_WARNING] }),
       sizeMm: { width: 0, height: 0 }, physical: false, dpi: options.dpi ?? 96, skipped: emptySkipped(), fillCount: 0, textCount: 0,
     };
   }
@@ -1572,7 +1581,7 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
     return clean;
   };
 
-  const { root, ids, unitless, styleRules } = parseSvgTree(svgText, skipped, warnings);
+  const { root, ids, unitless, styleRules } = parseSvgTree(svgText, skipped);
   const svgNode = findRootSvg(root);
   const svgAttrs = svgNode?.attrs ?? null;
   const vp = svgViewport(svgAttrs, dpi, options.scale !== undefined);
@@ -1602,17 +1611,15 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
 
   let totalVertices = 0;
   const maxTotalVertices = 250_000;
-  let entityTruncated = false;
   let vertexTruncated = false;
   let stopped = false;
   let visits = 0;
   let textCount = 0;
+  const checkEntityBudget = () => {
+    if (doc.entities.length >= maxEntities) throw new SvgLimitError({ kind: 'objects', max: maxEntities });
+  };
   const reserveBudget = (vertCost: number): boolean => {
-    if (doc.entities.length >= maxEntities) {
-      entityTruncated = true;
-      stopped = true;
-      return false;
-    }
+    checkEntityBudget();
     if (totalVertices + vertCost > maxTotalVertices) {
       vertexTruncated = true;
       stopped = true;
@@ -1769,10 +1776,7 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
   };
 
   const commit = (e: CadEntity) => {
-    if (doc.entities.length >= maxEntities) {
-      stopped = entityTruncated = true;
-      return;
-    }
+    checkEntityBudget();
     if (e.layer === defaultLayer && !layerNames.has(defaultLayer)) e.layer = ensureLayer(defaultLayer);
     doc.entities.push(e);
   };
@@ -1963,13 +1967,11 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
   ): void => {
     if (stopped) return;
     if (parent.measure) {
-      if (++measured > MAX_ELEMENT_VISITS) throw UNRESOLVED_DISPLAY;
+      if (++measured > MAX_MEASURED_ELEMENTS) throw UNRESOLVED_DISPLAY;
       measureBudget -= (node.attrs.d?.length ?? 0) + (node.attrs.points?.length ?? 0);
       if (measureBudget < 0) throw UNRESOLVED_DISPLAY;
     } else if (++visits > MAX_ELEMENT_VISITS) {
-      stopped = true;
-      warnings.push(`SVG import reached the element safety cap (${MAX_ELEMENT_VISITS} drawn elements, e.g. from nested <use>); the rest was skipped.`);
-      return;
+      throw new SvgLimitError({ kind: 'elements', max: MAX_ELEMENT_VISITS });
     }
     const { tag, attrs } = node;
     if (NOT_DRAWN_TAGS.has(tag)) return;
@@ -2432,11 +2434,7 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
       }
       case 'polyline':
       case 'polygon': {
-        if (doc.entities.length >= maxEntities) {
-          entityTruncated = true;
-          stopped = true;
-          return;
-        }
+        checkEntityBudget();
         const nums = (attrs.points ?? '').trim().split(/[\s,]+/).map(Number).filter(Number.isFinite);
         if (ctx.measure) {
           for (let i = 0; i + 1 < nums.length; i += 2) {
@@ -2473,11 +2471,7 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
       }
       case 'path': {
         if (!attrs.d) return;
-        if (doc.entities.length >= maxEntities) {
-          entityTruncated = true;
-          stopped = true;
-          return;
-        }
+        checkEntityBudget();
         if (maxTotalVertices - totalVertices < 2) {
           vertexTruncated = true;
           stopped = true;
@@ -2549,9 +2543,6 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
     }
   }
 
-  if (entityTruncated) {
-    warnings.push(`SVG import reached entity cap (${maxEntities}); remaining elements were truncated.`);
-  }
   if (vertexTruncated) {
     const msg = `SVG import reached vertex safety cap (${maxTotalVertices}); remaining geometry was truncated.`;
     if (!warnings.includes(msg)) warnings.push(msg);

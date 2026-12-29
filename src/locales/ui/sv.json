@@ -1,4 +1,5 @@
 {
+  "The SVG exceeds {limit} elements. Groups and repeated copies also count. Split the file and try again.": "SVG-filen har fler än {limit} element. Grupper och upprepade kopior räknas också. Dela upp filen och försök igen.",
   "File too large": "Filen är för stor",
   "Too many objects": "För många objekt",
   "The file exceeds {limit} MiB. Split it into smaller files in the original program.": "Filen är större än {limit} MiB. Dela upp den i mindre filer i det ursprungliga programmet.",

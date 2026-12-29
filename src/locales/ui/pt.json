@@ -1,4 +1,5 @@
 {
+  "The SVG exceeds {limit} elements. Groups and repeated copies also count. Split the file and try again.": "O SVG tem mais de {limit} elementos. Grupos e cópias repetidas também contam. Divida o arquivo e tente novamente.",
   "File too large": "Arquivo muito grande",
   "Too many objects": "Muitos objetos",
   "The file exceeds {limit} MiB. Split it into smaller files in the original program.": "O arquivo excede {limit} MiB. Divida-o em arquivos menores no programa original.",

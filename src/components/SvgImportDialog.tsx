@@ -22,6 +22,15 @@ export function applySvgPaint(res: SvgImportResult, mode: FillMode): SvgImportRe
   return { ...res, doc, entityCount: doc.entities.length, fillCount: mode === 'outlines' ? 0 : res.fillCount };
 }
 
+export function svgLimitMessage(
+  limit: NonNullable<SvgImportResult['limit']>,
+  fmt: (template: string, vars: Record<string, number>) => string,
+): string {
+  return limit.kind === 'elements'
+    ? fmt('The SVG exceeds {limit} elements. Groups and repeated copies also count. Split the file and try again.', { limit: limit.max })
+    : fmt('The drawing exceeds {limit} objects. Export fewer layers or split the drawing.', { limit: limit.max });
+}
+
 interface Question {
   text: string;
   name: string;
@@ -142,7 +151,7 @@ function SvgImportDialog({ question, finish }: { question: Question; finish: (c:
     finish({ paint: showPaint ? paint : 'fills', dpi, scaleFactor: factor, base: unit === 'mm' && factor === 1 && dpi === 96 ? base : undefined });
   };
 
-  const source = mode === 'empty'
+  const source = base.limit ? svgLimitMessage(base.limit, trFmt) : mode === 'empty'
     ? base.warnings.includes(DISPLAY_WARNING)
       ? tr('Desk2D cannot tell which shapes the CSS shows. Save a copy with only the visible shapes and import it again.')
       : tr('The file has nothing Desk2D can import: no lines, curves, shapes or text.')

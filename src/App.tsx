@@ -55,7 +55,7 @@ import { readVectorPdf, readVectorSvg } from '@export/vectorImportWorker';
 import { checkVectorImportSize } from '@export/vectorImportLimits';
 import { cutOutlines, isOutlineFill, missingOutlines } from '@export/cutOutlines';
 import { OutlineOffer, useFillPrompt } from './components/FillChoice';
-import { applySvgPaint, pdfFillSummary, svgImportHasLosses, svgImportSummary, useSvgImportDialog } from './components/SvgImportDialog';
+import { applySvgPaint, pdfFillSummary, svgImportHasLosses, svgImportSummary, svgLimitMessage, useSvgImportDialog } from './components/SvgImportDialog';
 import {
   createStartupDocument,
   isStartupBlankDrawing,
@@ -9600,6 +9600,10 @@ export const App: React.FC = () => {
     const res = applySvgPaint(choice.base ?? await readVectorSvg(svgText, f.name.replace(/\.svg$/i, ''), {
       targetUnits, dpi: choice.dpi, scaleFactor: choice.scaleFactor,
     }), choice.paint);
+    if (res.limit) {
+      setFileNotice(svgLimitMessage(res.limit, (t, v) => trFmt(t, v, uiLang)));
+      return;
+    }
     commitDocChange((d) => {
       const merged: CadDocument = {
         ...d,
@@ -13702,6 +13706,10 @@ export const App: React.FC = () => {
             dpi: choice.dpi,
             scaleFactor: choice.scaleFactor,
           }), choice.paint);
+          if (res.limit) {
+            setFileNotice(svgLimitMessage(res.limit, (t, v) => trFmt(t, v, uiLang)));
+            return;
+          }
           const canvas = canvasRef.current;
           res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
           setTabs((prev) => {
