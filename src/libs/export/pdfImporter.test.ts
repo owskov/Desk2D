@@ -174,6 +174,93 @@ describe('PDF optional content membership', () => {
   });
 });
 
+describe('PDF layer name collisions and visibility expressions', () => {
+  const ordinary = '72 36 m 216 36 l S';
+  const shared = '/OC /M BDC 36 90 m 324 90 l S EMC';
+  const direct = '/OC /B BDC 36 150 m 324 150 l S EMC';
+  const any = '/OCGs [5 0 R 6 0 R] /P /AnyOn';
+  async function drawing(names: string[], stream: string, rule = any, retainHiddenLayers = false, reverse = false) {
+    const groups = names.map((_, i) => (i < 2 ? i + 5 : i + 7) + ' 0 R');
+    const order = (reverse ? groups.reverse() : groups).join(' ');
+    return (await importPdfToCadDocument(buildPdf([
+      `<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [${order}] /D << /BaseState /OFF /ON [5 0 R] >> >> >>`,
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 360 216] >>',
+      '<< /Type /Page /Parent 2 0 R /Resources << /Properties << /M 7 0 R /A 5 0 R /B 6 0 R >> /XObject << /F 8 0 R >> >> /Contents 4 0 R >>',
+      { dict: '', stream: ascii(stream) },
+      `<< /Type /OCG /Name (${names[0]}) >>`,
+      `<< /Type /OCG /Name (${names[1]}) >>`,
+      `<< /Type /OCMD ${rule} >>`,
+      { dict: '/Subtype /Form /OC 7 0 R /BBox [0 0 360 216]', stream: ascii('/OC /A BDC 36 90 m 324 90 l S EMC') },
+      ...names.slice(2).map(name => `<< /Type /OCG /Name (${name}) >>`),
+    ]), 'drawing.pdf', { retainHiddenLayers })).doc;
+  }
+
+  function visibility(doc: Awaited<ReturnType<typeof drawing>>) {
+    return doc.entities.map(e => doc.layers.find(l => l.name === e.layer)?.visible);
+  }
+
+  it.each(['PDF_Geometry', 'PDF/Geometry', 'pdf_geometry'])('keeps visible paths separate from disabled %s and its suffixes', async name => {
+    for (const reverse of [false, true]) {
+      const doc = await drawing(['Cut', name, 'PDF_Geometry_2', 'pdf_geometry_3'],
+        `/OC /A BDC ${ordinary} EMC ${shared} ${direct}`, any, false, reverse);
+      for (const d of [doc, deserializeProject(serializeProject(doc)), parseDxf(writeDxf(doc))]) {
+        expect(d.entities.map(e => e.layer)).toEqual(['Cut', 'PDF_Geometry_4']);
+        expect(visibility(d)).toEqual([true, true]);
+        expect(d.layers.find(l => l.name.toUpperCase() === 'PDF_GEOMETRY')?.visible).toBe(false);
+      }
+    }
+  });
+
+  it('separates text and plain geometry from disabled direct layers', async () => {
+    const doc = await drawing(['Cut', 'PDF_Text', 'PDF_Geometry'], ordinary + ' BT /F1 12 Tf 72 72 Td (Hi) Tj ET');
+    expect(doc.entities.map(e => e.type)).toEqual(['line', 'text']);
+    expect(visibility(doc)).toEqual([true, true]);
+  });
+
+  it.each([['Cut/A', 'Cut:A'], ['Cut', 'cut'], ['Cut', '0'], ['Cut', 'DIMENSIONS']])(
+    'keeps retained direct groups %s and %s independent', async (a, b) => {
+      const doc = await drawing([a, b], `/OC /A BDC ${ordinary} EMC ${direct}`, any, true, true);
+      for (const d of [doc, deserializeProject(serializeProject(doc)), parseDxf(writeDxf(doc))]) {
+        expect(visibility(d)).toEqual([true, false]);
+        expect(new Set(d.layers.map(l => l.name.toUpperCase())).size).toBe(d.layers.length);
+      }
+    });
+
+  it('keeps hidden parents hidden through inner layers and Forms even with a reserved name', async () => {
+    const doc = await drawing(['PDF/Hidden', 'pdf_hidden_2', 'PDF_Hidden_3'],
+      `/OC /M BDC /OC /A BDC ${ordinary} EMC EMC /F Do ${shared} /OC /A BDC ${ordinary} EMC`,
+      '/OCGs [6 0 R]', true);
+    expect(visibility(doc)).toEqual([false, false, false, true]);
+    expect(doc.entities[2].layer).toBe('PDF_Hidden_4');
+  });
+
+  it('rejects invalid visibility expressions instead of painting a potentially hidden path', async () => {
+    await expect(drawing(['Cut', 'Guide'], shared, any + ' /VE [/Not 5 0 R 6 0 R]')).rejects.toThrow(/visibility expression/);
+    await expect(drawing(['Cut', 'Guide'], shared, any + ' /VE 7 0 R')).rejects.toThrow(/visibility expression/);
+    const deep = '[/Not '.repeat(65) + '5 0 R' + ']'.repeat(65);
+    await expect(drawing(['Cut', 'Guide'], shared, any + ' /VE ' + deep)).rejects.toThrow(/visibility expression/);
+  });
+
+  it('reserves original suffixes and keeps truncated names distinct in DXF', async () => {
+    const long = 'X'.repeat(128);
+    const reserved = long.slice(2) + '_2';
+    const doc = await drawing([long + 'A', long + 'B', reserved], `/OC /A BDC ${ordinary} EMC ${direct}`, any, true);
+    expect(doc.entities.map(e => e.layer)).toEqual([long, long.slice(2) + '_3']);
+    expect(doc.layers.find(l => l.name === reserved)?.visible).toBe(false);
+    expect(visibility(parseDxf(writeDxf(doc)))).toEqual([true, false]);
+  });
+
+  it.each([
+    [any + ' /VE [/And 5 0 R 6 0 R]', false],
+    ['/OCGs [6 0 R 5 0 R] /P /AllOn /VE [/Or 5 0 R 6 0 R]', true],
+    ['/VE [/Not 5 0 R]', false],
+    ['/OCGs 6 0 R /VE [/And 5 0 R [/Not 6 0 R]]', true],
+  ] as const)('uses the visibility expression before the fallback policy for %s', async (rule, show) => {
+    const doc = await drawing(['Cut', 'Guide'], `${ordinary} ${shared} /F Do`, rule);
+    expect(visibility(doc)).toEqual(show ? [true, true, true] : [true]);
+  });
+});
+
 describe('PDF Form XObject bounds', () => {
   const across = '-36 36 m 108 36 l S';
   const shifted = '1 0 0 1 72 54';

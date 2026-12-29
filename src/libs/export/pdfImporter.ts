@@ -646,12 +646,42 @@ class PdfFile {
       }
     }
     const visible = (d: PdfDict) => overrides.get(d) ?? baseOn;
+    // PDF 1.6, 4.10.1: /VE takes precedence over the approximate /OCGs + /P policy.
+    // Charge indirect expression trees to the file budget and bound cycles independently.
+    const expressions = new WeakMap<PdfValue[], boolean>();
+    const evaluate = (args: PdfValue[], depth = 0): boolean => {
+      const known = expressions.get(args);
+      if (known !== undefined) return known;
+      const op = this.nameOf(args[0]);
+      if (depth >= 64 || args.length < 2 || (op === 'Not' ? args.length !== 2 : op !== 'And' && op !== 'Or')) {
+        throw new Error('Invalid or excessively nested PDF layer visibility expression.');
+      }
+      let result = op === 'And';
+      for (let i = 1; i < args.length; i++) {
+        if (--this.remainingOps < 0) throw new Error('PDF layer visibility expression exceeds the operator budget.');
+        const item = this.resolve(args[i]);
+        if (!Array.isArray(item) && (!(item instanceof Map) || this.nameOf(item.get('Type')) !== 'OCG')) {
+          throw new Error('Invalid group in PDF layer visibility expression.');
+        }
+        const on = Array.isArray(item) ? evaluate(item, depth + 1) : visible(item);
+        result = op === 'Not' ? !on : op === 'And' ? result && on : result || on;
+      }
+      expressions.set(args, result);
+      return result;
+    };
     // An OCMD controls painting, not layer ownership. Evaluate its policy once
     // against the same group identities and default configuration as direct OCGs.
     const membership = new WeakMap<PdfDict, boolean>();
     const membershipVisible = (dict: PdfDict) => {
       const cached = membership.get(dict);
       if (cached !== undefined) return cached;
+      const expression = this.resolve(dict.get('VE'));
+      if (expression != null) {
+        if (!Array.isArray(expression)) throw new Error('Invalid PDF layer visibility expression.');
+        const show = evaluate(expression);
+        membership.set(dict, show);
+        return show;
+      }
       const members = this.resolve(dict.get('OCGs'));
       let anyOn = false;
       let anyOff = false;
@@ -723,8 +753,9 @@ class PdfFile {
       const decoded = rawName instanceof PdfString ? decodePdfTextString(rawName.value) : rawName.name;
       const name = sanitizeCadLayerName(decoded);
       if (!name) return null;
+      if (catalogMap.size >= MAX_PDF_OCGS) return null;
       const info: DiscoveredLayerInfo = { name, visible: true };
-      if (catalogMap.size < MAX_PDF_OCGS) catalogMap.set(dict, info);
+      catalogMap.set(dict, info);
       return info;
     }
     return null;
@@ -2691,8 +2722,9 @@ class ContentInterpreter {
   private readonly hiddenGroup: (value: PdfValue | undefined) => boolean;
   private readonly retainHiddenLayers: boolean;
   private hiddenMembershipLayer?: string;
-  private defaultGeometryLayer: string;
-  private defaultTextLayer: string;
+  private readonly usedLayerNames = new Set<string>();
+  readonly defaultGeometryLayer: string;
+  readonly defaultTextLayer: string;
   private curveToleranceMm: number;
   private recognizeArcsAndCircles: boolean;
   private lineTail: WriterTextTail | null = null;
@@ -2700,38 +2732,62 @@ class ContentInterpreter {
   constructor(
     private file: PdfFile,
     options?: PdfImportOptions,
+    existingLayers: Layer[] = [],
   ) {
     this.outlinesOnly = options?.outlinesOnly ?? false;
     const cat = file.ocgCatalog();
     this.ocgByDict = cat.byDict;
     this.hiddenGroup = cat.isHidden;
     this.retainHiddenLayers = options?.retainHiddenLayers ?? false;
-    for (const info of cat.ordered) {
-      if (!this.discoveredLayers.has(info.name) || info.visible) {
-        this.discoveredLayers.set(info.name, { ...info });
+    // DXF layer names are case-insensitive. Assign names once by PDF object
+    // identity, before painting, so a hidden layer cannot own visible fallback art.
+    for (const layer of existingLayers) this.usedLayerNames.add(layer.name.toUpperCase());
+    const originals = new Set(cat.ordered.map(info => info.name.toUpperCase()));
+    // Preserve the unsuffixed visible name when a hidden group has the same name.
+    for (const visible of [true, false]) {
+      for (const info of cat.ordered) {
+        if (info.visible === visible) info.name = this.claimLayerName(info.name, originals);
       }
     }
-    this.defaultGeometryLayer = options?.defaultGeometryLayer ?? GEOMETRY_LAYER;
-    this.defaultTextLayer = options?.defaultTextLayer ?? TEXT_LAYER;
+    for (const info of cat.ordered) this.discoveredLayers.set(info.name, info);
+    const geometry = sanitizeCadLayerName(options?.defaultGeometryLayer ?? '') || GEOMETRY_LAYER;
+    const text = sanitizeCadLayerName(options?.defaultTextLayer ?? '') || TEXT_LAYER;
+    this.defaultGeometryLayer = this.claimLayerName(geometry);
+    this.defaultTextLayer = text === geometry ? this.defaultGeometryLayer : this.claimLayerName(text);
     this.curveToleranceMm = options?.curveToleranceMm ?? DEFAULT_CURVE_TOLERANCE_MM;
     this.recognizeArcsAndCircles = options?.recognizeArcsAndCircles ?? true;
   }
 
+  private claimLayerName(base: string, reserved?: Set<string>): string {
+    let name = base;
+    let n = 2;
+    while (this.usedLayerNames.has(name.toUpperCase()) || (name !== base && reserved?.has(name.toUpperCase()))) {
+      const suffix = '_' + n++;
+      name = base.slice(0, 128 - suffix.length) + suffix;
+    }
+    this.usedLayerNames.add(name.toUpperCase());
+    return name;
+  }
+
   /** false suppresses painting, null inherits the current layer. */
-  private optionalLayer(value: PdfValue | undefined): string | null | false {
+  private optionalLayer(value: PdfValue | undefined, parent: string | null): string | null | false {
     if (!value) return null;
+    if (parent && this.discoveredLayers.get(parent)?.visible === false) return parent;
     const hidden = this.hiddenGroup(value);
     if (hidden && !this.retainHiddenLayers) return false;
     const group = this.file.resolveOcg(value, this.ocgByDict);
     if (group) {
-      if (!this.discoveredLayers.has(group.name)) this.discoveredLayers.set(group.name, { ...group });
+      if (this.discoveredLayers.get(group.name) !== group) {
+        group.name = this.claimLayerName(group.name);
+        group.visible = !hidden;
+        this.discoveredLayers.set(group.name, group);
+      }
       return group.name;
     }
     if (!hidden) return null;
     // Editable Illustrator imports retain hidden paths without switching off a member layer.
     if (!this.hiddenMembershipLayer) {
-      let name = 'PDF_Hidden';
-      for (let i = 2; this.discoveredLayers.has(name); i++) name = `PDF_Hidden_${i}`;
+      const name = this.claimLayerName('PDF_Hidden');
       this.discoveredLayers.set(name, { name, visible: false });
       this.hiddenMembershipLayer = name;
     }
@@ -3660,7 +3716,7 @@ class ContentInterpreter {
               prop instanceof PdfName
                 ? this.file.dictOf(resources?.get('Properties'))?.get(prop.name)
                 : prop;
-            const layer = this.optionalLayer(propVal);
+            const layer = this.optionalLayer(propVal, this.retainHiddenLayers ? activeLayer() : null);
             if (layer === false) {
               if (!hiddenDepth) hiddenDepth = mcStack.length + 1;
             } else pushedLayer = layer;
@@ -3864,7 +3920,7 @@ class ContentInterpreter {
           if (hiddenDepth || !(name instanceof PdfName) || depth >= MAX_FORM_DEPTH) break;
           const obj = this.file.object(this.file.dictOf(resources?.get('XObject'))?.get(name.name));
           if (!obj || !(obj.value instanceof Map) || this.file.nameOf(obj.value.get('Subtype')) !== 'Form') break;
-          const formLayer = this.optionalLayer(obj.value.get('OC'));
+          const formLayer = this.optionalLayer(obj.value.get('OC'), activeLayer());
           if (formLayer === false) break;
           const data = await this.file.streamData(obj);
           if (!data) break;
@@ -3999,9 +4055,11 @@ async function readPdfDrawing(
 ): Promise<PdfImportResult> {
   const { file, pages } = await loadPdfForImport(pdfData);
 
-  const defaultGeomLayer = options?.defaultGeometryLayer ?? GEOMETRY_LAYER;
-  const defaultTextLayer = options?.defaultTextLayer ?? TEXT_LAYER;
-  const interpreter = new ContentInterpreter(file, options);
+  const targetUnits: CadUnit = options?.targetUnits ?? 'mm';
+  const stripRe = options?.stripExtensionRe ?? /\.pdf$/i;
+  const doc = createBlankDocument(fileName.replace(stripRe, '') || 'Imported', targetUnits);
+  const interpreter = new ContentInterpreter(file, options, doc.layers);
+  const { defaultGeometryLayer: defaultGeomLayer, defaultTextLayer } = interpreter;
   let offsetX = 0;
   const pageNumbers = options?.pages?.length ? options.pages : pages.map((_, i) => i + 1);
   for (const n of pageNumbers) {
@@ -4011,8 +4069,6 @@ async function readPdfDrawing(
   }
   const scale = options?.scaleFactor ?? 1;
   if (!(Number.isFinite(scale) && scale > 0)) throw new Error(`Drawing scale 1:${scale} is not a scale greater than 0.`);
-  const targetUnits: CadUnit = options?.targetUnits ?? 'mm';
-
   for (const pageNumber of pageNumbers) {
     const pageIndex = pageNumber - 1;
     const page = pages[pageIndex];
@@ -4050,8 +4106,6 @@ async function readPdfDrawing(
     if (scale !== 1) out.ltscale = (out.ltscale ?? 1) * scale;
     return out;
   });
-  const stripRe = options?.stripExtensionRe ?? /\.pdf$/i;
-  const doc = createBlankDocument(fileName.replace(stripRe, '') || 'Imported', targetUnits);
   const makeLayer = (name: string, description: string, color = '#e6edf3', visible = true): Layer => ({
     name,
     color,
