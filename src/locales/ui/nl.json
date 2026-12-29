@@ -11576,6 +11576,8 @@
   "New drawing now": "Nu nieuwe tekening",
   "Only the selected part": "Alleen het geselecteerde onderdeel",
   "Only the selection": "Alleen de selectie",
+  "Nothing is selected. The whole drawing may include open paths. Cancel to select parts first.": "Er is niets geselecteerd. De hele tekening kan open paden bevatten. Annuleer om eerst onderdelen te selecteren.",
+  "The whole drawing may include open paths that are not in the part count.": "De hele tekening kan open paden bevatten die niet meetellen bij het aantal onderdelen.",
   "What should the laser file contain?": "Wat moet het laserbestand bevatten?",
   "No cutting outline selected. Select a part instead of dimensions or guides, or save the whole drawing.": "Geen snijcontour geselecteerd. Kies een onderdeel in plaats van maten of hulplijnen of sla de hele tekening op.",
   "Laser file saved. Parts: {v0}. Holes: {v1}.": "Laserbestand opgeslagen. Onderdelen: {v0}. Gaten: {v1}.",

@@ -11644,6 +11644,8 @@
   "New drawing now": "立即新建图纸",
   "Only the selected part": "仅选中的零件",
   "Only the selection": "仅选中项",
+  "Nothing is selected. The whole drawing may include open paths. Cancel to select parts first.": "尚未选择任何对象。整张图可能包含开放路径。如需先选择零件，请取消。",
+  "The whole drawing may include open paths that are not in the part count.": "整张图可能包含未计入零件数量的开放路径。",
   "What should the laser file contain?": "激光文件应包含哪些内容？",
   "No cutting outline selected. Select a part instead of dimensions or guides, or save the whole drawing.": "未选择切割轮廓。请选择零件而非标注或辅助线，或保存整个图形。",
   "Laser file saved. Parts: {v0}. Holes: {v1}.": "激光文件已保存。零件：{v0}。孔：{v1}。",

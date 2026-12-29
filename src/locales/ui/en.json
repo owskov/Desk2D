@@ -11576,6 +11576,8 @@
   "New drawing now": "New drawing now",
   "Only the selected part": "Only the selected part",
   "Only the selection": "Only the selection",
+  "Nothing is selected. The whole drawing may include open paths. Cancel to select parts first.": "Nothing is selected. The whole drawing may include open paths. Cancel to select parts first.",
+  "The whole drawing may include open paths that are not in the part count.": "The whole drawing may include open paths that are not in the part count.",
   "What should the laser file contain?": "What should the laser file contain?",
   "No cutting outline selected. Select a part instead of dimensions or guides, or save the whole drawing.": "No cutting outline selected. Select a part instead of dimensions or guides, or save the whole drawing.",
   "Laser file saved. Parts: {v0}. Holes: {v1}.": "Laser file saved. Parts: {v0}. Holes: {v1}.",

@@ -11576,6 +11576,8 @@
   "New drawing now": "Nuevo dibujo ahora",
   "Only the selected part": "Solo la pieza seleccionada",
   "Only the selection": "Solo la selección",
+  "Nothing is selected. The whole drawing may include open paths. Cancel to select parts first.": "No hay nada seleccionado. El dibujo completo puede incluir trayectorias abiertas. Cancela para seleccionar primero las piezas.",
+  "The whole drawing may include open paths that are not in the part count.": "El dibujo completo puede incluir trayectorias abiertas que no se cuentan como piezas.",
   "What should the laser file contain?": "¿Qué desea incluir en el archivo láser?",
   "No cutting outline selected. Select a part instead of dimensions or guides, or save the whole drawing.": "No ha seleccionado un contorno de corte. Elija una pieza en lugar de cotas o guías, o guarde todo el dibujo.",
   "Laser file saved. Parts: {v0}. Holes: {v1}.": "Archivo láser guardado. Piezas: {v0}. Agujeros: {v1}.",

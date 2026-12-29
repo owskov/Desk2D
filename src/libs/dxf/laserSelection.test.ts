@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { createBlankDocument, type CadEntity } from '@core/types';
 import { makeBaseProps } from '@core/entityOps';
 import { laserSelection, retainLaserBlocks } from './laserSelection';
-import { withoutLaserFileExtras } from './laserFile';
+import { hasPotentialOpenPaths, laserFileDocument, withoutLaserFileExtras } from './laserFile';
 import { parseDxf } from './parser';
 import { writeDxf } from './writer';
 
@@ -31,6 +31,22 @@ it('reopens one sign with its six holes and engraving, leaving the other sign in
   expect(back.entities.map(e => e.type)).toEqual(['polyline', ...Array(6).fill('circle'), 'text']);
   expect(back.entities[7]).toMatchObject({ text: 'LASER 06', layer: 'ENGRAVE' });
   expect(doc.entities).toHaveLength(10);
+});
+
+it('distinguishes open paths from part counts, including when both choices have the same count', () => {
+  const doc = signs();
+  const arc: CadEntity = { ...makeBaseProps(doc), id: 'arc', type: 'arc', center: { x: 0, y: 0 },
+    radius: 400, startAngle: 0.8, endAngle: 2.4 };
+  const ids = new Set(doc.entities.map(e => e.id));
+  doc.entities.push(arc);
+  const { whole, selected } = laserSelection(doc, ids);
+  expect(selected?.parts).toBe(whole.parts);
+  expect(hasPotentialOpenPaths(doc)).toBe(true);
+  expect(hasPotentialOpenPaths(selected!.doc)).toBe(false);
+  expect(hasPotentialOpenPaths({ ...doc, entities: [arc] })).toBe(true);
+  expect(parseDxf(writeDxf(withoutLaserFileExtras(doc))).entities.at(-1)).toMatchObject({ type: 'arc', radius: 400 });
+  arc.layer = 'GUIDE';
+  expect(hasPotentialOpenPaths(laserFileDocument(doc, false, new Set(['GUIDE'])))).toBe(false);
 });
 
 it('carries loose engraving and ordinary text, and does not add the same hole twice', () => {

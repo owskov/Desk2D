@@ -11576,6 +11576,8 @@
   "New drawing now": "Ny tegning nå",
   "Only the selected part": "Bare det valgte emnet",
   "Only the selection": "Bare utvalget",
+  "Nothing is selected. The whole drawing may include open paths. Cancel to select parts first.": "Ingenting er valgt. Hele tegningen kan inneholde åpne baner. Trykk på Avbryt for å velge deler først.",
+  "The whole drawing may include open paths that are not in the part count.": "Hele tegningen kan inneholde åpne baner som ikke er med i antallet deler.",
   "What should the laser file contain?": "Hva skal være med i laserfilen?",
   "No cutting outline selected. Select a part instead of dimensions or guides, or save the whole drawing.": "Ingen skjærekant er valgt. Velg et emne i stedet for mål eller hjelpelinjer, eller lagre hele tegningen.",
   "Laser file saved. Parts: {v0}. Holes: {v1}.": "Laserfil lagret. Emner: {v0}. Hull: {v1}.",
