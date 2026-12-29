@@ -4930,6 +4930,1302 @@
         "title": "Skalér CNC-plade 1,5× & mål 150 mm: Scale & Dist",
         "summary": "Skalér en 100 × 60 mm CNC-montageplade ensartet 1,5× op til 150 × 90 mm på 36 sekunder. Markér plade og borehuller, klik hjørnet med OSNAP i Home → Scale (SCALE), kontrolmål præcis 150,00 mm i Home → Dist (DIST), og gem 1:1 skærefil i Output → Export DXF (DXFOUT)."
       }
+    },
+    {
+      "id": "cmd-matchprop",
+      "category": "blocks",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "1lwuAD-exJk",
+      "duration": "0:54",
+      "poster": "/media/yt-t4-matchprop-1280.webp",
+      "posterSm": "/media/yt-t4-matchprop-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "MATCHPROP"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use MATCHPROP (MA)",
+        "summary": "Copy layer, color, and dashed linetype from one source object to multiple targets continuously, and match styles across lines, circles, and rectangles."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du MATCHPROP (MA)",
+        "summary": "Kopiér lag, farve og stiplet linjetype fra ét kildeobjekt til flere mål i træk — også på tværs af linjer, cirkler og firkanter."
+      }
+    },
+    {
+      "id": "cmd-dimdiameter",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "Rgs6Ex0yWT4",
+      "duration": "0:54",
+      "poster": "/media/yt-t4-dimdiameter-1280.webp",
+      "posterSm": "/media/yt-t4-dimdiameter-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "DIMDIAMETER"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use DIMDIAMETER (DDI)",
+        "summary": "Dimension a 60 mm center bore via Annotate -> Diameter, place a readable 16 mm bolt-hole diameter with CLI DDI, and call out a 130 mm flange OD."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du DIMDIAMETER (DDI)",
+        "summary": "Sæt Ø60 mm på midterboring via Annotate -> Diameter, mål Ø16 mm bolthul med CLI DDI og sæt Ø130 mm yderdiameter på flangen."
+      }
+    },
+    {
+      "id": "cmd-overkill",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "2edvU0syK-E",
+      "duration": "0:51",
+      "poster": "/media/yt-t4-overkill-1280.webp",
+      "posterSm": "/media/yt-t4-overkill-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "OVERKILL"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use OVERKILL (OV)",
+        "summary": "Use OVERKILL to remove duplicate lines and merge overlapping segments before laser cutting."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du OVERKILL (OV)",
+        "summary": "Fjern skjulte dubletlinjer før laserskæring, flet 6 overlappende stykker til 2 rene linjer og rens hele tegningen uden markering."
+      }
+    },
+    {
+      "id": "cmd-wblock",
+      "category": "blocks",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "77kfqm5JXaw",
+      "duration": "0:51",
+      "poster": "/media/yt-t4-wblock-1280.webp",
+      "posterSm": "/media/yt-t4-wblock-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "WBLOCK"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use WBLOCK (W)",
+        "summary": "Save blocks or selected geometry with a clean 0,0 origin as standalone reusable DWG files."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du WBLOCK (W)",
+        "summary": "Gem blokke eller udvalgt geometri som selvstændige genbrugelige DWG-filer med rent nulpunkt."
+      }
+    },
+    {
+      "id": "cmd-wipeout",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "bUESmFaAKBQ",
+      "duration": "0:55",
+      "poster": "/media/yt-t4-wipeout-1280.webp",
+      "posterSm": "/media/yt-t4-wipeout-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "WIPEOUT"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use WIPEOUT (WI)",
+        "summary": "Use WIPEOUT to mask hatching behind a label without deleting the geometry, then turn the frame on or off."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du WIPEOUT (WI)",
+        "summary": "Dæk tætte gitterlinjer rent af uden at slette geometri, og skift mellem synlig ramme og sømløs maskering med Frames (F)."
+      }
+    },
+    {
+      "id": "cmd-dimcontinue",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "QlOgdOkbeaQ",
+      "duration": "0:52",
+      "poster": "/media/yt-t4-dimcontinue-1280.webp",
+      "posterSm": "/media/yt-t4-dimcontinue-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "DIMCONTINUE"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use DIMCONTINUE (DCO)",
+        "summary": "Build chained dimensions (50 · 70 · 80 · 60 mm) along a stepped shaft on one crisp straight line using Annotate -> Continue and CLI DCO."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du DIMCONTINUE (DCO)",
+        "summary": "Byg kædemål (50 · 70 · 80 · 60 mm) langs en trinaksel på én snorlige linje med Annotate -> Continue og CLI DCO."
+      }
+    },
+    {
+      "id": "cmd-measuregeom",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "MVUkqVS62M4",
+      "duration": "0:43",
+      "poster": "/media/yt-t4-measuregeom-1280.webp",
+      "posterSm": "/media/yt-t4-measuregeom-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "MEASUREGEOM"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use MEASUREGEOM (MEA)",
+        "summary": "Hover over the drawing with MEASUREGEOM to check distances to nearby edges and identify right angles."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du MEASUREGEOM (MEA)",
+        "summary": "Aflæs afstande og rette vinkler live ved blot at føre musen ind i geometrien."
+      }
+    },
+    {
+      "id": "cmd-mline",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "3BZtrNu9K_s",
+      "duration": "0:50",
+      "poster": "/media/yt-t4-mline-1280.webp",
+      "posterSm": "/media/yt-t4-mline-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "MLINE"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use MLINE (ML)",
+        "summary": "Draw parallel double lines and floorplan walls with exact Width (W = 16 and 24), Close (C), and automatic mitered corner joints without extra trimming."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du MLINE (ML)",
+        "summary": "Tegn parallelle dobbeltlinjer og vægge med præcis bredde (W = 16 og 24), Close (C) og automatiske geringssamlinger uden ekstra trimning."
+      }
+    },
+    {
+      "id": "cmd-lengthen",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "EulKRvBS3rs",
+      "duration": "0:53",
+      "poster": "/media/yt-t4-lengthen-1280.webp",
+      "posterSm": "/media/yt-t4-lengthen-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "LENGTHEN"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use LENGTHEN (LEN)",
+        "summary": "Extend or shorten lines and arcs with Delta (+40 mm), Percent (150% along the same arc radius), and Total (exact 130 mm length) in a single workflow."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du LENGTHEN (LEN)",
+        "summary": "Forlæng eller afkort linjer og buer præcist med Delta (+40 mm), Percent (150 % langs samme bueradius) og Total (præcis 130 mm i alt)."
+      }
+    },
+    {
+      "id": "cmd-vports",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "E3-lpuRiSM4",
+      "duration": "0:44",
+      "poster": "/media/yt-t4-vports-1280.webp",
+      "posterSm": "/media/yt-t4-vports-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "VPORTS"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use VPORTS (VP)",
+        "summary": "Split the drawing area into two or four views with VPORTS, zoom in on a detail and return to one view."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du VPORTS (VP)",
+        "summary": "Del tegnefladen i 2 lodrette, 2 vandrette eller 4 samtidige visninger til overblik og detaljezoom, og saml skærmen tilbage med ét klik."
+      }
+    },
+    {
+      "id": "cmd-dimordinate",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "TZVlKyCJKPc",
+      "duration": "0:58",
+      "poster": "/media/yt-t4-dimordinate-1280.webp",
+      "posterSm": "/media/yt-t4-dimordinate-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "DIMORDINATE"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use DIMORDINATE (DOR)",
+        "summary": "Dimension CNC hole X and Y coordinates cleanly from the (0,0) datum with zero crossing dimension lines — drag vertically for X or horizontally for Y."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du DIMORDINATE (DOR)",
+        "summary": "Sæt rene CNC-koordinatmål fra nulpunktet (0,0) uden krydsende målstreger — træk lodret for X-mål og vandret for Y-mål."
+      }
+    },
+    {
+      "id": "cmd-arrayedit",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "a0BbsSx8SC0",
+      "duration": "0:47",
+      "poster": "/media/yt-t4-arrayedit-1280.webp",
+      "posterSm": "/media/yt-t4-arrayedit-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "ARRAYEDIT"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use ARRAYEDIT (AE)",
+        "summary": "Edit rows, columns, and polar bolt counts live on existing associative arrays without redrawing."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du ARRAYEDIT (AE)",
+        "summary": "Redigér rækker, kolonner og polære boltcirkler direkte på eksisterende arrays uden at starte forfra."
+      }
+    },
+    {
+      "id": "cmd-attdef",
+      "category": "blocks",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "jQhQIQUYXak",
+      "duration": "0:51",
+      "poster": "/media/yt-t4-attdef-1280.webp",
+      "posterSm": "/media/yt-t4-attdef-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "ATTDEF"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use ATTDEF (ATT)",
+        "summary": "Attach editable attribute fields (TAG, SIZE) to blocks so every copy updates automatically."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du ATTDEF (ATT)",
+        "summary": "Tilføj genbrugelige attributfelter (TAG, SIZE) direkte på blokke med auto-synk til alle kopier."
+      }
+    },
+    {
+      "id": "cmd-publish",
+      "category": "files",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "gMEQOmQA2q8",
+      "duration": "0:54",
+      "poster": "/media/yt-t4-publish-1280.webp",
+      "posterSm": "/media/yt-t4-publish-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "PUBLISH"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use PUBLISH (PUB)",
+        "summary": "Export multiple drawing sheets into one crisp multi-page Vector PDF with optional CAD layers."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du PUBLISH (PUB)",
+        "summary": "Saml flere tegningsark i én skarp flersidet vektor-PDF med valgfrie CAD-lag."
+      }
+    },
+    {
+      "id": "cmd-splinecv",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "jc6hlEL2n7U",
+      "duration": "0:49",
+      "poster": "/media/yt-t4-splinecv-1280.webp",
+      "posterSm": "/media/yt-t4-splinecv-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "SPLINECV"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use SPLINECV",
+        "summary": "Draw smooth open and closed NURBS control-vertex curves with zero sharp kinks."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du SPLINECV",
+        "summary": "Tegn bløde åbne og lukkede NURBS kontrolpunkts-kurver helt uden skarpe knæk."
+      }
+    },
+    {
+      "id": "cmd-unisolateobjects",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "xYO43TcVWzg",
+      "duration": "0:44",
+      "poster": "/media/yt-t4-unisolateobjects-1280.webp",
+      "posterSm": "/media/yt-t4-unisolateobjects-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "UNISOLATEOBJECTS"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use UNISOLATEOBJECTS",
+        "summary": "Restore every hidden or isolated object in one click without changing your layer settings."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du UNISOLATEOBJECTS",
+        "summary": "Vis alle skjulte og isolerede objekter igen uden at ændre dine lagindstillinger."
+      }
+    },
+    {
+      "id": "cmd-dimbaseline",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "j6e-zqsK2TI",
+      "duration": "0:57",
+      "poster": "/media/yt-t4-dimbaseline-1280.webp",
+      "posterSm": "/media/yt-t4-dimbaseline-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "DIMBASELINE"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use DIMBASELINE (DBA)",
+        "summary": "Stack every hole and rail dimension (50 · 130 · 200 · 240 mm) neatly from the same left datum edge with zero tolerance stack-up using Annotate -> Baseline and CLI DBA."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du DIMBASELINE (DBA)",
+        "summary": "Stabl alle hul- og længdemål (50 · 130 · 200 · 240 mm) fra samme venstre nulkant uden toleranceophobning med Annotate -> Baseline og CLI DBA."
+      }
+    },
+    {
+      "id": "cmd-ncopy",
+      "category": "blocks",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "POGPo-SS9ZU",
+      "duration": "0:50",
+      "poster": "/media/yt-t4-ncopy-1280.webp",
+      "posterSm": "/media/yt-t4-ncopy-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "NCOPY"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use NCOPY (NC)",
+        "summary": "Copy all or selected nested objects straight out of a block without exploding it."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du NCOPY (NC)",
+        "summary": "Hent hel eller udvalgt geometri direkte ud af en blok uden at sprænge blokken."
+      }
+    },
+    {
+      "id": "cmd-etransmit",
+      "category": "files",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "dRGd2OQyk4k",
+      "duration": "0:56",
+      "poster": "/media/yt-t4-etransmit-1280.webp",
+      "posterSm": "/media/yt-t4-etransmit-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "ETRANSMIT"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use ETRANSMIT (ET)",
+        "summary": "Package DWG, DXF, .f2d, optional sheet PDF, and a clean manifest into one ready delivery ZIP."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du ETRANSMIT (ET)",
+        "summary": "Pak DWG, DXF, .f2d, valgfri PDF af ark og en samlet indholdsliste i én færdig leverings-ZIP."
+      }
+    },
+    {
+      "id": "cmd-id",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "Su7s0_g_fjg",
+      "duration": "0:50",
+      "poster": "/media/yt-t4-id-1280.webp",
+      "posterSm": "/media/yt-t4-id-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "ID"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use ID",
+        "summary": "Use ID with OSNAP to read the X and Y coordinates of a corner or a hole center without changing the drawing."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du ID",
+        "summary": "Klik på hjørner og hulcentre med OSNAP og aflæs nøjagtige X,Y-koordinater i millimeter uden at ændre tegningen."
+      }
+    },
+    {
+      "id": "cmd-plot",
+      "category": "files",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "9Smwh4J7rT8",
+      "duration": "0:56",
+      "poster": "/media/yt-t4-plot-1280.webp",
+      "posterSm": "/media/yt-t4-plot-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "PLOT"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use PLOT (PDF)",
+        "summary": "Export crisp true-scale 1:1 vector PDF drawings on A4 or A3 with monochrome CTB output."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du PLOT (PDF)",
+        "summary": "Udskriv din tegning som skarp vektor-PDF i præcis 1:1 målestok på A4 eller A3 i sort-hvid CTB."
+      }
+    },
+    {
+      "id": "cmd-mtext",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "fq-rh2nWuH4",
+      "duration": "1:25",
+      "poster": "/media/yt-t4-mtext-1280.webp",
+      "posterSm": "/media/yt-t4-mtext-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "MTEXT"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use MTEXT (MT)",
+        "summary": "Create multiline technical notes with bold headings, bullet lists, exact text height, box width, and snapped canvas placement."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du MTEXT (MT)",
+        "summary": "Opret flerlinjede tekniske noter med fed overskrift, punktliste, præcis teksthøjde, bredde og snap-placering."
+      }
+    },
+    {
+      "id": "cmd-purge",
+      "category": "files",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "PsLiKKK4-Ko",
+      "duration": "0:53",
+      "poster": "/media/yt-t4-purge-1280.webp",
+      "posterSm": "/media/yt-t4-purge-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "PURGE"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use PURGE (PU)",
+        "summary": "Remove unused layers and block definitions cleanly without touching your active drawing geometry."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du PURGE (PU)",
+        "summary": "Fjern ubrugte lag og blokdefinitioner rent uden at ændre din aktive geometri."
+      }
+    },
+    {
+      "id": "cmd-area",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "wzeAtEfjPsY",
+      "duration": "1:04",
+      "poster": "/media/yt-t4-area-1280.webp",
+      "posterSm": "/media/yt-t4-area-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "AREA"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use AREA (AA)",
+        "summary": "Pick all six corners of an L-shape and press Enter to read exact area and perimeter, or use AA → Enter → O → Enter to measure a closed polyline rectangle and a circle in one click."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du AREA (AA)",
+        "summary": "Klik alle seks hjørner på en L-form og tryk Enter for præcist areal og omkreds, eller brug AA → Enter → O → Enter til 1-kliks måling på en lukket polylinje og en cirkel."
+      }
+    },
+    {
+      "id": "cmd-union",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "GxMz7P60D5s",
+      "duration": "0:49",
+      "poster": "/media/yt-t4-union-1280.webp",
+      "posterSm": "/media/yt-t4-union-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "UNION"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use UNION (UNI)",
+        "summary": "Fuse overlapping 2D closed shapes into clean outer cut profiles, clear with Esc, and merge a second pair via CLI UNION."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du UNION (UNI)",
+        "summary": "Smelt overlappende lukkede 2D-former sammen til rene skærekonturer uden indre streger."
+      }
+    },
+    {
+      "id": "cmd-pdfimport",
+      "category": "files",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "Mzihgbvg5wM",
+      "duration": "0:48",
+      "poster": "/media/yt-t4-pdfimport-1280.webp",
+      "posterSm": "/media/yt-t4-pdfimport-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "PDFIMPORT"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use PDFIMPORT",
+        "summary": "Import vector PDF drawings directly as editable CAD lines, circles, text, and layers."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du PDFIMPORT",
+        "summary": "Indlæs vektor-PDF-tegninger direkte som redigérbare CAD-linjer, cirkler, tekst og lag."
+      }
+    },
+    {
+      "id": "cmd-bedit",
+      "category": "blocks",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "TfXmgiSEXZg",
+      "duration": "0:56",
+      "poster": "/media/yt-t4-bedit-1280.webp",
+      "posterSm": "/media/yt-t4-bedit-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "BEDIT"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use BEDIT (BE)",
+        "summary": "Edit a block definition once on the canvas and automatically update every copy on the drawing."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du BEDIT (BE)",
+        "summary": "Ret en blok én gang på lærredet, og opdatér automatisk alle kopier på tegningen."
+      }
+    },
+    {
+      "id": "cmd-layerstate",
+      "category": "blocks",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "T675Gw7ScPM",
+      "duration": "0:50",
+      "poster": "/media/yt-t4-layerstate-1280.webp",
+      "posterSm": "/media/yt-t4-layerstate-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "LAYERSTATE"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use LAYERSTATE (LAS)",
+        "summary": "Save complete drawing and CNC cutting layer setups, then switch between them in a single click."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du LAYERSTATE (LAS)",
+        "summary": "Gem hele lagopsætninger til komplet visning og ren CNC-skæring, og skift imellem dem på ét klik."
+      }
+    },
+    {
+      "id": "cmd-gradient",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "s2QEX44Z5_8",
+      "duration": "0:49",
+      "poster": "/media/yt-t4-gradient-1280.webp",
+      "posterSm": "/media/yt-t4-gradient-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "GRADIENT"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use GRADIENT (GD)",
+        "summary": "Fill closed 2D regions with smooth linear and radial gradients with automatic hole detection."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du GRADIENT (GD)",
+        "summary": "Fyld lukkede 2D-områder med bløde lineære og radiale farveovergange med automatisk hul-genkendelse."
+      }
+    },
+    {
+      "id": "cmd-isolateobjects",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "igkALRbrjVU",
+      "duration": "0:47",
+      "poster": "/media/yt-t4-isolateobjects-1280.webp",
+      "posterSm": "/media/yt-t4-isolateobjects-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "ISOLATEOBJECTS"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use ISOLATEOBJECTS",
+        "summary": "Hide everything except the selected bracket without changing layers, clear cleanly with Esc, and isolate a single bolt hole."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du ISOLATEOBJECTS",
+        "summary": "Skjul midlertidigt alt andet end ét emne uden at ændre lag, og ryd med Esc før næste del."
+      }
+    },
+    {
+      "id": "cmd-arc",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "DE5VKVIH_KI",
+      "duration": "0:52",
+      "poster": "/media/yt-t4-arc-1280.webp",
+      "posterSm": "/media/yt-t4-arc-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "ARC"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use ARC (A)",
+        "summary": "Draw 3-point arches, exact Start-End-Radius (SER) arcs, and 90-degree Center-Start-End (C) door swings cleanly with OSNAP."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du ARC (A)",
+        "summary": "Tegn præcise 3-punkts buer, Start-End-Radius (SER) med fast radius og 90 graders dørsving med Center (C) og OSNAP."
+      }
+    },
+    {
+      "id": "cmd-polygon",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "m_zHNxgUQbM",
+      "duration": "0:52",
+      "poster": "/media/yt-t4-polygon-1280.webp",
+      "posterSm": "/media/yt-t4-polygon-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "POLYGON"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use POLYGON (POL)",
+        "summary": "Create exact inscribed hexagons (I · R40), circumscribed wrench-nut hexagons (C · R32), and 5-sided Edge polygons (E)."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du POLYGON (POL)",
+        "summary": "Tegn indskrevne sekskanter (I · R40), omskrevne møtrik-sekskanter (C · R32) og femkanter direkte på kant (E)."
+      }
+    },
+    {
+      "id": "cmd-spline",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "_q-8u3yUwQg",
+      "duration": "0:57",
+      "poster": "/media/yt-t4-spline-1280.webp",
+      "posterSm": "/media/yt-t4-spline-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "SPLINE"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use SPLINE (SPL)",
+        "summary": "Draw smooth cubic curves through fit points, close organic loops cleanly with C, and recover stray clicks with live Undo (U)."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du SPLINE (SPL)",
+        "summary": "Tegn helt glatte kurver gennem styringspunkter, luk former med C for Close og ret fejlklik direkte med live Undo (U)."
+      }
+    },
+    {
+      "id": "cmd-dimradius",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "6dSVMdUYhPc",
+      "duration": "0:55",
+      "poster": "/media/yt-t4-dimradius-1280.webp",
+      "posterSm": "/media/yt-t4-dimradius-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "DIMRADIUS"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use DIMRADIUS (DRA)",
+        "summary": "Dimension circles and arcs clearly with arrows and continuous radial leader lines using Annotate → Radius or CLI DIMRADIUS in Desk2D."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du DIMRADIUS (DRA)",
+        "summary": "Målsæt cirkler og buer rent med pil og forbindende lederlinje ud til tallet via Annotate → Radius eller CLI DIMRADIUS i Desk2D."
+      }
+    },
+    {
+      "id": "cmd-dimarc",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "6RqUhb6WK48",
+      "duration": "0:50",
+      "poster": "/media/yt-t4-dimarc-1280.webp",
+      "posterSm": "/media/yt-t4-dimarc-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "DIMARC"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use DIMARC (DAR)",
+        "summary": "Dimension exact arc lengths with a crisp arc symbol and clean dimension-line breaks around the label using Annotate → Arc Len or CLI DIMARC in Desk2D."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du DIMARC (DAR)",
+        "summary": "Målsæt eksakte buelængder med skarpt buesymbol og rent klip omkring teksten via Annotate → Arc Len eller CLI DIMARC i Desk2D."
+      }
+    },
+    {
+      "id": "cmd-pdfclip",
+      "category": "files",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "6f_Mv5E4ukE",
+      "duration": "0:59",
+      "poster": "/media/yt-t4-pdfclip-1280.webp",
+      "posterSm": "/media/yt-t4-pdfclip-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "PDFCLIP"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use PDFCLIP",
+        "summary": "Crop an attached PDF underlay to the exact detail you want to trace using verb-first Insert → PDF Clip or CLI PDFCLIP, and restore anytime with OFF in Desk2D."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du PDFCLIP",
+        "summary": "Beskær et vedhæftet PDF-underlag til præcis den detalje, du skal tegne efter via Insert → PDF Clip eller CLI PDFCLIP, og gendan straks med OFF i Desk2D."
+      }
+    },
+    {
+      "id": "cmd-cal",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "yd7fG5NlSyY",
+      "duration": "0:56",
+      "poster": "/media/yt-t4-cal-1280.webp",
+      "posterSm": "/media/yt-t4-cal-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "CAL"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use CAL (QC)",
+        "summary": "Compute exact dimensions and convert engineering units (mm, in, cm, m, ft) right inside your drawing using Home → Calc or CLI CAL in Desk2D."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du CAL (QC)",
+        "summary": "Regn mål og omregn enheder (mm, tommer, cm, m, ft) direkte inde i tegningen via Home → Calc eller CLI CAL i Desk2D."
+      }
+    },
+    {
+      "id": "cmd-symoffset",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "5ILswtuUi0w",
+      "duration": "0:56",
+      "poster": "/media/yt-t4-symoffset-1280.webp",
+      "posterSm": "/media/yt-t4-symoffset-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "SYMOFFSET"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use SYMOFFSET (SO)",
+        "summary": "Offset any centerline equally to both sides in a single click using Power Edit → Two-Side Offset or CLI SYMOFFSET in Desk2D."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du SYMOFFSET (SO)",
+        "summary": "Forskyd en centerlinje lige langt ud til begge sider i ét klik via Power Edit → Two-Side Offset eller CLI SYMOFFSET i Desk2D."
+      }
+    },
+    {
+      "id": "cmd-wirereport",
+      "category": "blocks",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "F7gxeL26UVo",
+      "duration": "0:56",
+      "poster": "/media/yt-t4-wirereport-1280.webp",
+      "posterSm": "/media/yt-t4-wirereport-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "WIREREPORT"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use WIREREPORT",
+        "summary": "Inspect numbered electrical wires side-by-side with live canvas highlighting and place a full wire schedule table on your drawing via Annotate → Wire List or CLI WIREREPORT in Desk2D."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du WIREREPORT",
+        "summary": "Gennemgå nummererede ledninger med live fremhævning ved siden af skemaet og sæt en fuld ledningsliste-tabel på tegningen via Annotate → Wire List eller CLI WIREREPORT i Desk2D."
+      }
+    },
+    {
+      "id": "cmd-trim",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "FLA_6WUThes",
+      "duration": "0:57",
+      "poster": "/media/yt-t4-trim-1280.webp",
+      "posterSm": "/media/yt-t4-trim-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "TRIM"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use TRIM (TR)",
+        "summary": "Cut overhanging line tails flush and open crisp finger-grip notches directly on closed polylines using TRIM (TR) in Desk2D."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du TRIM (TR)",
+        "summary": "Klip overskydende linjeender rent af og lav skarpe udskæringer direkte i lukkede konturer med TRIM (TR) i Desk2D."
+      }
+    },
+    {
+      "id": "cmd-mview",
+      "category": "files",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "g2KG8GKb-GE",
+      "duration": "0:58",
+      "poster": "/media/yt-t4-mview-1280.webp",
+      "posterSm": "/media/yt-t4-mview-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "MVIEW"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use MVIEW (MV)",
+        "summary": "Place multiple layout viewports with exact scales on a single drawing sheet using MVIEW (+Viewport) in Desk2D."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du MVIEW (MV)",
+        "summary": "Placér flere layout-visningsfelter med hver sin præcise målestok på samme tegningsark med MVIEW (+Viewport) i Desk2D."
+      }
+    },
+    {
+      "id": "cmd-roomtag",
+      "category": "blocks",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "oCBoe_08qbk",
+      "duration": "1:01",
+      "poster": "/media/yt-t4-roomtag-1280.webp",
+      "posterSm": "/media/yt-t4-roomtag-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "ROOMTAG"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use ROOMTAG",
+        "summary": "Stamp room names and automatic square-meter areas directly inside closed rooms using Home › Floor Plan → Room Tag or CLI ROOMTAG in Desk2D."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du ROOMTAG",
+        "summary": "Sæt rumnavne og automatisk kvadratmeterareal direkte i lukkede rum via Home › Floor Plan → Room Tag eller CLI ROOMTAG i Desk2D."
+      }
+    },
+    {
+      "id": "cmd-layer",
+      "category": "blocks",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "mg77LpYkwQ4",
+      "duration": "0:54",
+      "poster": "/media/yt-t4-layer-1280.webp",
+      "posterSm": "/media/yt-t4-layer-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "LAYER"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use LAYER (LA)",
+        "summary": "Create new layers, switch the active drawing layer, hide or lock geometry in one click, and manage the Layer Properties panel via Home → Layers or CLI LA in Desk2D."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du LAYER (LA)",
+        "summary": "Opret nye lag, skift aktivt lag, skjul eller lås geometri på ét klik, og styr lagpanelet med Home → Layers eller CLI LA i Desk2D."
+      }
+    },
+    {
+      "id": "cmd-units",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "VSfG-8p1Q-4",
+      "duration": "0:54",
+      "poster": "/media/yt-t4-units-1280.webp",
+      "posterSm": "/media/yt-t4-units-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "UNITS"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use UNITS (UN)",
+        "summary": "Switch your 2D CAD drawing units cleanly between millimeters, inches, and meters using Output → Units & Scale or CLI UNITS in Desk2D."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du UNITS (UN)",
+        "summary": "Skift tegningens måleenheder rent mellem millimeter, tommer og meter via Output → Units & Scale eller CLI UNITS i Desk2D."
+      }
+    },
+    {
+      "id": "cmd-isoproject",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "LD7VWhAfG3w",
+      "duration": "1:00",
+      "poster": "/media/yt-t4-isoproject-1280.webp",
+      "posterSm": "/media/yt-t4-isoproject-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "ISOPROJECT"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use ISOPROJECT",
+        "summary": "Project flat 2D geometry into crisp Isometric Top, Left, or Right views using Power Edit → Iso Projection or CLI ISOPROJECT in Desk2D."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du ISOPROJECT",
+        "summary": "Omdan flad 2D-geometri til skarpe isometriske top-, venstre- og højrevisninger via Power Edit → Iso Projection eller CLI ISOPROJECT i Desk2D."
+      }
+    },
+    {
+      "id": "cmd-rotate",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "7mv-u7bEa24",
+      "duration": "1:05",
+      "poster": "/media/yt-t4-rotate-1280.webp",
+      "posterSm": "/media/yt-t4-rotate-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "ROTATE"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use ROTATE (RO)",
+        "summary": "Turn parts to exact angles, create rotated copies with C (Copy), and level tilted edges cleanly using 2-click R (Reference) with ROTATE (RO) in Desk2D."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du ROTATE (RO)",
+        "summary": "Drej emner præcist på vinkel, lav roterede kopier med C (Copy), og ret skæve kanter vandret op med 2-kliks R (Reference) i Desk2D."
+      }
+    },
+    {
+      "id": "cmd-boundary",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "fMUL-Hby93A",
+      "duration": "1:03",
+      "poster": "/media/yt-t4-boundary-1280.webp",
+      "posterSm": "/media/yt-t4-boundary-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "BOUNDARY"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use BOUNDARY (BO)",
+        "summary": "Trace clean closed polylines from separate lines with a single interior click using Home → Boundary or CLI BOUNDARY in Desk2D, plus clear open-gap detection."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du BOUNDARY (BO)",
+        "summary": "Opret rene lukkede polylinjer fra løse linjer med ét klik indeni via Home → Boundary eller CLI BOUNDARY i Desk2D, inkl. tydelig kontrol for åbne hjørner."
+      }
+    },
+    {
+      "id": "cmd-selzero",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "Mwy01PwxkoE",
+      "duration": "0:50",
+      "poster": "/media/yt-t4-selzero-1280.webp",
+      "posterSm": "/media/yt-t4-selzero-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "SELZERO"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use SELZERO",
+        "summary": "Select invisible zero-length lines with SELZERO, then delete them before laser cutting or CNC machining."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du SELZERO",
+        "summary": "Markér usynlige linjer med længden nul med SELZERO, og slet dem før laserskæring eller CNC-bearbejdning."
+      }
     }
   ]
 }

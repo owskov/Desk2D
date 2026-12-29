@@ -40,7 +40,6 @@ const ACADEMY_IGNORED_COMMANDS: ReadonlySet<string> = new Set([
   'REDRAW',
   'LANGUAGE',
   'PROPERTIES',
-  'LAYER',
 ]);
 
 function storageOrDefault(storage?: PreferenceStorageLike | null): PreferenceStorageLike | null {

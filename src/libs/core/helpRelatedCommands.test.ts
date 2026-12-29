@@ -70,6 +70,6 @@ describe('Help related commands', () => {
     expect(pickAcademyFilm('SMARTDIM', true)?.slug).toBe('cmd-smartdim');
     expect(pickAcademyFilm('SMARTDIM', false)?.slug).toBe('cmd-smartdim');
     expect(pickAcademyFilm('LAYOUT', true)?.slug).toBe('cmd-layout');
-    expect(pickAcademyFilm('PLOT', true)).toBeNull();
+    expect(pickAcademyFilm('PLOT', true)?.slug).toBe('cmd-plot');
   });
 });

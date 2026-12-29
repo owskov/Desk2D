@@ -296,17 +296,17 @@ export default {
           assert((await panel.getAttribute('data-academy-cmd')) === 'OFFSET', 'Typed O must show OFFSET');
           assert((await panel.getAttribute('data-academy-slug')) === 'cmd-offset', 'OFFSET must show the OFFSET film');
           await page.keyboard.press('Escape');
-          await ctx.submitCli(page, 'ID');
+          await ctx.submitCli(page, 'BREAK');
           await waitRaf(page);
-          assert((await panel.getAttribute('data-academy-cmd')) === 'ID' && (await panel.getAttribute('data-academy-slug')) === '',
+          assert((await panel.getAttribute('data-academy-cmd')) === 'BREAK' && (await panel.getAttribute('data-academy-slug')) === '',
             'A command without a guide keeps the strip with no film');
           // F-061 "pop out by itself": a command without a film folds the panel to the slim strip.
-          assert((await panel.getAttribute('class')).includes('is-collapsed'), 'ID has no film: the panel must fold to the strip');
-          assert((await page.getByTestId('academy-tab-film').count()) === 0, 'The strip must not promise a film for ID');
+          assert((await panel.getAttribute('class')).includes('is-collapsed'), 'BREAK has no film: the panel must fold to the strip');
+          assert((await page.getByTestId('academy-tab-film').count()) === 0, 'The strip must not promise a film for BREAK');
           assert((await page.getByTestId('academy-play').count()) === 0, 'No play button without a film');
-          assert((await state()).activeCommand?.name === 'ID', 'Folding must not cancel ID');
+          assert((await state()).activeCommand?.name === 'BREAK', 'Folding must not cancel BREAK');
           await page.keyboard.press('Escape');
-          return 'Alias O → OFFSET film; ID → folds to the strip';
+          return 'Alias O → OFFSET film; BREAK → folds to the strip';
         });
 
         await ctx.recordStep('Academy Mode', 'Panel › and tab', `Fold and unfold (${viewport.width})`, async () => {
@@ -328,10 +328,9 @@ export default {
           await waitRaf(page);
           assert(!(await panel.getAttribute('class')).includes('is-collapsed'), 'Tab must unfold the panel');
           assert((await state()).activeCommand?.name === 'ARC', 'Unfolding must not cancel ARC');
-          // B4: ARC has no guide of its own, so no task film stands in for it.
-          assert((await panel.getAttribute('data-academy-slug')) === '', 'ARC must not show a task film');
+          assert((await panel.getAttribute('data-academy-slug')) === 'cmd-arc', 'ARC must show its own guide');
           await page.keyboard.press('Escape');
-          return 'Folds to a slim strip, stays folded, unfolds by click; ARC shows the empty state';
+          return 'Folds to a slim strip, stays folded, unfolds by click; ARC shows its guide';
         });
 
         // F-061 helpers: points of the drawing in the left part of the canvas, which stays visible next to the panel.
@@ -366,10 +365,10 @@ export default {
           await waitRaf(page);
         };
 
-        await ctx.recordStep('Academy Mode', 'Ribbon > Line, command line > ID', `Pops out for a film, folds for none (${viewport.width})`, async () => {
+        await ctx.recordStep('Academy Mode', 'Ribbon > Line, command line > BREAK', `Pops out for a film, folds for none (${viewport.width})`, async () => {
           await clickRibbonTab(page, 'Home');
           assert((await panel.getAttribute('data-academy-view')) === 'dynamic', 'Standard view');
-          await ctx.submitCli(page, 'ID');
+          await ctx.submitCli(page, 'BREAK');
           await waitRaf(page);
           assert(await isFolded(), 'Start folded');
           await page.keyboard.press('Escape');
@@ -385,9 +384,9 @@ export default {
           assert(await focusOutsidePanel(), 'Popping out must not take focus');
           const out = await probe.check('Popping out');
           await page.keyboard.press('Escape');
-          await ctx.submitCli(page, 'ID');
+          await ctx.submitCli(page, 'BREAK');
           await waitRaf(page);
-          assert(await isFolded(), 'ID has no film: the panel must fold back');
+          assert(await isFolded(), 'BREAK has no film: the panel must fold back');
           const back = await probe.check('Folding back');
           await page.keyboard.press('Escape');
           await clickRibbonTool(page, /^Move$/i);
@@ -395,11 +394,11 @@ export default {
           assert(!(await isFolded()) && (await panel.getAttribute('data-academy-slug')) === 'cmd-move', 'MOVE pops out with its film');
           await page.keyboard.press('Escape');
           await waitRaf(page);
-          return `LINE pops out, ID folds, MOVE pops out; drawing drift ${out.toFixed(1)} / ${back.toFixed(1)} px`;
+          return `LINE pops out, BREAK folds, MOVE pops out; drawing drift ${out.toFixed(1)} / ${back.toFixed(1)} px`;
         });
 
         await ctx.recordStep('Academy Mode', 'Mouse at the right edge, type L', `Never pops out under the pointer (${viewport.width})`, async () => {
-          await ctx.submitCli(page, 'ID');
+          await ctx.submitCli(page, 'BREAK');
           await waitRaf(page);
           await page.keyboard.press('Escape');
           assert(await isFolded(), 'Start folded');
@@ -449,10 +448,10 @@ export default {
           assert((await page.getByTestId('academy-collapse').count()) === 0, 'Always: no fold button');
           assert((await page.evaluate(() => localStorage.getItem('desk2d_academy_view_v1'))) === 'always', 'Always is saved');
           await page.keyboard.press('Escape');
-          await ctx.submitCli(page, 'ID');
+          await ctx.submitCli(page, 'BREAK');
           await waitRaf(page);
           assert(!(await isFolded()), 'Always: a command without a film keeps the panel open');
-          assert(/No short guide video for ID/.test(await page.getByTestId('academy-empty').innerText()), 'Neutral empty state for ID');
+          assert(/No short guide video for BREAK/.test(await page.getByTestId('academy-empty').innerText()), 'Neutral empty state for BREAK');
           await page.keyboard.press('Escape');
 
           await page.getByTestId('academy-view-manual').click();

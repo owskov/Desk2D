@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { APP_LANGUAGES, loadAppLanguage, loadHelpLocale, trUi } from './i18n';
-import { getVisibleHelpVideos, HELP_VIDEO_TUTORIALS } from './helpContent';
+import { getVisibleHelpArticles, getVisibleHelpVideos, HELP_VIDEO_TUTORIALS } from './helpContent';
+import { pickAcademyFilm } from './academyMode';
 import { getRibbonTabLabel, getVisibleRibbonTabs, isCommandInPreview } from './featureRegistry';
 import { getHelpFunctions, helpVideoPath, placeText, plainButtonText } from './helpButtons';
 
@@ -17,7 +18,15 @@ describe('The route under each guide video', () => {
       const ctx = { lang, showPreviewFeatures };
       const buttons = new Map(getHelpFunctions(ctx).map(fn => [fn.id, fn]));
       const videos = getVisibleHelpVideos(showPreviewFeatures, lang);
+      const articles = new Set(getVisibleHelpArticles(showPreviewFeatures).map(a => a.id));
       if (showPreviewFeatures) expect(videos).toHaveLength(HELP_VIDEO_TUTORIALS.length);
+      for (const video of videos) {
+        if (!video.academyCommand) continue;
+        const guide = pickAcademyFilm(video.academyCommand, showPreviewFeatures, lang);
+        expect(guide?.url, video.slug).toBe(video.url);
+        expect(guide?.title, video.slug).toBe(video.title);
+        expect(video.articleIds.some(id => articles.has(id)), video.slug).toBe(true);
+      }
       for (const video of videos) for (const narrow of [false, true]) {
         const path = helpVideoPath(video, { ...ctx, narrow }, buttons);
         expect(path, video.slug).toBeDefined();

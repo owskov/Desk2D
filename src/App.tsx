@@ -11853,6 +11853,7 @@ export const App: React.FC = () => {
         return;
       }
       if (resolved === 'PURGE' && !fromCli) {
+        showAcademyFilmForButtonRef.current(resolved);
         recordUsageCommand(resolved, effectiveSource);
         const preview = purgeDocument(doc);
         const totalUnused = preview.removedLayers.length + preview.removedBlocks.length;
