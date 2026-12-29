@@ -221,5 +221,7 @@ export const VIDEO_TARGETS = Object.freeze({
   "cmd-isoproject": "https://www.youtube.com/watch?v=LD7VWhAfG3w",
   "cmd-rotate": "https://www.youtube.com/watch?v=7mv-u7bEa24",
   "cmd-boundary": "https://www.youtube.com/watch?v=fMUL-Hby93A",
-  "cmd-selzero": "https://www.youtube.com/watch?v=Mwy01PwxkoE"
+  "cmd-selzero": "https://www.youtube.com/watch?v=Mwy01PwxkoE",
+  "cmd-list": "https://www.youtube.com/watch?v=_Zgukx6_OaY",
+  "cmd-ellipsearc": "https://www.youtube.com/watch?v=WPwZO4TooSc"
 });

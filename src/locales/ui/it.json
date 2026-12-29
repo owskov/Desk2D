@@ -1217,6 +1217,8 @@
   "split::SPLITPARTS: Exported {count} part files (.{format}) to \"{zip}\" ({bytes} bytes).": "SPLITPARTS: Esportati {count} file di parte (.{format}) in \"{zip}\" ({bytes} byte).",
   "engrave::Center": "Centro",
   "engrave::Apply to Drawing": "Applica al disegno",
+  "video::Use LIST to read the layer, radius, perimeter and area of an object on the command line. Press Esc to clear the selection.": "Leggi layer, raggio, perimetro e area nella riga di comando e pulisci con Esc tra le misure.",
+  "video::Draw exact 180° arch openings and 90° elliptical corner cutouts in 5 clicks with OSNAP.": "Disegna archi a 180° e raccordi ellittici a 90° in 5 clic con OSNAP.",
   "video::Copy layer, color, and dashed linetype from one source object to multiple targets continuously, and match styles across lines, circles, and rectangles.": "Copia layer, colore e tratteggio da un oggetto sorgente a più destinazioni in serie, anche tra linee, cerchi e rettangoli.",
   "video::Dimension a 60 mm center bore via Annotate -> Diameter, place a readable 16 mm bolt-hole diameter with CLI DDI, and call out a 130 mm flange OD.": "Quota un foro centrale Ø60 mm con Annotate -> Diameter, imposta Ø16 mm sui fori bullone con DDI e quota la flangia Ø130 mm.",
   "video::Use OVERKILL to remove duplicate lines and merge overlapping segments before laser cutting.": "Elimina linee duplicate nascoste prima del taglio laser, fondi 6 segmenti sovrapposti in 2 linee pulite e pulisci l’intero disegno senza selezione.",

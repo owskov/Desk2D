@@ -6226,6 +6226,60 @@
         "title": "Sådan bruger du SELZERO",
         "summary": "Markér usynlige linjer med længden nul med SELZERO, og slet dem før laserskæring eller CNC-bearbejdning."
       }
+    },
+    {
+      "id": "cmd-list",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "_Zgukx6_OaY",
+      "duration": "0:50",
+      "poster": "/media/yt-t4-list-1280.webp",
+      "posterSm": "/media/yt-t4-list-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "LIST"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use LIST (LI)",
+        "summary": "Use LIST to read the layer, radius, perimeter and area of an object on the command line. Press Esc to clear the selection."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du LIST (LI)",
+        "summary": "Brug LIST til at aflæse lag, radius, omkreds og areal på kommandolinjen. Tryk på Esc for at fjerne markeringen."
+      }
+    },
+    {
+      "id": "cmd-ellipsearc",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "WPwZO4TooSc",
+      "duration": "0:48",
+      "poster": "/media/yt-t4-ellipsearc-1280.webp",
+      "posterSm": "/media/yt-t4-ellipsearc-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "ELLIPSEARC"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use ELLIPSEARC (ELA)",
+        "summary": "Draw exact 180° arch openings and 90° elliptical corner cutouts in 5 clicks with OSNAP."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du ELLIPSEARC (ELA)",
+        "summary": "Tegn præcise 180° bueåbninger og 90° ellipsehjørner med 5 klik og OSNAP."
+      }
     }
   ]
 }

@@ -33,6 +33,14 @@
       "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
       "checked": "2026-12-24"
     },
+    "_Zgukx6_OaY": {
+      "slug": "cmd-list",
+      "title": "LIST (LI): Object Geometry Info (as in AutoCAD) | Free 2D CAD",
+      "seconds": 50,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-29"
+    },
     "-XZPcr3Rp8w": {
       "slug": "ai-clean-v3",
       "title": "Use AI to batch-strip title blocks from 10 drawings | Free 2D CAD",
@@ -1632,6 +1640,14 @@
       "public": true,
       "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
       "checked": "2026-12-24"
+    },
+    "WPwZO4TooSc": {
+      "slug": "cmd-ellipsearc",
+      "title": "ELLIPSEARC: Draw Exact Elliptical Arcs in 2D | Free 2D CAD",
+      "seconds": 48,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-29"
     },
     "WrTpFyKKrf8": {
       "slug": "cmd-dwgout",

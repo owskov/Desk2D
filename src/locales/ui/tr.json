@@ -1110,6 +1110,8 @@
   "split::SPLITPARTS: Exported {count} part files (.{format}) to \"{zip}\" ({bytes} bytes).": "SPLITPARTS: {count} parça dosyası (.{format}) \"{zip}\" dosyasına dışa aktarıldı ({bytes} bayt).",
   "engrave::Center": "Merkez",
   "engrave::Apply to Drawing": "Çizime uygula",
+  "video::Use LIST to read the layer, radius, perimeter and area of an object on the command line. Press Esc to clear the selection.": "Komut satırında katman, yarıçap, çevre ve alanı okuyun, yeni ölçüm öncesi Esc ile temizleyin.",
+  "video::Draw exact 180° arch openings and 90° elliptical corner cutouts in 5 clicks with OSNAP.": "OSNAP ile 5 tıkta 180° kemer ve 90° köşe elips yayları çizin.",
   "video::Copy layer, color, and dashed linetype from one source object to multiple targets continuously, and match styles across lines, circles, and rectangles.": "Katman, renk ve kesikli çizgi tipini tek kaynaktan birden fazla hedefe aktarın — çizgi, daire ve dikdörtgenler arasında bile.",
   "video::Dimension a 60 mm center bore via Annotate -> Diameter, place a readable 16 mm bolt-hole diameter with CLI DDI, and call out a 130 mm flange OD.": "Annotate -> Diameter ile Ø60 mm orta deliği, CLI DDI ile Ø16 mm cıvata deliğini ve Ø130 mm flanş dış çapını ölçülendirin.",
   "video::Use OVERKILL to remove duplicate lines and merge overlapping segments before laser cutting.": "Lazer kesim öncesi gizli çift çizgileri silin, üst üste binen 6 parçayı 2 temiz çizgide birleştirin ve seçimsiz tüm çizimi temizleyin.",

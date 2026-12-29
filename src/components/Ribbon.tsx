@@ -759,7 +759,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
     props.onOpenDialog('plot');
   };
   const toggleLayers = () => {
-    if (!props.showLayersPanel) props.onToolButton?.('LAYER');
+    props.onToolButton?.('LAYER');
     props.onToggleLayersPanel();
   };
   const toggleFileMenu = () => {

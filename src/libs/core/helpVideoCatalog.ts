@@ -699,7 +699,7 @@ export const HELP_COMMAND_VIDEO_SPECS: readonly HelpVideoSpec[] = [
     keywords: ['measuregeom', 'mea', 'qmeasure'],
     relatedCommands: ['MEASUREGEOM'],
     academyCommand: 'MEASUREGEOM',
-    articleIds: ['coordinates-input'],
+    articleIds: ['parametric-constraints'],
   }),
   commandFilm({
     slug: 'cmd-mline',
@@ -886,7 +886,7 @@ export const HELP_COMMAND_VIDEO_SPECS: readonly HelpVideoSpec[] = [
     keywords: ['area', 'aa'],
     relatedCommands: ['AREA'],
     academyCommand: 'AREA',
-    articleIds: ['coordinates-input'],
+    articleIds: ['parametric-constraints'],
   }),
   commandFilm({
     slug: 'cmd-union',
@@ -1029,7 +1029,7 @@ export const HELP_COMMAND_VIDEO_SPECS: readonly HelpVideoSpec[] = [
     keywords: ['cal', 'qc', 'quickcalc'],
     relatedCommands: ['CAL'],
     academyCommand: 'CAL',
-    articleIds: ['coordinates-input'],
+    articleIds: ['parametric-constraints'],
   }),
   commandFilm({
     slug: 'cmd-symoffset',
@@ -1151,6 +1151,28 @@ export const HELP_COMMAND_VIDEO_SPECS: readonly HelpVideoSpec[] = [
     relatedCommands: ['SELZERO'],
     academyCommand: 'SELZERO',
     articleIds: ['selection-modes', 'power-edit-tools'],
+  }),
+  commandFilm({
+    slug: 'cmd-list',
+    category: 'drafting',
+    title: 'How to Use LIST (LI)',
+    summary: 'Use LIST to read the layer, radius, perimeter and area of an object on the command line. Press Esc to clear the selection.',
+    duration: '0:50',
+    keywords: ['list', 'li', 'ls'],
+    relatedCommands: ['LIST'],
+    academyCommand: 'LIST',
+    articleIds: ['parametric-constraints', 'layers-properties'],
+  }),
+  commandFilm({
+    slug: 'cmd-ellipsearc',
+    category: 'drafting',
+    title: 'How to Use ELLIPSEARC (ELA)',
+    summary: 'Draw exact 180° arch openings and 90° elliptical corner cutouts in 5 clicks with OSNAP.',
+    duration: '0:48',
+    keywords: ['ellipsearc', 'ela'],
+    relatedCommands: ['ELLIPSEARC'],
+    academyCommand: 'ELLIPSEARC',
+    articleIds: ['drawing-geometry', 'regions-fills-curves'],
   }),
 ];
 

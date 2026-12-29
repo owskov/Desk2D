@@ -1217,6 +1217,8 @@
   "split::SPLITPARTS: Exported {count} part files (.{format}) to \"{zip}\" ({bytes} bytes).": "SPLITPARTS: Exporterade {count} detaljfiler (.{format}) till \"{zip}\" ({bytes} byte).",
   "engrave::Center": "Centrum",
   "engrave::Apply to Drawing": "Tillämpa på ritning",
+  "video::Use LIST to read the layer, radius, perimeter and area of an object on the command line. Press Esc to clear the selection.": "Läs lager, radie, omkrets och area i kommandoraden och rensa med Esc före nästa mätning.",
+  "video::Draw exact 180° arch openings and 90° elliptical corner cutouts in 5 clicks with OSNAP.": "Rita exakta 180° bågöppningar och 90° hörn med OSNAP.",
   "video::Copy layer, color, and dashed linetype from one source object to multiple targets continuously, and match styles across lines, circles, and rectangles.": "Kopiera lager, färg och streckad linjetyp från ett källobjekt till flera mål i rad — även mellan linjer, cirklar och rektanglar.",
   "video::Dimension a 60 mm center bore via Annotate -> Diameter, place a readable 16 mm bolt-hole diameter with CLI DDI, and call out a 130 mm flange OD.": "Måttsätt Ø60 mm centrumhål via Annotate -> Diameter, sätt Ø16 mm bulthål med CLI DDI och Ø130 mm ytterdiameter på flänsen.",
   "video::Use OVERKILL to remove duplicate lines and merge overlapping segments before laser cutting.": "Ta bort dolda dubblettlinjer före laserskärning, slå ihop 6 överlappande bitar till 2 rena linjer och rensa hela ritningen utan markering.",

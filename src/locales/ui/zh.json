@@ -1110,6 +1110,8 @@
   "split::SPLITPARTS: Exported {count} part files (.{format}) to \"{zip}\" ({bytes} bytes).": "SPLITPARTS：已将 {count} 个零件文件（.{format}）导出到 \"{zip}\"（{bytes} 字节）。",
   "engrave::Center": "中心",
   "engrave::Apply to Drawing": "应用到图纸",
+  "video::Use LIST to read the layer, radius, perimeter and area of an object on the command line. Press Esc to clear the selection.": "在命令行快速查看图层、半径、周长和面积，测量下一个零件前按 Esc 取消选择。",
+  "video::Draw exact 180° arch openings and 90° elliptical corner cutouts in 5 clicks with OSNAP.": "配合 OSNAP 仅需 5 次点击即可绘制 180° 拱门与 90° 转角椭圆弧。",
   "video::Copy layer, color, and dashed linetype from one source object to multiple targets continuously, and match styles across lines, circles, and rectangles.": "一键将源对象的图层、颜色和虚线线型连续刷到多个目标，还支持在直线、圆与矩形之间跨图元统一风格。",
   "video::Dimension a 60 mm center bore via Annotate -> Diameter, place a readable 16 mm bolt-hole diameter with CLI DDI, and call out a 130 mm flange OD.": "用 Annotate -> Diameter 标出 Ø60 mm 中心孔，输入 DDI 拉出 Ø16 mm 螺栓孔引线，并完成 Ø130 mm 法兰外径标注。",
   "video::Use OVERKILL to remove duplicate lines and merge overlapping segments before laser cutting.": "切割前一键清除隐藏重复线，将 6 段重叠短线合并为 2 条整线，并支持无选择一键清理整张图纸。",

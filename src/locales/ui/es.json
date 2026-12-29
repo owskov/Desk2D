@@ -1217,6 +1217,8 @@
   "split::SPLITPARTS: Exported {count} part files (.{format}) to \"{zip}\" ({bytes} bytes).": "SPLITPARTS: Se exportaron {count} archivos de pieza (.{format}) a \"{zip}\" ({bytes} bytes).",
   "engrave::Center": "Centro",
   "engrave::Apply to Drawing": "Aplicar al dibujo",
+  "video::Use LIST to read the layer, radius, perimeter and area of an object on the command line. Press Esc to clear the selection.": "Consulte capa, radio, perímetro y área desde la línea de comandos y limpie con Esc entre mediciones.",
+  "video::Draw exact 180° arch openings and 90° elliptical corner cutouts in 5 clicks with OSNAP.": "Dibuje arcos de 180° y recortes elípticos de 90° en 5 clics con OSNAP.",
   "video::Copy layer, color, and dashed linetype from one source object to multiple targets continuously, and match styles across lines, circles, and rectangles.": "Aprende MATCHPROP (MA) en Desk2D en 54 segundos. Copia capa, color y tipo de línea discontinua de un objeto origen a varios destinos seguidos, incluso entre líneas, círculos y rectángulos.",
   "video::Dimension a 60 mm center bore via Annotate -> Diameter, place a readable 16 mm bolt-hole diameter with CLI DDI, and call out a 130 mm flange OD.": "Aprende DIMDIAMETER (DDI) en Desk2D en 54 segundos. Acota un orificio central Ø60 mm desde Annotate -> Diameter, coloca Ø16 mm en un agujero de perno con DDI y acota la brida Ø130 mm.",
   "video::Use OVERKILL to remove duplicate lines and merge overlapping segments before laser cutting.": "Aprende OVERKILL en Desk2D en 51 segundos. Elimina líneas duplicadas ocultas antes del corte láser, une 6 tramos solapados en 2 líneas limpias y limpia todo el dibujo sin selección previa.",

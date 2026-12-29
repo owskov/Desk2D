@@ -1215,6 +1215,8 @@
   "split::Folder save error: {error}": "Folder save error: {error}",
   "split::SPLITPARTS: Exported 1 part file (.{format}) to \"{zip}\" ({bytes} bytes).": "SPLITPARTS: Exported 1 part file (.{format}) to \"{zip}\" ({bytes} bytes).",
   "split::SPLITPARTS: Exported {count} part files (.{format}) to \"{zip}\" ({bytes} bytes).": "SPLITPARTS: Exported {count} part files (.{format}) to \"{zip}\" ({bytes} bytes).",
+  "video::Use LIST to read the layer, radius, perimeter and area of an object on the command line. Press Esc to clear the selection.": "Use LIST to read the layer, radius, perimeter and area of an object on the command line. Press Esc to clear the selection.",
+  "video::Draw exact 180° arch openings and 90° elliptical corner cutouts in 5 clicks with OSNAP.": "Draw exact 180° arch openings and 90° elliptical corner cutouts in 5 clicks with OSNAP.",
   "video::Copy layer, color, and dashed linetype from one source object to multiple targets continuously, and match styles across lines, circles, and rectangles.": "Copy layer, color, and dashed linetype from one source object to multiple targets continuously, and match styles across lines, circles, and rectangles.",
   "video::Dimension a 60 mm center bore via Annotate -> Diameter, place a readable 16 mm bolt-hole diameter with CLI DDI, and call out a 130 mm flange OD.": "Dimension a 60 mm center bore via Annotate -> Diameter, place a readable 16 mm bolt-hole diameter with CLI DDI, and call out a 130 mm flange OD.",
   "video::Use OVERKILL to remove duplicate lines and merge overlapping segments before laser cutting.": "Use OVERKILL to remove duplicate lines and merge overlapping segments before laser cutting.",
