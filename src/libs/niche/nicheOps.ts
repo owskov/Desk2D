@@ -97,6 +97,8 @@ export interface CutListRow {
   partName: string;
   material: string;
   thicknessMm: number;
+  /** CUTLIST has no confirmed thickness for this nested part. */
+  thicknessOpen?: boolean;
   /** Measured outline along / across the grain: the cut size when the outline is a kerf-compensated cut path. */
   length: number; // along grain
   width: number;  // across grain
@@ -141,6 +143,8 @@ export interface CutListReport {
   ownThicknessCount: number;
   /** A thickness is missing or the stock prompt offers a material for unlabelled panels. */
   needsStockInput: boolean;
+  /** Interactive CUTLIST omitted unconfirmed stock on at least one nested part. */
+  openNestedStock?: boolean;
   /** The different thicknesses of the listed panels in mm, thinnest first (a 3 mm and a 6 mm box give [3, 6]). */
   thicknessesMm: number[];
   /** Panels of another own thickness that did not get the chosen material (only when the panels' own thicknesses differ). */
@@ -150,8 +154,8 @@ export interface CutListReport {
 export interface CutListOptions {
   /** Default material for panels without their own cutListMeta.material. */
   material?: string;
-  /** An explicit material choice takes precedence over a nesting group (which may just be a layer name). */
-  materialChosen?: boolean;
+  /** Only interactive CUTLIST distinguishes a suggestion from stock the user chose. */
+  commandStock?: 'suggestion' | 'material' | 'stock';
   /** Default panel thickness in DOCUMENT units for panels without their own cutListMeta.thickness. */
   thickness?: number;
 }
@@ -320,6 +324,7 @@ export function generateWoodworkingCutList(
     mixedOwn && typeof meta.thickness === 'number' && Math.abs(meta.thickness - defaultThickness) > Math.max(1e-9, defaultThickness * 1e-6);
   let otherThicknessCount = 0;
   let needsStockInput = !allOwn;
+  let openNestedStock = false;
   const rowMaterial = (meta: NonNullable<CadEntity['cutListMeta']>): string => {
     if (!defaultMaterial) return '';
     needsStockInput = true;
@@ -371,10 +376,17 @@ export function generateWoodworkingCutList(
     totalAreaM2 += areaM2;
     holeCount += holes.length * qty;
     const partName = meta.partName?.trim() || e.nestCopy?.partName || order.get(e.id)?.name || `Panel ${idx++}`;
-    const groupMaterial = opts.materialChosen ? undefined : e.nestCopy?.material;
-    const material = meta.material?.trim() ? meta.material : groupMaterial ?? rowMaterial(meta);
-    if (!meta.material?.trim() && groupMaterial !== undefined) needsStockInput = true;
-    const group = panel && JSON.stringify([partName, material, meta.thickness ?? defaultThickness,
+    // Nesting can group parts by layer. That label is not a stock specification.
+    const nested = opts.commandStock !== undefined && e.nestCopy?.role === 'part';
+    const thicknessOpen = nested && opts.commandStock !== 'stock' && meta.thickness == null;
+    const groupMaterial = nested ? undefined : e.nestCopy?.material;
+    const material = meta.material?.trim() ? meta.material
+      : nested && opts.commandStock === 'suggestion' ? '' : groupMaterial ?? rowMaterial(meta);
+    if (!meta.material?.trim() && (nested || groupMaterial !== undefined)) needsStockInput = true;
+    const open = nested && (!material || thicknessOpen);
+    if (open) openNestedStock = true;
+    const group = panel && JSON.stringify([partName, material, thicknessOpen ? null : meta.thickness ?? defaultThickness,
+      open ? e.nestCopy?.material : undefined,
       meta.grainAngleDeg, kerfMm, panelShapeKey(panel, holes, toMm)]);
     const previous = group && groups.get(group);
     if (previous) {
@@ -387,6 +399,7 @@ export function generateWoodworkingCutList(
       partName,
       material,
       thicknessMm,
+      ...(thicknessOpen ? { thicknessOpen: true } : {}),
       length,
       width,
       ...finished,
@@ -405,7 +418,7 @@ export function generateWoodworkingCutList(
   const csvLines = [
     header.join(','),
     ...rows.map((r) =>
-      [r.partName, r.material, r.thicknessMm, r.length, r.width, r.grainAngleDeg, r.quantity, r.holeCount, r.areaM2]
+      [r.partName, r.material, r.thicknessOpen ? '' : r.thicknessMm, r.length, r.width, r.grainAngleDeg, r.quantity, r.holeCount, r.areaM2]
         .map(csvSafeCell)
         .join(','),
     ),
@@ -424,6 +437,7 @@ export function generateWoodworkingCutList(
     thickness: defaultThickness,
     ownThicknessCount: ownThickness.length,
     needsStockInput,
+    ...(openNestedStock ? { openNestedStock } : {}),
     thicknessesMm: [...new Set(rows.map((r) => r.thicknessMm))].sort((a, b) => a - b),
     otherThicknessCount,
   };
@@ -468,7 +482,7 @@ function cutListCells(
   const rows = report.rows.map((r) => [
     r.partName,
     r.material,
-    len(r.thicknessMm),
+    r.thicknessOpen ? '' : len(r.thicknessMm),
     ...(withKerf
       ? r.exactMm
         ? [len(r.exactMm.length - r.exactMm.kerf, kerfDec), len(r.exactMm.width - r.exactMm.kerf, kerfDec), len(r.exactMm.length, kerfDec), len(r.exactMm.width, kerfDec)]
@@ -483,10 +497,11 @@ function cutListCells(
   // The title names what the rows hold: one material only when every row has it, and every thickness (3 / 6 mm).
   const materials = [...new Set(report.rows.map((r) => r.material))];
   const thicknesses = report.thicknessesMm.length > 0 ? report.thicknessesMm : [report.thicknessMm];
-  const stock = [materials.length === 1 ? materials[0] : '', `${thicknesses.map((mm) => len(mm)).join(' / ')} ${lu}`].filter(Boolean).join(' ');
+  const stock = report.rows.some(r => r.thicknessOpen) ? ''
+    : [materials.length === 1 ? materials[0] : '', `${thicknesses.map((mm) => len(mm)).join(' / ')} ${lu}`].filter(Boolean).join(' ');
   const parts = report.totalParts === 1 ? t('1 part') : tf('{count} parts', { count: report.totalParts });
   const kerfNote = kerfs.length === 1 ? ` · ${tf('cut size = finished size + kerf {kerf} {unit}', { kerf: len(kerfs[0], inch ? 4 : 3), unit: lu })}` : '';
-  return { header, rows, title: `${t('Cut list')} — ${stock} · ${parts} · ${t('Net area')} ${displayArea(report.totalAreaM2)} ${au}${kerfNote}` };
+  return { header, rows, title: `${t('Cut list')}${stock ? ' — ' + stock : ''} · ${parts} · ${t('Net area')} ${displayArea(report.totalAreaM2)} ${au}${kerfNote}` };
 }
 
 export function cutListToTableEntity(report: CutListReport, doc: CadDocument, position: Point2D, language: AppLanguage = 'en'): TableEntity {

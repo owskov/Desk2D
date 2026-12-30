@@ -165,6 +165,30 @@ describe('CUTLIST', () => {
     expect(placedPartial.entities.find((e): e is TableEntity => e.type === 'table')!.cells[1][1]).toBe('STEEL');
   });
 
+  it('keeps unknown stock blank in the ghost and placed table for nested copies', () => {
+    const doc = createBlankDocument('selected copies', 'mm');
+    for (const [sheet, cutListMeta] of [undefined, { thickness: 3 }, { material: 'ALU', thickness: 5 }].entries()) {
+      doc.entities.push({
+        ...rect(doc, sheet * 250, 0, 180, 125), cutListMeta,
+        nestCopy: { run: 'a', role: 'part', sheet, material: 'STEEL_3MM', partName: `Part ${sheet}` },
+      });
+    }
+    const first = startCommand('CUTLIST', doc, new Set(doc.entities.map(e => e.id))).nextState!;
+    for (const input of ['', 'S235', '4', 'Steel']) {
+      const place = handleCommandInput(first, input, doc, null, 2).nextState!;
+      expect(place.options.some(o => o.keyword === 'CSV')).toBe(false);
+      const ghost = computeCommandPreview(place, pt(0, -50), doc).entities[0] as TableEntity;
+      const placed = handleCommandPoint(place, pt(0, -50), doc, 2).docPatch!(doc);
+      const table = placed.entities.find((e): e is TableEntity => e.type === 'table')!;
+      expect(ghost.cells).toEqual(table.cells);
+      expect(table.title).not.toMatch(/STEEL_3MM|Plywood|18 mm|235 mm/);
+      expect(table.cells.slice(1).map(row => row.slice(1, 3))).toEqual([
+        [input === 'Steel' ? 'Steel' : '', ''], ['', '3'], ['ALU', '5'],
+      ]);
+    }
+    expect(generateWoodworkingCutList(doc).rows[0].material).toBe('STEEL_3MM');
+  });
+
   it('checks every scoped panel and rechecks its stock when downloading', () => {
     const doc = createBlankDocument('mixed-stock', 'mm');
     const steel = { ...rect(doc, 0, 0, 80, 80), cutListMeta: { material: 'STEEL', thickness: 3 } };
