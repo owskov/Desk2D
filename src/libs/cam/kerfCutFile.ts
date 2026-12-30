@@ -169,7 +169,7 @@ export function unsafeNestSheetKerf(doc: CadDocument): boolean {
 }
 
 /**
- * Laser Studio, whole-drawing Laser Clean and agent part files can lose the
+ * Laser Studio, Laser Clean and split part files can lose the
  * source or carry both paths even when every offset is fresh. Check the input
  * before filtering layers or replacing outlines. As in the sheet guard, a
  * legacy CAM_KERF path may have lost its source metadata in transit.
@@ -190,6 +190,13 @@ export function laserCamOutputBlocker(doc: CadDocument, lang: AppLanguage): stri
     }
   }
   return null;
+}
+
+// Only a deliberate partial selection keeps its own Laser Clean rules.
+// The automatic sheet filter can hide CAM paths outside the packed parts.
+export function laserCleanCamBlocker(doc: CadDocument, lang: AppLanguage, selected?: ReadonlySet<string>): string | null {
+  if (selected?.size && selected.size < doc.entities.length && doc.entities.some((e) => selected.has(e.id))) return null;
+  return laserCamOutputBlocker(doc, lang);
 }
 
 export const nestSheetKerfWarning = (lang: AppLanguage): string =>

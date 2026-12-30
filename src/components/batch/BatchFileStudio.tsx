@@ -494,7 +494,10 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   const includeReport = reportChoice ?? (operation.directSingleFileDownload !== 'default' || summary.saveable > 1);
   const includeReportRef = useRef(includeReport);
   includeReportRef.current = includeReport;
-  const [banner, setBanner] = useState<{ kind: 'info' | 'ok' | 'warn' | 'error'; text: string } | null>(null);
+  const [banner, setBanner] = useState<{ kind: 'info' | 'ok' | 'warn' | 'error'; text: string; saveReceipt?: boolean } | null>(null);
+  const clearLaserSaveReceipt = () => {
+    if (operation.id === 'laser-clean') setBanner((current) => current?.saveReceipt ? null : current);
+  };
   // Parent notices (e.g. "the drawing this studio was opened on was closed") belong where the user is looking:
   // inside the studio, not behind it on the canvas (council R3).
   const noticeId = props.notice?.id;
@@ -686,7 +689,10 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         setRunProgress(null);
       }
       busyRef.current = false;
-      if ((revRef.current.get(next.id) ?? 0) === rev) resultConfigRef.current.set(next.id, cfg);
+      if ((revRef.current.get(next.id) ?? 0) === rev) {
+        resultConfigRef.current.set(next.id, cfg);
+        if (outcome.error) clearLaserSaveReceipt();
+      }
       // The Map itself is stable; read it when React applies the update, as before.
       const revs = revRef.current;
       setItems((prev) =>
@@ -718,6 +724,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   useEffect(() => {
     if (firstConfig.current === operation.configKey) return;
     firstConfig.current = operation.configKey;
+    clearLaserSaveReceipt();
     const intent = saveIntentRef.current;
     if (intent && !intent.armed) saveIntentRef.current = performance.now() - intent.at < 1500 ? { ...intent, armed: true } : null;
     // New results must be looked at again before they count as reviewed.
@@ -755,6 +762,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     const k = operation.outputKey ?? '';
     if (firstOutputKey.current === k) return;
     firstOutputKey.current = k;
+    clearLaserSaveReceipt();
     setItems((prev) => (prev.some((it) => it.savedAs) ? prev.map((it) => (it.savedAs ? { ...it, savedAs: undefined } : it)) : prev));
     setEditRev((r) => r + 1);
   }, [operation.outputKey]);
@@ -1623,7 +1631,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       { count: snap.files.length, folder: dir.name, withReport: Boolean(snap.reports), overwrote, overwroteReports },
       lang,
     );
-    setBanner(notSavedBanner(snap, msg));
+    setBanner({ ...notSavedBanner(snap, msg), saveReceipt: true });
     onLog?.(`${opRef.current.title}: ${msg}`);
   };
 
@@ -1706,7 +1714,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         );
         markSaved(snap);
         const msg = trFmt("Saved {v0}.", { v0: single.fileName }, lang);
-        setBanner(notSavedBanner(snap, msg));
+        setBanner({ ...notSavedBanner(snap, msg), saveReceipt: true });
         onLog?.(`${operation.title}: ${msg}`);
       } else {
         const zipEntries: Array<{ name: string; data: Uint8Array | string }> = snap.files.map((f) => ({ name: f.fileName, data: f.bytes }));
@@ -1716,7 +1724,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         onDownload(new Blob([zip as unknown as BlobPart], { type: 'application/zip' }), zipName);
         markSaved(snap);
         const msg = zipSavedText(snap.files.length, zipName, Boolean(snap.reports), lang);
-        setBanner(notSavedBanner(snap, msg));
+        setBanner({ ...notSavedBanner(snap, msg), saveReceipt: true });
         onLog?.(`${operation.title}: ${msg}`);
       }
     } catch (err) {

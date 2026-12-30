@@ -1,3 +1,4 @@
+import { laserCamOutputBlocker } from '../libs/cam/kerfCutFile';
 import { isoCutNotice } from '@core/isoLinkText';
 import { usePanelState } from './panelUndo';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -294,7 +295,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   const [activeSourceId, setActiveSourceId] = useState<'active-all' | 'active-selection' | string>(
     selectedIds.size > 0 ? 'active-selection' : 'active-all',
   );
-  const [statusNotice, setStatusNotice] = useState<{ level: 'info' | 'warn' | 'error'; text: string } | null>(null);
+  const [statusNotice, setStatusNotice] = useState<{ level: 'info' | 'warn' | 'error'; text: string; saveReceipt?: boolean } | null>(null);
   // Lines drawn by "Close gaps": kept in scope when splitting a selection, and offered for undo
   /** Closing lines drawn in the active drawing, each with the drawn lines its gap continues (for the Selection scope). */
   const [gapLines, setGapLines] = useState<Array<{ id: string; continues: readonly string[] }>>([]);
@@ -437,6 +438,8 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     [activeSourceId, externalDocs],
   );
   const workingDoc = activeExtDoc ? activeExtDoc.doc : doc;
+  // Check the source before sheet/selection filtering can drop the CAM paths.
+  const camBlocker = useMemo(() => laserCamOutputBlocker(workingDoc, uiLang), [workingDoc, uiLang]);
   // bank-f-054 rest: after NEST the whole drawing holds every part twice (originals + packed copies) and the sheet
   // frames: leave those out, so each part becomes one file and is cut once. Without a nest nothing changes.
   const nestScope = useMemo(() => (activeExtDoc ? undefined : nestSplitPartsScope(doc)), [activeExtDoc, doc]);
@@ -491,6 +494,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   // Reset overrides when switching source document
   const switchSource = useCallback((nextId: string) => {
     setActiveSourceId(nextId);
+    setStatusNotice((notice) => notice?.saveReceipt ? null : notice);
     // Closing lines drawn for the selection stay part of it (they are in the drawing), and their Undo stays available
     // when you come back to that source
     gapFollowUpRef.current = null;
@@ -1634,7 +1638,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   // Export actions
   const textActionSummary = splitTextActionSummary(profile, uiLang);
   const handleExportZip = () => {
-    if (enabledParts.length === 0) return;
+    if (camBlocker || enabledParts.length === 0) return;
     try {
       const batch = buildSplitPartsExportBatch(workingDoc, analysis, profile, partEdits);
       if (!batch.zip) return;
@@ -1646,6 +1650,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       ]);
       setStatusNotice({
         level: 'info',
+        saveReceipt: true,
         text: splitExportedNotice(batch.artifacts.length, batch.zip.fileName, uiLang),
       });
     } catch (err) {
@@ -1702,6 +1707,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     conflictMode: 'overwrite' | 'rename',
   ) => {
     setPendingFolderSave(null);
+    if (camBlocker) return;
     let written = 0;
     let renamed = 0;
     const failed: string[] = [];
@@ -1770,6 +1776,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     ]);
     setStatusNotice({
       level: failed.length > 0 ? 'warn' : 'info',
+      saveReceipt: true,
       text: splitFolderSavedNotice(
         { written, total: totalExpected, failed: failed.length, renamed, folder: dirHandle.name || '' },
         uiLang,
@@ -1778,7 +1785,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   };
 
   const handleSaveToFolder = async () => {
-    if (enabledParts.length === 0) return;
+    if (camBlocker || enabledParts.length === 0) return;
     const picker = (
       window as unknown as {
         showDirectoryPicker?: (opts?: { mode?: 'read' | 'readwrite' }) => Promise<BrowserDirectoryHandle>;
@@ -1818,7 +1825,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   };
 
   const handleOpenInTabs = () => {
-    if (enabledParts.length === 0) return;
+    if (camBlocker || enabledParts.length === 0) return;
     const maxTabs = 20;
     const slice = enabledParts.slice(0, maxTabs);
     const docs = slice.map((item) => ({
@@ -1864,7 +1871,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       }, uiLang)
     : trFmt("Texts only · Delete: {v0} · Move: {v1}", { v0: deletedTextCount, v1: affectedTextCount - deletedTextCount }, uiLang);
   const cleanupBlocked = removal
-    ? removal.blocked
+    ? Boolean(camBlocker) || removal.blocked
     : cleanupPreview.blockedByPropertyLimit || affectedTextCount === 0;
   // Changing a checkbox or profile must never turn a pending text edit into permission to erase parts.
   useEffect(() => setConfirmCleanPending(false), [resolvedParts]);
@@ -2208,8 +2215,13 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
           </div>
         )}
 
+        {camBlocker && (
+          <div className="split-confirm-bar" role="alert" data-testid="split-cam-blocked">
+            {camBlocker}
+          </div>
+        )}
         {/* Folder Save Overwrite Protection Banner */}
-        {pendingFolderSave && (
+        {pendingFolderSave && !camBlocker && (
           <div className="split-confirm-bar" role="alert" data-testid="split-folder-conflict-bar">
             <span>
               {splitAlreadyExistText(
@@ -4454,7 +4466,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                   type="button"
                   className="btn-secondary"
                   data-testid="split-open-tabs-btn"
-                  disabled={enabledParts.length === 0}
+                  disabled={Boolean(camBlocker) || enabledParts.length === 0}
                   onClick={handleOpenInTabs}
                   title={
                     enabledParts.length > 20
@@ -4469,7 +4481,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                     type="button"
                     className="btn-secondary"
                     data-testid="split-save-folder-btn"
-                    disabled={enabledParts.length === 0}
+                    disabled={Boolean(camBlocker) || enabledParts.length === 0}
                     onClick={() => void handleSaveToFolder()}
                   >
                     {tr("Save to Folder…")}
@@ -4479,7 +4491,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                   type="button"
                   className="btn-primary"
                   data-testid="split-export-zip-btn"
-                  disabled={enabledParts.length === 0}
+                  disabled={Boolean(camBlocker) || enabledParts.length === 0}
                   onClick={handleExportZip}
                 >
                   {trFmt("Export ZIP ({v0})", { v0: enabledParts.length }, uiLang)}

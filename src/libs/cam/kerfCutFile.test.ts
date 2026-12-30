@@ -13,7 +13,7 @@ import { scaleEntityForUnits } from '../core/pasteUnits';
 import { deserializeProject, serializeProject } from '@export/projectIO';
 import { applyKerfToolpathPlan, getKerfPaths, planKerfToolpaths } from './camOps';
 import { kerfWidthMatches } from './kerfValidation';
-import { laserCamOutputBlocker, unsafeNestSheetKerf, nestSheetsStaleKerf, refreshStaleKerfToolpaths, staleKerfToolpaths } from './kerfCutFile';
+import { laserCleanCamBlocker, laserCamOutputBlocker, unsafeNestSheetKerf, nestSheetsStaleKerf, refreshStaleKerfToolpaths, staleKerfToolpaths } from './kerfCutFile';
 import { nestSheetsOnlyDoc } from './nestExport';
 import { nestParts2D } from './nestingEngine';
 
@@ -59,6 +59,16 @@ describe('laser and agent exports with CAM paths', () => {
       expect(laserCamOutputBlocker(doc, 'en')).toMatch(/CAM.*twice/);
       expect(doc).toEqual(before);
     }
+  });
+
+  it('checks the full Laser Clean input before automatic filtering, except for an explicit subset', () => {
+    const doc = deserializeProject(serializeProject(withKerf(plate(), 3)));
+    const all = new Set(doc.entities.map((e) => e.id));
+    for (const selection of [undefined, new Set<string>(), all, new Set(['missing'])]) {
+      expect(laserCleanCamBlocker(doc, 'en', selection)).toMatch(/CAM/);
+    }
+    expect(laserCleanCamBlocker(doc, 'en', new Set(['H']))).toBeNull();
+    expect(laserCleanCamBlocker(plate(), 'en', new Set())).toBeNull();
   });
 
   it('detects moved and legacy paths without blocking an unused layer or block', () => {
