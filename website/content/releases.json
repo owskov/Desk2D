@@ -3,15 +3,25 @@
   "releases": [
     {
       "version": "1.0.0-beta.40",
-      "storeNotesEn": "Choose which sheets print with a border and fetch blocks from other drawings. Export SVG shows a reminder before you save a viewing copy.\n\nKnown issues\nCheck hole dimensions after moving or resizing holes. SMARTDIM leaves old dimensions in place. “Check Drawing Before Export” only sees changes since opening. Tables over 5,000 rows including headings or 1,000 columns can prevent reopening. Keep the original unchanged. Save a separate copy and check that it reopens.\n\nUnitless CSS in a style attribute or class can give circles, ellipses and rectangles the wrong size or position. Even px can fail for ellipses and rectangles. Reopening older imports does not fix them. On a copy of the original SVG, set the correct positions and sizes as attributes, remove the corresponding CSS and import again.\n\nSplit large SVGs. Import stops at 250,000 corners and can omit the last arc at that limit. Check each cut list row against the original. The message lists only your choice of material. An SVG can include dimensions and leaders. After reopening a DXF, a leader can look like part of the drawing on layer 0. Do not send a viewing copy directly to a cutter.\n\nSheets only is blocked after nesting when CAM paths could cause double cuts or their coverage is unclear. Recalculating does not unlock export. Before cutting older files, check every layer for missing or duplicate outlines, holes and markings.",
-      "storeNotesDa": "Vælg, hvilke ark der skal have ramme ved udskrift, og hent blokke fra andre tegninger. Eksportér SVG viser en påmindelse, før du gemmer en visningskopi.\n\nKendte fejl\nKontrollér hulmål, når du har flyttet et hul eller ændret størrelsen. SMARTDIM lader gamle mål stå. »Kontrollér tegningen før eksport« ser kun ændringer siden åbning. Tabeller over 5.000 rækker inklusive overskrifter eller 1.000 kolonner kan hindre genåbning. Lad originalen være urørt. Gem en separat kopi, og tjek, at den kan genåbnes.\n\nCSS uden enhed i style eller en klasse kan give cirkler, ellipser og rektangler forkert størrelse eller placering. Fejlen kan også ramme ellipser og rektangler med px. Gamle importer rettes ikke automatisk. Sæt mål og placering som attributter i en kopi af den oprindelige SVG, fjern den tilsvarende CSS, og importér igen.\n\nDel store SVG-filer. Import stopper ved 250.000 hjørner og kan miste sidste bue ved grænsen. Tjek hver række i skærelisten mod originalen. Beskeden nævner kun det valgte materiale. En SVG kan indeholde mål og henvisninger. Efter genåbning af DXF kan en henvisning ligne en emnelinje på lag 0. Send ikke en visningskopi direkte til en skæremaskine.\n\nKun ark er blokeret efter pladefordeling, når CAM-baner kan give dobbeltsnit, eller det er uklart, hvad de dækker. Genberegning åbner ikke for eksport. Tjek alle lag i ældre filer for manglende eller dobbelte omrids, huller og markeringer før skæring.",
-      "date": "2026-12-30",
+      "storeNotesEn": "Choose sheet borders and fetch blocks. SVG import reads CSS paths and rounded corners.\n\nKnown issues\nCheck hole positions, diameters and centre marks after edits. SMARTDIM leaves old dimensions in place. Checks cover changes since opening. Tables over 5,000 rows including headings or 1,000 columns can prevent reopening. Keep the original and reopen a separate copy.\n\nBefore cutting, check every layer for missing, wrong or double cuts and markings. Whole drawings and partial selections may include originals, nested copies and offset paths. Holes may be missing, doubled or detached. Older DXF files can lose CAM and nesting links. Sheets only, laser tools and part export can stop on CAM paths. Recalculating does not unlock export. Do not bypass the warning.\n\nPlot off can still send a layer to a laser. Check cuts, scores and engraving in the saved file. Never cut from a viewing SVG. Dimensions and leaders can become paths after DXF import. Older SVG imports may have missing or incorrect contours. Reimport the original and measure each part. Split large SVGs. The last arc may be missing at 250,000 vertices.\n\nCheck material and thickness on each cut list row. Compare older BREAK edits with a backup for missing pieces.",
+      "storeNotesDa": "Vælg arkrammer, og hent blokke. SVG-import læser CSS-stier og afrundede hjørner.\n\nKendte fejl\nTjek hulplacering, diameter og centermærker efter ændringer. SMARTDIM lader gamle mål stå. Kontrollen dækker ændringer siden åbning. Tabeller over 5.000 rækker inklusive overskrifter eller 1.000 kolonner kan hindre genåbning. Behold originalen, og genåbn en separat kopi.\n\nTjek alle lag for manglende, forkerte eller dobbelte snit og mærkninger før skæring. Hele tegninger og delmarkeringer kan indeholde originaler, pladekopier og forskudte baner. Huller kan mangle, optræde to gange eller stå uden omrids. Ældre DXF-filer kan miste koblinger til CAM og plader. Kun plader, laserværktøjer og eksport af dele kan stoppe ved CAM-baner. Genberegning åbner ikke for eksport. Omgå ikke advarslen.\n\nLag med Plot slået fra kan komme med i laserfilen. Tjek snit, ridselinjer og gravering i den gemte fil. Skær aldrig fra en SVG-visningskopi. Mål og henvisninger kan blive til streger efter DXF-import. Ældre SVG-importer kan mangle konturer eller have forkerte mål. Importér originalen igen, og mål hver del. Del store SVG-filer. Sidste bue kan mangle ved 250.000 punkter.\n\nTjek materiale og tykkelse i hver række i skærelisten. Sammenlign ældre BREAK-redigeringer med en sikkerhedskopi for at finde manglende stykker.",
+      "date": "2026-12-31",
       "status": "released",
       "headlineEn": "Sheet setup, SVG export and drawing tools",
       "headlineDa": "Arkopsætning, SVG-eksport og tegneværktøjer",
-      "summaryEn": "Choose sheet borders and fetch blocks. Check hole dimensions, tables, cut lists and SVG before use. Sheets only blocks unsafe CAM paths. Check every layer of older files for duplicate or missing cuts and markings.",
-      "summaryDa": "Vælg arkrammer, og hent blokke. Tjek hulmål, tabeller, skærelister og SVG før brug. Kun ark spærrer usikre CAM-baner. Tjek alle lag i ældre filer for dobbelte eller manglende snit og markeringer.",
+      "summaryEn": "Choose sheet borders and fetch blocks. Check hole dimensions and large tables before saving. Before cutting, inspect every layer for missing, wrong or duplicate cuts and markings, especially in older files. Recalculating CAM paths does not unlock blocked exports.",
+      "summaryDa": "Vælg arkrammer, og hent blokke. Tjek hulmål og store tabeller før gemning. Tjek alle lag for manglende, forkerte eller dobbelte snit og mærkninger før skæring, især i ældre filer. Genberegning af CAM-baner åbner ikke for blokeret eksport.",
       "highlights": [
+        {
+          "tagEn": "Known issues · Cutting",
+          "tagDa": "Kendte fejl · Skæring",
+          "commands": [
+            "NEST",
+            "CAM"
+          ],
+          "en": "Do not cut a whole drawing or partial selection without checking it. Originals, nested copies and offset paths can cut an edge twice. Holes can be missing, doubled or separate from their outlines. Older DXF files may have lost CAM and nesting links. Recalculating does not unlock blocked exports.",
+          "da": "Skær først efter kontrol af hele tegningen eller delmarkeringen. Originaler, pladekopier og forskudte baner kan give dobbeltsnit. Huller kan mangle, optræde to gange eller stå uden omrids. Ældre DXF-filer kan have mistet koblinger til CAM og plader. Genberegning åbner ikke for blokeret eksport."
+        },
         {
           "tagEn": "Known issues",
           "tagDa": "Kendte fejl",
@@ -23,24 +33,36 @@
           "da": "Kontrollér hulmål, når du har flyttet et hul eller ændret størrelsen. SMARTDIM lader gamle mål stå. »Kontrollér tegningen før eksport« ser kun ændringer siden åbning. Tabeller over 5.000 rækker inklusive overskrifter eller 1.000 kolonner kan hindre genåbning. Lad originalen være urørt. Gem en separat kopi, og tjek, at den kan genåbnes."
         },
         {
-          "tagEn": "Known issues · SVG import",
-          "tagDa": "Kendte fejl · SVG-import",
+          "tagEn": "Known issues · Layers and SVG",
+          "tagDa": "Kendte fejl · Lag og SVG",
           "commands": [
+            "PLOT",
+            "SVGOUT",
             "SVGIMPORT"
           ],
-          "en": "Unitless CSS in a style attribute or class can give circles, ellipses and rectangles the wrong size or position. Even px can fail for ellipses and rectangles. Reopening older imports does not fix them. On a copy of the original SVG, set the correct positions and sizes as attributes, remove the corresponding CSS and import again.",
-          "da": "CSS uden enhed i style eller en klasse kan give cirkler, ellipser og rektangler forkert størrelse eller placering. Fejlen kan også ramme ellipser og rektangler med px. Gamle importer rettes ikke automatisk. Sæt mål og placering som attributter i en kopi af den oprindelige SVG, fjern den tilsvarende CSS, og importér igen."
+          "en": "Plot off can still send a layer to a laser. Check cuts, scores and engraving in the actual file. Never cut from a viewing SVG. Dimensions and leaders may become paths on layer 0 after DXF import. Older SVG imports can have missing or wrong contours. Reimport the original and measure holes, corners and outlines.",
+          "da": "Lag med Plot slået fra kan stadig komme med i laserfilen. Tjek snit, ridselinjer og gravering i selve filen. Skær aldrig fra en SVG-visningskopi. Mål og henvisninger kan blive til streger på lag 0 efter DXF-import. Ældre SVG-importer kan mangle konturer eller have forkerte mål. Importér originalen igen, og mål huller, hjørner og omrids."
         },
         {
-          "tagEn": "Known issues · Before cutting",
-          "tagDa": "Kendte fejl · Før skæring",
+          "tagEn": "Known issues · Large files and cut lists",
+          "tagDa": "Kendte fejl · Store filer og skærelister",
           "commands": [
             "SVGIMPORT",
             "CUTLIST",
-            "SVGOUT"
+            "BREAK"
           ],
-          "en": "Split large SVGs. Import stops at 250,000 corners and can omit the last arc at that limit. Check each cut list row against the original. The message lists only your choice of material. An SVG can include dimensions and leaders. After reopening a DXF, a leader can look like part of the drawing on layer 0. Do not send a viewing copy directly to a cutter.",
-          "da": "Del store SVG-filer. Import stopper ved 250.000 hjørner og kan miste sidste bue ved grænsen. Tjek hver række i skærelisten mod originalen. Beskeden nævner kun det valgte materiale. En SVG kan indeholde mål og henvisninger. Efter genåbning af DXF kan en henvisning ligne en emnelinje på lag 0. Send ikke en visningskopi direkte til en skæremaskine."
+          "en": "Split large SVGs. A path can lose its end at the command limit, and the last arc can be missing at 250,000 vertices. Check each cut list row for material and thickness. The notice shows only the material you chose. Compare older BREAK edits with a backup for missing pieces.",
+          "da": "Del store SVG-filer. Slutningen af en sti kan gå tabt ved kommandogrænsen og den sidste bue ved 250.000 punkter. Tjek materiale og tykkelse i hver række af skærelisten. Beskeden viser kun det valgte materiale. Sammenlign ældre BREAK-redigeringer med en sikkerhedskopi for at finde manglende stykker."
+        },
+        {
+          "tagEn": "CAM paths",
+          "tagDa": "CAM-baner",
+          "commands": [
+            "NEST",
+            "CAM"
+          ],
+          "en": "Sheets only, Laser Studio, Laser Clean and part export can stop when CAM paths are present. Keep the original .f2d. Do not switch to a different format or selection to bypass a warning. A successful save does not verify the cut.",
+          "da": "Kun plader, Laser Studio, Laserrens og eksport af dele kan stoppe ved CAM-baner. Behold den oprindelige .f2d. Skift ikke format eller markering for at komme uden om en advarsel. En gemt fil er ingen garanti for korrekte snit."
         },
         {
           "tagEn": "Sheets",
@@ -55,10 +77,11 @@
           "tagEn": "SVG",
           "tagDa": "SVG",
           "commands": [
+            "SVGIMPORT",
             "SVGOUT"
           ],
-          "en": "Export SVG and Save As keep ordinary SVGs as viewing copies. Save As includes the whole drawing. Sheets only is blocked after nesting when CAM paths could cause double cuts or their coverage is unclear. Recalculating does not unlock export. Before cutting older files, check every layer for missing or duplicate outlines, holes and markings.",
-          "da": "Eksportér SVG og Gem som giver visningskopier af almindelige tegninger. Gem som tager hele tegningen med. Kun ark er blokeret efter pladefordeling, når CAM-baner kan give dobbeltsnit, eller det er uklart, hvad de dækker. Genberegning åbner ikke for eksport. Tjek alle lag i ældre filer for manglende eller dobbelte omrids, huller og markeringer før skæring."
+          "en": "SVG import now uses the winning CSS path and font size for relative lengths and reads rounded rectangle corners. Export SVG and Save As make viewing copies of ordinary drawings. Save As includes the whole drawing.",
+          "da": "SVG-import bruger nu den gældende CSS-sti og skriftstørrelse ved relative mål og læser afrundede hjørner på rektangler. Eksportér SVG og Gem som giver visningskopier af almindelige tegninger. Gem som tager hele tegningen med."
         },
         {
           "tagEn": "Blocks",

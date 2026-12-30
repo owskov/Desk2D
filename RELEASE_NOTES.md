@@ -1,21 +1,27 @@
 # Desk2D v1.0.0-beta.40 — Sheet setup, SVG export and drawing tools
 
-- **Release date** 2026-12-30
+- **Release date** 2026-12-31
 - **Channel** Public Beta (v1.0.0-beta.40)
 - **License** GNU General Public License v3.0 or later (`GPL-3.0-or-later`)
 
 ## Known issues
 
-- **Sheet exports after nesting.** Sheets only is blocked after nesting when CAM paths could cause double cuts or their coverage is unclear. Recalculating does not unlock export. Before cutting older files, check every layer for missing or duplicate outlines, holes and markings. Older sheets can contain both a part outline and its offset toolpath. Do not cut the whole drawing as a substitute.
+- **Missing, wrong or duplicate cuts.** Inspect every layer in the actual file before cutting, especially in older drawings. Whole drawing and partial selections can include originals, nested copies and offset toolpaths together. An edge can be cut twice. Holes can be missing, doubled or separated from their outlines. Check the number and size of parts and holes against the source. Keep the original .f2d. DXF can lose CAM and nesting information. Reopening or recalculating cannot restore lost links reliably.
+- **Export stops with CAM paths.** Sheets only, Laser Studio, Laser Clean and part export can refuse a job when toolpaths are present. Recalculating does not unlock these exports. Do not bypass a warning by changing format, selecting part of the drawing or exporting everything. A successful save does not verify the cut.
+- **Marking and layer choices.** Turning Plot off can hide a line in a PDF while leaving it in a laser file. A mark may appear as SCORE with automatic settings, disappear with Cut Only or become a cut line during cleanup. Check saved presets, layer assignments, slits, scores and engraving in the output, including after reopening. Do not send unverified files to a machine.
 - **Hole dimensions.** After moving or resizing a hole, its position, diameter or centre marks can still refer to the old hole, even after saving and reopening. A position dimension can keep its old value from a moved start point. SMARTDIM on the changed part adds new dimensions and leaves the old ones in place. Check Drawing Before Export only covers changes made since the drawing was opened, so after reopening it can report no issues while these dimensions are out of date. Check the geometry directly. Delete outdated or duplicate dimensions and centre marks, and recreate them before making a part.
 - **Large tables.** Keep tables within 5,000 rows including headings and 1,000 columns. Larger tables can make a saved .f2d file impossible to reopen. Keep the original file unchanged. Save a separate copy and check that it reopens.
 - **Cut lists.** A layer name alone does not set the material or thickness, and older nesting DXF files may lack both. Fields Desk2D cannot confirm stay empty until you type a material and thickness. When the parts have different materials, the message after placing the cut list names only the material you chose, while each row shows its own material and thickness. Check each row against the original drawing before exporting or cutting.
-- **SVG import.** Desk2D can ignore sizes and positions set in a style attribute or CSS class and use the shape’s original attributes instead. This affects circles, ellipses and rectangles when CSS values have no unit. For example, a circle with `r="5"` and `style="r:9"` can come in with radius 5. Ellipses and rectangles can also be wrong with `px`. Saving and reopening as .f2d or DXF preserves the error. Older imports are not corrected automatically. Keep the original SVG and your saved drawing. On a copy of the SVG, set the intended positions and sizes directly in the shape attributes, remove the corresponding CSS and import again. Before cutting, compare the size and position of every contour with the original, including holes.
-- **Large SVG files.** Import stops at 250,000 corners in total. Only the command history reports omitted corners beyond this limit. Even at exactly 250,000 corners, the last arc can be missing. Split or simplify a copy before importing and check every contour against the original before cutting.
+- **Older SVG imports.** Existing drawings can contain misplaced or incorrectly sized circles, ellipses, rectangles and paths, or missing contours. Reopening a saved drawing does not repair it. Keep a backup, import the original SVG again and compare every contour, hole and corner with the source.
+- **Large SVG files.** Split or simplify a copy before importing. A long path can lose its end at the command limit. At 250,000 vertices the last arc can already be missing. Check the command history and compare the result with the original. Some complex CSS paths can cause the entire import to stop.
 - **SVG viewing copies.** Ordinary SVG files can include dimensions and leaders. After you reopen a DXF, the line, arrowhead and text of a leader may appear as separate objects on layer 0. A cutter could follow these lines. Do not send a viewing copy directly to a cutter. Check the actual paths and scale of any file you plan to cut.
+- **Earlier BREAK edits.** A short piece near the end of a long line or an arc may be missing in older drawings. Compare them with a backup. Reopening a drawing does not restore lost pieces.
 
 ## What’s new
 
+- **SVG import.** Circles, ellipses and rectangles now use CSS geometry, including font-relative lengths and rounded rectangle corners. Paths can use CSS path data. Repeated placements share parsed data and count towards the import limits individually.
+- **Laser Studio.** Check the preset when you reopen the studio. Cut Only keeps closed slits on CUT. The automatic preset can treat a narrow slit as a score.
+- **Part files.** Changing the source or export settings clears the previous save confirmation. Check the files from the current job before using them.
 - **Sheets.** Hide the sheet border when printing or making a PDF. Place a sheet index in the drawing and show sheet numbers in the title block.
 - **SVG.** Export SVG (SVGOUT) and Save As › SVG keep ordinary drawings as viewing copies with a page and margin. Text stays text. Save As keeps the whole drawing.
 - **Blocks.** Fetch named blocks from a DWG, DXF or Desk2D drawing and choose where to place them.
