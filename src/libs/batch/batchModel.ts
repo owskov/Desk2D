@@ -288,10 +288,18 @@ export function batchReportSummary({ reviewable: _reviewable, ...summary }: Batc
   return summary;
 }
 
-/** Saveable files that have no current save ("✓ saved"): what the close warning counts. */
+/** A requeued row retains its last result. Protect it on Close, but never offer that stale result to Save. */
+export function hasUnsavedOutput<R>(item: BatchItem<R>, canSave?: (item: BatchItem<R>) => boolean): boolean {
+  if (item.savedAs || !item.include) return false;
+  if (item.status === 'queued' || item.status === 'processing') {
+    return item.result !== undefined && !item.error && (!canSave || canSave(item));
+  }
+  return isBatchItemSaveable(item, canSave);
+}
+
 export function countUnsavedOutput<R>(items: readonly BatchItem<R>[], canSave?: (item: BatchItem<R>) => boolean): number {
   let n = 0;
-  for (const it of items) if (!it.savedAs && isBatchItemSaveable(it, canSave)) n += 1;
+  for (const it of items) if (hasUnsavedOutput(it, canSave)) n += 1;
   return n;
 }
 

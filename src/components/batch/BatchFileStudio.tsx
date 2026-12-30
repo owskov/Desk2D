@@ -41,6 +41,7 @@ import {
   summarizeBatch,
   batchReportSummary,
   countUnsavedOutput,
+  hasUnsavedOutput,
   uniquifyBatchFileNames,
   type BatchItem,
   type BatchOutputNaming,
@@ -1141,7 +1142,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     [items, canSave],
   );
   const itemVerb = operation.itemVerb ?? 'processed';
-  // Unsaved work = saveable output, or notes typed on rows that are still processing.
+  // Notes are tracked independently of the files they describe.
   const notedCount = items.filter((it) => Boolean(it.note?.trim())).length;
   // Only files without a current save count: a file marked "✓ saved" is not unsaved work.
   const unsavedOutputCount = useMemo(() => countUnsavedOutput(items, canSave), [items, canSave]);
@@ -1764,13 +1765,13 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
 
   // ---- close / keyboard ----
   const requestClose = useCallback(() => {
-    // A running save also asks first (closing stops it).
-    if ((unsaved || saving) && !confirmClose) {
+    // Repeated close requests must leave the choice to the explicit Discard button.
+    if (unsaved || saving) {
       setConfirmClose(true);
       return;
     }
     onClose();
-  }, [unsaved, saving, confirmClose, onClose]);
+  }, [unsaved, saving, onClose]);
   // The question goes away once nothing is unsaved any more (e.g. the last unsaved file was unticked
   // while it was open): it never shows a stale "0 files" text, and the next Close asks again if needed.
   useEffect(() => {
@@ -2318,7 +2319,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
               const onlyApplied =
                 !saving &&
                 !notesUnsaved &&
-                items.every((it) => applied.has(it.id) || it.savedAs || !isBatchItemSaveable(it, canSave));
+                items.every((it) => applied.has(it.id) || !hasUnsavedOutput(it, canSave));
               if (onlyApplied) {
                 onClose();
                 return;
