@@ -7792,7 +7792,8 @@ function prepareAiForLaserPass(
       cutClosed = cutClosed.filter((c) => !gone.has(c.entity));
     }
   }
-  if (healThinSlitMm > 0 && cutClosed.length > 0) {
+  // Cut Only keeps closed cuts. Explicit SCORE assignments were routed before this automatic conversion.
+  if (options.preset !== 'cut-only' && healThinSlitMm > 0 && cutClosed.length > 0) {
     const kept: Array<{ entity: CadEntity; sourceLayer: string }> = [];
     for (const item of cutClosed) {
       if (expandedSlots.has(item.entity)) {

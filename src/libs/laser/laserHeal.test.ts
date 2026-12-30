@@ -568,6 +568,40 @@ describe('Laser-Heal in prepareAiForLaser (deterministic, one rule at a time)', 
     expect(res.preview.changes.filter((c) => c.kind === 'relayered' && c.sub === 'slit')).toHaveLength(1);
   });
 
+  it('Cut Only keeps the closed slit even when automatic slit conversion is enabled', () => {
+    for (const width of [0.2, 0.299, 0.3, 0.301]) {
+      const doc = docWith([rect(0, 0, 40, width)]);
+      const options = applyLaserHealPlan(getAiLaserPreset('cut-only'), createLaserHealPlan());
+      const off = prepareAiForLaser(doc, { ...options, healThinSlitMm: 0 });
+      const on = prepareAiForLaser(doc, { ...options, healThinSlitMm: 0.3 });
+      expect(on.stats.slitsToScore).toBe(0);
+      expect(on.scoreEntities).toHaveLength(0);
+      expect(on.cutEntities).toHaveLength(1);
+      expect(on.cutEntities[0]).toMatchObject({ type: 'polyline', closed: true });
+      const vertices = (e: CadEntity) => e.type === 'polyline' ? e.vertices : [];
+      expect(vertices(on.cutEntities[0])).toEqual(vertices(off.cutEntities[0]));
+      expect(on.preview.changes.some(c => c.sub === 'slit')).toBe(false);
+      const auto = prepareAiForLaser(doc, opts({ healThinSlitMm: 0.3 }));
+      expect(auto.stats.slitsToScore).toBe(width <= 0.3 ? 1 : 0);
+    }
+  });
+
+  it('Cut Only respects explicit layer roles and the independent micro-hole switch', () => {
+    const doc = docWith([plate(), rect(20, 30, 40, 0.2), circle(30, 20, 0.12), { ...line(10, 5, 30, 5), layer: 'Mark' }]);
+    doc.layers.push({ ...doc.layers[doc.layers.length - 1], name: 'Mark' });
+    const base = getAiLaserPreset('cut-only');
+    for (const enabled of [true, false]) {
+      const plan = setLaserHealRuleOn(createLaserHealPlan(), 'microHoles', enabled);
+      const options = applyLaserHealPlan({ ...base, layerRoles: { Art: 'cut', Mark: 'score' } }, plan);
+      const result = prepareAiForLaser(doc, options);
+      expect(result.scoreEntities).toHaveLength(1);
+      expect(result.scoreEntities[0]).toMatchObject({ type: 'line', p1: { x: 10, y: 5 }, p2: { x: 30, y: 5 } });
+      expect(result.stats.microHolesRemoved).toBe(enabled ? 1 : 0);
+      expect(result.cutEntities.filter(e => e.type === 'circle')).toHaveLength(enabled ? 0 : 1);
+      expect(result.cutEntities.filter(e => e.type === 'polyline' && e.closed)).toHaveLength(2);
+    }
+  });
+
   it('corners: an inward V-slot keeps its full depth; a sharp tip of material sticking into a hole is blunted (council R1)', () => {
     const t = Math.tan((2 * Math.PI) / 180);
     // 4° V-slot cut 20 mm down into the top edge of a plate.
