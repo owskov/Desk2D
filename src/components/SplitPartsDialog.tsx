@@ -295,7 +295,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   const [activeSourceId, setActiveSourceId] = useState<'active-all' | 'active-selection' | string>(
     selectedIds.size > 0 ? 'active-selection' : 'active-all',
   );
-  const [statusNotice, setStatusNotice] = useState<{ level: 'info' | 'warn' | 'error'; text: string; saveReceipt?: boolean } | null>(null);
+  const [notice, setStatusNotice] = useState<{ level: 'info' | 'warn' | 'error'; text: string; saveReceipt?: symbol } | null>(null);
   // Lines drawn by "Close gaps": kept in scope when splitting a selection, and offered for undo
   /** Closing lines drawn in the active drawing, each with the drawn lines its gap continues (for the Selection scope). */
   const [gapLines, setGapLines] = useState<Array<{ id: string; continues: readonly string[] }>>([]);
@@ -438,6 +438,10 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     [activeSourceId, externalDocs],
   );
   const workingDoc = activeExtDoc ? activeExtDoc.doc : doc;
+  // A folder write may finish after the user has switched source or format.
+  // Show its receipt only for the exact export it belongs to.
+  const exportContext = useMemo(() => Symbol(), [activeSourceId, workingDoc, profile, overrides, partEdits]);
+  const statusNotice = notice?.saveReceipt && notice.saveReceipt !== exportContext ? null : notice;
   // Check the source before sheet/selection filtering can drop the CAM paths.
   const camBlocker = useMemo(() => laserCamOutputBlocker(workingDoc, uiLang), [workingDoc, uiLang]);
   // bank-f-054 rest: after NEST the whole drawing holds every part twice (originals + packed copies) and the sheet
@@ -494,7 +498,6 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
   // Reset overrides when switching source document
   const switchSource = useCallback((nextId: string) => {
     setActiveSourceId(nextId);
-    setStatusNotice((notice) => notice?.saveReceipt ? null : notice);
     // Closing lines drawn for the selection stay part of it (they are in the drawing), and their Undo stays available
     // when you come back to that source
     gapFollowUpRef.current = null;
@@ -1650,7 +1653,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       ]);
       setStatusNotice({
         level: 'info',
-        saveReceipt: true,
+        saveReceipt: exportContext,
         text: splitExportedNotice(batch.artifacts.length, batch.zip.fileName, uiLang),
       });
     } catch (err) {
@@ -1776,7 +1779,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     ]);
     setStatusNotice({
       level: failed.length > 0 ? 'warn' : 'info',
-      saveReceipt: true,
+      saveReceipt: exportContext,
       text: splitFolderSavedNotice(
         { written, total: totalExpected, failed: failed.length, renamed, folder: dirHandle.name || '' },
         uiLang,
@@ -2268,7 +2271,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
         )}
 
         {/* Source Selector & Notice Strip */}
-        {(hasSourceChoice || statusNotice || nestScoped || openOutlineParts.length > 0 || gapUndoPlan || analysis.regexWarnings.length > 0 || analysis.skippedLooseGeoCount > 0 || analysis.filteredOut.length > 0 || analysis.frames.length > 0 || Boolean(analysis.sheetDefaults) || ambiguousParts.length > 0 || showRemovalWarning || cleanupPreview.blockedByPropertyLimit) && (
+        {(hasSourceChoice || statusNotice || (nestScoped && !camBlocker) || openOutlineParts.length > 0 || gapUndoPlan || analysis.regexWarnings.length > 0 || analysis.skippedLooseGeoCount > 0 || analysis.filteredOut.length > 0 || analysis.frames.length > 0 || Boolean(analysis.sheetDefaults) || ambiguousParts.length > 0 || showRemovalWarning || cleanupPreview.blockedByPropertyLimit) && (
           <div className="split-subbar">
             {hasSourceChoice && <div className="split-source-chips">
               <button
@@ -2311,7 +2314,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                 </span>
               ))}
             </div>}
-            {nestScoped && (
+            {nestScoped && !camBlocker && (
               <div className="split-notice" role="note" data-testid="split-nest-scope">
                 <span>{nestSplitPartsNotice(uiLang)}</span>
               </div>

@@ -75,7 +75,7 @@ interface DrawingSourceData {
  * What the open drawing's cutting file holds after 2D Nesting: the Sheets only / Whole drawing choice in the same words
  * as Export DXF, the number of parts and what is left out; for a selection, the parts it holds twice.
  */
-function LaserNestNotice({ data, sheetsOnly, onChange }: { data: DrawingSourceData; sheetsOnly: boolean; onChange: (v: boolean) => void }) {
+function LaserNestNotice({ data, sheetsOnly, hasError, onChange }: { data: DrawingSourceData; sheetsOnly: boolean; hasError: boolean; onChange: (v: boolean) => void }) {
   const { lang } = useUiI18n();
   if (data.selected.size > 0) {
     const d = data.doubles;
@@ -106,7 +106,7 @@ function LaserNestNotice({ data, sheetsOnly, onChange }: { data: DrawingSourceDa
           <input type="radio" name="laser-nest" data-testid="laser-nest-whole" checked={!sheetsOnly} onChange={() => onChange(false)} />
           {text.whole}
         </label>
-        {sheetsOnly && (
+        {sheetsOnly && !hasError && (
           <div className="prop-hint" data-testid="laser-nest-detail">
             {lcCount(nest.info.packedParts, ...LC_STUDIO.nestCleaned, lang)}
             {left.length > 0 && ` ${lcText(LC_STUDIO.nestLeftOut, lang, { list: left.join(', ') })}`} {lcText(LC_STUDIO.nestApplyNote, lang)}
@@ -843,7 +843,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
           </div>
         )}
         {selected?.source.kind === 'custom' && (
-          <LaserNestNotice data={selected.source.data as DrawingSourceData} sheetsOnly={nestSheetsOnly} onChange={setNestSheetsOnly} />
+          <LaserNestNotice data={selected.source.data as DrawingSourceData} sheetsOnly={nestSheetsOnly} hasError={Boolean(selected.error)} onChange={setNestSheetsOnly} />
         )}
         <LaserLayerPlan items={items} out={profile.output} removedLayers={removedLayers} choose={chooseLayerRole} engraveText={engraveText} chooseEngraveText={setEngraveText} />
         <BatchLayers items={items} activeLayer={activeLayer} removedLayers={removedLayers}
