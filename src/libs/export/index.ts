@@ -58,7 +58,7 @@ export {
 export { loadCjkPdfFont, setCjkPdfFontBytes } from './cjkPdfFont';
 export { checkSheetFit, sheetFreeAreaMm, suggestInchPaper, windowSheetViewport, type SheetFitIssue } from './sheetFit';
 export { modelPlotExtents } from './multiPagePdf';
-export { createZipArchive, createETransmitPackage, createETransmitPackageWithListing, crc32, type ETransmitOptions } from './zipPackager';
+export { createZipArchive, zipArchiveSize, createETransmitPackage, createETransmitPackageWithListing, crc32, type ETransmitOptions } from './zipPackager';
 export {
   serializeTemplate,
   deserializeTemplate,
@@ -142,6 +142,8 @@ export {
   type SvgFileOptions,
   buildSaveAllArtifacts,
   buildSaveAllZip,
+  checkSaveAllZipSize,
+  SaveAllZipTooLargeError,
   saveAllDwgLossFiles,
   withSaveAllF2dCopies,
   batchPdfPrintsNothing,

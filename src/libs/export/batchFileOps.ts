@@ -25,7 +25,8 @@ import { deserializeProject, isLargeProject, serializeProject, serializeProjectB
 import { exportDocumentToSvg, svgConstructionLinesNotice } from './svgExporter';
 import { svgCutTextNotice, svgDocWithTextAsLines, svgExportOptions, svgTextInDrawing, type SvgPurpose } from './svgCutFile';
 import { exportTemplateDwt } from './templateIO';
-import { createZipArchive } from './zipPackager';
+import { MAX_DRAWING_ZIP_BYTES } from './drawingZip';
+import { createZipArchive, zipArchiveSize } from './zipPackager';
 
 export type SaveAsFormat = DefaultDrawingFormat | 'svg' | 'dwt';
 export type BatchExportFormat = 'pdf-merged' | 'pdf-zip' | 'dwg-zip' | 'dxf-zip' | 'f2d-zip' | 'svg-zip';
@@ -379,7 +380,25 @@ export function withSaveAllF2dCopies(
   return [...artifacts, ...copies];
 }
 
-/** Package multiple Save All artifacts into a single PKZIP archive. */
+/** Save All would make a ZIP larger than Desk2D opens again (MAX_DRAWING_ZIP_BYTES); nothing was built or written. */
+export class SaveAllZipTooLargeError extends Error {
+  constructor(readonly zipBytes: number, readonly count: number) {
+    super(`SAVEALL: The ZIP of ${count} drawings would be ${zipBytes} bytes, more than ${MAX_DRAWING_ZIP_BYTES} bytes.`);
+    this.name = 'SaveAllZipTooLargeError';
+  }
+}
+
+/** Byte size of the Save All ZIP of these drawings; throws `SaveAllZipTooLargeError` if Desk2D could not open it again. */
+export function checkSaveAllZipSize(artifacts: ReadonlyArray<Pick<SaveAllArtifact, 'fileName' | 'bytes'>>): number {
+  const size = zipArchiveSize(artifacts.map((a) => ({ name: a.fileName, size: a.bytes.length })));
+  if (size > MAX_DRAWING_ZIP_BYTES) throw new SaveAllZipTooLargeError(size, artifacts.length);
+  return size;
+}
+
+/**
+ * Package multiple Save All artifacts into a single PKZIP archive. The drawings are stored, not compressed, so a ZIP
+ * larger than Desk2D opens again is refused before it is built (headers and names counted).
+ */
 export function buildSaveAllZip(
   artifacts: ReadonlyArray<SaveAllArtifact>,
   archiveBaseName = 'Desk2D_All_Drawings',
@@ -387,6 +406,7 @@ export function buildSaveAllZip(
   if (artifacts.length === 0) {
     throw new Error('SAVEALL: No drawings to save.');
   }
+  checkSaveAllZipSize(artifacts);
   const zipBytes = createZipArchive(
     artifacts.map((a) => ({ name: a.fileName, data: a.bytes })),
   );

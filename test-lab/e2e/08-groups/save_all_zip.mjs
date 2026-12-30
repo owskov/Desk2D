@@ -183,7 +183,7 @@ export default {
           const cases = [
             ['broken.zip', good.subarray(0, good.length - 30), /damaged or incomplete/],
             ['locked.zip', makeZip([{ name: 'a.dxf', data: r12(10) }], { flags: 0x0801 }), /password-protected/],
-            ['huge.zip', makeZip([{ name: 'a.dxf', data: r12(10), declaredSize: 300 * 1024 * 1024 }]), /too large/],
+            ['huge.zip', makeZip([{ name: 'a.dxf', data: r12(10), declaredSize: 385 * 1024 * 1024 }]), /more than 384 MB together once unpacked/],
             ['slip.zip', makeZip([{ name: 'a.dxf', data: r12(10) }, { name: '../../evil.dxf', data: r12(10) }]), /path outside its folder \(\.\.\/\.\.\/evil\.dxf\)/],
             ['notes.zip', makeZip([{ name: 'readme.txt', data: 'hello' }, { name: 'tool.exe', data: 'MZ' }]), /contains no drawings/],
           ];

@@ -514,7 +514,7 @@ import {
   summarizePdfExportSimplifications,
   writeArtifactsToDirectory,
 } from '@export/index';
-import { DrawingZipError, MAX_DRAWING_ZIP_BYTES, readDrawingZip } from '@export/drawingZip';
+import { DrawingZipError, MAX_DRAWING_ZIP_BYTES, MAX_DRAWING_ZIP_UNPACKED_BYTES, readDrawingZip } from '@export/drawingZip';
 import { exportShareableRedlineHtml, healSmartWallOpenings, importRedlinesToTrace, rerouteConnectedWires, type StandardPartKind } from '@niche/index';
 import {
   type ConstraintKind,
@@ -1340,12 +1340,15 @@ function unchangedOpenedBytes(t: DocTabState): Uint8Array | null {
 /** Why a ZIP of drawings did not open, in the user's language. Nothing in it was opened. */
 function drawingZipRefusal(fileName: string, err: unknown, lang: AppLanguage): string {
   const problem = err instanceof DrawingZipError ? err.problem : 'corrupt';
-  const vars = { file: fileName, size: Math.round(MAX_DRAWING_ZIP_BYTES / (1024 * 1024)), path: err instanceof DrawingZipError ? err.detail : '' };
+  const limit = problem === 'unpacked-too-large' ? MAX_DRAWING_ZIP_UNPACKED_BYTES : MAX_DRAWING_ZIP_BYTES;
+  const vars = { file: fileName, size: Math.round(limit / (1024 * 1024)), path: err instanceof DrawingZipError ? err.detail : '' };
   switch (problem) {
     case 'encrypted':
       return trFmt('Could not open "{file}": the ZIP file is password-protected. Unpack it with its password, then open the drawings. Nothing was opened.', vars, lang);
     case 'too-large':
       return trFmt('Could not open "{file}": the ZIP file is too large (over {size} MB). Unpack it and open the drawings one at a time. Nothing was opened.', vars, lang);
+    case 'unpacked-too-large':
+      return trFmt('Could not open "{file}": the drawings in the ZIP file take up more than {size} MB together once unpacked. Unpack it and open the drawings in smaller groups or one at a time. Nothing was opened.', vars, lang);
     case 'unsafe-path':
       return trFmt('Could not open "{file}": it contains a file path outside its folder ({path}). Nothing was opened.', vars, lang);
     case 'no-drawings':
@@ -8115,7 +8118,7 @@ export const App: React.FC = () => {
     } catch (err) {
       progressExport({saved:false,cancelled:(err as Error).name==='AbortError',via:''},'other',false);
       const message = (err as Error).name === 'AbortError' ? (trBi("SAVEALL cancelled.", "Gem alle annulleret.", uiLang))
-        : saveAllError(err, uiLang);
+        : saveAllError(err, uiLang, { folder: supportsSaveToDirectoryPicker() });
       setFileNotice(message);
       appendLogs([message]);
       return false;
