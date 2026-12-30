@@ -63,3 +63,10 @@ describe('SVG size question', () => {
     expect(dialog.svgNaturalSizeAtDpi(mixed, 'mixed', base, 300, cache).height).toBeCloseTo(30, 6);
   });
 });
+
+it('explains how to reduce SVG path work without reporting a visibility or object error', () => {
+  for (const kind of ['path work', 'path commands', 'vertices'] as const) {
+    const message = dialog.svgLimitMessage({ kind, max: 10 }, template => template);
+    expect(message).toMatch(/Simplify the paths or split the file/);
+  }
+});

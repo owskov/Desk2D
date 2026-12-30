@@ -26,6 +26,9 @@ export function svgLimitMessage(
   limit: NonNullable<SvgImportResult['limit']>,
   fmt: (template: string, vars: Record<string, number>) => string,
 ): string {
+  if (limit.kind === 'path work' || limit.kind === 'path commands' || limit.kind === 'vertices') {
+    return fmt('The SVG paths are too complex to import together. Simplify the paths or split the file and try again.', {});
+  }
   return limit.kind === 'elements'
     ? fmt('The SVG exceeds {limit} elements. Groups and repeated copies also count. Split the file and try again.', { limit: limit.max })
     : fmt('The drawing exceeds {limit} objects. Export fewer layers or split the drawing.', { limit: limit.max });

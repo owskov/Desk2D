@@ -94,7 +94,7 @@ export interface SvgSkippedCounts {
 
 export interface SvgImportResult {
   /** Plain data so worker and synchronous imports give the same refusal. */
-  limit?: { kind: 'elements' | 'objects'; max: number };
+  limit?: { kind: 'elements' | 'objects' | 'path work' | 'path commands' | 'vertices'; max: number };
   doc: CadDocument;
   entityCount: number;
   layersCreated: string[];
@@ -135,10 +135,13 @@ const MAX_CLIP_DEPTH = 16;
 const MAX_ELEMENT_VISITS = 500_000;
 const MAX_MEASURED_ELEMENTS = 400_000;
 const MAX_SVG_LENGTH = 10_000_000;
+const MAX_PATH_COMMANDS = 200_000;
 
 class SvgLimitError extends Error {
   constructor(readonly limit: NonNullable<SvgImportResult['limit']>) {
-    super(`SVG exceeds ${limit.max} ${limit.kind}. Split the drawing into smaller files.`);
+    super(limit.kind === 'path work'
+      ? 'SVG path processing limit exceeded. Simplify repeated paths or split the drawing.'
+      : `SVG exceeds ${limit.max} ${limit.kind}. Split the drawing into smaller files.`);
   }
 }
 
@@ -229,11 +232,11 @@ function parseAttrs(tagContent: string): Record<string, string> {
   return attrs;
 }
 
-function parseInlineStyle(styleStr: string | undefined, standalone = false): Record<string, string> {
+function parseInlineStyle(styleStr: string | readonly string[] | undefined, standalone = false): Record<string, string> {
   const out: Record<string, string> = Object.create(null) as Record<string, string>;
   if (!styleStr) return out;
   let fontImportant = false;
-  for (const decl of cssStatements(styleStr)) {
+  for (const decl of typeof styleStr === 'string' ? cssStatements(styleStr) : styleStr) {
     const colon = decl.indexOf(':');
     if (colon <= 0) continue;
     const k = decl.slice(0, colon).trim().toLowerCase();
@@ -568,11 +571,26 @@ interface SubPath {
   closed: boolean;
 }
 
+// Only source coordinates can be shared. Transformed vertices, paint and bounds
+// belong to the current visit (including measurements and clip paths).
+interface SourceContour {
+  readonly x0: number;
+  readonly y0: number;
+  readonly segs: readonly Readonly<PathSeg>[];
+  readonly closed: boolean;
+}
+
+interface ParsedPath {
+  readonly subpaths: readonly SourceContour[];
+  readonly truncated: boolean;
+  readonly commands: number;
+}
+
 /**
  * Spec-compliant cursor-based SVG 2 path parser into exact segments (no sampling):
  * handles compact arc flags (`A 10 10 0 0120,0`), `[eE]` exponents, and guarantees forward progress on every step.
  */
-function parseSvgPathSegments(d: string, maxCmds = 200_000): { subpaths: SubPath[]; truncated: boolean } {
+function parseSvgPathSegments(d: string, maxCmds = MAX_PATH_COMMANDS): ParsedPath {
   const n = d.length;
   let pos = 0;
   const skipSep = () => {
@@ -757,7 +775,8 @@ function parseSvgPathSegments(d: string, maxCmds = 200_000): { subpaths: SubPath
     if (pos === beforePos) break; // Guaranteed forward-progress guard
   }
   flush(false);
-  return { subpaths, truncated };
+  // Even a whitespace-only path needs a cache entry and a visit.
+  return { subpaths, truncated, commands: Math.max(1, guard) };
 }
 
 /** SVG endpoint arc → centre form in user space (SVG 2 implementation notes B.2.4), or null for a straight line. */
@@ -1645,7 +1664,7 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
   const push = (e: CadEntity) => output === doc.entities ? commit(e) : output.push(e);
 
   /** A closed or open contour from exact segments in user space → circle, ellipse, arc, line or bulged polyline. */
-  const emitSubpath = (sp: SubPath, m: Matrix2D, props: Props, measure?: Bounds): void => {
+  const emitSubpath = (sp: SourceContour, m: Matrix2D, props: Props, measure?: Bounds): void => {
     const c = (x: number, y: number) => measure ? matApply(m, pt(x, y)) : toCad(pt(x, y), m);
     const verts: PolylineVertex[] = [c(sp.x0, sp.y0)];
     const local = new Bounds();
@@ -1946,8 +1965,32 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
   // Bound repeated work from nested references to the same long path.
   // Measuring must not consume the drawing's own vertex or entity budget.
   let measureBudget = MAX_SVG_LENGTH;
-  // One short selector can repeat a long path on many elements.
+  // Charge the source scan on a miss, and command work on every replay.
+  // Keep the two passes independent even when they share the same parse.
   let cssPathBudget = MAX_SVG_LENGTH;
+  const cssPaths = new Map<string, ParsedPath>();
+  let cachedCommands = 0;
+  const cssPath = (data: string, measuring: boolean): ParsedPath => {
+    const cached = cssPaths.get(data);
+    const cost = cached?.commands ?? data.length;
+    if (measuring) measureBudget -= cost;
+    else cssPathBudget -= cost;
+    if (measureBudget < 0 || cssPathBudget < 0) {
+      throw new SvgLimitError({ kind: 'path work', max: MAX_SVG_LENGTH });
+    }
+    if (cached) return cached;
+    const parsed = parseSvgPathSegments(data);
+    if (parsed.truncated) throw new SvgLimitError({ kind: 'path commands', max: MAX_PATH_COMMANDS });
+    // Retain at most one full path's worth of commands across all keys.
+    // Eviction only forces another charged scan, never a partial contour.
+    if (cachedCommands + parsed.commands > MAX_PATH_COMMANDS) {
+      cssPaths.clear();
+      cachedCommands = 0;
+    }
+    cachedCommands += parsed.commands;
+    cssPaths.set(data, parsed);
+    return parsed;
+  };
   const measureGroup = (node: SvgNode, parent: WalkCtx, style: Record<string, string>) => {
     const cached = boxes.get(node);
     const prev = cached?.parent;
@@ -1989,8 +2032,10 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
     const group = tag === 'g' && (styleRules.hasTransforms || attrs['transform-origin'] || attrs.style)
       ? groupStyle(node, attrs.style ? parseInlineStyle(attrs.style) : emptyStyle, styleRules, parent, dpi, measureGroup)
       : undefined;
-    const path = tag === 'path' && (styleRules.hasTransforms || attrs.style)
-      ? cssTransform(node, attrs.style ? parseInlineStyle(attrs.style) : emptyStyle, styleRules, parent, dpi)
+    const pathStyle = tag === 'path' && (parent.inUse || parent.clipTarget) && attrs.style
+      ? styleRules.pathStyleTokens(node) : attrs.style;
+    const path = tag === 'path' && (styleRules.hasTransforms || pathStyle)
+      ? cssTransform(node, pathStyle ? parseInlineStyle(pathStyle) : emptyStyle, styleRules, parent, dpi)
       : undefined;
     const style = group?.style ?? path?.style ?? resolvedStyle(node);
     // Only a winning single scaleX replaces the path's SVG attribute.
@@ -2484,16 +2529,18 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
         const data = style.d ?? attrs.d;
         if (!data) return;
         if (style.d === UNRESOLVED_PATH) throw UNRESOLVED_DISPLAY;
-        if (ctx.measure) measureBudget -= data.length;
-        else if (style.d) cssPathBudget -= data.length;
-        if (measureBudget < 0 || cssPathBudget < 0) throw UNRESOLVED_DISPLAY;
+        if (ctx.measure && !style.d) {
+          measureBudget -= data.length;
+          if (measureBudget < 0) throw UNRESOLVED_DISPLAY;
+        }
         checkEntityBudget();
         if (maxTotalVertices - totalVertices < 2) {
+          if (style.d) throw new SvgLimitError({ kind: 'vertices', max: maxTotalVertices });
           vertexTruncated = true;
           stopped = true;
           return;
         }
-        const parsed = parseSvgPathSegments(data);
+        const parsed = style.d ? cssPath(data, !!ctx.measure) : parseSvgPathSegments(data);
         if (parsed.truncated && ctx.measure) throw UNRESOLVED_DISPLAY;
         if (parsed.truncated) {
           vertexTruncated = true;
@@ -2559,6 +2606,7 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
   }
 
   if (vertexTruncated) {
+    if (cssPaths.size) throw new SvgLimitError({ kind: 'vertices', max: maxTotalVertices });
     const msg = `SVG import reached vertex safety cap (${maxTotalVertices}); remaining geometry was truncated.`;
     if (!warnings.includes(msg)) warnings.push(msg);
   }

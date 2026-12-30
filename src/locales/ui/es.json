@@ -2,6 +2,7 @@
   "The file exceeds {limit} characters. Split it into smaller files.": "El archivo supera los {limit} caracteres. Divídelo en archivos más pequeños.",
   "The file exceeds {limit} data rows. Split it into smaller files.": "El archivo supera las {limit} filas de datos. Divídelo en archivos más pequeños.",
   "More than {limit} points with labels. Choose points without labels or split the file.": "Más de {limit} puntos con etiquetas. Elige puntos sin etiquetas o divide el archivo.",
+  "The SVG paths are too complex to import together. Simplify the paths or split the file and try again.": "Los trazados SVG son demasiado complejos para importarlos juntos. Simplifica los trazados o divide el archivo y vuelve a intentarlo.",
   "The SVG exceeds {limit} elements. Groups and repeated copies also count. Split the file and try again.": "El SVG supera los {limit} elementos. También cuentan los grupos y las copias repetidas. Divide el archivo y vuelve a intentarlo.",
   "File too large": "Archivo demasiado grande",
   "Too many objects": "Demasiados objetos",

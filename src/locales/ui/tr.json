@@ -2,6 +2,7 @@
   "The file exceeds {limit} characters. Split it into smaller files.": "Dosyada {limit} karakterden fazlası var. Dosyayı daha küçük dosyalara bölün.",
   "The file exceeds {limit} data rows. Split it into smaller files.": "Dosyada {limit} veri satırından fazlası var. Dosyayı daha küçük dosyalara bölün.",
   "More than {limit} points with labels. Choose points without labels or split the file.": "Etiketli nokta sayısı {limit} sınırını aşıyor. Etiketsiz noktaları seçin veya dosyayı bölün.",
+  "The SVG paths are too complex to import together. Simplify the paths or split the file and try again.": "SVG yolları birlikte içe aktarılamayacak kadar karmaşık. Yolları basitleştirin veya dosyayı bölüp yeniden deneyin.",
   "The SVG exceeds {limit} elements. Groups and repeated copies also count. Split the file and try again.": "SVG dosyasında {limit} öğeden fazlası var. Gruplar ve tekrarlanan kopyalar da sayılır. Dosyayı bölüp tekrar deneyin.",
   "File too large": "Dosya çok büyük",
   "Too many objects": "Çok fazla nesne",

@@ -98,3 +98,89 @@ describe('SVG path geometry in CSS', () => {
     expect(result.warnings).toContain(DISPLAY_WARNING);
   });
 });
+
+describe('repeated CSS path data', () => {
+  it.each([10_000, 10_001])('keeps every placement of a %i-character path and its control', length => {
+    const data = 'M1 1H3'.padEnd(length);
+    const copies = Array.from({ length: 1000 }, (_, i) =>
+      `<path class="a" d="M1 1H3" transform="translate(${3 * (i % 25)} ${Math.floor(i / 25)})"/>`).join('');
+    const { doc, warnings } = drawing(`<style>.a{d:path("${data}")}</style>${copies}`);
+    expect(warnings).toEqual([]);
+    for (const copy of [doc, deserializeProject(serializeProject(doc)), parseDxf(writeDxf(doc))]) {
+      expect(copy.entities).toHaveLength(1001);
+      expect(new Set(copy.entities.map(e => e.id)).size).toBe(1001);
+      for (let i = 0; i < 1000; i++) {
+        const x = 1 + 3 * (i % 25), y = 79 - Math.floor(i / 25);
+        expect(copy.entities[i]).toMatchObject({ type: 'line', p1: { x, y }, p2: { x: x + 2, y } });
+      }
+      expect(copy.entities[1000]).toMatchObject(control);
+    }
+  });
+
+  it('measures alternating winners in local coordinates and paints each instance independently', () => {
+    const sheet = `<style>.a{d:path("${'M0 0H2'.padEnd(10_001)}")}.b{d:path("${'M0 0V4'.padEnd(10_001)}")}</style>`;
+    const group = (long: boolean) => `<g style="transform-box:fill-box;transform-origin:center;transform:scale(2)">${Array.from(
+      { length: 1000 }, (_, i) => {
+        const path = i % 2 ? 'M0 0V4' : 'M0 0H2';
+        return `<path ${long ? `class="${i % 2 ? 'b' : 'a'}"` : ''} d="${long ? 'M1 1H99' : path}"
+          stroke="${i % 3 ? '#ff0000' : '#0000ff'}" transform="translate(${3 * (i % 25)} ${Math.floor(i / 25)})"/>`;
+      }).join('')}</g>`;
+    const actual = drawing(sheet + group(true));
+    const direct = drawing(group(false));
+    expect(actual.warnings).toEqual([]);
+    expect(direct.entityCount).toBe(1001);
+    expect(actual.doc.entities).toEqual(direct.doc.entities.map(e => ({ ...e, id: expect.any(String) })));
+  });
+
+  it('retains the inline winner and recomputes stroke and placement for each use', () => {
+    const data = 'M0 0H7'.padEnd(10_001);
+    const copies = Array.from({ length: 1000 }, (_, i) =>
+      `<use href="#part" x="${i % 10}" y="${i % 31}" stroke="${i % 2 ? '#ff0000' : '#0000ff'}"/>`).join('');
+    const result = drawing(`<style>#part{d:none!important}</style>
+      <defs><path id="part" d="M1 1H99" style="d:path('${data}')!important;stroke-width:1;d:none"/></defs>${copies}`);
+    expect(result.entityCount).toBe(1001);
+    expect(result.doc.entities[0]).toMatchObject({ p1: { x: 0, y: 80 }, p2: { x: 7, y: 80 }, color: '#0000ff' });
+    expect(result.doc.entities[999]).toMatchObject({ p1: { x: 9, y: 73 }, p2: { x: 16, y: 73 }, color: '#ff0000' });
+  });
+
+  it('does not expose a partial contour when a CSS path exceeds its command limit', () => {
+    const data = 'M0 0'.repeat(200_000) + 'H1';
+    const result = drawing(`<path d="M1 1H2"/><path style="d:path('${data}')"/>`);
+    expect(result.doc.entities).toEqual([]);
+    expect(result.limit).toEqual({ kind: 'path commands', max: 200_000 });
+  });
+
+  it('refuses the whole drawing if replay would truncate the last polyline', () => {
+    const data = 'M0 0' + 'H5H0'.repeat(500);
+    const result = drawing(`<style>path { d:path('${data}') }</style>${'<path/>'.repeat(251)}`);
+    expect(result.doc.entities).toEqual([]);
+    expect(result.limit).toEqual({ kind: 'vertices', max: 250_000 });
+  });
+
+  it('counts each cached instance against the object limit and discards the entire prefix', () => {
+    const svg = `<svg fill="none" stroke="black"><style>path { d:path('M0 0H5') }</style>${'<path/>'.repeat(101)}</svg>`;
+    const result = importSvgToCadDocument(svg, 'copies', { maxEntities: 100 });
+    expect(result.limit).toEqual({ kind: 'objects', max: 100 });
+    expect(result.doc.entities).toEqual([]);
+  });
+
+  it('reparses an evicted path without mixing its geometry with the next winner', () => {
+    const prefix = 'M0 0'.repeat(100_000);
+    const result = drawing(`<style>.a{d:path("${prefix}H3")}.b{d:path("${prefix}V4")}</style>
+      <path class="a"/><path class="b"/><path class="a" transform="translate(5 6)"/>`);
+    expect(result.doc.entities).toMatchObject([
+      { p2: { x: 3, y: 80 } }, { p2: { x: 0, y: 76 } }, { p2: { x: 8, y: 74 } }, control,
+    ]);
+  });
+
+  it('counts work even for commands that produce no extra vertices', () => {
+    // One 40,000-character scan + 996 replays of 10,000 commands.
+    const data = 'M0 0'.repeat(9999) + 'H1  ';
+    const copies = (count: number) => drawing(`<style>.a{d:path("${data}")}</style>${'<path class="a"/>'.repeat(count)}`);
+    expect(copies(997).entityCount).toBe(998);
+    const result = copies(998);
+    expect(result.doc.entities).toEqual([]);
+    expect(result.limit).toEqual({ kind: 'path work', max: 10_000_000 });
+    expect(result.warnings).not.toContain(DISPLAY_WARNING);
+  });
+});

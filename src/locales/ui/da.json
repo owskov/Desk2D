@@ -2,6 +2,7 @@
   "The file exceeds {limit} characters. Split it into smaller files.": "Filen indeholder mere end {limit} tegn. Del den i mindre filer.",
   "The file exceeds {limit} data rows. Split it into smaller files.": "Filen indeholder mere end {limit} datarækker. Del den i mindre filer.",
   "More than {limit} points with labels. Choose points without labels or split the file.": "Der er flere end {limit} punkter med etiketter. Vælg punkter uden etiketter, eller del filen op.",
+  "The SVG paths are too complex to import together. Simplify the paths or split the file and try again.": "SVG-stierne er for komplekse til at importere samlet. Forenkl stierne, eller del filen op, og prøv igen.",
   "The SVG exceeds {limit} elements. Groups and repeated copies also count. Split the file and try again.": "SVG-filen har flere end {limit} elementer. Grupper og gentagne kopier tæller også med. Del filen op, og prøv igen.",
   "File too large": "Filen er for stor",
   "Too many objects": "For mange objekter",

@@ -211,10 +211,10 @@ function cssLength(value: string, nonNegative: boolean, requireUnit: boolean): s
 // Validate before comparing priorities. Invalid declarations never displace a
 // valid earlier one. Keep computed opacity expressions for exact evaluation
 // only if they win, including the existing error for an unresolved expression.
-function declarations(style: string, circles: boolean, ellipses: boolean, rects: boolean, fontRelative: boolean, inline = false): Declaration[] {
+function declarations(style: string | readonly string[], circles: boolean, ellipses: boolean, rects: boolean, fontRelative: boolean, inline = false): Declaration[] {
   const values = new Map<string, Declaration>();
   let transforms: Declaration[] | undefined;
-  for (const decl of cssStatements(style)) {
+  for (const decl of typeof style === 'string' ? cssStatements(style) : style) {
     const colon = decl.indexOf(':');
     if (colon <= 0) continue;
     const name = decodeName(decl.slice(0, colon).trim()).toLowerCase();
@@ -312,6 +312,7 @@ export class SvgStyleRules {
 
   private rules = new Map<string, Rule[]>();
   private classes = new WeakMap<Element, Set<string>>();
+  private inlinePaths = new WeakMap<Element, { rest: readonly string[]; data: readonly Readonly<Declaration>[] }>();
   private order = 0;
   private budget = 4_000_000;
   hasTransforms = false;
@@ -386,6 +387,23 @@ export class SvgStyleRules {
     return false;
   }
 
+  // A <use> can revisit the same long inline d many times. Tokenize that
+  // source once, but resolve the cascade and transforms on every visit.
+  pathStyleTokens(node: Element): readonly string[] {
+    const cached = this.inlinePaths.get(node);
+    if (cached) return cached.rest;
+    const paths: string[] = [], rest: string[] = [];
+    for (const decl of cssStatements(node.attrs.style)) {
+      const colon = decl.indexOf(':');
+      if (colon <= 0) continue;
+      if (decodeName(decl.slice(0, colon).trim()).toLowerCase() === 'd') paths.push(decl);
+      else rest.push(decl);
+    }
+    const data = declarations(paths, false, false, false, this.fontRelative, true);
+    this.inlinePaths.set(node, { rest, data });
+    return rest;
+  }
+
   // The importer falls back to presentation attributes for each property
   // with no CSS winner. Inline specificity cannot beat a sheet !important.
   resolve(
@@ -396,7 +414,7 @@ export class SvgStyleRules {
     const { attrs } = node;
     if (!this.rules.size && !attrs.style) return base;
     let best: Map<string, { priority: number; order: number; value: string }> | undefined;
-    const apply = (values: Declaration[], specificity: number, order: number) => {
+    const apply = (values: readonly Readonly<Declaration>[], specificity: number, order: number) => {
       for (const { property, value, important } of values) {
         // A shared class can also match groups and unrelated shapes.
         if (property === 'd' && node.tag !== 'path') continue;
@@ -425,8 +443,10 @@ export class SvgStyleRules {
       if (attrs.class) for (const name of this.classNames(node)) match('.' + name);
     }
     if (attrs.style) {
-      const values = declarations(attrs.style, node.tag === 'circle', node.tag === 'ellipse', node.tag === 'rect', this.fontRelative, true);
+      const tokens = node.tag === 'path' ? this.inlinePaths.get(node) : undefined;
+      const values = declarations(tokens?.rest ?? attrs.style, node.tag === 'circle', node.tag === 'ellipse', node.tag === 'rect', this.fontRelative, true);
       apply(values, INLINE, this.order + 1);
+      if (tokens) apply(tokens.data, INLINE, this.order + 1);
     }
     if (!best) return base;
     const style = Object.assign(Object.create(null), base);
