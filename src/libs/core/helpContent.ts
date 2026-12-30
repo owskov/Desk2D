@@ -577,6 +577,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'You can also write and draw directly on a sheet: LINE, PLINE, RECTANG, CIRCLE, TEXT, MTEXT, REVCLOUD and INSERT work in mm on the paper, with preview and object snap, and text starts 3.5 mm high. Use it for a revision note, a revision cloud or a stamp. A note at the bottom of the paper keeps Desk2D\'s title block. Dimensions, hatches, tables and TRIM or EXTEND stay on the Model tab; the message has a button that takes you there.',
       'You can also change what is on a sheet. Drag on empty paper to select with a box, as on the Model tab: from left to right it takes what is wholly inside, from right to left what the box touches. MOVE, COPY and ROTATE work on the selection, and a grip of a selected object can be dragged, or clicked and then clicked again at the new place. Objects on a locked layer stay where they are. To pan the sheet, drag with the middle button or hold down Space and drag.',
       'In a new metric drawing, Plot starts on the smallest A sheet the drawing fits on at a common scale (1:1, 1:2, 1:5, 1:10 …), and the title block shows that scale. A sheet or scale you chose yourself is never changed.',
+      'SVGOUT · This SVG is for viewing. It may include dimensions and leaders. Do not send it directly to a cutter.',
     ],
     relatedCommands: ['LAYOUT', 'MVIEW', 'PLOT', 'PUBLISH', 'SVGOUT', 'PNG', 'ETRANSMIT'],
   },

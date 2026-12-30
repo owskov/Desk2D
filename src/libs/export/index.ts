@@ -1,21 +1,5 @@
 export { exportDocumentToSvg, type SvgExportOptions } from './svgExporter';
-export {
-  readSvgPurpose,
-  readSvgTextToLines,
-  svgCutDashedText,
-  svgCutDoc,
-  svgCutLeftOutText,
-  svgCutNothingText,
-  svgCutSummary,
-  svgCutTextNotice,
-  type SvgCutPlan,
-  svgDocWithTextAsLines,
-  svgExportOptions,
-  svgTextInDrawing,
-  writeSvgPurpose,
-  writeSvgTextToLines,
-  type SvgPurpose,
-} from './svgCutFile';
+export { svgExportOptions } from './svgCutFile';
 export {
   countConstructionLines,
   svgConstructionLinesLeftOutText,

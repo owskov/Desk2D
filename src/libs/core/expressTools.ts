@@ -218,7 +218,7 @@ export function explodeTextToPolylines(entity: TextEntity | MTextEntity, doc?: P
   return out;
 }
 
-/** Text objects that Text to Lines (TXTEXP) and the SVG file for a cutter turn into engraving strokes. */
+/** Text objects that Text to Lines (TXTEXP) turns into engraving strokes. */
 export type EngravableText = TextEntity | MTextEntity | ArcTextEntity;
 
 export function isEngravableText(e: CadEntity): e is EngravableText {

@@ -23,17 +23,7 @@ import { exportMultiDocumentPdf, PdfExportOptions, summarizePdfExportSimplificat
 import { exportDocumentToPdf } from './pdfExporter';
 import { deserializeProject, isLargeProject, serializeProject, serializeProjectBlob } from './projectIO';
 import { exportDocumentToSvg, svgConstructionLinesNotice } from './svgExporter';
-import {
-  svgCutDashedText,
-  svgCutDoc,
-  svgCutLeftOutText,
-  svgCutNothingText,
-  svgCutTextNotice,
-  svgDocWithTextAsLines,
-  svgExportOptions,
-  svgTextInDrawing,
-  type SvgPurpose,
-} from './svgCutFile';
+import { svgExportOptions } from './svgCutFile';
 import { exportTemplateDwt } from './templateIO';
 import { MAX_DRAWING_ZIP_BYTES } from './drawingZip';
 import { createZipArchive, zipArchiveSize } from './zipPackager';
@@ -150,58 +140,19 @@ export function deduplicateBatchFileNames(
   });
 }
 
-/** How an SVG file is written: for viewing (default) or for a cutter or plotter, its text as text or as lines. */
 export interface SvgFileOptions {
-  purpose?: SvgPurpose;
-  textToLines?: boolean;
-  /** Existing callers can override the automatic nesting mode when no purpose is specified. */
+  /** Override automatic detection of nested parts for dedicated exports. */
   cutFile?: boolean;
 }
 
-/**
- * The SVG file and its notices (Save As, Export SVG). After NEST a file for viewing is a cutting file as before: a
- * white page rectangle and construction lines would be cut. A file for a cutter names the text left as text.
- */
-export function buildSvgFile(
-  doc: CadDocument,
-  options: SvgFileOptions,
-  lang: AppLanguage,
-): {
-  svg: string;
-  notices: string[];
-  construction: string | null;
-  text: string | null;
-  omitIso: string | null;
-  /** For a cutter: what was left out and the dashed lines that stay, for the notice after the export. */
-  leftOut: string | null;
-} {
-  const purpose = options.purpose ?? 'view';
-  // For a cutter: without what is not for cutting (svg-skaerefil-maal-01). Viewing is unchanged.
-  const plan = purpose === 'cut' ? svgCutDoc(doc) : null;
-  const cutDoc = plan?.doc ?? doc;
-  const lines = purpose === 'cut' && options.textToLines ? svgDocWithTextAsLines(cutDoc) : null;
-  const fileDoc = lines?.doc ?? cutDoc;
-  const svgOptions = svgExportOptions(purpose, doc, options.purpose === undefined ? options.cutFile : undefined);
-  const svg = exportDocumentToSvg(fileDoc, svgOptions);
+/** Shared by Export SVG, scripts and Save As. Never filter objects or turn text into paths here. */
+export function buildSvgFile(doc: CadDocument, options: SvgFileOptions, lang: AppLanguage) {
+  const svgOptions = svgExportOptions(doc, options.cutFile);
+  const svg = exportDocumentToSvg(doc, svgOptions);
   const construction = svgConstructionLinesNotice(doc, Boolean(svgOptions.cutFile), lang);
-  let inFile = 0;
-  if (purpose === 'cut') {
-    const found = lines ? null : svgTextInDrawing(cutDoc);
-    inFile = lines ? lines.kept : found!.lines + found!.kept;
-  }
-  const text = svgCutTextNotice(inFile, lang);
   const omitIso = svgOptions.cutFile && doc.isoLinks?.length ? isoCutNotice(lang) : null;
-  const leftOut = (plan
-    ? [plan.nothingLeft ? svgCutNothingText(lang) : null, svgCutLeftOutText(plan.left, lang), svgCutDashedText(plan.dashed, lang)]
-    : []).filter((n): n is string => Boolean(n));
-  return {
-    svg,
-    notices: [...leftOut, construction, text, omitIso].filter((n): n is string => Boolean(n)),
-    construction,
-    text,
-    omitIso,
-    leftOut: leftOut.length ? leftOut.join(' ') : null,
-  };
+  const notices = [construction, omitIso].filter((n): n is string => Boolean(n));
+  return { svg, notices, construction, omitIso };
 }
 
 /** Serialize a single CAD document into any supported Desk2D save/export format. */
@@ -211,8 +162,7 @@ export function serializeDrawingForFormat(
   customBaseName?: string,
   lang: AppLanguage = 'en',
   /**
-   * SVG only. `purpose` 'cut' writes the file for a cutter or plotter (see `svgExportOptions`); `textToLines` turns
-   * its text into strokes in the file only. Without a purpose the file is for viewing (after NEST a cutting file).
+   * SVG only. Nested parts retain the dedicated sheet export settings.
    */
   options: SvgFileOptions = {},
 ): SerializedDrawingFile {

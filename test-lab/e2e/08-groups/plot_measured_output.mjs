@@ -298,7 +298,7 @@ export default {
         // Export SVG first asks what the file is for (svg-folie-uden-ark-01): for viewing keeps the page as before.
         const svg = await download(async () => {
           await clickCmd('SVGOUT');
-          await page.getByTestId('svg-purpose-view').click();
+          await page.getByTestId('svg-viewing-notice').waitFor();
           await page.getByTestId('svg-export-confirm').click();
         });
         const head = /<svg[^>]*>/.exec(svg.text)?.[0] ?? '';

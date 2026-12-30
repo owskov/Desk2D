@@ -74,8 +74,7 @@ function helperLayerRule(doc: { layers?: CadDocument['layers'] }): (raw: string)
 export type NotForCuttingKind = keyof NestNotForCutting;
 
 /**
- * The shared rule of `NestNotForCutting` as one question per object, for every file that is only for cutting: 2D
- * Nesting's Whole drawing question and the SVG for a cutter or plotter (svg-skaerefil-maal-01). Layer 0 and other
+ * Classify objects for the Whole drawing notice after nesting. Layer 0 and other
  * part layers are never guessed at; only dimensions, leaders, tolerances and the helper-layer rule count.
  */
 export function notForCuttingRule(doc: { layers?: CadDocument['layers'] }): (e: CadEntity) => NotForCuttingKind | null {

@@ -44,7 +44,7 @@ export default {
       const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 12000 }), (async () => {
         await btn.click();
         if (!ask) return;
-        await page.getByTestId('svg-purpose-view').click();
+        await page.getByTestId('svg-viewing-notice').waitFor();
         await page.getByTestId('svg-export-confirm').click();
       })()]);
       return fs.readFileSync(await dl.path()).toString('utf8');

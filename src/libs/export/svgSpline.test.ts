@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createBlankDocument, makeBaseProps, type SplineEntity } from '@core/index';
 import { pt } from '@geom/index';
 import { buildSvgFile } from './batchFileOps';
+import { exportDocumentToSvg } from './svgExporter';
 import { importSvgToCadDocument } from './svgImporter';
 
 function drawing(fields: Partial<SplineEntity> = {}) {
@@ -20,9 +21,9 @@ function path(svg: string) {
   return paths[0][1];
 }
 
-describe.each(['view', 'cut'] as const)('SVG spline (%s)', purpose => {
+describe.each([false, true])('SVG spline (cutFile=%s)', cutFile => {
   it('writes the full parabola x = 1000t, y = 2000t(1-t), including (250,375)', () => {
-    const { svg } = buildSvgFile(drawing(), { purpose }, 'en');
+    const { svg } = buildSvgFile(drawing(), { cutFile }, 'en');
     expect(path(svg)).toBe('M 0 0 Q 500 -1000 1000 0');
     expect(new TextEncoder().encode(svg).length).toBeLessThan(600);
     const { doc } = importSvgToCadDocument(svg);
@@ -60,7 +61,7 @@ describe.each(['view', 'cut'] as const)('SVG spline (%s)', purpose => {
 
   it('preserves the entire rational quarter turn, including radius between vertices', () => {
     const doc = drawing({ points: [pt(1000, 0), pt(1000, 1000), pt(0, 1000)], weights: [1, Math.SQRT1_2, 1] });
-    const { svg } = buildSvgFile(doc, { purpose }, 'en');
+    const { svg } = buildSvgFile(doc, { cutFile }, 'en');
     expect(path(svg)).toBe('M 1000 0 A 1000 1000 0 0 0 0 -1000');
     expect(new TextEncoder().encode(svg).length).toBeLessThan(600);
     const { entities } = importSvgToCadDocument(svg).doc;
@@ -72,7 +73,8 @@ describe.each(['view', 'cut'] as const)('SVG spline (%s)', purpose => {
   });
 });
 
-const cut = (fields: Partial<SplineEntity>) => buildSvgFile(drawing(fields), { purpose: 'cut' }, 'en').svg;
+const frameOptions = { cutFile: true, margin: false, background: false };
+const cut = (fields: Partial<SplineEntity>) => exportDocumentToSvg(drawing(fields), frameOptions);
 
 it('uses the true knot spacing, with no line across a discontinuity', () => {
   const points = [pt(0, 0), pt(1, 4), pt(5, 0), pt(7, 0), pt(10, 0), pt(11, 1), pt(12, 0)];
@@ -101,7 +103,7 @@ it('does not crop a peak between sampled extents', () => {
 it('keeps the physical frame and curve at the same scale in meters', () => {
   const doc = drawing({ points: [pt(0, 0), pt(0.5, 1), pt(1.000049, 0)] });
   doc.settings.units = 'm';
-  const { svg } = buildSvgFile(doc, { purpose: 'cut' }, 'en');
+  const svg = exportDocumentToSvg(doc, frameOptions);
   expect(svg).toContain('viewBox="0 -0.5 1.000049 0.5" width="1000.049mm"');
 });
 
@@ -119,7 +121,7 @@ it('bounds a noncircular rational curve in physical units, even with equal tange
   for (const scale of [1, 1000]) {
     const doc = drawing({ points: [pt(0, 0), pt(500 / scale, 1000 / scale), pt(1000 / scale, 0)], weights: [1, 2, 1] });
     doc.settings.units = scale === 1 ? 'mm' : 'm';
-    const d = path(buildSvgFile(doc, { purpose: 'cut' }, 'en').svg);
+    const d = path(exportDocumentToSvg(doc, frameOptions));
     expect(d).not.toMatch(/[AQC]/);
     const vertices = [...d.matchAll(/[ML] ([\d.]+) (-?[\d.]+)/g)].map(m => pt(+m[1] * scale, -m[2] * scale));
     expect(vertices.length).toBeLessThan(1500);

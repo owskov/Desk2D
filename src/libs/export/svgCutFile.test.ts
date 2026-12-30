@@ -2,11 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { pt } from '@geom/index';
 import {
   arctextGlyphs,
-  commitIsoLink,
   createBlankDocument,
   explodeTextToPolylines,
   makeBaseProps,
-  previewIsoLink,
   type ArcTextEntity,
   type CadDocument,
   type CadEntity,
@@ -19,13 +17,8 @@ import { startCommand } from '../../engine/commandRunner';
 import { buildSvgFile, serializeDrawingBlobForFormat, serializeDrawingForFormat } from './batchFileOps';
 import { exportDocumentToSvg } from './svgExporter';
 import { importSvgToCadDocument } from './svgImporter';
-import { svgExportOptions, svgTextInDrawing, svgDocWithTextAsLines } from './svgCutFile';
+import { svgExportOptions } from './svgCutFile';
 
-/**
- * Facit (svg-folie-uden-ark-01): a sign with a contour, a hole, a TEXT and an arc text. The file for a cutter or
- * plotter has no page rectangle, no margin, true size 1:1, no dashes, and its text is either named before the export
- * or turned into strokes in the file only.
- */
 const sign = (units: CadUnit = 'mm', k = 1): CadDocument => {
   const doc = createBlankDocument('Skilt', units);
   const base = makeBaseProps(doc);
@@ -51,83 +44,23 @@ const root = (svg: string) => {
   return { viewBox: m[1].split(' ').map(Number), width: m[2], height: m[3] };
 };
 
-describe('SVG for a cutter or plotter: facit for the sign', () => {
+describe('SVG viewing copy of a sign', () => {
   it('for viewing stays as today: white page and a margin', () => {
-    const svg = exportDocumentToSvg(sign(), svgExportOptions('view', sign()));
+    const svg = exportDocumentToSvg(sign(), svgExportOptions(sign()));
     expect(count(svg, /<rect [^>]*fill="#ffffff"/g)).toBe(1);
     expect(count(svg, /<text /g)).toBe(5);
     expect(root(svg).width).toBe('220mm');
   });
 
-  it('for a cutter: no page rectangle, no margin, true size and no dashes', () => {
-    const doc = sign();
-    const svg = exportDocumentToSvg(doc, svgExportOptions('cut', doc));
-    expect(count(svg, /<rect /g)).toBe(0);
-    expect(count(svg, /stroke-dasharray/g)).toBe(0);
-    expect(count(svg, /<circle /g)).toBe(1);
-    const r = root(svg);
-    expect(r.width).toBe('200mm');
-    expect(r.height).toBe('80mm');
-    expect(r.viewBox).toEqual([0, -80, 200, 80]);
-  });
-
-  it('names the text before the export: two text objects become lines', () => {
-    expect(svgTextInDrawing(sign())).toEqual({ lines: 2, kept: 0 });
-  });
-
-  it('does not convert linked illustrations or drawing notes into cuts, or count their text', () => {
-    const source = sign();
-    const { doc } = commitIsoLink(source, previewIsoLink(source, ['tekst'], 'iso-top').link, pt(300, 0));
-    expect(doc.entities.some((e) => e.isoLinkId && e.type === 'text')).toBe(true);
-    doc.layers.push({ ...doc.layers[0], name: 'CUTLIST-NOTES' });
-    const label = doc.entities[2] as TextEntity;
-    doc.entities.push({ ...label, id: 'note', layer: 'CUTLIST-NOTES' });
-    const file = buildSvgFile(doc, { purpose: 'cut', textToLines: true }, 'en');
-    expect(root(file.svg).width).toBe('200mm');
-    expect(svgTextInDrawing(doc)).toEqual({ lines: 2, kept: 0 });
-    expect(file.notices.join(' ')).toContain('Linked iso views');
-  });
-
-  it('makes even marking strokes solid for vinyl, keeping their layer and the usual nest pattern', () => {
-    const doc = sign();
-    doc.layers.push({ ...doc.layers[0], name: 'PLEGADO' });
-    doc.entities[1].layer = 'PLEGADO';
-    const foil = buildSvgFile(doc, { purpose: 'cut' }, 'en').svg;
-    expect(foil).toContain('layer-PLEGADO');
-    expect(foil).not.toContain('stroke-dasharray');
-    doc.entities[0].nestCopy = { role: 'part', run: 'r', place: 0, sheet: 0 };
-    expect(buildSvgFile(doc, {}, 'en').svg).toContain('stroke-dasharray');
-  });
-
-  it('text to lines changes the file only, never the drawing', () => {
+  it('ignores obsolete preferences even if passed to Export SVG or Save As', async () => {
     const doc = sign();
     const before = JSON.stringify(doc);
-    const out = svgDocWithTextAsLines(doc);
+    const stale = { purpose: 'cut', textToLines: true, cutFile: undefined };
+    const view = buildSvgFile(doc, {}, 'en');
+    expect(buildSvgFile(doc, stale, 'en')).toEqual(view);
+    const saved = await serializeDrawingBlobForFormat(doc, 'svg', 'Sign', { svg: stale });
+    expect(await saved.blob.text()).toBe(view.svg);
     expect(JSON.stringify(doc)).toBe(before);
-    expect(out.converted).toBe(2);
-    expect(out.kept).toBe(0);
-    const svg = exportDocumentToSvg(out.doc, svgExportOptions('cut', out.doc));
-    expect(count(svg, /<text /g)).toBe(0);
-    expect(count(svg, /<rect /g)).toBe(0);
-    // S K I L T D E S K: every letter has at least one stroke.
-    expect(count(svg, /<path /g)).toBeGreaterThanOrEqual(1 + 9);
-    expect(root(svg).viewBox).toEqual([0, -80, 200, 80]);
-  });
-
-  it('Save As SVG for a cutter with text to lines writes the same file', () => {
-    const doc = sign();
-    const file = serializeDrawingForFormat(doc, 'svg', 'Skilt', 'en', { purpose: 'cut', textToLines: true });
-    const svg = new TextDecoder().decode(file.bytes);
-    expect(count(svg, /<text /g)).toBe(0);
-    expect(count(svg, /<rect /g)).toBe(0);
-    expect(root(svg).width).toBe('200mm');
-  });
-
-  it('Save As SVG for a cutter without text to lines keeps the text in the file', () => {
-    const file = serializeDrawingForFormat(sign(), 'svg', 'Skilt', 'en', { purpose: 'cut' });
-    const svg = new TextDecoder().decode(file.bytes);
-    expect(count(svg, /<text /g)).toBe(5);
-    expect(count(svg, /<rect /g)).toBe(0);
   });
 
   it('still honours the original cutFile override when no purpose is supplied', () => {
@@ -143,14 +76,15 @@ describe('SVG for a cutter or plotter: facit for the sign', () => {
     it(`reads back in Desk2D at the same size (${units}, at most 0.01 mm off)`, async () => {
       const doc = sign(units, k);
       const before = JSON.stringify(doc);
-      const options = { purpose: 'cut', textToLines: true } as const;
+      const options = { cutFile: true };
       const { svg } = buildSvgFile(doc, options, 'en');
       const saved = await serializeDrawingBlobForFormat(doc, 'svg', 'Sign', { svg: options });
       expect(await saved.blob.text()).toBe(svg);
       expect(JSON.stringify(doc)).toBe(before);
-      expect(svg).not.toMatch(/<rect |<text |stroke-dasharray/);
+      expect(svg).not.toMatch(/<rect |stroke-dasharray/);
+      expect(count(svg, /<text /g)).toBe(5);
       const back = importSvgToCadDocument(svg, 'back', { targetUnits: units }).doc;
-      expect(back.entities).toHaveLength(17);
+      expect(back.entities.filter((e) => e.type === 'text' || e.type === 'mtext')).toHaveLength(5);
       const circles = back.entities.filter((e): e is CircleEntity => e.type === 'circle');
       expect(circles).toHaveLength(1);
       expect(Math.abs(circles[0].center.x - 20 * k)).toBeLessThanOrEqual(tol);
