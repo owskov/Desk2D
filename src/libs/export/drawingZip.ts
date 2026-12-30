@@ -9,10 +9,14 @@ import { extractZipEntry, indexZipDirectory, type ZipDirectoryEntry } from './da
 
 /** Largest ZIP file read at all. */
 export const MAX_DRAWING_ZIP_BYTES = 256 * 1024 * 1024;
-/** Largest unpacked size of all drawings in one ZIP together (and of one drawing). */
-export const MAX_DRAWING_ZIP_UNPACKED_BYTES = 256 * 1024 * 1024;
+/**
+ * Largest unpacked size of all drawings in one ZIP together (and of one drawing): 524,288,000 bytes (#315). A
+ * compressed ZIP of at most MAX_DRAWING_ZIP_BYTES can hold this much; each drawing then opens through its own path.
+ */
+export const MAX_DRAWING_ZIP_UNPACKED_BYTES = 500 * 1024 * 1024;
 
-export type DrawingZipProblem = 'corrupt' | 'encrypted' | 'too-large' | 'unsafe-path' | 'no-drawings';
+/** `too-large`: the ZIP file itself; `unpacked-too-large`: its drawings together once unpacked. */
+export type DrawingZipProblem = 'corrupt' | 'encrypted' | 'too-large' | 'unpacked-too-large' | 'unsafe-path' | 'no-drawings';
 
 export class DrawingZipError extends Error {
   constructor(readonly problem: DrawingZipProblem, readonly detail = '') {
@@ -71,10 +75,10 @@ export function readDrawingZip(bytes: Uint8Array): DrawingZipContents {
   let declared = 0;
   for (const e of wanted) {
     // 0xFFFFFFFF marks a ZIP64 size: far beyond anything opened here.
-    if (e.uncompSize === 0xffffffff || e.compSize === 0xffffffff) throw new DrawingZipError('too-large');
+    if (e.uncompSize === 0xffffffff || e.compSize === 0xffffffff) throw new DrawingZipError('unpacked-too-large');
     declared += e.uncompSize;
   }
-  if (declared > MAX_DRAWING_ZIP_UNPACKED_BYTES) throw new DrawingZipError('too-large');
+  if (declared > MAX_DRAWING_ZIP_UNPACKED_BYTES) throw new DrawingZipError('unpacked-too-large');
 
   const budget = { remaining: MAX_DRAWING_ZIP_UNPACKED_BYTES };
   const drawings: DrawingZipContents['drawings'] = [];

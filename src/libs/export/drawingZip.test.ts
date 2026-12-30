@@ -77,7 +77,7 @@ describe('opening a ZIP of drawings (skabelon-indgange-01)', () => {
 
     const huge = new Uint8Array(good);
     new DataView(huge.buffer).setUint32(cd + 24, MAX_DRAWING_ZIP_UNPACKED_BYTES + 1, true);
-    expect(problemOf(huge)).toBe('too-large');
+    expect(problemOf(huge)).toBe('unpacked-too-large');
 
     for (const name of ['../evil.dxf', 'a/../../evil.dxf', '/etc/evil.dxf', '\\evil.dxf', 'C:/evil.dxf', 'sub\\..\\..\\evil.dxf']) {
       expect(isUnsafeZipPath(name)).toBe(true);
@@ -86,6 +86,30 @@ describe('opening a ZIP of drawings (skabelon-indgange-01)', () => {
     expect(isUnsafeZipPath('sub/ok..dxf')).toBe(false);
 
     expect(problemOf(createZipArchive([{ name: 'readme.txt', data: enc.encode('x') }]))).toBe('no-drawings');
+  });
+
+  it('adds up the unpacked size of all drawings in bytes: 524,288,000 together is read, one byte more is refused (#315)', () => {
+    expect(MAX_DRAWING_ZIP_UNPACKED_BYTES).toBe(524_288_000);
+    const two = createZipArchive([
+      { name: 'a.dxf', data: enc.encode('0\nEOF\n') },
+      { name: 'notes.txt', data: enc.encode('not counted') },
+      { name: 'b.f2d', data: enc.encode('{}') },
+    ]);
+    const declare = (first: number, second: number) => {
+      const zip = new Uint8Array(two);
+      const dv = new DataView(zip.buffer);
+      const [a, , b] = centralHeaders(zip);
+      dv.setUint32(a + 24, first, true);
+      dv.setUint32(b + 24, second, true);
+      return problemOf(zip);
+    };
+    const half = MAX_DRAWING_ZIP_UNPACKED_BYTES / 2;
+    // At the limit the sizes pass; the made-up sizes then no longer match the data, so nothing opens either way.
+    expect(declare(half, half)).toBe('corrupt');
+    expect(declare(half, half + 1)).toBe('unpacked-too-large');
+    expect(declare(MAX_DRAWING_ZIP_UNPACKED_BYTES, 0)).toBe('corrupt');
+    expect(declare(MAX_DRAWING_ZIP_UNPACKED_BYTES + 1, 0)).toBe('unpacked-too-large');
+    expect(declare(0xffffffff, 0)).toBe('unpacked-too-large');
   });
 
   it('Save All copies an unchanged drawing byte for byte and writes only the changed ones', () => {

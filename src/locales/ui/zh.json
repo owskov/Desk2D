@@ -11689,6 +11689,7 @@
   "Left out of \"{file}\" because they are not drawings: {files}.": "未从“{file}”打开，因为它们不是图纸：{files}。",
   "Could not open \"{file}\": the ZIP file is password-protected. Unpack it with its password, then open the drawings. Nothing was opened.": "无法打开“{file}”：此 ZIP 文件受密码保护。请先用密码解压，再打开其中的图纸。未打开任何内容。",
   "Could not open \"{file}\": the ZIP file is too large (over {size} MB). Unpack it and open the drawings one at a time. Nothing was opened.": "无法打开“{file}”：此 ZIP 文件太大（超过 {size} MB）。请先解压，再逐个打开图纸。未打开任何内容。",
+  "Could not open \"{file}\": the drawings in the ZIP file take up more than {size} MB together once unpacked. Unpack it and open the drawings in smaller groups or one at a time. Nothing was opened.": "无法打开“{file}”：此 ZIP 文件中的图纸解压后总计超过 {size} MB。请先解压，再分小批或逐个打开图纸。未打开任何内容。",
   "Could not open \"{file}\": it contains a file path outside its folder ({path}). Nothing was opened.": "无法打开“{file}”：其中包含其文件夹之外的文件路径（{path}）。未打开任何内容。",
   "Could not open \"{file}\": it contains no drawings (.dwg, .dxf or .f2d). Nothing was opened.": "无法打开“{file}”：其中没有图纸（.dwg、.dxf 或 .f2d）。未打开任何内容。",
   "Could not open \"{file}\": the ZIP file is damaged or incomplete. Nothing was opened.": "无法打开“{file}”：此 ZIP 文件已损坏或不完整。未打开任何内容。",
