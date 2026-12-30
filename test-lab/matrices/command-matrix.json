@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "4e457d5027b8057dab05609cca2d28192e0a0fc7273c9532a59093121deeb849",
-    "featureRegistry.ts": "ff78743fa914c0f038ab211881ebc7b70861274d2b50440d0caa8c99bedd92a3"
+    "commands.ts": "4b2846f14579227873d5c81fc677ba58bc37d0d70a912784bd82f406bb528a3f",
+    "featureRegistry.ts": "a0569715afcf4db1b5368b6834e6cccfc80275bba7a81d3cdceb3f6e31255b01"
   },
   "cleanGroups": [
     {
@@ -162,13 +162,6 @@
       "previewCommands": []
     },
     {
-      "id": "laser_heal",
-      "graduated": false,
-      "previewCommands": [
-        "LASERHEAL"
-      ]
-    },
-    {
       "id": "linked_iso_views",
       "graduated": false,
       "previewCommands": [
@@ -176,11 +169,11 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-29T01:40:35.241Z",
+  "generatedAt": "2026-12-30T23:19:18.817Z",
   "totals": {
-    "declared": 317,
-    "v1Active": 314,
-    "v2Active": 317,
+    "declared": 316,
+    "v1Active": 313,
+    "v2Active": 316,
     "families": 11,
     "byFamily": {
       "draw": 29,
@@ -193,13 +186,13 @@
       "layers": 17,
       "file": 34,
       "parametric": 25,
-      "express": 26
+      "express": 25
     },
     "byMaturity": {
       "L0": 3,
       "L1": 255,
       "L2": 33,
-      "L3": 26
+      "L3": 25
     }
   },
   "commands": [
@@ -8051,31 +8044,6 @@
         "AI2LASER"
       ],
       "label": "Laser Studio",
-      "category": "express",
-      "v1Active": true,
-      "v2Active": true,
-      "entryPoints": [
-        "cli"
-      ],
-      "spacePolicy": {
-        "model": "supported",
-        "paper": "pan_no_op"
-      },
-      "inputPaths": [
-        "cli_coords"
-      ],
-      "oracleFamily": "express",
-      "maturity": {
-        "level": "L3",
-        "l1Engine": true,
-        "l2UiChrome": true,
-        "l3Workflow": true
-      }
-    },
-    {
-      "canonicalName": "LASERHEAL",
-      "aliases": [],
-      "label": "Laser-Heal",
       "category": "express",
       "v1Active": true,
       "v2Active": true,
