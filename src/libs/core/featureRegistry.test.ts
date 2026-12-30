@@ -79,7 +79,7 @@ describe('Feature Maturity & Graduation Registry', () => {
     }
 
     // Remaining Preview-only commands are hidden by default and visible when Preview mode is enabled
-    for (const cmd of ['AICHAT', 'AICONNECT', 'AISCRIPT', 'GCODEOUT', 'KERFCOMP', 'SPLITPARTS', 'TABLE', 'TOLERANCE', 'LASERHEAL']) {
+    for (const cmd of ['AICHAT', 'AICONNECT', 'AISCRIPT', 'GCODEOUT', 'KERFCOMP', 'SPLITPARTS', 'TABLE', 'TOLERANCE']) {
       expect(isCommandVisibleInUi(cmd, false), `${cmd} should be gated off by default`).toBe(false);
       expect(isCommandVisibleInUi(cmd, true), `${cmd} should be visible when Preview is ON`).toBe(true);
       expect(isCommandInPreview(cmd), `${cmd} should be marked Preview`).toBe(true);
@@ -142,8 +142,6 @@ describe('Feature Maturity & Graduation Registry', () => {
     expect(isFeatureEnabled('automation_scripting', false)).toBe(true);
     expect(isFeatureEnabled('dxf_laser_cleanup', false)).toBe(true);
     expect(getFeatureForCommand('LASERCLEAN').id).toBe('dxf_laser_cleanup');
-    expect(isFeatureEnabled('laser_heal', false)).toBe(false);
-    expect(getFeatureForCommand('LASERHEAL').id).toBe('laser_heal');
     expect(isFeatureEnabled('advanced_annotate_gdt', false)).toBe(false);
   });
 

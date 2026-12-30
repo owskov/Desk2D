@@ -4516,11 +4516,6 @@ const UnitsModal: React.FC<{
           <p className="prop-hint" style={{ margin: '4px 0 6px' }}>
             {__tr("By default Desk2D shows all verified Core and graduated 2D CAD tools. Enable Preview Features to reveal CNC/CAM, Split Parts &amp; Tables/GD&amp;T while their workflows are finalized. Existing DWG/DXF drawings always open and save normally.")}
           </p>
-          {previewEnabled && (
-            <p className="prop-hint" style={{ margin: '0 0 6px' }} data-testid="settings-preview-laser-heal">
-              {__tr("Laser-Heal requires Preview. Click Output → Laser-Heal (under Export DXF) for the kerf-based action plan in Laser Studio.")}
-            </p>
-          )}
           {onSaveAcademyMode && (
             <div data-testid="settings-academy-mode">
               <label className="check-inline">

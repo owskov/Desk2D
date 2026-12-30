@@ -105,7 +105,6 @@
         "Karmaşık .ai dosyalarını otomatik olarak %100 lazer kesime hazır DXF/SVG dosyalarına dönüştürmek için Lazer stüdyosu'nu (Araçlar → Lazer stüdyosu veya AILASER) kullanın (boşlukları otomatik kapatır, iç açık detayları SCORE'a yönlendirir, üst üste binen kesimleri birleştirir, serbest kalan adalara şablon köprüleri ekler ve düzgün yaylar oturtur).",
         "Şirketinizin katmanlarını, yazı stillerini, ölçü stillerini ve antetlerini yeniden kullanılabilir bir şablon olarak kaydetmek için TEMPLATE (DWT) komutunu kullanın.",
         "Ana → Hoş geldiniz'de başka bir başlangıç çizimi seçip Ayarları kaydet'e tıkladığınızda sonuç çubuğu Şimdi yeni çizim seçeneğini sunar. Yeni bir sekmede açılır; açık çiziminiz, kaydedilmemiş işle birlikte olduğu gibi kalır.",
-        "Bir parçanın lazer dosyası için Çıktı › Parçalar, lazer ve yerleştirme › Lazer dosyası (DXF) kullanın. Yalnızca parçayı delikleri, kazıması ve metniyle kaydetmek için dış konturu seçin veya tüm çizimi seçin. Aynı pencerede ölçüleri ve içerik eklediğiniz paftaları tutabilirsiniz. Varsayılan olarak tüm paftalar ve bloklardakiler dahil tüm ölçüler çıkarılır. Sadece otomatik paftalar varsa soru sorulmaz.",
         "İlk seferde Hızlı kurulum'da Boş, metrik (mm) seçilidir, böylece boş bir paftada başlarsınız. Örnek kat planı, Örnek çizimler altında bir tık uzaktadır: Mimari kat planı (mm). Daha önce seçtiğiniz başlangıç çizimi olduğu gibi kalır."
       ]
     },
@@ -1073,7 +1072,7 @@
       ],
       "tips": [
         "Açınım uzunluğu",
-        "Yerleştirme işleminde BEND ve CUT birlikte taşınır. Lazer dosyası BEND katmanını dışarıda bırakır. İlk profili kesmemek için yalnızca yerleşim yapılan sacları dışa aktarın."
+        "Yerleştirme işleminde BEND ve CUT birlikte taşınır. İlk profili kesmemek için yalnızca yerleşim yapılan sacları dışa aktarın."
       ]
     },
     "nesting-remnant": {
@@ -1185,7 +1184,6 @@
       ],
       "tips": [
         "Kapalı bir konturun içindeki açık yollar kesim yerine işaretleme için SCORE katmanına taşınabilir.",
-        "Laser-Heal, seçtiğiniz sınırların altındaki toz çizgilerini ve mikro delikleri kaldırabilir, dar ve düz yarıkları bir SCORE çizgisiyle değiştirebilir. Yalnızca toz varsa Uygula bunu çizimden veya seçimden kaldırır. Ctrl+Z ile geri alabilirsiniz. Boş sonuç kaydedilemez.",
         "Serbest iç adalar (bir kesim deliği içinde derinlik ≥ 2), kesim sırasında hiçbir şeyin düşmemesi için karşılıklı net şablon köprüleriyle (tutucular) otomatik olarak sabitlenir. Deliğin kenarına ulaşamayan adalar, zaten tutulan komşu bir adaya köprü alır (İç adaları komşular üzerinden tut, varsayılan olarak açık).",
         "Düzgün teğet yay uydurma, ağır spline eğrilerini ve yoğun mikro parçaları gerçek dairesel yaylarla (<= 0.03 mm kiriş hatası) değiştirir; böylece hem DXF R12 hem SVG'de hızlı, yanık izi bırakmayan G02/G03 lazer kesimi sağlanır.",
         "Yumuşatılmış yollar (yay olarak yeniden uydurulan eğriler) genellikle neredeyse her yola dokunur; bu nedenle bu kategori, yumuşatma o dosyanın geometrisindeki tek değişiklik olmadığı sürece Değişiklikleri göster'de gizli başlar. Hangi eğrilerin yeniden uydurulduğunu görmek için etiketine tıklayın.",
@@ -1248,34 +1246,6 @@
       "tips": [
         "İşaretçi çubuğun üzerindeyken veya bir düğmede odak varken düğmeler yerinde durur; uzaklaştıktan kısa süre sonra değişir.",
         "Geçmiş yalnızca komut adlarını ve sayıları içerir ve bu bilgisayarda kalır. Asla gönderilmez ve kullanım istatistiklerinin parçası değildir. Ayarlar → Geçmişi temizle onu hemen boşaltır."
-      ]
-    },
-    "laser-heal": {
-      "title": "Laser-Heal — Lazer stüdyosunda kesim genişliğine göre eylem planı (LASERHEAL)",
-      "summary": "Preview özelliği: Lazer stüdyosunda, lazerinizin kesim genişliğine (kerf) dayanan bir plan; küçük gevşek parçaları, küçük boşlukları, kesilemeyecek kadar küçük delikleri, iki kez çizilmiş çizgileri, çok sivri uçları, çok fazla noktalı eğrileri, ince yarıkları ve gevşek iç parçaları bulur. Her kural ne bulduğunu, önerilen değeri ve sizin değerinizi gösterir; sonuç çizime tek bir geri alma adımında girer.",
-      "keywords": [
-        "laserheal",
-        "heal",
-        "laser-heal",
-        "kerf",
-        "kesim aralığı",
-        "toz",
-        "mikro delik",
-        "çentik",
-        "yarık",
-        "plan"
-      ],
-      "steps": [
-        "Laser-Heal bir Preview özelliğidir: Ayarlar → Önizleme / Deneysel özellikleri göster seçeneğini açın. Ardından Çıktı → Laser-Heal (DXF'e aktar düğmesinin altında) veya Araçlar → Lazer stüdyosu öğesini açın ya da LASERHEAL yazın. Eylem planı, Lazer stüdyosunda dosya listesinin altında görünür.",
-        "Dosya yokken stüdyo üç kısa adım gösterir. Açık çiziminizde temizlenecek bir şey varsa Açık çizimi temizle önerilir. Aksi halde dosyanızı + Dosya ekle… ile ekleyin (.ai, .svg, .pdf, .dxf, .dwg) veya listeye bırakın.",
-        "Dosya listesinin altındaki planı okuyun. Kesim aralığını (kerf, genellikle 0,1–0,3 mm) girin: her kural ondan önerilen bir değer alır. Her kural kaç yer bulduğunu, öneriyi ve Sizin değerinizi gösterir — bir kuralı atlamak için işaretini kaldırın veya kendi değerinizi yazın. Çizim henüz değişmez. Stüdyoda Ctrl+Z plandaki son değişikliğinizi adım adım geri alır ve çizime asla dokunmaz.",
-        "Hazır ayar plandaki ilgili işaretleri de koyar; boşluk, eğri ve köprü değerleri planda düzenlenir. Bir plan kuralı Kurallar ve çıktı altındaki bir alanı da ayarladığında bu her iki yerde de yazılır. Ayarlarınız bu bilgisayarda bir sonraki sefer için saklanır; Varsayılan ayarlar başlangıç değerlerini geri getirir.",
-        "Sonucu tek bir geri alma adımında (Ctrl+Z) CUT/SCORE/ENGRAVE katmanları olarak çizime koymak için Planı çizime uygula'ya tıklayın — görünüm sonuca yakınlaşır. Eklediğiniz dosya mevcut çizimin yanına yerleştirilir. Sonucu kontrol edebilmeniz için stüdyo kenara çekilir: … ekranına dön stüdyoyu geri getirir, Stüdyoyu kapat bitirir. Ya da çiziminizi değiştirmeden yeni lazer dosyaları yazmak için Kaydet'e tıklayın — DXF R12, DXF R2000 veya 1:1 mm SVG (tek dosya ya da birkaç dosya için ZIP + CSV/JSON raporu)."
-      ],
-      "tips": [
-        "Kurallar: küçük gevşek parçaları silin, küçük boşlukları kapatın, kesilemeyecek kadar küçük delikleri kaldırın, iki kez veya diğerlerinin üstüne çizilmiş çizgileri kaldırın, düz kenarlı konturlardaki çok sivri uçları (20°'nin altında) ve minik çentikleri yuvarlayın, çok fazla noktalı eğrileri yumuşatın, ince düz yarıkları tek bir SCORE çizgisine dönüştürün ve gevşek iç parçaları küçük köprülerle tutun. O yerlere yakınlaşmak için Bulunan altındaki bir sayıya tıklayın. Sayılar ne anlama geliyor? özetteki her sayıyı açıklar.",
-        "CUT/CUT kesim konturları arasındaki kesişmeleri sayar. ENGRAVE/CUT kazımanın bir boşlukta kaybolma riski varsa uyarır. Kesmeden önce çizimi kontrol edin. Kaydetmek kazımayı taşımaz.",
-        "Sarı işaretler hem kapatılan boşlukları hem de birleştirme noktalarını gösterir. Örneğin iki boşluk ve bir birleştirme noktası üç işaret eder."
       ]
     },
     "dxf-laser-cleanup": {
@@ -1615,7 +1585,7 @@
         "Örnek: LINE 0,0 200,0 200,100 0,100 C   LINE ile kapalı bir dikdörtgen çizer.",
         "Bir satıra LISP ifadesi koyabilirsiniz, örn. (setq r 10), ardından girdi olarak !r kullanabilirsiniz.",
         "-ARRAY (veya -AR) değerlerini komut satırında olduğu gibi tek tek sorar: -ARRAY L  R 2 6 1280 456 son nesneyi 1280 ve 456 aralıklı 2 satır ve 6 sütuna kopyalar.",
-        "Tireli -INSERT, -BLOCK, -WBLOCK, -PLOT, -MTEXT, -VIEW, -STYLE, -DIMSTYLE, -UNITS, -PURGE ve -GROUP komutları yanıtlarını komut satırının sorduğu sırayla, aynı satırda ya da her satırda bir tane olarak alır: -INSERT TITLE 0,0 1 1 0, TITLE bloğunu 0,0 noktasına ekler. -PLOT, Model'in PDF'sini yazar: tarayıcıda İndirilenler'e gider, masaüstünde kaydetme iletişim kutusu yerini sorar. Bir yanıt eksikse betik satırı, komutu ve sorusunu belirterek durur. Yalnızca iletişim kutusu açan bir komut, örneğin -TABLE, betiği o satırda durdurur ve nedenini söyler.",
+        "Tireli -INSERT, -BLOCK, -WBLOCK, -MTEXT, -VIEW, -STYLE, -DIMSTYLE, -UNITS, -PURGE ve -GROUP komutları yanıtlarını komut satırının sorduğu sırayla, aynı satırda ya da her satırda bir tane olarak alır: -INSERT TITLE 0,0 1 1 0, TITLE bloğunu 0,0 noktasına ekler. Bir yanıt eksikse betik satırı, komutu ve sorusunu belirterek durur. Yalnızca iletişim kutusu açan bir komut, örneğin -TABLE, betiği o satırda durdurur ve nedenini söyler.",
         "-HATCH P deseni, ölçeğini ve açısını, ardından alanın içindeki noktayı alır: -HATCH P ANSI31 2 45 50,50. -MTEXT iki köşe alır, sonra boş bir satıra kadar her satır metnin bir satırıdır. IMAGEATTACH ve dosya seçici açan diğer komutlar bir notla atlanır; dosyayı sonra komut satırında ekleyin."
       ],
       "tips": [

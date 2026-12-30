@@ -172,8 +172,7 @@ describe('F1 Help › Scripts (.scr)', () => {
     expect(of(r.doc, 'insert')).toMatchObject([{ blockName: 'TITLE', position: { x: 0, y: 0 } }]);
     helpLine('scripts-scr', 'If an answer is missing, the script stops with the line, the command and its question');
     expect(run('-PURGE\nCIRCLE 0,0 5\n').error).toMatch(/^Line 2: -PURGE is still waiting for an answer to "Enter type of unused objects/);
-    helpLine('scripts-scr', '-PLOT writes a PDF of Model');
-    expect(run('-PLOT N\n\n\n\nplan.pdf\nN\nY\n').requestedHostActions?.map((a) => a.action)).toEqual(['plotPdf']);
+    expect(run('-PLOT N\n\n\n\nplan.pdf\nN\nY\n').error).toMatch(/PLOT/);
   });
 
   it('-HATCH P ANSI31 2 45 50,50 hatches with that scale and angle; -MTEXT takes its lines', () => {

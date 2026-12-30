@@ -105,7 +105,6 @@
         "Verwenden Sie Laser Studio (Extras → Laser Studio oder AILASER), um komplexe .ai-Dateien automatisch in 100 % laserschneidfertige DXF/SVG-Dateien umzuwandeln (Lücken automatisch schließen, offene Innendetails auf SCORE legen, doppelte Schnitte zusammenführen, Schablonenstege für schwebende Inseln anfügen und glatte Bögen einpassen).",
         "Verwenden Sie TEMPLATE (DWT), um Ihre Firmen-Layer, Textstile, Bemaßungsstile und Schriftfelder als wiederverwendbare Vorlage zu speichern.",
         "Wählen Sie unter Start → Willkommen eine andere Startzeichnung und klicken auf Einstellungen speichern, bietet die Ergebnisleiste Jetzt neue Zeichnung an. Sie öffnet einen neuen Tab; die geöffnete Zeichnung bleibt unverändert, auch mit ungespeicherter Arbeit.",
-        "Für eine Laserdatei eines Teils nutzen Sie Ausgabe › Teile, Laser & Verschachtelung › Laserdatei (DXF). Wählen Sie eine Außenkontur, um nur das Teil mit Löchern, Gravur und Text zu speichern, oder wählen Sie die ganze Zeichnung. Im selben Fenster können Sie Maße und Blätter mit eigenem Inhalt behalten. Standardmäßig entfallen alle Blätter und Maße, auch in Blöcken. Automatische Blätter allein führen zu keiner Nachfrage.",
         "Beim ersten Mal ist in der Schnelleinrichtung Leer Metrisch (mm) gewählt, so beginnen Sie auf einem leeren Blatt. Der Beispielgrundriss ist einen Klick entfernt unter Beispielzeichnungen: Architektur-Grundriss (mm). Eine Startzeichnung, die Sie vorher gewählt haben, bleibt, wie sie ist."
       ]
     },
@@ -1133,7 +1132,7 @@
       ],
       "tips": [
         "Abwicklungslänge",
-        "Beim Verschachteln bleibt BEND bei CUT. Die Laserdatei lässt BEND weg. Exportieren Sie nur die belegten Bleche, damit das Ausgangsprofil nicht mitgeschnitten wird."
+        "Beim Verschachteln bleibt BEND bei CUT. Exportieren Sie nur die belegten Bleche, damit das Ausgangsprofil nicht mitgeschnitten wird."
       ]
     },
     "nesting-remnant": {
@@ -1246,7 +1245,6 @@
       ],
       "tips": [
         "Offene Pfade innerhalb einer geschlossenen Kontur lassen sich zum Markieren statt zum Schneiden auf SCORE legen.",
-        "Laser-Heal kann Staubstriche und Mikrolöcher unterhalb der gewählten Grenzwerte entfernen und schmale gerade Schlitze durch eine SCORE-Linie ersetzen. Bei reinem Staub entfernt Anwenden diesen aus der Zeichnung oder Auswahl. Mit Ctrl+Z stellen Sie ihn wieder her. Leere Ergebnisse lassen sich nicht speichern.",
         "Schwebende Inneninseln (Verschachtelungstiefe ≥ 2 in einem Ausschnitt) werden automatisch mit sauberen gegenüberliegenden Schablonenstegen verankert, damit beim Schneiden nichts herausfällt. Inseln, die den Rand des Ausschnitts nicht erreichen, erhalten einen Steg zu einer benachbarten Insel, die bereits gehalten wird (Innere Inseln über Nachbarn halten, standardmäßig an).",
         "Die tangentiale Bogenanpassung ersetzt schwere Splines und dichte Mikrosegmente durch echte Kreisbögen (≤ 0,03 mm Sehnenfehler) und sorgt für schnelles, brandmarkenfreies G02/G03-Laserschneiden sowohl in DXF R12 als auch in SVG.",
         "Geglättete Pfade (als Bögen eingepasste Kurven) betreffen meist fast jeden Pfad; daher startet diese Kategorie in „Änderungen anzeigen“ ausgeblendet — außer Glättung ist die einzige Geometrieänderung der Datei. Klicken Sie auf den Chip, um alle eingepassten Kurven sichtbar zu machen.",
@@ -1309,34 +1307,6 @@
       "tips": [
         "Die Schaltflächen bleiben stehen, solange der Zeiger über der Leiste ist oder eine Schaltfläche den Fokus hat; sie ändern sich kurz nachdem Sie wegfahren.",
         "Der Verlauf enthält nur Befehlsnamen und Anzahlen und bleibt auf diesem Computer. Er wird nie gesendet und ist nicht Teil der Nutzungsstatistik. Einstellungen → Verlauf löschen leert ihn sofort."
-      ]
-    },
-    "laser-heal": {
-      "title": "Laser-Heal — Maßnahmenplan nach Schnittspalt im Laser Studio (LASERHEAL)",
-      "summary": "Preview-Funktion: ein Plan im Laser-Studio auf Basis der Schnittbreite Ihres Lasers (Kerf), der kleine lose Reste, kleine Lücken, zu kleine Löcher, doppelt gezeichnete Linien, sehr spitze Ecken, Kurven mit zu vielen Punkten, schmale Schlitze und lose Innenteile findet. Jede Regel zeigt, was sie gefunden hat, den empfohlenen Wert und Ihren Wert, und das Ergebnis kommt in einem Rückgängig-Schritt in Ihre Zeichnung.",
-      "keywords": [
-        "laserheal",
-        "heal",
-        "laser-heal",
-        "schnittspalt",
-        "kerf",
-        "staub",
-        "mikroloch",
-        "kerbe",
-        "schlitz",
-        "plan"
-      ],
-      "steps": [
-        "Laser-Heal ist eine Preview-Funktion: Aktivieren Sie Einstellungen → Vorschau- / Experimentelle Funktionen anzeigen. Öffnen Sie dann Ausgabe → Laser-Heal (unter „DXF exportieren“) oder Extras → Laser Studio, oder geben Sie LASERHEAL ein. Der Maßnahmenplan erscheint im Laser Studio unter der Dateiliste.",
-        "Ohne Dateien zeigt das Studio drei kurze Schritte. Hat Ihre geöffnete Zeichnung etwas zu bereinigen, bietet es Geöffnete Zeichnung bereinigen an. Sonst fügen Sie Ihre Datei mit + Dateien hinzufügen… (.ai, .svg, .pdf, .dxf, .dwg) hinzu oder ziehen sie auf die Liste.",
-        "Lesen Sie den Plan unter der Dateiliste. Geben Sie den Schnittspalt an (Kerf, typisch 0,1–0,3 mm): Jede Regel erhält daraus einen empfohlenen Wert. Jede Regel zeigt, wie viele Stellen sie gefunden hat, die Empfehlung und Ihren Wert — entfernen Sie das Häkchen, um eine Regel zu überspringen, oder geben Sie einen eigenen Wert ein. Die Zeichnung ändert sich noch nicht. Ctrl+Z im Studio macht Ihre letzte Änderung am Plan rückgängig, einen Schritt nach dem anderen, und ändert nie die Zeichnung.",
-        "Die Voreinstellung setzt auch die passenden Häkchen im Plan; Werte für Lücken, Kurven und Brücken bearbeiten Sie im Plan. Wenn eine Regel im Plan auch ein Feld unter Regeln & Ausgabe setzt, steht das an beiden Stellen. Ihre Einstellungen bleiben auf diesem Computer für das nächste Mal erhalten; Standardeinstellungen holt die Startwerte zurück.",
-        "Klicken Sie auf Plan auf Zeichnung anwenden, um das Ergebnis als CUT/SCORE/ENGRAVE-Layer in einem Rückgängig-Schritt (Ctrl+Z) in Ihre Zeichnung zu legen — die Ansicht zoomt auf das Ergebnis. Eine hinzugefügte Datei wird neben die vorhandene Zeichnung gelegt. Das Studio tritt zur Seite, damit Sie das Ergebnis prüfen können: Zurück zu… holt das Studio zurück, Studio schließen beendet es. Oder klicken Sie auf Speichern, um neue Laserdateien zu schreiben — DXF R12, DXF R2000 oder 1:1-mm-SVG (eine Datei, oder ZIP + CSV/JSON-Bericht für mehrere) —, ohne Ihre Zeichnung zu ändern."
-      ],
-      "tips": [
-        "Die Regeln: kleine lose Reste entfernen, kleine Lücken schließen, zu kleine Löcher entfernen, doppelt oder übereinander gezeichnete Linien entfernen, sehr spitze Ecken (unter 20°) und kleine Kerben an geradlinigen Konturen abrunden, Kurven mit zu vielen Punkten glätten, schmale gerade Schlitze in eine SCORE-Linie umwandeln und lose Innenteile mit kleinen Brücken halten. Klicken Sie auf eine Zahl unter Funde, um zu den Stellen zu zoomen. Was bedeuten die Zahlen? erklärt jede Zahl in der Übersicht.",
-        "CUT/CUT zählt Kreuzungen zwischen Schnittkonturen. ENGRAVE/CUT warnt vor Gravuren, die in einem Ausschnitt verloren gehen können. Prüfen Sie die Zeichnung vor dem Schneiden. Beim Speichern bleibt die Gravur an ihrer Position.",
-        "Gelbe Markierungen zeigen geschlossene Lücken und Verbindungen. Zwei Lücken und eine Verbindung ergeben zum Beispiel drei Markierungen."
       ]
     },
     "dxf-laser-cleanup": {
@@ -1685,7 +1655,7 @@
         "Beispiel: LINE 0,0 200,0 200,100 0,100 C   zeichnet ein geschlossenes Rechteck mit LINE.",
         "Sie können einen LISP-Ausdruck in eine Zeile setzen, z. B. (setq r 10), und anschließend !r als Eingabe verwenden.",
         "-ARRAY (oder -AR) fragt seine Werte nacheinander ab, wie in der Befehlszeile: -ARRAY L  R 2 6 1280 456 kopiert das letzte Objekt in 2 Zeilen und 6 Spalten mit 1280 und 456 Abstand.",
-        "Die Befehle mit Bindestrich -INSERT, -BLOCK, -WBLOCK, -PLOT, -MTEXT, -VIEW, -STYLE, -DIMSTYLE, -UNITS, -PURGE und -GROUP nehmen ihre Antworten in der Reihenfolge, in der die Befehlszeile fragt, in derselben Zeile oder eine pro Zeile: -INSERT TITLE 0,0 1 1 0 fügt den Block TITLE bei 0,0 ein. -PLOT schreibt ein PDF von Model: im Browser landet es in Downloads, auf dem Desktop fragt der Speichern-Dialog nach dem Ort. Fehlt eine Antwort, hält das Skript mit der Zeile, dem Befehl und seiner Frage an. Ein Befehl, der nur einen Dialog öffnet, etwa -TABLE, hält das Skript in dieser Zeile an und nennt den Grund.",
+        "Die Befehle mit Bindestrich -INSERT, -BLOCK, -WBLOCK, -MTEXT, -VIEW, -STYLE, -DIMSTYLE, -UNITS, -PURGE und -GROUP nehmen ihre Antworten in der Reihenfolge, in der die Befehlszeile fragt, in derselben Zeile oder eine pro Zeile: -INSERT TITLE 0,0 1 1 0 fügt den Block TITLE bei 0,0 ein. Fehlt eine Antwort, hält das Skript mit der Zeile, dem Befehl und seiner Frage an. Ein Befehl, der nur einen Dialog öffnet, etwa -TABLE, hält das Skript in dieser Zeile an und nennt den Grund.",
         "-HATCH P nimmt das Muster, seinen Maßstab und seinen Winkel, dann den Punkt in der Fläche: -HATCH P ANSI31 2 45 50,50. -MTEXT nimmt zwei Ecken, danach ist jede Zeile eine Zeile des Textes bis zu einer leeren Zeile. IMAGEATTACH und andere Befehle, die eine Dateiauswahl öffnen, werden mit einem Hinweis übersprungen; hängen Sie die Datei danach in der Befehlszeile an."
       ],
       "tips": [

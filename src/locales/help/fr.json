@@ -106,7 +106,6 @@
         "Utilisez Studio Laser (Outils → Studio Laser ou AILASER) pour transformer automatiquement des fichiers .ai complexes en fichiers DXF/SVG 100 % prêts pour la découpe laser (fermeture automatique des jeux, redirection des détails internes ouverts vers SCORE, fusion des découpes superposées, ajout de ponts de pochoir sur les îlots flottants et ajustement d'arcs lisses).",
         "Utilisez TEMPLATE (DWT) pour enregistrer les calques, styles de texte, styles de cote et cartouches de votre entreprise dans un gabarit réutilisable.",
         "Si vous choisissez un autre dessin de départ dans Début → Bienvenue et cliquez sur Enregistrer les paramètres, la barre de résultat propose Nouveau dessin maintenant. Il s’ouvre dans un nouvel onglet ; le dessin ouvert reste tel quel, même avec un travail non enregistré.",
-        "Pour un fichier laser d’une pièce, utilisez Sortie › Pièces, laser et imbrication › Fichier laser (DXF). Sélectionnez un contour pour enregistrer la pièce avec ses trous, sa gravure et son texte, ou choisissez tout le dessin. La même fenêtre permet de conserver les cotes et les feuilles avec votre contenu. Par défaut, toutes les feuilles et les cotes, même dans les blocs, sont exclues. Les feuilles automatiques seules ne déclenchent aucune question.",
         "La première fois, Configuration rapide a Vierge métrique (mm) choisi, vous commencez donc sur une feuille vide. Le plan d’exemple est à un clic sous Dessins d'exemple : Plan d'architecture (mm). Un dessin de départ choisi avant reste tel quel."
       ]
     },
@@ -1162,7 +1161,7 @@
       ],
       "tips": [
         "Longueur développée",
-        "L’imbrication associe BEND à CUT. Le fichier laser exclut BEND. Exportez uniquement les tôles imbriquées pour exclure le profil initial de la découpe."
+        "L’imbrication associe BEND à CUT. Exportez uniquement les tôles imbriquées pour exclure le profil initial de la découpe."
       ]
     },
     "nesting-remnant": {
@@ -1278,7 +1277,6 @@
       ],
       "tips": [
         "Les tracés ouverts à l’intérieur d’un contour fermé peuvent passer sur SCORE pour être marqués au lieu d’être découpés.",
-        "Laser-Heal peut supprimer les traits parasites et les micro-trous sous les seuils choisis et remplacer les fentes droites et étroites par une ligne SCORE. S’il n’y a que des traits parasites, Appliquer les retire du dessin ou de la sélection. Ctrl+Z les rétablit. Un résultat vide ne peut pas être enregistré.",
         "Les îlots internes flottants (profondeur ≥ 2 dans une découpe) sont automatiquement ancrés par des ponts de pochoir (attaches) opposés et nets afin que rien ne tombe pendant la découpe. Les îlots qui ne peuvent pas atteindre le bord de l’ouverture reçoivent un pont vers un îlot voisin déjà tenu (Tenir les îlots intérieurs par leurs voisins, activé par défaut).",
         "Le lissage en arcs tangents remplace les splines lourdes et les micro-segments denses par de vrais arcs circulaires (erreur de corde <= 0,03 mm), garantissant une découpe laser G02/G03 rapide et sans brûlure en DXF R12 comme en SVG.",
         "Les tracés lissés (courbes converties en arcs) concernent généralement presque tous les tracés ; cette catégorie est donc masquée au départ dans Afficher les modifications — sauf si le lissage est la seule modification géométrique de ce fichier. Cliquez sur sa pastille pour voir quelles courbes ont été réajustées.",
@@ -1341,34 +1339,6 @@
       "tips": [
         "Les boutons restent immobiles tant que le pointeur est sur la barre ou qu’un bouton a le focus ; ils changent peu après que vous vous éloignez.",
         "L’historique ne contient que des noms de commandes et des nombres et reste sur cet ordinateur. Il n’est jamais envoyé et ne fait pas partie des statistiques d’utilisation. Paramètres → Effacer l’historique le vide aussitôt."
-      ]
-    },
-    "laser-heal": {
-      "title": "Laser-Heal — Plan d’action selon la largeur de coupe dans le Studio Laser (LASERHEAL)",
-      "summary": "Fonction Preview : un plan dans le Studio Laser, basé sur la largeur de coupe de votre laser (kerf), qui trouve les petits bouts isolés, les petits écarts, les trous trop petits pour être découpés, les lignes tracées deux fois, les pointes très aiguës, les courbes avec trop de points, les fentes fines et les pièces intérieures libres. Chaque règle montre ce qu’elle a trouvé, la valeur recommandée et votre valeur, et le résultat entre dans votre dessin en une seule étape d’annulation.",
-      "keywords": [
-        "laserheal",
-        "heal",
-        "laser-heal",
-        "kerf",
-        "trait de coupe",
-        "poussière",
-        "micro-trou",
-        "encoche",
-        "fente",
-        "plan"
-      ],
-      "steps": [
-        "Laser-Heal est une fonction Preview : activez Paramètres → Afficher les fonctionnalités en aperçu / expérimentales. Ouvrez ensuite Sortie → Laser-Heal (sous Exporter DXF) ou Outils → Studio Laser, ou tapez LASERHEAL. Le plan d’action apparaît dans le Studio Laser, sous la liste des fichiers.",
-        "Sans fichier, le studio affiche trois étapes courtes. Si votre dessin ouvert a quelque chose à nettoyer, il propose Nettoyer le dessin ouvert. Sinon, ajoutez votre fichier avec + Ajouter des fichiers… (.ai, .svg, .pdf, .dxf, .dwg) ou déposez-le sur la liste.",
-        "Lisez le plan sous la liste des fichiers. Indiquez le trait de coupe (kerf, en général 0,1–0,3 mm) : chaque règle en tire une valeur recommandée. Chaque règle montre combien d’endroits elle a trouvés, la recommandation et Votre valeur — décochez une règle pour l’ignorer ou saisissez votre propre valeur. Le dessin ne change pas encore. Ctrl+Z dans le studio annule votre dernière modification du plan, une étape à la fois, et ne touche jamais au dessin.",
-        "Le préréglage coche aussi les cases correspondantes du plan ; les valeurs d’écart, de courbe et de pont se modifient dans le plan. Quand une règle du plan règle aussi un champ dans Règles et sortie, les deux endroits l’indiquent. Vos réglages sont gardés pour la prochaine fois sur cet ordinateur ; Réglages par défaut remet les valeurs de départ.",
-        "Cliquez sur Appliquer le plan au dessin pour mettre le résultat dans votre dessin sous forme de calques CUT/SCORE/ENGRAVE en une seule étape d’annulation (Ctrl+Z) — la vue zoome sur le résultat. Un fichier ajouté est placé à côté du dessin existant. Le studio se met de côté pour que vous puissiez vérifier le résultat : Retour à… rouvre le studio, Fermer le studio termine. Ou cliquez sur Enregistrer pour écrire de nouveaux fichiers laser — DXF R12, DXF R2000 ou SVG 1:1 mm (un fichier, ou un ZIP + rapport CSV/JSON pour plusieurs) — sans modifier votre dessin."
-      ],
-      "tips": [
-        "Les règles : supprimer les petits bouts isolés, fermer les petits écarts, supprimer les trous trop petits pour être découpés, supprimer les lignes tracées deux fois ou par-dessus d’autres, arrondir les pointes très aiguës (moins de 20°) et les minuscules encoches sur les contours à bords droits, lisser les courbes qui ont trop de points, transformer les fentes droites fines en une ligne SCORE et tenir les pièces intérieures libres par de petits ponts. Cliquez sur un nombre sous Constats pour zoomer sur ses endroits. Que signifient les chiffres ? explique chaque nombre de l’aperçu.",
-        "CUT/CUT compte les croisements entre contours de coupe. ENGRAVE/CUT signale une gravure qui risque de disparaître dans un évidement. Vérifiez le dessin avant la découpe. L’enregistrement ne déplace pas la gravure.",
-        "Les repères jaunes indiquent les espaces fermés et les raccords. Par exemple, deux espaces et un raccord donnent trois repères."
       ]
     },
     "dxf-laser-cleanup": {
@@ -1720,7 +1690,7 @@
         "Exemple : LINE 0,0 200,0 200,100 0,100 C   trace un rectangle fermé avec LINE.",
         "Vous pouvez placer une expression LISP sur une ligne, ex. (setq r 10), puis utiliser !r comme valeur d'entrée.",
         "-ARRAY (ou -AR) demande ses valeurs une par une, comme dans la ligne de commande : -ARRAY L  R 2 6 1280 456 copie le dernier objet en 2 rangées et 6 colonnes, espacées de 1280 et 456.",
-        "Les commandes avec tiret -INSERT, -BLOCK, -WBLOCK, -PLOT, -MTEXT, -VIEW, -STYLE, -DIMSTYLE, -UNITS, -PURGE et -GROUP prennent leurs réponses dans l'ordre où la ligne de commande les demande, sur la même ligne ou une par ligne : -INSERT TITLE 0,0 1 1 0 insère le bloc TITLE en 0,0. -PLOT écrit un PDF de Model : dans le navigateur il va dans Téléchargements, sur le bureau la boîte d'enregistrement demande où. S'il manque une réponse, le script s'arrête avec la ligne, la commande et sa question. Une commande qui ouvre seulement une boîte de dialogue, comme -TABLE, arrête le script sur cette ligne et en donne la raison.",
+        "Les commandes avec tiret -INSERT, -BLOCK, -WBLOCK, -MTEXT, -VIEW, -STYLE, -DIMSTYLE, -UNITS, -PURGE et -GROUP prennent leurs réponses dans l'ordre où la ligne de commande les demande, sur la même ligne ou une par ligne : -INSERT TITLE 0,0 1 1 0 insère le bloc TITLE en 0,0. S'il manque une réponse, le script s'arrête avec la ligne, la commande et sa question. Une commande qui ouvre seulement une boîte de dialogue, comme -TABLE, arrête le script sur cette ligne et en donne la raison.",
         "-HATCH P prend le motif, son échelle et son angle, puis le point dans la zone : -HATCH P ANSI31 2 45 50,50. -MTEXT prend deux coins, puis chaque ligne suivante est une ligne du texte jusqu'à une ligne vide. IMAGEATTACH et les autres commandes qui ouvrent un sélecteur de fichier sont ignorées avec une note ; joignez le fichier ensuite sur la ligne de commande."
       ],
       "tips": [

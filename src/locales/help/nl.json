@@ -110,7 +110,6 @@
         "Gebruik Laser Studio (Extra → Laser Studio of AILASER) om complexe .ai-bestanden automatisch om te zetten in 100% lasersnijklaar DXF/SVG (openingen automatisch sluiten, open binnendetails naar SCORE sturen, overlappende snijlijnen samenvoegen, bruggen toevoegen aan losse eilanden en vloeiende bogen fitten).",
         "Gebruik TEMPLATE (DWT) om je bedrijfslagen, tekststijlen, maatvoeringsstijlen en onderhoeken op te slaan als herbruikbaar sjabloon.",
         "Kies je in Start → Welkom een andere starttekening en klik je op Instellingen opslaan, dan biedt de resultaatbalk Nu nieuwe tekening aan. Die opent in een nieuw tabblad; de open tekening blijft zoals ze is, ook met niet-opgeslagen werk.",
-        "Voor een laserbestand van een onderdeel gebruik je Uitvoer › Onderdelen, Laser & Nesting › Laserbestand (DXF). Selecteer een omtrek om alleen dat onderdeel met gaten, gravure en tekst op te slaan of kies de hele tekening. In hetzelfde venster kun je maten en bladen met eigen inhoud behouden. Standaard vervallen alle bladen en maten, ook in blokken. Alleen automatische bladen leiden niet tot een vraag.",
         "De eerste keer is in Snelle configuratie Leeg Metrisch (mm) gekozen, zodat je op een leeg blad begint. De voorbeeldplattegrond is één klik verder onder Voorbeeldtekeningen: Bouwkundige plattegrond (mm). Een starttekening die je eerder koos, blijft zoals ze is."
       ]
     },
@@ -1142,7 +1141,7 @@
       ],
       "tips": [
         "Uitgeslagen lengte",
-        "Nesten houdt BEND bij CUT. Het laserbestand laat BEND weg. Exporteer alleen de geneste platen om het oorspronkelijke profiel buiten het snijbestand te houden."
+        "Nesten houdt BEND bij CUT. Exporteer alleen de geneste platen om het oorspronkelijke profiel buiten het snijbestand te houden."
       ]
     },
     "nesting-remnant": {
@@ -1254,7 +1253,6 @@
       ],
       "tips": [
         "Open paden binnen een gesloten contour kunnen naar SCORE om te markeren in plaats van te snijden.",
-        "Laser-Heal kan stoflijntjes en microgaatjes onder de ingestelde grenzen verwijderen en smalle rechte sleuven vervangen door een SCORE-lijn. Bij alleen stof verwijdert Toepassen het uit de tekening of selectie. Ctrl+Z herstelt het. Een leeg resultaat kan niet worden opgeslagen.",
         "Losse binneneilanden (diepte ≥ 2 binnen een uitgesneden gat) worden automatisch verankerd met strakke tegenoverliggende bruggen (tabs) zodat er niets uitvalt tijdens het snijden. Eilanden die de rand van het gat niet kunnen bereiken, krijgen een brug naar een naburig eiland dat al vastzit (Binnenste eilanden via buren vasthouden, standaard aan).",
         "Vloeiend rakend boogfitten vervangt zware splines en dichte microsegmenten door echte cirkelbogen (<= 0,03 mm koordefout), voor snel en schroeivrij G02/G03-lasersnijden in zowel DXF R12 als SVG.",
         "Gladgemaakte paden (curven opnieuw gefit als bogen) raken meestal bijna elk pad; daarom start die categorie verborgen in Wijzigingen tonen — behalve wanneer gladmaken de enige geometrische wijziging in dat bestand is. Klik op de chip om te zien welke curven zijn omgezet.",
@@ -1317,34 +1315,6 @@
       "tips": [
         "De knoppen blijven staan zolang de aanwijzer boven de balk is of een knop de focus heeft; ze veranderen kort nadat je weggaat.",
         "De geschiedenis bevat alleen opdrachtnamen en aantallen en blijft op deze computer. Ze wordt nooit verstuurd en hoort niet bij de gebruiksstatistieken. Instellingen → Geschiedenis wissen maakt haar meteen leeg."
-      ]
-    },
-    "laser-heal": {
-      "title": "Laser-Heal — Actieplan op basis van de snijbreedte in Laser Studio (LASERHEAL)",
-      "summary": "Preview-functie: een plan in Laser Studio, op basis van de snijbreedte van je laser (kerf), dat kleine losse stukjes, kleine openingen, gaten die te klein zijn om te snijden, dubbel getekende lijnen, heel scherpe punten, curven met te veel punten, smalle sleuven en losse binnendelen vindt. Elke regel toont wat hij vond, de aanbevolen waarde en jouw waarde, en het resultaat komt in één ongedaan-makenstap in je tekening.",
-      "keywords": [
-        "laserheal",
-        "heal",
-        "laser-heal",
-        "kerf",
-        "snedebreedte",
-        "stof",
-        "microgat",
-        "inkeping",
-        "sleuf",
-        "plan"
-      ],
-      "steps": [
-        "Laser-Heal is een Preview-functie: zet Instellingen → Voorvertoning / Experimentele functies tonen aan. Open daarna Uitvoer → Laser-Heal (onder ‘DXF exporteren’) of Extra → Laser Studio, of typ LASERHEAL. Het actieplan verschijnt in Laser Studio onder de bestandslijst.",
-        "Zonder bestanden toont de studio drie korte stappen. Heeft je geopende tekening iets om op te schonen, dan biedt hij Geopende tekening opschonen aan. Voeg anders je bestand toe met + Bestanden toevoegen… (.ai, .svg, .pdf, .dxf, .dwg) of sleep het op de lijst.",
-        "Lees het plan onder de bestandslijst. Stel de snedebreedte in (kerf, meestal 0,1–0,3 mm): elke regel krijgt daaruit een aanbevolen waarde. Elke regel toont hoeveel plekken hij vond, de aanbeveling en Jouw waarde — vink een regel uit om hem over te slaan of typ je eigen waarde. De tekening verandert nog niet. Ctrl+Z in de studio maakt je laatste planwijziging ongedaan, stap voor stap, en raakt de tekening nooit aan.",
-        "De voorinstelling zet ook de bijbehorende vinkjes in het plan; waarden voor openingen, curven en bruggen bewerk je in het plan. Als een planregel ook een veld onder Regels & uitvoer instelt, staat dat op beide plaatsen. Je instellingen blijven op deze computer bewaard voor de volgende keer; Standaardinstellingen zet de beginwaarden terug.",
-        "Klik op Plan op tekening toepassen om het resultaat als CUT/SCORE/ENGRAVE-lagen in één ongedaan-makenstap (Ctrl+Z) in je tekening te zetten — de weergave zoomt naar het resultaat. Een toegevoegd bestand komt naast de bestaande tekening. De studio gaat opzij zodat je het resultaat kunt controleren: Terug naar… haalt de studio terug, Studio sluiten stopt. Of klik op Opslaan om nieuwe laserbestanden te schrijven — DXF R12, DXF R2000 of 1:1 mm SVG (één bestand, of een ZIP + CSV/JSON-rapport voor meerdere) — zonder je tekening te wijzigen."
-      ],
-      "tips": [
-        "De regels: kleine losse stukjes verwijderen, kleine openingen sluiten, gaten die te klein zijn om te snijden verwijderen, lijnen die dubbel of over andere getekend zijn verwijderen, heel scherpe punten (onder 20°) en kleine inkepingen op contouren met rechte randen afronden, curven met te veel punten gladmaken, smalle rechte sleuven omzetten in één SCORE-lijn en losse binnendelen met kleine bruggen vasthouden. Klik op een getal onder Gevonden om naar die plekken te zoomen. Wat betekenen de getallen? legt elk getal in het overzicht uit.",
-        "CUT/CUT telt kruisingen tussen snijcontouren. ENGRAVE/CUT waarschuwt als een gravure in een uitsparing verloren kan gaan. Controleer de tekening voor het snijden. Opslaan verplaatst de gravure niet.",
-        "Gele markeringen geven zowel gesloten openingen als verbindingen aan. Twee openingen en één verbinding geven bijvoorbeeld drie markeringen."
       ]
     },
     "dxf-laser-cleanup": {
@@ -1682,7 +1652,7 @@
         "Voorbeeld: LINE 0,0 200,0 200,100 0,100 C   tekent een gesloten rechthoek met LINE.",
         "Je kunt een LISP-expressie op een regel zetten, bijv. (setq r 10), en daarna !r als invoer gebruiken.",
         "-ARRAY (of -AR) vraagt de waarden één voor één, zoals op de opdrachtregel: -ARRAY L  R 2 6 1280 456 kopieert het laatste object in 2 rijen en 6 kolommen, 1280 en 456 uit elkaar.",
-        "De opdrachten met streepje -INSERT, -BLOCK, -WBLOCK, -PLOT, -MTEXT, -VIEW, -STYLE, -DIMSTYLE, -UNITS, -PURGE en -GROUP nemen hun antwoorden in de volgorde waarin de opdrachtregel vraagt, op dezelfde regel of één per regel: -INSERT TITLE 0,0 1 1 0 voegt het blok TITLE in op 0,0. -PLOT schrijft een PDF van Model: in de browser gaat die naar Downloads, op de desktop vraagt het opslagvenster waar. Ontbreekt een antwoord, dan stopt het script met de regel, de opdracht en de vraag. Een opdracht die alleen een dialoogvenster opent, zoals -TABLE, stopt het script op die regel en zegt waarom.",
+        "De opdrachten met streepje -INSERT, -BLOCK, -WBLOCK, -MTEXT, -VIEW, -STYLE, -DIMSTYLE, -UNITS, -PURGE en -GROUP nemen hun antwoorden in de volgorde waarin de opdrachtregel vraagt, op dezelfde regel of één per regel: -INSERT TITLE 0,0 1 1 0 voegt het blok TITLE in op 0,0. Ontbreekt een antwoord, dan stopt het script met de regel, de opdracht en de vraag. Een opdracht die alleen een dialoogvenster opent, zoals -TABLE, stopt het script op die regel en zegt waarom.",
         "-HATCH P neemt het patroon, de schaal en de hoek, daarna het punt binnen het gebied: -HATCH P ANSI31 2 45 50,50. -MTEXT neemt twee hoeken, daarna is elke regel een regel van de tekst tot een lege regel. IMAGEATTACH en andere opdrachten die een bestandskiezer openen, worden met een melding overgeslagen; voeg het bestand daarna toe op de opdrachtregel."
       ],
       "tips": [

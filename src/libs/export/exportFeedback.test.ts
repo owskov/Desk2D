@@ -286,19 +286,18 @@ describe('Concise export summary, details list, and log ordering (Req 2)', () =>
     const clean = buildSvgExportFeedback({
       fileName: 'bracket.svg',
       doc: makeDocWithHiddenLayers('bracket', 0),
-      cutFile: false,
       detailLines: [],
       lang: 'en',
     });
     expect(clean.summary).toContain('bracket.svg');
     expect(clean.summary).toContain('SVG 1.1');
+    expect(clean.summary).not.toContain('cutting file');
     expect(clean.details).toEqual([]);
     expect(clean.tone).toBe('success');
 
     const withHidden = buildSvgExportFeedback({
       fileName: 'bracket.svg',
       doc: makeDocWithHiddenLayers('bracket', 2),
-      cutFile: false,
       detailLines: [],
       lang: 'da',
     });

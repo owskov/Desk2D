@@ -432,7 +432,6 @@ interface RibbonProps {
   onExportDwg: () => void;
   onExportDxf: () => void;
   /** Output › Parts, Laser & Nesting: DXF for a laser cutter, asking about dimensions and sheets (nybegynder-emne-01). */
-  onExportLaserDxf?: () => void;
   onExportSvg: () => void;
   onExportPng: () => void;
   onAttachImage: () => void;
@@ -2096,17 +2095,6 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <div className="ribbon-col">
                   <ToolBtn cmd="DWGOUT" label={tr("Export DWG")} icon="SAVE" onClick={props.onExportDwg} />
                   <ToolBtn cmd="DXFOUT" label={tr("Export DXF")} icon="SAVE" onClick={props.onExportDxf} />
-                  {/* Laser-Heal (Preview): Illustrator → Laser with its plan, in the only two-button Output column, so it sits on the
-                      row of Laser Clean right beside it without widening Output (Suite 07 7.1 at 1280 px). Core unchanged. */}
-                  {feat('laser_heal') && (
-                    <ToolBtn
-                      cmd="LASERHEAL"
-                      label="Laser-Heal"
-                      icon="TRIM"
-                      onClick={() => props.onOpenDialog('aiToLaser')}
-                      title={tr("Laser-Heal: kerf-based action plan in Laser Studio — finds dust, gaps, micro-holes, double cuts, sharp corners and loose islands, then applies the fixes in one Undo step (LASERHEAL)")}
-                    />
-                  )}
                 </div>
                 <div className="ribbon-col">
                   <ToolBtn cmd="SAVE" hintCmd={null} label={tr("Save .f2d")} icon="SAVE" onClick={props.onSaveF2d} title={tr("Save native Desk2D .f2d project")} />
@@ -2135,11 +2123,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     <ToolBtn cmd="LASERCLEAN" label={tr("Laser Clean")} icon="LASERCLEAN" title={tr("DXF Laser Cleanup — remove bend lines, title block, text, dimensions… from one drawing or a batch of files before laser cutting (LASERCLEAN)")} />
                   )}
                 </div>
-                {/* Laser file (DXF) is Core (nybegynder-emne-01): a new user finds the way to a laser file here. Box Maker
-                    shares this column: a column of its own made Output too wide at 1280 px in German with other systems' fonts. */}
                 <div className="ribbon-col">
-                    <ToolBtn cmd="LASERFILE" hintCmd={null} label={tr("Laser file (DXF)")} icon="SAVE" onClick={props.onExportLaserDxf}
-                      title={tr("Choose layers for the laser DXF. Select an outline first to save just that part.")} />
                     {feat('nesting_remnant') && (
                       <ToolBtn cmd="NESTREMNANT" label={tr("Nest on Remnant")} icon="NEST" title={tr("Nest parts inside a leftover plate: pick its closed outline on the canvas (NESTREMNANT)")} />
                     )}

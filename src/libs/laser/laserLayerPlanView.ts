@@ -46,7 +46,6 @@ export function laserLayerPlanView(
       row.engrave += r.engrave;
       row.bend += r.bend;
       row.removed += r.removed;
-      if (r.plotBlocked) row.plotBlocked = (row.plotBlocked ?? 0) + r.plotBlocked;
       row.byName = row.byName && r.byName;
       row.choice ??= r.choice;
       row.fileLayer ??= r.fileLayer;
@@ -54,7 +53,6 @@ export function laserLayerPlanView(
   }
   const rows = [...byKey.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   for (const r of rows) {
-    if (r.plotBlocked && r.plotBlocked === r.removed && !r.cut && !r.engrave && !r.bend) continue;
     r.role = r.choice ?? (removedKeys.has(r.key) ? 'remove' : r.cut > 0 ? 'cut' : r.engrave > 0 ? 'engrave' : r.bend > 0 ? null : 'remove');
   }
   const outLayer = (out.layerName || 'CUT').toLowerCase();

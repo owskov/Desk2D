@@ -3,7 +3,6 @@ import { editConflict, transferJoinedEdges } from './engine/contourTransfer';
 import { displayNorthAngle, updateSheetBars } from '@core/siteSymbols';
 import { splitWarnings } from '@core/splitTransfer';
 import { resolveSplitPair } from '@parametric/splitPair';
-import { withoutSurfaceMarks } from '@core/cutAnnotations';
 import { plotScalesForLayout } from '@core/dimLegibility';
 import { progress, progressExport, progressPreview } from '@core/progressMetrics';
 import { PanelUndo, PanelUndoContext } from './components/panelUndo';
@@ -613,7 +612,7 @@ import {
   type NestExportChoice,
   type NestExportInfo,
 } from './libs/cam/nestExport';
-import { camAddedHolesText, camMissingKerfText } from './components/camStudioText';
+import { camMissingKerfText } from './components/camStudioText';
 import { nestRunsInDrawing } from './libs/cam/nestReplace';
 import {
   nestSheetsStaleKerf,
@@ -648,7 +647,6 @@ import {
 import { gapMarksStale, joinOpenEndMarkers, withoutGapMarks } from './engine/hatchGapMarks';
 import { clearDialogDraft, stashDialogDraft } from './components/dialogDrafts';
 import { createXrefPlaceState, type WBlockRequest } from './engine/blockXrefCommands';
-import type { ScriptPlotRequest } from './engine/scriptDashPlot';
 import { createPlaceEntitiesState, sheetCommandCancelResult, SHEET_PAPER_SPACE_SAFE_COMMANDS } from './engine/sheetCommands';
 import { Ribbon } from './components/Ribbon';
 import { batchSelectionIsCurrent, batchSource, drawingTabLabels, type BatchSource } from './components/batchSelection';
@@ -746,9 +744,6 @@ import { DesktopAppNudge } from './components/DesktopAppNudge';
 import { ResultFeedbackPrompt, type ResultFeedbackCloseReason } from './components/ResultFeedbackPrompt';
 import { FloatingCardSlot } from './components/FloatingCardSlot';
 import { guessedSheetPapers } from '@dxf/sheetPaper';
-import { hasLaserFileExtras, hasLaserGeometry, hasPotentialOpenPaths, laserFileExtras, laserDxfDocument, laserFileDocument, laserLayerOptions, type LaserFileExtras } from '@dxf/laserFile';
-import { laserSelection, type LaserCount } from '@dxf/laserSelection';
-import { laserQuestion } from '@dxf/laserQuestion';
 import { ActiveDialog, type BlockCreateDraft, Dialogs, type ModalDialog, type MTextDraft } from './components/Dialogs';
 import { bindPlotMemory, PlotChoiceMemory } from '@core/plotChoices';
 import { ContextFeedbackHost } from './components/ContextFeedback';
@@ -769,7 +764,6 @@ import { EngraveDialog, type EngravePreferences } from './components/EngraveDial
 import { createEngravePlaceState, ENGRAVE_PLACE_COMMAND } from './engine/engraveCommands';
 import { SplitPartsDialog } from './components/SplitPartsDialog';
 import { LaserCleanupDialog } from './components/LaserCleanupDialog';
-import { LC_STUDIO, lcText } from './libs/laser/laserCleanText';
 import { AiToLaserDialog } from './components/AiToLaserDialog';
 import {
   externalPasteDoneMessage,
@@ -6550,118 +6544,7 @@ export const App: React.FC = () => {
    * never for the command line, scripts or a drawing without loss. With arrays the DXF cannot keep, the array question names these losses too (withDxfLossText).
    */
   const askedDxfLoss = useRef(new Set<string>());
-  /** nybegynder-emne-01: what a DXF holds besides the part, in plain words. */
-  const laserExtrasText = useCallback((x: LaserFileExtras, lang: AppLanguage) => x.dimensions > 0 && x.sheets > 0
-    ? trFmt('This DXF file also holds the dimensions ({v0}) and the sheets with their viewports ({v1}).', { v0: x.dimensions, v1: x.sheets }, lang)
-    : x.sheets > 0
-      ? trFmt('This DXF file also holds the sheets with their viewports ({v0}).', { v0: x.sheets }, lang)
-      : trFmt('This DXF file also holds the dimensions ({v0}).', { v0: x.dimensions }, lang), []);
-  // Ask about scope and extras together. An invalid selection never silently becomes a whole-drawing download.
-  const askLaserFile = useCallback((doc: CadDocument, x: LaserFileExtras | null, ids: ReadonlySet<string>,
-    layers: ReturnType<typeof laserLayerOptions>, omitIso: boolean) =>
-    new Promise<{ doc: CadDocument; keep: boolean; count?: LaserCount } | null>(resolve => {
-      const hasBends = doc.entities.some(e => e.layer.toUpperCase() === 'BEND');
-      const omitted = new Set(layers.filter(l => !l.included).map(l => l.key));
-      const extras = !x ? '' : x.dimensions > 0 && x.sheets > 0
-        ? trFmt('Also in the file: dimensions ({v0}) and sheets with content ({v1}).', { v0: x.dimensions, v1: x.sheets }, uiLang)
-        : x.sheets > 0
-          ? trFmt('Also in the file: sheets with content ({v0}).', { v0: x.sheets }, uiLang)
-          : trFmt('Also in the file: dimensions ({v0}).', { v0: x.dimensions }, uiLang);
-      const warning = [
-        x ? trUi('A laser may cut them as lines. Your drawing stays as it is.', uiLang) : '',
-        omitIso ? isoCutNotice(uiLang) : '',
-        hasBends ? trUi('The laser file always omits lines and labels on BEND.', uiLang) : '',
-      ].filter(Boolean).join(' ');
-      let keep = false;
-      type PathChoice = 'include' | 'omit' | 'whole';
-      let paths: PathChoice | undefined;
-      const show = () => {
-        const copy = laserFileDocument(doc, true, omitted);
-        const empty = !hasLaserGeometry(copy);
-        const openPaths = hasPotentialOpenPaths(copy);
-        const counts = ids.size || openPaths ? laserSelection(copy, ids) : null;
-        const scope = ids.size ? counts : null;
-        const selected = scope?.selected;
-        const withOpen = scope?.withOpen;
-        const layerOptions = layers.length ? (
-          <fieldset className="laser-file-layers">
-            <legend>{trUi('Layers', uiLang)}</legend>
-            {layers.map(l => (
-              <label key={l.key} className="check-row">
-                <input type="checkbox" checked={!omitted.has(l.key)} onChange={event => {
-                  if (event.target.checked) omitted.delete(l.key);
-                  else omitted.add(l.key);
-                  paths = undefined;
-                  show();
-                }} />
-                <span>{l.name}</span>
-                {!l.included && <small>{[
-                  !l.visible || l.frozen ? trUi('Hidden or frozen layer', uiLang, 'nestSkip') : '',
-                  l.printable === false ? trUi('Plot off', uiLang) : '',
-                ].filter(Boolean).join(' · ')}</small>}
-              </label>
-            ))}
-          </fieldset>
-        ) : null;
-        const all = trUi('Whole drawing', uiLang) + (scope ? ` (${scope.whole.parts})` : '');
-        const choice = selected?.parts === 1 ? trUi('Only the selected part', uiLang) : trUi('Only the selection', uiLang);
-        const askExtras = !scope && x;
-        const invalidSelection = scope && !selected && !withOpen
-          ? trUi('No cutting outline selected. Select a part instead of dimensions or guides, or save the whole drawing.', uiLang) : '';
-        const pathWarning = !openPaths ? '' : scope
-          ? trUi('The whole drawing may include open paths that are not in the part count.', uiLang)
-          : trUi('Nothing is selected. The whole drawing may include open paths. Cancel to select parts first.', uiLang);
-        const totals = (c: LaserCount, open: number) => trFmt('Parts {v0} · Holes {v1} · Open paths {v2}',
-          { v0: c.parts, v1: c.holes, v2: open }, uiLang);
-        const radio = (value: PathChoice, label: string, c: LaserCount, open: number) => (
-          <label className="check-row">
-            <input type="radio" name="laser-paths" value={value} checked={paths === value}
-              onChange={() => { paths = value; show(); }} />
-            <span>{label}<br />{totals(c, open)}</span>
-          </label>
-        );
-        const options = withOpen && scope ? <>
-          <fieldset className="laser-file-layers">
-            <legend>{trUi('What should the laser file contain?', uiLang)}</legend>
-            {radio('include', trUi('Selection including selected open paths', uiLang), withOpen, withOpen.open)}
-            {selected && radio('omit', trUi('Selection without selected open paths', uiLang), selected, selected.open)}
-            {radio('whole', trUi('Whole drawing', uiLang), scope.whole, scope.wholeOpen)}
-          </fieldset>
-          {layerOptions}
-        </> : layerOptions;
-        const output = paths === 'whole' ? null : paths === 'include' ? withOpen : selected;
-        setDownloadQuestion({
-          title: trUi('Laser file (DXF)', uiLang),
-          message: empty ? trUi('Choose a layer with geometry to save.', uiLang)
-            : withOpen ? selected ? trUi('Choose whether to include the selected open paths.', uiLang)
-              : trUi('The selection contains open paths but no closed outlines. Cancel to select again.', uiLang)
-            : invalidSelection || pathWarning || trUi('What should the laser file contain?', uiLang),
-          detail: [
-            invalidSelection && pathWarning,
-            !withOpen && openPaths && counts && [
-              selected && `${choice} — ${totals(selected, selected.open)}`,
-              `${trUi('Whole drawing', uiLang)} — ${totals(counts.whole, counts.wholeOpen)}`,
-            ].filter(Boolean).join('. '),
-            selected?.addedHoles ? camAddedHolesText(selected.addedHoles, uiLang).trim() : '',
-            extras, warning, trUi('Check all paths before cutting. The DXF does not set machine operations.', uiLang),
-          ].filter(Boolean).join(' '),
-          options,
-          checkbox: scope && x ? { label: trUi('Keep them', uiLang), onChange: value => { keep = value; } } : undefined,
-          confirmLabel: withOpen ? trUi('Save DXF', uiLang) : askExtras ? trUi('Leave them out', uiLang) : scope ? `${choice} (${selected?.parts ?? 0})` : all,
-          confirmTone: 'primary', defaultFocus: empty || withOpen || (scope ? !selected : openPaths) ? 'cancel' : 'confirm',
-          confirmDisabled: empty || (withOpen ? !paths : !!scope && !selected),
-          secondaryLabel: askExtras ? trUi('Keep them', uiLang) : scope && !withOpen ? all : undefined,
-          secondaryDisabled: empty,
-          cancelLabel: trUi('Cancel', uiLang),
-          onCancel: () => resolve(null),
-          onConfirm: () => resolve({ doc: output?.doc ?? copy, keep, count: output ?? scope?.whole }),
-          onSecondary: () => resolve({ doc: copy, keep: !!askExtras || keep, count: scope?.whole }),
-        });
-      };
-      show();
-    }), [uiLang]);
   const publishOutcomeRef = useRef<((raw: Omit<CommandOutcomeBanner, 'id'>, sourceDoc?: CadDocument) => void) | null>(null);
-  const saveLaserCopyRef = useRef<(ask: boolean) => void>(() => {});
   const askDxfLoss = useCallback((tabId: string, doc: CadDocument, offerSketch = true) => {
     const sketch = sketchDimSaveOffer(tabId, offerSketch ? doc : undefined);
     if (askedDxfLoss.current.has(tabId) && !sketch.askAgain(askedDxfSketch.current)) return Promise.resolve('dxf' as const);
@@ -7091,9 +6974,7 @@ export const App: React.FC = () => {
   const handleExportDxf = useCallback(
     // interactive: the DXF button asks first when the copy loses something, as Save does; DXFOUT, scripts and the
     // packed sheets of a nest (a cutting file) do not (dxf-xref-tab-01).
-    // extras (nybegynder-emne-01): 'ask' is Laser file (DXF), 'leave-out' the result bar's Save without them; 'keep'
-    // writes dimensions and sheets as always and, from the DXF button, says so afterwards.
-    async (overrideDoc?: CadDocument, interactive = false, extras: 'keep' | 'ask' | 'leave-out' = 'keep') => {
+    async (overrideDoc?: CadDocument, interactive = false) => {
       const snapshotTab = currentTab;
       const hasOverride = isCadDoc(overrideDoc);
       let targetDoc = currentTab.beditSession
@@ -7101,40 +6982,6 @@ export const App: React.FC = () => {
         : hasOverride
           ? overrideDoc
           : exportableDoc;
-      // Keeping dimensions or sheets is never permission to cut an illustration.
-      const omitIso = extras !== 'keep' && !!targetDoc.isoLinks?.length;
-      if (extras !== 'keep') targetDoc = withoutSurfaceMarks(targetDoc);
-      const found = laserFileExtras(targetDoc);
-      // A silent laser download uses the same default as Enter, including removal of automatic viewports.
-      let leftOut = extras !== 'keep' && hasLaserFileExtras(found);
-      const question = extras === 'ask' ? laserQuestion(targetDoc, found) : null;
-      let count: LaserCount | undefined;
-      if (extras === 'ask') {
-        setFileNotice(null);
-        setCommandOutcome(null);
-        const ids = snapshotTab.beditSession || isCadDoc(overrideDoc) ? EMPTY_ID_SET : snapshotTab.selectedIds;
-        const available = laserFileDocument(targetDoc, true, new Set());
-        const layers = laserLayerOptions(targetDoc, available);
-        // Only a plain drawing without potential open paths can skip the scope question.
-        const chooseLayers = layers.length !== 1 || layers[0].name !== '0' || !layers[0].included;
-        if (!hasLaserGeometry(available)) {
-          setFileNotice(trUi('Draw or open a part first. Make sure its layers are visible and printable.', uiLang, 'app.history'));
-          return false;
-        }
-        if (chooseLayers || ids.size || question || hasPotentialOpenPaths(available)) {
-          const answer = await askLaserFile(targetDoc, question, ids, layers, omitIso);
-          if (!answer) {
-            appendLogs([`Save cancelled ("${targetDoc.name}.dxf").`]);
-            return false;
-          }
-          targetDoc = answer.doc;
-          count = answer.count;
-          leftOut = !answer.keep && hasLaserFileExtras(found);
-        } else {
-          targetDoc = available;
-        }
-      }
-      if (extras !== 'keep') targetDoc = laserDxfDocument(targetDoc, !leftOut);
       const inspected = inspectDxfExport(targetDoc, uiLang);
       const { arrayNotice, hasLinkedImages } = inspected;
       let { notes: simplifications, info: dxfInfo, version } = inspected;
@@ -7162,7 +7009,7 @@ export const App: React.FC = () => {
       }) ?? (arrayNotice ? { copy: true, protectExisting: hasLinkedImages } : undefined);
       let alsoF2d = false;
       if (interactive && !arrayNotice) {
-        const choice = await askDxfLoss(snapshotTab.tabId, targetDoc, extras === 'keep' && !currentTab.beditSession && !isCadDoc(overrideDoc));
+        const choice = await askDxfLoss(snapshotTab.tabId, targetDoc, !currentTab.beditSession && !isCadDoc(overrideDoc));
         if (choice === 'cancel') {
           setFileNotice(null);
           appendLogs([`Save cancelled ("${name}").`]);
@@ -7186,7 +7033,7 @@ export const App: React.FC = () => {
       }
       // graveringsramme-konflikt-01: the Ribbon's DXF is an ordinary drawing file; a drawing prepared for laser gets
       // one short line pointing to the laser file (no new dialog, nothing blocked).
-      const laserHint = interactive && extras === 'keep' && isLaserPreparedDoc(targetDoc)
+      const laserHint = interactive && isLaserPreparedDoc(targetDoc)
         ? trFmt('This drawing is prepared for laser. This DXF is an ordinary drawing file — save the laser file in {tool}.', { tool: trUi(LASER_STUDIO_LABEL, uiLang) }, uiLang)
         : null;
       if (laserHint) setFileNotice(laserHint);
@@ -7207,35 +7054,18 @@ export const App: React.FC = () => {
         warn: simplifications.length > 0,
         lang: uiLang,
       });
-      // Show the laser guidance and the file receipt together. A second outcome would hide the first.
-      const saved = count
-        ? trFmt('Laser file saved. Parts: {v0}. Holes: {v1}.', { v0: count.parts, v1: count.holes }, uiLang)
-        : leftOut ? trFmt('Saved {v0} without dimensions and sheets.', { v0: fileName }, uiLang) : '';
-      const hasExtras = hasLaserFileExtras(found);
-      const copy = interactive && extras === 'keep' ? laserDxfDocument(targetDoc, false) : undefined;
-      const unused = copy && (copy.layers.length < targetDoc.layers.length || Object.keys(copy.blocks).length < Object.keys(targetDoc.blocks).length);
-      const offer = !saved && interactive && extras === 'keep' && (hasExtras || unused);
-      const guidance = offer && hasExtras
-        ? `${laserExtrasText(found, uiLang)} ${trUi('A laser or cutting program may cut them as lines. Leave them out for a laser file.', uiLang)}`
-        : saved;
-      const label = (lang: AppLanguage) => unused ? lcText(LC_STUDIO.laserCopy, lang) : trUi('Save without them', lang);
-      appendLogs(saved ? [saved, ...fb.logLines] : fb.logLines);
+      appendLogs(fb.logLines);
       publishOutcomeRef.current?.({
         cmd: 'DXFOUT',
-        summary: guidance ? `${fb.summary} ${guidance}` : fb.summary,
-        tone: offer && fb.tone === 'success' ? 'info' : fb.tone,
+        summary: fb.summary,
+        tone: fb.tone,
         details: fb.details.length ? fb.details : undefined,
         tabId: snapshotTab.tabId,
-        extraAction: offer ? {
-          label: label(uiLang), labelForLang: label, tone: 'primary', testId: 'outcome-dxf-without-extras-btn',
-          onClick: () => { setCommandOutcome(null); saveLaserCopyRef.current(false); },
-        } : undefined,
       }, targetDoc);
       if (alsoF2d) saveF2dAfter(snapshotTab.tabId);
-      if (omitIso) setFileNotice(isoCutNotice(uiLang));
       return fileName;
     },
-    [exportableDoc, currentTab, appendLogs, uiLang, confirmLinkedDxf, confirmArrayCopy, downloadBlobWithUsage, askDxfLoss, saveF2dAfter, askLaserFile, laserExtrasText, showSketchDimsForSave],
+    [exportableDoc, currentTab, appendLogs, uiLang, confirmLinkedDxf, confirmArrayCopy, downloadBlobWithUsage, askDxfLoss, saveF2dAfter, showSketchDimsForSave],
   );
 
   // billede-i-dxf-01: a picture file whose name a placeholder links to (a file's IMAGE) shows it in every such
@@ -7352,7 +7182,6 @@ export const App: React.FC = () => {
           ? overrideDoc
           : exportableDoc;
       const { svg, notices, omitIso } = buildSvgFile(targetDoc, {}, uiLang);
-      const cutFile = hasNestedParts(targetDoc);
       const name = suggestQuickExportFileName({
         docName: targetDoc.name,
         ext: 'svg',
@@ -7387,7 +7216,6 @@ export const App: React.FC = () => {
       const fb = buildSvgExportFeedback({
         fileName,
         doc: targetDoc,
-        cutFile,
         detailLines: [
           ...notices.map((notice) => 'SVGOUT: ' + notice),
           ...(underlayLine ? [underlayLine] : []),
@@ -7463,13 +7291,8 @@ export const App: React.FC = () => {
     [currentTab, chooseNestExport, appendLogs, uiLang, blockUnsafeSheetKerf, checkedSheetFile],
   );
 
-  // Read the live drawing after Apply has committed. Retain the usual nesting and laser-file choices.
-  saveLaserCopyRef.current = (ask) => {
-    void exportWithNestChoice('dxf', (sheets) => handleExportDxf(sheets, ask && !sheets, ask ? 'ask' : 'leave-out'));
-  };
-
   // Export SVG (Ribbon, File menu, typed SVGOUT): confirm the viewing copy before downloading.
-  // After NEST the file is a cutting file already and the Sheets-only question follows at once.
+  // After NEST, ask whether to export only the sheets.
   const [svgExportAsk, setSvgExportAsk] = useState<{ tabId: string; cmd?: string } | null>(null);
   const askSvgExport = useCallback((cmd?: string) => {
     const tab = currentTab;
@@ -11437,12 +11260,7 @@ export const App: React.FC = () => {
       }
       else if (action === 'undo') handleUndo();
       else if (action === 'redo') handleRedo();
-      // script-svar-01: -WBLOCK and -PLOT in a script write through the same code as the WBLOCK and Plot dialogs.
       else if (action === 'wblock' && payload) void handleExportWBlock(payload as WBlockRequest, undefined, overrideDoc);
-      else if (action === 'plotPdf' && payload) {
-        const req = payload as ScriptPlotRequest;
-        handleExportPdf(req.layout, overrideDoc, req.plotArea, undefined, undefined, req.fileName);
-      }
       else if (action === 'open') openFilesDialogRef.current();
       else if (action === 'open-compare') startCompareOpen();
       else if (action === 'placeWireTable') {
@@ -11456,7 +11274,7 @@ export const App: React.FC = () => {
         setTimeout(() => runCommandByNameRef.current?.(cmd), 0);
       }
     },
-    [handleSaveProject, handleExportDxf, handleExportDwg, handleExportSvg, handleUndo, handleRedo, setSelectedIds, appendLogs, warnNestExport, exportableDoc, handleExportWBlock, handleExportPdf, startCompareOpen],
+    [handleSaveProject, handleExportDxf, handleExportDwg, handleExportSvg, handleUndo, handleRedo, setSelectedIds, appendLogs, warnNestExport, exportableDoc, handleExportWBlock, startCompareOpen],
   );
 
   const finishBlockBeforeLayout = trBi(
@@ -11882,12 +11700,6 @@ export const App: React.FC = () => {
         void checkForAppUpdates({ manual: true }).then((result) => {
           if (result.status === 'error' || result.errorPhase === 'check') reportFailure();
         }, reportFailure);
-        return;
-      }
-      // Laser-Heal (F-002) is a Preview feature. Typed commands meet the shared Preview gate above; from any other
-      // source (scripts, LISP, MCP) LASERHEAL shows the same notice with "Turn on Preview" instead of opening.
-      if (resolved === 'LASERHEAL' && !isFeatureEnabled('laser_heal', showPreviewFeatures)) {
-        showPreviewGateNotice(resolved, rawCmd, getFeatureSpec('laser_heal'));
         return;
       }
       if (ENABLE_MCP && (resolved === 'AICHAT' || resolved === 'AICONNECT' || resolved === 'AISCRIPT') && !aiEnabled) {
@@ -16538,10 +16350,6 @@ export const App: React.FC = () => {
           // The packed sheets of a nest are a cutting file: no new question (dxf-xref-tab-01).
           void exportWithNestChoice('dxf', (sheets) => handleExportDxf(sheets, !sheets));
         }}
-        onExportLaserDxf={() => {
-          // Layer choices apply to the requested scope, including a nest's packed sheets.
-          saveLaserCopyRef.current(true);
-        }}
         onExportSvg={() => askSvgExport()}
         onExportPng={handleExportPng}
         onAttachImage={() => imageInputRef.current?.click()}
@@ -19101,7 +18909,6 @@ export const App: React.FC = () => {
                   // result bar with Show (zoom + mark) — the studio has closed, so its warning is gone.
                   const present = new Set((finalDoc ?? doc).entities.map((e) => e.id));
                   const leftIds = leftovers.ids.filter((id) => present.has(id));
-                  const copy = leftovers.cleanedCopy;
                   setSelectedIds(new Set(leftIds));
                   appendLogs([logMsg]);
                   handleZoomExtents();
@@ -19114,17 +18921,6 @@ export const App: React.FC = () => {
                       changedIds: leftIds.length > 0 ? leftIds : undefined,
                       gapPoints: leftovers.openEnds.length > 0 ? leftovers.openEnds : undefined,
                       persistent: leftIds.length > 0,
-                      extraAction: copy === null ? undefined : copy ? {
-                        label: lcText(LC_STUDIO.saveCleaned, uiLang, { format: copy.format }),
-                        labelForLang: lang => lcText(LC_STUDIO.saveCleaned, lang, { format: copy.format }),
-                        testId: 'outcome-laser-compact-btn', tone: 'primary',
-                        onClick: copy.download,
-                      } : {
-                        label: lcText(LC_STUDIO.laserCopy, uiLang),
-                        labelForLang: lang => lcText(LC_STUDIO.laserCopy, lang),
-                        testId: 'outcome-laser-compact-btn', tone: 'primary',
-                        onClick: () => saveLaserCopyRef.current(true),
-                      },
                       undoDepth: activeTabNow ? activeTabNow.undoStack.length : undefined,
                     },
                     finalDoc ?? doc,
@@ -19146,7 +18942,6 @@ export const App: React.FC = () => {
           doc={doc}
           selectedIds={selectedIds}
           uiLang={uiLang}
-          laserHeal={isFeatureEnabled('laser_heal', showPreviewFeatures)}
           loadDrawing={aiLaserLoadDrawing}
           onApplyDoc={(updater, logMsg, applyOpts) => {
             const hadIds = new Set(doc.entities.map((e) => e.id));

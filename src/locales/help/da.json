@@ -106,7 +106,6 @@
         "Brug Laser Studio (Værktøjer → Laser Studio eller AILASER) til automatisk at omdanne komplekse .ai-filer til 100 % laserklare DXF/SVG-filer (auto-lukning af gab, indvendige åbne detaljer til SCORE, forening af overlappende snit, stencilbroer til løse øer og glat buetilpasning).",
         "Brug TEMPLATE (DWT) til at gemme firmaets lag, tekststile, målsætningsstile og tegnehoveder som en genanvendelig skabelon.",
         "Vælger du en anden starttegning i Start → Velkomst og klikker på Gem indstillinger, tilbyder resultatlinjen Ny tegning nu. Den åbner en ny fane; den tegning, du har åben, bliver, som den er, også med ikke-gemt arbejde.",
-        "Eksport › Emner, laser og nesting › Laserfil (DXF). Vælg en yderkant for kun at gemme emnet med huller, gravering og tekst, eller vælg Hele tegningen. I samme vindue kan du beholde mål og ark med eget indhold. Som udgangspunkt udelades alle ark og mål, også i blokke. Er der kun automatiske ark, bliver du ikke spurgt om dem.",
         "Første gang er Tom tegning (mm) valgt i Hurtigopsætning, så du starter på et tomt ark. Eksempelplantegningen er ét klik væk under Eksempeltegninger: Plantegning (mm). En starttegning, du har valgt før, bliver, som den er."
       ]
     },
@@ -1141,7 +1140,7 @@
       ],
       "tips": [
         "Udfoldet længde",
-        "Nesting tager BEND med CUT. Laserfil udelader BEND. Eksportér kun de nestede plader for at holde den oprindelige profil ude af skærefilen."
+        "Nesting tager BEND med CUT. Eksportér kun de nestede plader for at holde den oprindelige profil ude af skærefilen."
       ]
     },
     "nesting-remnant": {
@@ -1252,7 +1251,6 @@
       ],
       "tips": [
         "Åbne streger inde i en lukket kontur kan flyttes til SCORE, så de bliver ridset i stedet for skåret.",
-        "Laser-Heal kan fjerne støvstreger og mikrohuller under de valgte grænser og erstatte tynde, lige spalter med en SCORE-streg. Er der kun støv, fjerner Anvend det fra tegningen eller markeringen. Ctrl+Z gendanner det. Et tomt resultat kan ikke gemmes.",
         "Løse indre øer (dybde ≥ 2 inde i en udskæring) forankres automatisk med rene modstående stencilbroer (tappe), så intet falder ud under skæringen. Øer, der ikke kan nå hullets kant, får en bro til en naboø, der allerede holdes (Hold indre øer via naboøer, slået til som standard).",
         "Glat tangent-buetilpasning erstatter tunge splines og tætte mikrosegmenter med ægte cirkelbuer (≤ 0,03 mm kordefejl), hvilket giver hurtig, svidefri G02/G03-laserskæring i både DXF R12 og SVG.",
         "Udglattede baner (kurver omregnet til buer) berører typisk næsten hver bane, så kategorien starter skjult under Vis ændringer — medmindre udglatning er den eneste geometriændring i filen. Klik på chippen for at se hvilke kurver der blev omregnet.",
@@ -1317,34 +1315,6 @@
       "tips": [
         "Knapperne står stille, mens markøren er over båndet, eller en knap har fokus; de skifter kort efter, at du flytter væk.",
         "Historikken indeholder kun kommandonavne og antal og bliver på denne computer. Den sendes aldrig og er ikke en del af brugsstatistikken. Indstillinger → Ryd historik tømmer den med det samme."
-      ]
-    },
-    "laser-heal": {
-      "title": "Laser-Heal — handlingsplan ud fra snitbredden i Laser Studio (LASERHEAL)",
-      "summary": "Preview-funktion: en plan i Laser-studiet ud fra laserens snitbredde (kerf), der finder små løse stumper, små gab, huller der er for små til at skære, linjer tegnet to gange, meget spidse hjørner, kurver med for mange punkter, tynde spalter og løse indre dele. Hver regel viser, hvad den fandt, den anbefalede værdi og din værdi, og resultatet kommer ind i tegningen i ét Fortryd-trin.",
-      "keywords": [
-        "laserheal",
-        "heal",
-        "laser-heal",
-        "snitbredde",
-        "kerf",
-        "støv",
-        "mikro-hul",
-        "hak",
-        "spalte",
-        "handlingsplan"
-      ],
-      "steps": [
-        "Laser-Heal er en Preview-funktion: slå Indstillinger → Vis Preview / Eksperimentelle funktioner til. Åbn derefter fanen Eksport → Laser-Heal (under Eksportér DXF) eller Værktøjer → Laser Studio, eller skriv LASERHEAL. Handlingsplanen vises i Laser Studio under fillisten.",
-        "Uden filer viser studiet tre korte trin. Har din åbne tegning noget at rense, foreslår det Rens den åbne tegning. Ellers tilføj din fil med + Tilføj filer… (.ai, .svg, .pdf, .dxf, .dwg) eller træk den ind på listen.",
-        "Læs planen under fillisten. Angiv snitbredden (kerf, typisk 0,1–0,3 mm): hver regel får en anbefalet værdi ud fra den. Hver regel viser antal fund, anbefalingen og Din værdi — fjern fluebenet for at springe en regel over, eller skriv din egen værdi. Tegningen ændres endnu ikke. Ctrl+Z i studiet fortryder din seneste ændring i planen, ét trin ad gangen, og rører aldrig tegningen.",
-        "Forudindstillingen sætter også de tilsvarende flueben i planen; gab-, kurve- og brobredder redigeres i planen. Når en regel i planen også sætter et felt under Regler og eksport, står det begge steder. Dine indstillinger huskes til næste gang på denne computer; Nulstil værdier gendanner de anbefalede tal. Nulstil alle valg gendanner også fluebenene.",
-        "Klik Anvend planen på tegningen for at lægge resultatet ind i tegningen som CUT/SCORE/ENGRAVE-lag i ét Fortryd-trin (Ctrl+Z) — visningen zoomer til resultatet. En fil, du har tilføjet, placeres ved siden af den eksisterende tegning. Studiet træder til side, så du kan tjekke resultatet: Tilbage til… henter studiet igen, Luk studiet afslutter. Eller klik Gem for at skrive nye laserfiler — DXF R12, DXF R2000 eller 1:1 mm SVG (én fil, eller ZIP + CSV/JSON-rapport for flere) — uden at ændre tegningen."
-      ],
-      "tips": [
-        "Reglerne: fjern små løse stumper, luk små gab, fjern huller der er for små til at skære, fjern linjer tegnet to gange eller oven i andre, rund meget spidse hjørner (under 20°) og små hak af på konturer med lige kanter, glat kurver med for mange punkter, gør tynde lige spalter til én SCORE-linje, og hold løse indre dele fast med små broer. Klik på et tal under Fund for at zoome til stederne. Hvad betyder tallene? forklarer hvert tal i oversigten.",
-        "CUT/CUT tæller kryds mellem skærelinjer. ENGRAVE/CUT advarer, hvis gravering kan gå tabt i et hul. Tjek tegningen før skæring. Graveringen flyttes ikke, når du gemmer.",
-        "De gule markeringer viser både lukkede gab og samlinger. To gab og én samling giver for eksempel tre markeringer."
       ]
     },
     "dxf-laser-cleanup": {
@@ -1687,7 +1657,7 @@
         "Eksempel: LINE 0,0 200,0 200,100 0,100 C   tegner et lukket rektangel med LINE.",
         "Du kan indsætte et LISP-udtryk på en linje, fx (setq r 10), og derefter bruge !r som input.",
         "-ARRAY (eller -AR) spørger om sine værdier én ad gangen, som på kommandolinjen: -ARRAY L  R 2 6 1280 456 kopierer det sidste objekt i 2 rækker og 6 kolonner med 1280 og 456 imellem.",
-        "Kommandoerne med streg -INSERT, -BLOCK, -WBLOCK, -PLOT, -MTEXT, -VIEW, -STYLE, -DIMSTYLE, -UNITS, -PURGE og -GROUP tager deres svar i den rækkefølge, kommandolinjen spørger, på samme linje eller ét pr. linje: -INSERT TITLE 0,0 1 1 0 sætter blokken TITLE ind ved 0,0. -PLOT skriver en PDF af Model: i browseren havner den i Overførsler, på skrivebordet spørger gem-dialogen hvor. Mangler et svar, stopper scriptet med linjen, kommandoen og dens spørgsmål. En kommando, der kun åbner en dialog, fx -TABLE, stopper scriptet på den linje og siger hvorfor.",
+        "Kommandoerne med streg -INSERT, -BLOCK, -WBLOCK, -MTEXT, -VIEW, -STYLE, -DIMSTYLE, -UNITS, -PURGE og -GROUP tager deres svar i den rækkefølge, kommandolinjen spørger, på samme linje eller ét pr. linje: -INSERT TITLE 0,0 1 1 0 sætter blokken TITLE ind ved 0,0. Mangler et svar, stopper scriptet med linjen, kommandoen og dens spørgsmål. En kommando, der kun åbner en dialog, fx -TABLE, stopper scriptet på den linje og siger hvorfor.",
         "-HATCH P tager mønsteret, dets skala og dets vinkel og derefter punktet inde i området: -HATCH P ANSI31 2 45 50,50. -MTEXT tager to hjørner, og derefter er hver linje en linje i teksten, indtil der kommer en tom linje. IMAGEATTACH og andre kommandoer, der åbner et filvalg, springes over med en besked; vedhæft filen bagefter på kommandolinjen."
       ],
       "tips": [

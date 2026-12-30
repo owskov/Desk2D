@@ -268,7 +268,7 @@ function flatten(doc: CadDocument, scope: ReadonlySet<string> | null | undefined
       try {
         const kids = explodeEntity(e, doc);
         if (kids && kids.length > 0) {
-          if (!lVis || l?.printable === false || e.layer !== '0') touch(e.layer);
+          if (!lVis || e.layer !== '0') touch(e.layer);
           const { hiddenKeys, overrideByDepth } = nested(e.blockName);
           const vis = hiddenKeys.size > 0 ? explodeEntity(e, flagged(hiddenKeys)) : null;
           const childOv: Array<AiLaserRole | undefined> = new Array(kids.length).fill(undefined);
@@ -320,7 +320,7 @@ function flatten(doc: CadDocument, scope: ReadonlySet<string> | null | undefined
     const only = st.entityCount > 0 && st.vectorCount === 0 && st.textCount > 0;
     if (only) textOnly.add(name);
     const ov = options.layerRoles[name];
-    const auto = getLayer(doc, name)?.printable === false ? 'ignore' : classifyLayerAutoRole(name, st.visible, dom, only, options);
+    const auto = classifyLayerAutoRole(name, st.visible, dom, only, options);
     roleOf.set(name, ov && ov !== 'auto' ? ov : auto);
   }
 
@@ -378,14 +378,13 @@ export function prepareAiForLaserWithText(
     const ov = options.layerRoles[name];
     if (r === 'ignore' && view.textOnly.has(name) && (!ov || ov === 'auto')) {
       const l = getLayer(doc, name);
-      if (l?.printable === false) return 'ignore';
       const visible = l ? l.visible && !l.frozen : true;
       if (classifyLayerAutoRole(name, visible, undefined, false, options) === 'engrave') return 'engrave';
     }
     return r;
   };
   const hidden = (it: Item, role: AiLaserRole) => role === 'ignore' && (it.hiddenByNestedInsert || !it.layerVisible);
-  // A text-only choice must never bypass Plot or an ignored enclosing INSERT.
+  // A text-only choice must never bypass a hidden layer or an ignored enclosing INSERT.
   const excluded = (it: Item) =>
     skipLaserLayer(getLayer(doc, it.sourceLayer), options.layerRoles[it.sourceLayer], options) ||
     it.parentExcluded;
@@ -502,7 +501,7 @@ export function prepareAiForLaserWithText(
   const kindFor = (it: Item): AiLaserLeftOutKind => {
     const r = role(it);
     if (hidden(it, r)) return 'hidden';
-    if (isVector(it.entity) || (r === 'ignore' && getLayer(doc, it.sourceLayer)?.printable === false)) return 'ignored';
+    if (isVector(it.entity)) return 'ignored';
     return kindOf(it.entity);
   };
   for (const e of doc.entities) {

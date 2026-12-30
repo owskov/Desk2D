@@ -105,7 +105,6 @@
         "Użyj Studio Laser (Narzędzia → Studio Laser lub AILASER), aby automatycznie przekształcić złożone pliki .ai w pliki DXF/SVG w 100% gotowe na laser (automatyczne zamykanie szczelin, kierowanie otwartych detali wewnętrznych na SCORE, scalanie nakładających się cięć, dodawanie mostków szablonowych dla wysp i dopasowywanie gładkich łuków).",
         "Użyj TEMPLATE (DWT), aby zapisać firmowe warstwy, style tekstu, style wymiarowania i tabelki rysunkowe jako wielokrotnie używany szablon.",
         "Gdy wybierzesz inny rysunek startowy w Start → Ekran powitalny i klikniesz Zapisz ustawienia, pasek wyników zaproponuje Nowy rysunek teraz. Otworzy się on w nowej karcie; otwarty rysunek zostaje bez zmian, także z niezapisaną pracą.",
-        "Aby zrobić plik do lasera z części, użyj Wyjście › Części, laser i nesting › Plik do lasera (DXF). Wybierz obrys, aby zapisać tylko część z otworami, grawerem i tekstem, lub wybierz cały rysunek. W tym samym oknie można zachować wymiary i arkusze z własną treścią. Domyślnie pomijane są wszystkie arkusze i wymiary, także w blokach. Same arkusze automatyczne nie powodują pytania.",
         "Za pierwszym razem w Szybka konfiguracja wybrany jest Pusty metryczny (mm), więc zaczynasz na pustym arkuszu. Przykładowy rzut jest o jedno kliknięcie dalej w Przykładowe rysunki: Rzut architektoniczny (mm). Rysunek startowy wybrany wcześniej pozostaje bez zmian."
       ]
     },
@@ -1079,7 +1078,7 @@
       ],
       "tips": [
         "Długość rozwinięcia",
-        "Rozmieszczanie przenosi BEND razem z CUT. Plik laserowy pomija BEND. Eksportuj tylko rozmieszczone arkusze, aby nie wycinać pierwotnego profilu."
+        "Rozmieszczanie przenosi BEND razem z CUT. Eksportuj tylko rozmieszczone arkusze, aby nie wycinać pierwotnego profilu."
       ]
     },
     "nesting-remnant": {
@@ -1187,7 +1186,6 @@
       ],
       "tips": [
         "Otwarte ścieżki wewnątrz zamkniętego konturu można przenieść do SCORE, aby je znakować zamiast wycinać.",
-        "Laser-Heal może usunąć drobne kreski i mikrootwory poniżej ustawionych progów oraz zastąpić wąskie proste szczeliny linią SCORE. Jeśli są tylko drobne kreski, polecenie Zastosuj usuwa je z rysunku lub zaznaczenia. Ctrl+Z je przywraca. Pustego wyniku nie można zapisać.",
         "Pływające wewnętrzne wyspy (głębokość ≥ 2 wewnątrz wycięcia) są automatycznie kotwiczone symetrycznymi mostkami szablonowymi, aby żaden element nie wypadł podczas cięcia. Wyspy, które nie sięgają krawędzi otworu, dostają mostek do sąsiedniej wyspy, która jest już utrzymana (Utrzymuj wewnętrzne wyspy przez sąsiednie, domyślnie włączone).",
         "Dopasowanie gładkich stycznych łuków zastępuje ciężkie splajny i gęste mikrosegmenty prawdziwymi łukami kołowymi (błąd cięciwy <= 0,03 mm), zapewniając szybkie cięcie laserowe G02/G03 bez przypaleń zarówno w DXF R12, jak i SVG.",
         "Wygładzone ścieżki (krzywe dopasowane jako łuki) dotyczą zwykle prawie każdej ścieżki, więc ta kategoria jest domyślnie ukryta w Pokaż zmiany — chyba że wygładzenie jest jedyną zmianą geometrii tego pliku. Kliknij jej etykietę, aby zobaczyć dopasowane krzywe.",
@@ -1250,33 +1248,6 @@
       "tips": [
         "Przyciski stoją w miejscu, gdy wskaźnik jest nad paskiem lub przycisk ma fokus; zmieniają się chwilę po odsunięciu wskaźnika.",
         "Historia zawiera tylko nazwy poleceń i liczby i zostaje na tym komputerze. Nigdy nie jest wysyłana i nie należy do statystyk użytkowania. Ustawienia → Wyczyść historię od razu ją opróżnia."
-      ]
-    },
-    "laser-heal": {
-      "title": "Laser-Heal — plan działań według szerokości cięcia w Studio Laser (LASERHEAL)",
-      "summary": "Funkcja Preview: plan w studiu Laser, oparty na szerokości cięcia lasera (kerf), który znajduje drobne luźne kawałki, małe szczeliny, otwory za małe do wycięcia, linie narysowane dwa razy, bardzo ostre końcówki, krzywe ze zbyt wieloma punktami, wąskie szczeliny i luźne części wewnętrzne. Każda reguła pokazuje, co znalazła, zalecaną wartość i Twoją wartość, a wynik trafia do rysunku w jednym kroku cofania.",
-      "keywords": [
-        "laserheal",
-        "heal",
-        "laser-heal",
-        "kerf",
-        "szerokość cięcia",
-        "pył",
-        "mikrootwór",
-        "nacięcie",
-        "plan"
-      ],
-      "steps": [
-        "Laser-Heal to funkcja Preview: włącz Ustawienia → Pokaż funkcje podglądu / eksperymentalne. Następnie otwórz Wyjście → Laser-Heal (pod Eksportuj DXF) lub Narzędzia → Studio Laser albo wpisz LASERHEAL. Plan działań pojawia się w Studio Laser pod listą plików.",
-        "Bez plików studio pokazuje trzy krótkie kroki. Jeśli otwarty rysunek ma coś do oczyszczenia, proponuje Oczyść otwarty rysunek. W przeciwnym razie dodaj plik przyciskiem + Dodaj pliki… (.ai, .svg, .pdf, .dxf, .dwg) lub upuść go na listę.",
-        "Przeczytaj plan pod listą plików. Ustaw szerokość cięcia (kerf, zwykle 0,1–0,3 mm): każda reguła otrzymuje na jej podstawie zalecaną wartość. Każda reguła pokazuje, ile miejsc znalazła, zalecenie i Twoją wartość — odznacz regułę, aby ją pominąć, lub wpisz własną wartość. Rysunek jeszcze się nie zmienia. Ctrl+Z w studiu cofa ostatnią zmianę planu, krok po kroku, i nigdy nie zmienia rysunku.",
-        "Ustawienie wstępne zaznacza też odpowiednie pola w planie; wartości szczelin, krzywych i mostków edytuje się w planie. Gdy reguła planu ustawia też pole w Reguły i wyjście, oba miejsca o tym mówią. Twoje ustawienia są zapamiętane na następny raz na tym komputerze; Ustawienia domyślne przywraca wartości początkowe.",
-        "Kliknij Zastosuj plan na rysunku, aby umieścić wynik w rysunku jako warstwy CUT/SCORE/ENGRAVE w jednym kroku cofania (Ctrl+Z) — widok przybliża się do wyniku. Dodany plik jest umieszczany obok istniejącego rysunku. Studio usuwa się na bok, aby można było sprawdzić wynik: Wróć do… przywraca studio, Zamknij studio kończy. Albo kliknij Zapisz, aby zapisać nowe pliki laserowe — DXF R12, DXF R2000 lub SVG 1:1 mm (jeden plik albo ZIP + raport CSV/JSON dla kilku) — bez zmiany rysunku."
-      ],
-      "tips": [
-        "Reguły: usuń drobne luźne kawałki, zamknij małe szczeliny, usuń otwory za małe do wycięcia, usuń linie narysowane dwa razy lub na innych, zaokrąglij bardzo ostre końcówki (poniżej 20°) i drobne nacięcia na konturach o prostych krawędziach, wygładź krzywe ze zbyt wieloma punktami, zamień wąskie proste szczeliny w jedną linię SCORE i przytrzymaj luźne części wewnętrzne małymi mostkami. Kliknij liczbę w Wykryto, aby przybliżyć te miejsca. Co oznaczają liczby? objaśnia każdą liczbę w podsumowaniu.",
-        "CUT/CUT zlicza przecięcia konturów cięcia. ENGRAVE/CUT ostrzega, jeśli grawer może zniknąć w otworze. Sprawdź rysunek przed cięciem. Zapis nie przesuwa graweru.",
-        "Żółte oznaczenia pokazują zarówno zamknięte szczeliny, jak i połączenia. Na przykład dwie szczeliny i jedno połączenie dają trzy oznaczenia."
       ]
     },
     "dxf-laser-cleanup": {
@@ -1612,7 +1583,7 @@
         "Przykład: LINE 0,0 200,0 200,100 0,100 C   rysuje zamknięty prostokąt poleceniem LINE.",
         "W wierszu można umieścić wyrażenie LISP, np. (setq r 10), a potem użyć !r jako wartości wejściowej.",
         "-ARRAY (lub -AR) pyta o wartości po kolei, jak w wierszu poleceń: -ARRAY L  R 2 6 1280 456 kopiuje ostatni obiekt w 2 rzędach i 6 kolumnach, w odstępach 1280 i 456. Polecenie, które w Desk2D otwiera tylko okno dialogowe, np.",
-        "Polecenia z myślnikiem -INSERT, -BLOCK, -WBLOCK, -PLOT, -MTEXT, -VIEW, -STYLE, -DIMSTYLE, -UNITS, -PURGE i -GROUP przyjmują odpowiedzi w kolejności, w jakiej pyta wiersz poleceń, w tym samym wierszu lub po jednej w wierszu: -INSERT TITLE 0,0 1 1 0 wstawia blok TITLE w 0,0. -PLOT zapisuje PDF z Model: w przeglądarce trafia do Pobranych, na komputerze okno zapisu pyta o miejsce. Gdy brakuje odpowiedzi, skrypt zatrzymuje się z wierszem, poleceniem i jego pytaniem. Polecenie, które tylko otwiera okno, np. -TABLE, zatrzymuje skrypt w tym wierszu i podaje powód.",
+        "Polecenia z myślnikiem -INSERT, -BLOCK, -WBLOCK, -MTEXT, -VIEW, -STYLE, -DIMSTYLE, -UNITS, -PURGE i -GROUP przyjmują odpowiedzi w kolejności, w jakiej pyta wiersz poleceń, w tym samym wierszu lub po jednej w wierszu: -INSERT TITLE 0,0 1 1 0 wstawia blok TITLE w 0,0. Gdy brakuje odpowiedzi, skrypt zatrzymuje się z wierszem, poleceniem i jego pytaniem. Polecenie, które tylko otwiera okno, np. -TABLE, zatrzymuje skrypt w tym wierszu i podaje powód.",
         "-HATCH P przyjmuje wzór, jego skalę i kąt, a potem punkt wewnątrz obszaru: -HATCH P ANSI31 2 45 50,50. -MTEXT przyjmuje dwa narożniki, a potem każdy wiersz jest wierszem tekstu aż do pustego wiersza. IMAGEATTACH i inne polecenia, które otwierają wybór pliku, są pomijane z komunikatem; dołącz plik później w wierszu poleceń."
       ],
       "tips": [

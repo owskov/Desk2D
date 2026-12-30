@@ -97,7 +97,6 @@ const W_UNSUPPORTED = pair(
   '{count} unsupported objects removed (e.g. external references, multilines) — check the preview.',
 );
 // From the DXF reader when a file is added.
-const W_PLOT_OFF = key('Left out because Plot is off: {layers}');
 const W_UNKNOWN_LAYER = pair(
   '1 layer with an unknown name is cut for now: {names}. Check it in Before/After and choose Cut, Engrave or Leave out at the layer.',
   '{count} layers with unknown names are cut for now: {names}. Check them in Before/After and choose Cut, Engrave or Leave out at the layer.',
@@ -172,7 +171,6 @@ const counted = (re: RegExp, [one, many]: readonly [string, string], vars: (m: R
   [re, (m, lang) => lcCount(Number(m[1]), one, many, lang, vars(m))];
 
 const RULES: readonly Rule[] = [
-  [/^Left out because Plot is off: (.+)$/s, (m, lang) => lcText(W_PLOT_OFF, lang, { layers: m[1] })],
   counted(/^(\d+) hole circle\(s\) on a thread\/countersink layer kept \(innermost circle = the hole to cut\)\.$/, W_HOLES),
   counted(/^(\d+) closed shape\(s\) drawn with a dashed\/centre linetype were removed — check they are not parts \(Exceptions → Construction \/ Bend \/ Centre lines off\)\.$/, W_DASHED),
   counted(/^(\d+) thread arc\(s\) removed by geometry without a thread callout \(M8, gevind…\) at the hole — check in Before\/After that they are not slits to cut \(Exceptions → Thread markings off\)\.$/, W_THREAD),
@@ -235,7 +233,6 @@ export const LC_STUDIO = {
   scope: key('Cleaning {picked} of {total} objects'),
   laserCopy: key('Laser DXF without unused blocks and layers'),
   saveCleaned: key('Save cleaned DXF ({format})'),
-  plotFirst: key('Plot off? Allow the layer below the preview before using Keep layers or changing its role.'),
   title: key('DXF Laser Cleanup'),
   readError: key('Could not read file: {error}'),
   noDrawable: key('no drawable objects found — is this a valid ASCII/binary DXF or DWG? Re-export it from your CAD program, or remove it from the list.'),
@@ -281,7 +278,6 @@ export const LC_STUDIO = {
   planEngrave: key('Engraved: {layers}'),
   planBend: key('Bend lines: {layers}'),
   planRemoved: key('Left out: {layers}'),
-  allowPlotOff: key('Plot off. Allow in this file (cleanup rules still apply)'),
   planUnknown: key('{name}: unknown layer name, cut for now.'),
   /** Laser Studio: an unknown layer that its colour sends to engraving or scoring (ailaser-ukendt-lag-01). */
   planUnknownEngraved: key('{name}: unknown layer name, engraved for now.'),

@@ -192,7 +192,6 @@ interface NestDialogDraft {
   showPartLabels?: boolean;
   useDedicatedLayer?: boolean;
   includeFramesInDxf?: boolean;
-  includeLabelsInDxf?: boolean;
   /** Check before cutting: the gap tolerance and the title block / frame choices. */
   bridgeTol?: number | null;
   nonPartChoice?: Record<string, NestSuspectState>;
@@ -875,10 +874,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   // in a cutting file without seeing the tick.
   const [remnantOutlineInDxf, setRemnantOutlineInDxf] = useState(false);
   const [includeFramesInDxf, setIncludeFramesInDxf] = usePanelState(
-    restored?.includeFramesInDxf ?? recalled?.includeFramesInDxf ?? true,
-  );
-  const [includeLabelsInDxf, setIncludeLabelsInDxf] = usePanelState(
-    restored?.includeLabelsInDxf ?? recalled?.includeLabelsInDxf ?? false,
+    restored?.includeFramesInDxf ?? false,
   );
 
   // Reconcile remembered per-part quantities, enabled flags, rotations & custom names on reopen
@@ -1124,7 +1120,6 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       drawSheetLabels,
       useDedicatedLayer,
       includeFramesInDxf,
-      includeLabelsInDxf,
       markTextAs,
       packKerfFor,
       ...(materialModeChoice ? { materialMode: materialModeChoice } : {}),
@@ -1152,7 +1147,6 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     drawSheetLabels,
     useDedicatedLayer,
     includeFramesInDxf,
-    includeLabelsInDxf,
     markTextAs,
     packKerfFor,
     materialModeChoice,
@@ -2763,8 +2757,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     const withRemnantOutline = Boolean(previewResult.remnant) && remnantOutlineInDxf;
     const opts = {
       includeFrames: includeFramesInDxf,
-      includeSheetNumber: includeFramesInDxf,
-      includeLabels: includeLabelsInDxf,
+      includeLabels: includeFramesInDxf,
       includeRemnantOutline: withRemnantOutline,
       lang,
       partLabelById,
@@ -3154,7 +3147,6 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       showPartLabels,
       useDedicatedLayer,
       includeFramesInDxf,
-      includeLabelsInDxf,
       bridgeTol,
       nonPartChoice,
       packKerfFor,
@@ -3810,16 +3802,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                       checked={includeFramesInDxf}
                       onChange={(e) => setIncludeFramesInDxf(e.target.checked)}
                     />
-                    <span>{__tr('Frame and sheet number in DXF')}</span>
-                  </label>
-                  <label className="nest-check" title={__tr('Include sheet titles and part labels on their own NEST_LABELS layer in exported DXF')}>
-                    <input
-                      type="checkbox"
-                      data-testid="nest-opt-dxf-labels"
-                      checked={includeLabelsInDxf}
-                      onChange={(e) => setIncludeLabelsInDxf(e.target.checked)}
-                    />
-                    <span>{__tr('Labels in DXF (NEST_LABELS)')}</span>
+                    <span>{__tr('Frame in DXF export')}</span>
                   </label>
                 </div>
               </div>

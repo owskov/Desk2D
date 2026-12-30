@@ -193,7 +193,6 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Use Laser Studio (Tools → Laser Studio or AILASER) to automatically turn complex .ai files into 100% laser-cut-ready DXF/SVG files (auto-close gaps, route internal open details to SCORE, merge overlapping cuts, add stencil bridges to floating islands, and fit smooth arcs).',
       'Use TEMPLATE (DWT) to save your company layers, text styles, dim styles, and title blocks as a reusable template.',
       'When you choose another startup drawing in Home → Welcome and click Save settings, the result bar offers New drawing now. It opens a new tab; the drawing you have open stays as it is, also with unsaved work.',
-      'Output › Parts, Laser & Nesting › Laser file (DXF). Select an outline to save just that part with its holes, engraving and text, or choose Whole drawing. The same window lets you keep dimensions and sheets with your own content. By default all sheets and dimensions, even inside blocks, are left out. Automatic sheets alone cause no question.',
       'The first time, Quick setup has Blank Metric (mm) chosen, so you start on an empty sheet. The sample floor plan is one click away under Sample Drawings: Architectural Floor Plan (mm). A start drawing you chose before stays as it is.',
     ],
     relatedCommands: ['NEW', 'SAVE', 'DWGOUT', 'DXFOUT', 'PDFIMPORT', 'AIIMPORT', 'AILASER', 'SVGIMPORT', 'TEMPLATE'],
@@ -769,8 +768,8 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     summary: "Flat pattern with bend lines",
     keywords: ["Unfold sheet","Bend allowance","Bend deduction from outside dimensions","K = 0.44 is a starting point. Check it with a test bend on your machine and material.","Bend labels","K","BA","BD"],
     steps: ["On Output, choose Unfold sheet. Select a profile or enter the lengths to the virtual sharp corners. Angles are changes in direction.","Enter thickness, inside radius and width. For each bend choose K, BA or BD. Click to place. R rotates the part and Esc ends placement."],
-    tips: ["Flat length","Nesting carries BEND with CUT. Laser file omits BEND. Keep the source profile out of the cutting file by exporting only the nested sheets."],
-    relatedCommands: ['UNFOLD', 'PLINE', 'NEST', 'LASERFILE'],
+    tips: ["Flat length","Nesting carries BEND with CUT. Keep the source profile out of the cutting file by exporting only the nested sheets."],
+    relatedCommands: ['UNFOLD', 'PLINE', 'NEST'],
   },
   {
     id: 'nesting-remnant',
@@ -838,7 +837,6 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     ],
     tips: [
       'Open paths inside a closed outline can go to SCORE for marking instead of cutting.',
-      'Laser-Heal can remove dust strokes and micro-holes below the limits you set and replace thin straight slits with a SCORE line. If only dust remains to remove, Apply deletes it from the drawing or selection. Ctrl+Z restores it. Empty results cannot be saved.',
       'Floating inner islands (depth ≥ 2 inside a cutout hole) are automatically anchored with crisp opposing stencil bridges (tabs) so nothing falls out during cutting. Islands that cannot reach the edge of the hole get a bridge to a neighbouring island that is already held (Hold inner islands via neighbours, on by default).',
       'Smooth tangent arc fitting replaces heavy splines and dense micro-segments with true circular arcs (<= 0.03 mm chord error), ensuring fast, scorch-free G02/G03 laser cutting in both DXF R12 and SVG.',
       'Smoothed paths (curves refitted as arcs) usually touch almost every path, so that category starts hidden in Show changes — unless smoothing is the only change to the geometry of that file. Click its chip to see which curves were refitted.',
@@ -892,28 +890,6 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'The history holds only command names and counts and stays on this computer. It is never sent and is not part of the usage statistics. Settings → Clear history empties it at once.',
     ],
     relatedCommands: ['QUICKBAR', 'OPTIONS', 'HELP'],
-  },
-  {
-    id: 'laser-heal',
-    requiresFeatures: ['laser_heal'],
-    category: 'files-plot',
-    categoryLabel: HELP_CATEGORY_LABELS['files-plot'],
-    title: 'Laser-Heal — Kerf-Based Action Plan in Laser Studio (LASERHEAL)',
-    summary: 'Preview feature: a plan in Laser Studio, based on your laser cut width (kerf), that finds tiny loose bits, small gaps, holes too small to cut, lines drawn twice, very sharp tips, curves with too many points, thin slits and loose inner parts. Each rule shows what it found, the recommended value and your value, and the result goes into your drawing in one Undo step.',
-    keywords: ['laserheal', 'heal', 'laser-heal', 'kerf', 'dust', 'micro-hole', 'notch', 'slit', 'plan', 'laser', 'ailaser', 'gap', 'bridge', 'corner'],
-    steps: [
-      'Laser-Heal is a Preview feature: turn on Settings → Show Preview / Experimental Features. Then open Output → Laser-Heal (under Export DXF) or Tools → Laser Studio, or type LASERHEAL. The action plan appears in Laser Studio under the file list.',
-      'With no files yet, the studio shows three short steps. If your open drawing has something to clean, it offers Clean the open drawing. Otherwise add your file with + Add Files… (.ai, .svg, .pdf, .dxf, .dwg) or drop it on the list.',
-      'Read the plan under the file list. Set the kerf (laser cut width, typically 0.1–0.3 mm): every rule gets a recommended value from it. Each rule shows how many spots it found, the recommendation and Your value — untick a rule to skip it or type your own value. Nothing in the drawing changes yet. Ctrl+Z in the studio undoes your last plan change, one step at a time, and never touches the drawing.',
-      'The preset also sets the matching ticks in the plan; gap, curve and bridge values are edited in the plan. When a plan rule also sets a field under Rules & Output, both places say so. Your settings are kept for next time on this computer; Default settings brings back the starting values.',
-      'Click Apply plan to drawing to put the result in your drawing as CUT/SCORE/ENGRAVE layers in one Undo step (Ctrl+Z) — the view zooms to the result. A file you added is placed beside the existing drawing. The studio steps aside so you can check the result: Back to… brings the studio back, Close the studio ends. Or click Save to write new laser files — DXF R12, DXF R2000 or 1:1 mm SVG (one file, or a ZIP + CSV/JSON report for several) — without changing your drawing.',
-    ],
-    tips: [
-      'The rules: remove tiny loose bits, close small gaps, remove holes too small to cut, remove lines drawn twice or on top of others, round off very sharp tips (under 20°) and tiny notches on straight-edged outlines, smooth curves with too many points, turn thin straight slits into one SCORE line, and hold loose inner parts with small bridges. Click a Found number to zoom to its spots. What do the numbers mean? explains every number in the overview.',
-      'CUT/CUT counts crossings between cut outlines. ENGRAVE/CUT warns if engraving may be lost in a cutout. Check the drawing before cutting. Saving does not move the engraving.',
-      'Yellow marks show both closed gaps and joins. For example, two gaps and one join make three marks.',
-    ],
-    relatedCommands: ['LASERHEAL', 'AILASER', 'AIIMPORT', 'LASERCLEAN'],
   },
   {
     id: 'dxf-laser-cleanup',
@@ -1811,7 +1787,6 @@ const HELP_FEATURE_TERMS: ReadonlyArray<{ pattern: RegExp; feature: FeatureGroup
   { pattern: /\bLayer States\b/i, feature: 'sheets_publish_packaging' },
   { pattern: /\beTransmit\b/i, feature: 'sheets_publish_packaging' },
   { pattern: /\bLISP\b/, feature: 'automation_scripting' },
-  { pattern: /Laser-Heal/i, feature: 'laser_heal' },
 ];
 
 const RIBBON_TAB_LABELS: Record<string, string> = {

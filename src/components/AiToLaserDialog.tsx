@@ -8,7 +8,7 @@ import { clearLaserHealPrefs, laserHealPrefsToJson, loadLaserHealPrefs, saveLase
  */
 import { useFillPrompt } from './FillChoice';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { getLayer, type AppLanguage, type CadDocument } from '@core/index';
+import type { AppLanguage, CadDocument } from '@core/index';
 import {
   BatchFileStudio,
   type BatchColumn,
@@ -564,13 +564,8 @@ const RULE_FIT_ARCS = 'fitArcs';
 function extractLayerOverrides(
   base: Record<string, AiLaserLayerOverride>,
   fields: Record<string, string>,
-  doc: CadDocument,
 ): Record<string, AiLaserLayerOverride> {
   const out: Record<string, AiLaserLayerOverride> = { ...base };
-  // A batch choice for an unknown name in another file must not enable a non-plotting layer here.
-  for (const name of Object.keys(base)) {
-    if (getLayer(doc, name)?.printable === false) delete out[name];
-  }
   for (const [k, v] of Object.entries(fields)) {
     if (!k.startsWith(LAYER_FIELD_PREFIX)) continue;
     const layerName = k.slice(LAYER_FIELD_PREFIX.length);
@@ -894,7 +889,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
     const ov = item.overrides;
     const effectiveOpts: AiLaserOptions & { engraveTextLayers: string[] } = {
       ...cur,
-      layerRoles: extractLayerOverrides(cur.layerRoles, item.fields, parsed.doc),
+      layerRoles: extractLayerOverrides(cur.layerRoles, item.fields),
       engraveTextLayers: engraveTextLayersFrom(item.fields),
       artworkLayerNames: ARTWORK_FILE_RE.test(item.source.kind === 'custom' ? (item.source.data as DrawingSourceData).doc.name ?? '' : (item.source.file as File).name),
       ignoreHiddenLayers: typeof ov[RULE_SKIP_HIDDEN] === 'boolean' ? ov[RULE_SKIP_HIDDEN] : cur.ignoreHiddenLayers,
@@ -1370,9 +1365,8 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
                       {!layer.visible ? '◌ ' : ''}
                       {layer.name} <span className="bfs-dim">({layer.entityCount})</span>
                     </span>
-                    {layer.plotOff && <strong>{tr("Plot off")}</strong>}
                     <select
-                      aria-label={`${tr("Role for layer")} ${layer.name}${layer.plotOff ? ` · ${tr("Plot off")}` : ''}`}
+                      aria-label={`${tr("Role for layer")} ${layer.name}`}
                       data-testid={`ailaser-layer-role-${layer.name}`}
                       value={curVal}
                       onChange={(e) => {
@@ -1381,7 +1375,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
                       }}
                     >
                       <option value="auto">
-                        {tr("Auto")} ({layer.plotOff ? tr("Excluded") : layer.autoRole === 'ignore' ? tr("Ignore") : layer.autoRole.toUpperCase()})
+                        {tr("Auto")} ({layer.autoRole === 'ignore' ? tr("Ignore") : layer.autoRole.toUpperCase()})
                       </option>
                       <option value="cut">CUT</option>
                       <option value="score">SCORE</option>

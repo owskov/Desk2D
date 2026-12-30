@@ -81,32 +81,11 @@ describe('-WBLOCK', () => {
   });
 });
 
-describe('-PLOT', () => {
-  it('N: layout, page setup, device, file, save and proceed give a PDF of Model', () => {
-    const res = run('-PLOT\nN\n\n\nDWG To PDF.pc3\nout.pdf\nN\nY\n');
-    expect(res.error).toBeUndefined();
-    const plot = res.requestedHostActions?.find((a) => a.action === 'plotPdf');
-    expect(plot?.payload).toMatchObject({ fileName: 'out.pdf', plotArea: { kind: 'extents' }, layout: { name: 'Model', paperSize: 'A4' } });
-  });
-
-  it('Y: the detailed answers, paper names with spaces on their own line', () => {
-    const res = run('-PLOT\nY\nModel\nDWG To PDF.pc3\nISO full bleed A3 (420.00 x 297.00 MM)\nM\nL\nN\nW\n0,0\n100,50\n1:1\nC\nY\nmonochrome.ctb\nY\nA\nC:\\plots\\sheet1\nN\nY\n');
-    expect(res.error).toBeUndefined();
-    const plot = res.requestedHostActions?.find((a) => a.action === 'plotPdf')?.payload as { layout: Record<string, unknown>; plotArea: unknown; fileName: string };
-    expect(plot.fileName).toBe('sheet1.pdf');
-    expect(plot.layout).toMatchObject({ paperSize: 'A3', orientation: 'landscape', scale: 1, monochrome: true, pageMargin: 'full' });
-    expect(plot.plotArea).toEqual({ kind: 'window', box: { minX: 0, minY: 0, maxX: 100, maxY: 50 } });
-  });
-
-  it('a layout or a printer is refused with the reason', () => {
-    expect(run('-PLOT N Layout1\n').error).toBe('Line 1: Invalid input "Layout1" for -PLOT: a script plots Model to PDF. Plot the layout "Layout1" with the Plot dialog.');
-    expect(run('-PLOT\nN\n\n\nMy Laser\n').error).toBe('Line 5: Invalid input "My Laser" for -PLOT: Desk2D plots to PDF only. Write DWG To PDF.pc3 (or another PDF device) here.');
-  });
-
-  it('Proceed = N writes nothing', () => {
-    const res = run('-PLOT N\n\n\n\n\nN\nN\n');
-    expect(res.error).toBeUndefined();
-    expect(res.requestedHostActions?.some((a) => a.action === 'plotPdf') ?? false).toBe(false);
+describe('Plot requires the interactive dialog', () => {
+  it.each(['-PLOT', '_-PLOT'])('stops %s before it can request a whole drawing PDF', command => {
+    const res = run(command + '\nN\n\n\nDWG To PDF.pc3\nout.pdf\nN\nY\n');
+    expect(res.error).toMatch(/Line 1: .*PLOT/i);
+    expect(res.requestedHostActions ?? []).toEqual([]);
   });
 });
 

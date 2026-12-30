@@ -55,7 +55,6 @@ export type FeatureGroupId =
   | 'sketch_dimensions'
   | 'find_blocks'
   | 'laser_box_maker'
-  | 'laser_heal'
   | 'linked_iso_views';
 
 export type RibbonTabId = 'home' | 'insert' | 'annotate' | 'parametric' | 'view' | 'tools' | 'poweredit' | 'output';
@@ -501,19 +500,6 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     flowDoc: 'test-lab/e2e/08-groups/laser_box_maker.mjs',
     commands: ['FINGERBOX'],
     primaryCommands: ['FINGERBOX'],
-    ribbonTabs: ['output'],
-  },
-  {
-    // F-002: the kerf-based action plan inside Illustrator → Laser Studio. Ole 22/12: released as Preview only.
-    id: 'laser_heal',
-    label: 'Laser-Heal action plan (Laser Studio)',
-    summary: 'Kerf-based Laser-Heal plan in Laser Studio: finds dust, small gaps, micro-holes, double cuts, ultra-sharp corners, over-detailed curves, thin slits and loose islands, shows each rule with its findings, recommended value and your value, and applies the plan to the drawing in one Undo step.',
-    tier: 'preview',
-    l3TestLabVerified: true,
-    ownerApproved: false,
-    flowDoc: 'test-lab/e2e/08-groups/ai_laser_studio.mjs',
-    commands: ['LASERHEAL'],
-    primaryCommands: ['LASERHEAL'],
     ribbonTabs: ['output'],
   },
   {

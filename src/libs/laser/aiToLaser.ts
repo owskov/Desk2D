@@ -84,14 +84,14 @@ export type AiLaserIslandMode = 'warn' | 'bridge' | 'to-score' | 'to-engrave';
 export type AiLaserCurveMode = 'fit-arcs' | 'exact';
 export type AiLaserOutputFormat = 'dxf-r12' | 'dxf-r2000' | 'svg';
 
-/** An INSERT can suppress children even when their own layers are printable. */
+/** An INSERT can suppress children even when their own layers are visible. */
 export function skipLaserLayer(
   layer: CadDocument['layers'][number] | undefined,
   override: AiLaserLayerOverride | undefined,
   options: AiLaserOptions,
 ): boolean {
   if (override && override !== 'auto') return override === 'ignore';
-  return layer?.printable === false || (!!layer && options.ignoreHiddenLayers && (!layer.visible || layer.frozen));
+  return !!layer && options.ignoreHiddenLayers && (!layer.visible || layer.frozen);
 }
 
 export interface AiLaserOptions {
@@ -304,8 +304,6 @@ export function getAiLaserPreset(id: AiLaserPresetId = 'auto'): AiLaserOptions {
 export interface AiLaserLayerInfo {
   name: string;
   visible: boolean;
-  /** Plot is off in the source drawing, independently of visibility. */
-  plotOff?: boolean;
   color: string;
   entityCount: number;
   closedCount: number;
@@ -6613,7 +6611,7 @@ function prepareAiForLaserPass(
       try {
         const exploded = explodeEntity(e, doc);
         if (exploded && exploded.length > 0) {
-          if (!lVis || l?.printable === false || e.layer !== '0') touchLayer(e.layer);
+          if (!lVis || e.layer !== '0') touchLayer(e.layer);
           const { hiddenKeys, overrideByDepth } = collectReachableNestedInserts(e.blockName);
           const visChecked = hiddenKeys.size > 0 ? explodeEntity(e, makeFlaggedDoc(hiddenKeys)) : null;
           // Evaluate nested overrides strictly shallowest -> deepest so innermost ancestor ALWAYS wins!
@@ -6674,8 +6672,7 @@ function prepareAiForLaserPass(
     }
     const textOnly = st.entityCount > 0 && st.closedCount === 0 && st.openCount === 0 && st.textCount > 0;
     const source = getLayer(doc, name);
-    const plotOff = source?.printable === false;
-    const autoRole = plotOff ? 'ignore' : classifyLayerAutoRole(name, st.visible, domColor, textOnly, options);
+    const autoRole = classifyLayerAutoRole(name, st.visible, domColor, textOnly, options);
     const override = options.layerRoles[name];
     const effectiveRole: AiLaserRole = override && override !== 'auto' ? override : autoRole;
     layerRoleMap.set(name, effectiveRole);
@@ -6694,7 +6691,6 @@ function prepareAiForLaserPass(
     layers.push({
       name,
       visible: st.visible,
-      ...(plotOff ? { plotOff: true } : {}),
       color: domColor,
       entityCount: st.entityCount,
       closedCount: st.closedCount,
@@ -9306,35 +9302,14 @@ export function applyAiLaserToDocument(
   }
   const built = buildAiLaserDocument(result, doc.name);
   const existing = new Map(doc.layers.map((l) => [l.name, l]));
-  // Keep the original Plot setting and any geometry left behind on that layer.
-  // Only Apply needs alternate names. Laser files keep their standard role names.
-  const destinations = new Map<string, string>();
-  const layerByName = new Map(doc.layers.map(l => [l.name.toLowerCase(), l]));
   for (const l of built.layers) {
-    // Check Plot case-insensitively, but keep the canonical role name for printable artwork.
     const prev = existing.get(l.name);
-    if ((prev ?? layerByName.get(l.name.toLowerCase()))?.printable === false) {
-      if (!built.entities.some(e => e.layer === l.name)) continue;
-      for (let i = 1; ; i++) {
-        const name = `${l.name}_${i}`;
-        const candidate = layerByName.get(name.toLowerCase());
-        if (candidate && (candidate.description !== l.description || candidate.printable === false ||
-          !candidate.visible || candidate.frozen || candidate.locked)) continue;
-        if (!candidate) existing.set(name, { ...l, name });
-        destinations.set(l.name, candidate?.name ?? name);
-        break;
-      }
-      continue;
-    }
     if (!prev) {
       existing.set(l.name, l);
     } else if (!prev.visible || prev.frozen) {
+      // Never place laser output onto an invisible/frozen pre-existing CUT/SCORE/ENGRAVE layer
       existing.set(l.name, { ...prev, visible: true, frozen: false });
     }
-  }
-  if (destinations.size) {
-    for (const e of built.entities) e.layer = destinations.get(e.layer) ?? e.layer;
-    built.currentLayer = destinations.get(built.currentLayer) ?? built.currentLayer;
   }
   // The drawing always keeps its own unit, so its sizes, dimension style, texts, grid and hatch scale still fit: the
   // laser output (built in mm) is scaled into that unit — also when Apply replaces everything (laserclean-rester-01).

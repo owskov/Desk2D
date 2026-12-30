@@ -105,7 +105,6 @@
         "Use Estúdio Laser (Ferramentas → Estúdio Laser ou AILASER) para transformar automaticamente arquivos .ai complexos em arquivos DXF/SVG 100% prontos para corte a laser (fechar lacunas automaticamente, direcionar detalhes internos abertos para SCORE, unir cortes sobrepostos, adicionar pontes de estêncil em ilhas soltas e ajustar arcos suaves).",
         "Use TEMPLATE (DWT) para salvar camadas, estilos de texto, estilos de cota e carimbos da sua empresa como um modelo reutilizável.",
         "Ao escolher outro desenho inicial em Início → Boas-vindas e clicar em Salvar configurações, a barra de resultados oferece Novo desenho agora. Ele abre numa nova aba; o desenho aberto fica como está, também com trabalho não salvo.",
-        "Para um arquivo para laser de uma peça, use Saída › Peças, laser e aninhamento › Arquivo para laser (DXF). Selecione o contorno para salvar apenas a peça com furos, gravação e texto ou escolha o desenho inteiro. Na mesma janela é possível manter as cotas e folhas com conteúdo próprio. Por padrão, todas as folhas e cotas são omitidas, inclusive nos blocos. Apenas folhas automáticas não geram perguntas.",
         "Na primeira vez, Configuração rápida tem Em branco métrico (mm) escolhido, então você começa numa folha vazia. A planta de exemplo está a um clique em Desenhos de exemplo: Planta baixa arquitetônica (mm). Um desenho inicial escolhido antes fica como está."
       ]
     },
@@ -1103,7 +1102,7 @@
       ],
       "tips": [
         "Comprimento planificado",
-        "O aninhamento mantém BEND com CUT. O arquivo de laser omite BEND. Exporte apenas as chapas aninhadas para excluir o perfil original do corte."
+        "O aninhamento mantém BEND com CUT. Exporte apenas as chapas aninhadas para excluir o perfil original do corte."
       ]
     },
     "nesting-remnant": {
@@ -1217,7 +1216,6 @@
       ],
       "tips": [
         "Caminhos abertos dentro de um contorno fechado podem ir para SCORE para marcação em vez de corte.",
-        "O Laser-Heal pode remover traços de poeira e microfuros abaixo dos limites definidos e substituir fendas estreitas e retas por uma linha SCORE. Se houver apenas poeira, Aplicar a remove do desenho ou da seleção. Ctrl+Z a restaura. Não é possível salvar um resultado vazio.",
         "Ilhas internas soltas (profundidade ≥ 2 dentro de um recorte) são ancoradas automaticamente com pontes de estêncil (abas) opostas e limpas para que nada caia durante o corte. As ilhas que não alcançam a borda do furo recebem uma ponte para uma ilha vizinha que já está presa (Prender ilhas interiores pelas vizinhas, ativado por padrão).",
         "O ajuste suave de arcos tangentes substitui splines pesadas e microssegmentos densos por arcos circulares verdadeiros (erro de corda <= 0,03 mm), garantindo corte a laser G02/G03 rápido e sem marcas de queima tanto em DXF R12 quanto em SVG.",
         "Caminhos suavizados (curvas reajustadas como arcos) costumam tocar quase todos os caminhos, por isso essa categoria começa oculta em Mostrar alterações — a menos que a suavização seja a única alteração na geometria daquele arquivo. Clique no marcador dela para ver quais curvas foram reajustadas.",
@@ -1280,34 +1278,6 @@
       "tips": [
         "Os botões ficam parados enquanto o ponteiro está sobre a barra ou um botão tem o foco; mudam pouco depois de você se afastar.",
         "O histórico contém só nomes de comandos e contagens e fica neste computador. Nunca é enviado e não faz parte das estatísticas de uso. Configurações → Limpar histórico o esvazia na hora."
-      ]
-    },
-    "laser-heal": {
-      "title": "Laser-Heal — Plano de ação pela largura de corte no Estúdio Laser (LASERHEAL)",
-      "summary": "Recurso Preview: um plano no Estúdio Laser, baseado na largura de corte do seu laser (kerf), que encontra pedacinhos soltos, pequenas aberturas, furos pequenos demais para cortar, linhas desenhadas duas vezes, pontas muito agudas, curvas com pontos demais, fendas finas e peças internas soltas. Cada regra mostra o que encontrou, o valor recomendado e o seu valor, e o resultado entra no desenho em um único passo de Desfazer.",
-      "keywords": [
-        "laserheal",
-        "heal",
-        "laser-heal",
-        "kerf",
-        "largura do corte",
-        "pó",
-        "micro-furo",
-        "entalhe",
-        "fenda",
-        "plano"
-      ],
-      "steps": [
-        "O Laser-Heal é uma função Preview: ative Configurações → Mostrar recursos de prévia / experimentais. Depois abra Saída → Laser-Heal (abaixo de Exportar DXF) ou Ferramentas → Estúdio Laser, ou digite LASERHEAL. O plano de ação aparece no Estúdio Laser, abaixo da lista de arquivos.",
-        "Sem arquivos, o estúdio mostra três passos curtos. Se o desenho aberto tiver algo para limpar, ele oferece Limpar o desenho aberto. Caso contrário, adicione seu arquivo com + Adicionar arquivos… (.ai, .svg, .pdf, .dxf, .dwg) ou solte-o na lista.",
-        "Leia o plano abaixo da lista de arquivos. Defina a largura do corte (kerf, normalmente 0,1–0,3 mm): cada regra obtém dela um valor recomendado. Cada regra mostra quantos pontos encontrou, a recomendação e Seu valor — desmarque uma regra para ignorá-la ou digite seu próprio valor. O desenho ainda não muda. Ctrl+Z no estúdio desfaz sua última alteração no plano, um passo de cada vez, e nunca mexe no desenho.",
-        "A predefinição também marca as caixas correspondentes no plano; os valores de aberturas, curvas e pontes são editados no plano. Quando uma regra do plano também define um campo em Regras e saída, os dois lugares dizem isso. Suas configurações ficam guardadas para a próxima vez neste computador; Configurações padrão traz de volta os valores iniciais.",
-        "Clique em Aplicar plano ao desenho para colocar o resultado no desenho como camadas CUT/SCORE/ENGRAVE em um único passo de Desfazer (Ctrl+Z) — a vista aproxima o resultado. Um arquivo adicionado é colocado ao lado do desenho existente. O estúdio sai da frente para você conferir o resultado: Voltar a… traz o estúdio de volta, Fechar o estúdio termina. Ou clique em Salvar para gravar novos arquivos de laser — DXF R12, DXF R2000 ou SVG 1:1 mm (um arquivo, ou um ZIP + relatório CSV/JSON para vários) — sem alterar o desenho."
-      ],
-      "tips": [
-        "As regras: remover pedacinhos soltos, fechar pequenas aberturas, remover furos pequenos demais para cortar, remover linhas desenhadas duas vezes ou sobre outras, arredondar pontas muito agudas (abaixo de 20°) e pequenos entalhes em contornos de lados retos, suavizar curvas com pontos demais, transformar fendas retas finas em uma linha SCORE e segurar peças internas soltas com pequenas pontes. Clique em um número em Ocorrências para aproximar esses pontos. O que significam os números? explica cada número do resumo.",
-        "CUT/CUT conta os cruzamentos entre contornos de corte. ENGRAVE/CUT avisa se a gravação se pode perder numa abertura. Verifique o desenho antes de cortar. Guardar não desloca a gravação.",
-        "As marcas amarelas indicam tanto os espaços fechados como as uniões. Por exemplo, dois espaços e uma união dão três marcas."
       ]
     },
     "dxf-laser-cleanup": {
@@ -1648,7 +1618,7 @@
         "Exemplo: LINE 0,0 200,0 200,100 0,100 C   desenha um retângulo fechado com LINE.",
         "Você pode colocar uma expressão LISP em uma linha, por exemplo (setq r 10) e depois usar !r como entrada.",
         "-ARRAY (ou -AR) pede os valores um a um, como na linha de comando: -ARRAY L  R 2 6 1280 456 copia o último objeto em 2 linhas e 6 colunas, a 1280 e 456 de distância.",
-        "Os comandos com hífen -INSERT, -BLOCK, -WBLOCK, -PLOT, -MTEXT, -VIEW, -STYLE, -DIMSTYLE, -UNITS, -PURGE e -GROUP aceitam as respostas na ordem em que a linha de comando pergunta, na mesma linha ou uma por linha: -INSERT TITLE 0,0 1 1 0 insere o bloco TITLE em 0,0. -PLOT escreve um PDF de Model: no navegador vai para Downloads, no computador a caixa de diálogo Salvar pergunta onde. Se faltar uma resposta, o script para com a linha, o comando e a sua pergunta. Um comando que só abre uma caixa de diálogo, como -TABLE, para o script nessa linha e diz o motivo.",
+        "Os comandos com hífen -INSERT, -BLOCK, -WBLOCK, -MTEXT, -VIEW, -STYLE, -DIMSTYLE, -UNITS, -PURGE e -GROUP aceitam as respostas na ordem em que a linha de comando pergunta, na mesma linha ou uma por linha: -INSERT TITLE 0,0 1 1 0 insere o bloco TITLE em 0,0. Se faltar uma resposta, o script para com a linha, o comando e a sua pergunta. Um comando que só abre uma caixa de diálogo, como -TABLE, para o script nessa linha e diz o motivo.",
         "-HATCH P aceita o padrão, a sua escala e o seu ângulo e depois o ponto dentro da área: -HATCH P ANSI31 2 45 50,50. -MTEXT aceita dois cantos e depois cada linha é uma linha do texto até uma linha vazia. IMAGEATTACH e outros comandos que abrem um seletor de arquivos são ignorados com um aviso; anexe o arquivo depois na linha de comando."
       ],
       "tips": [

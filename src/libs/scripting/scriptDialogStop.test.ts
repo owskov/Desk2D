@@ -16,7 +16,7 @@ const doc = (): CadDocument => ({
 const STOP = 'opens a dialog, which a script cannot fill in. The script stopped here, so the next lines are not run as commands.';
 
 describe('dash commands in a script', () => {
-  // script-svar-01: -INSERT, -BLOCK, -MTEXT, -VIEW, -PLOT and -PURGE now take their answers (scriptSvar01.test.ts).
+  // script-svar-01: -INSERT, -BLOCK, -MTEXT, -VIEW and -PURGE now take their answers (scriptSvar01.test.ts).
   it.each([
     ['-TABLE 0,0', '-TABLE', 'Desk2D has no typed prompts for -TABLE yet.'],
     ['-FIND OLD NEW', '-FIND', 'Desk2D has no typed prompts for -FIND yet.'],

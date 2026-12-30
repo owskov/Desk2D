@@ -293,20 +293,16 @@ export function buildDxfExportFeedback(input: {
 export function buildSvgExportFeedback(input: {
   fileName: string;
   doc: CadDocument;
-  cutFile: boolean;
   detailLines: readonly string[];
   warn?: boolean;
   lang: AppLanguage;
 }): ExportFeedback {
-  const { fileName, doc, cutFile, detailLines, warn = false, lang } = input;
+  const { fileName, doc, detailLines, warn = false, lang } = input;
   const format = 'SVG 1.1';
   const omittedLayers = hiddenLayerNamesWithEntities(doc);
   const facts: string[] = [];
   const extraDetails: string[] = [];
 
-  if (cutFile) {
-    facts.push(msg('exportMsg.svgCutFile', lang));
-  }
   if (omittedLayers.length > 0) {
     facts.push(msg(omittedLayers.length === 1 ? 'exportMsg.hiddenLayersOmitted.one' : 'exportMsg.hiddenLayersOmitted.many', lang, { n: omittedLayers.length }));
     extraDetails.push(msg('exportMsg.hiddenLayersOmittedDetail', lang, { names: formatLayerNameList(omittedLayers, lang) }));
