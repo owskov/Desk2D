@@ -3,14 +3,14 @@
   "releases": [
     {
       "version": "1.0.0-beta.40",
-      "storeNotesEn": "Choose which sheets to print with a border, fetch blocks from other drawings and export full-size SVG files. Check the known issues with hole dimensions, large tables and cut lists before saving.",
-      "storeNotesDa": "Vælg, hvilke ark der skal have ramme ved udskrift, hent blokke fra andre tegninger, og eksportér SVG i fuld størrelse. Læs om kendte fejl ved hulmål, store tabeller og skærelister før gemning.",
+      "storeNotesEn": "Choose which sheets to print with a border, fetch blocks from other drawings and export full-size SVG files for a cutter or plotter. Check the known issues with hole dimensions, large tables, cut lists and SVG before saving or cutting.",
+      "storeNotesDa": "Vælg, hvilke ark der skal have ramme ved udskrift, hent blokke fra andre tegninger, og eksportér SVG i fuld størrelse til skæring eller plotning. Læs om kendte fejl ved hulmål, store tabeller, skærelister og SVG før gemning eller skæring.",
       "date": "2026-12-30",
       "status": "released",
       "headlineEn": "Sheet setup, SVG export and drawing tools",
       "headlineDa": "Arkopsætning, SVG-eksport og tegneværktøjer",
-      "summaryEn": "Choose which sheets to print with a border, fetch blocks from other drawings and export full-size SVG files. Check the known issues with hole dimensions, large tables and cut lists before saving.",
-      "summaryDa": "Vælg, hvilke ark der skal have ramme ved udskrift, hent blokke fra andre tegninger, og eksportér SVG i fuld størrelse. Læs om kendte fejl ved hulmål, store tabeller og skærelister før gemning.",
+      "summaryEn": "Choose which sheets to print with a border, fetch blocks from other drawings and export full-size SVG files for a cutter or plotter. Check the known issues with hole dimensions, large tables, cut lists and SVG before saving or cutting.",
+      "summaryDa": "Vælg, hvilke ark der skal have ramme ved udskrift, hent blokke fra andre tegninger, og eksportér SVG i fuld størrelse til skæring eller plotning. Læs om kendte fejl ved hulmål, store tabeller, skærelister og SVG før gemning eller skæring.",
       "highlights": [
         {
           "tagEn": "Known issues",
@@ -18,10 +18,12 @@
           "commands": [
             "SMARTDIM",
             "TABLE",
-            "CUTLIST"
+            "CUTLIST",
+            "SVGIMPORT",
+            "SVGOUT"
           ],
-          "en": "Check hole dimensions after moving or resizing holes. Keep tables within 5,000 rows including headings and 1,000 columns. Larger tables can make a saved drawing impossible to reopen. Save a separate copy and reopen it before replacing the original. Check each cut list row against the original before cutting.",
-          "da": "Kontrollér hulmål, når du har flyttet et hul eller ændret dets størrelse. Hold tabeller inden for 5.000 rækker inklusive overskrifter og 1.000 kolonner. Større tabeller kan gøre en gemt tegning ulæselig. Gem en kopi, og åbn den igen, før du erstatter originalen. Kontrollér hver række i skærelisten mod originalen før skæring."
+          "en": "Check hole dimensions after moving or resizing holes. Check Drawing Before Export only sees changes since the drawing was opened, and SMARTDIM leaves the old dimensions in place after such a change. Keep tables within 5,000 rows including headings and 1,000 columns. Larger tables can make a saved drawing impossible to reopen. Save a separate copy and reopen it before replacing the original. Check each cut list row against the original before cutting; with several materials the message names only the one you chose. SVG import ignores CSS size and position on ellipses and rectangles and stops at 250,000 corners, where a closing arc can be missing. An SVG for a cutter keeps lines on layer 0, and a leader saved as DXF and reopened becomes such lines. Export it from the original .f2d and check the file before cutting.",
+          "da": "Kontrollér hulmål, når du har flyttet et hul eller ændret dets størrelse. Kontrollér tegningen før eksport ser kun ændringer, siden tegningen blev åbnet, og SMARTDIM lader de gamle mål stå efter sådan en ændring. Hold tabeller inden for 5.000 rækker inklusive overskrifter og 1.000 kolonner. Større tabeller kan gøre en gemt tegning ulæselig. Gem en kopi, og åbn den igen, før du erstatter originalen. Kontrollér hver række i skærelisten mod originalen før skæring; ved flere materialer nævner beskeden kun det, du valgte. SVG-import ignorerer CSS-størrelse og -placering på ellipser og rektangler og stopper ved 250.000 hjørner, hvor en afsluttende bue kan mangle. En SVG til skæring beholder streger på lag 0, og en henvisningslinje, der er gemt som DXF og åbnet igen, bliver til sådanne streger. Eksportér den fra den oprindelige .f2d, og kontrollér filen før skæring."
         },
         {
           "tagEn": "Sheets",
@@ -38,8 +40,8 @@
           "commands": [
             "SVGOUT"
           ],
-          "en": "Choose a viewing copy or a full-size SVG for a cutter or plotter without a page rectangle or margins.",
-          "da": "Vælg en visningskopi eller en SVG i fuld størrelse til skæring eller plotning uden sideramme og margener."
+          "en": "Choose a viewing copy or a full-size SVG for a cutter or plotter without a page rectangle or margins. The file for a cutter leaves out the dimensions and helper layers Desk2D recognises and says how many. Check it before cutting.",
+          "da": "Vælg en visningskopi eller en SVG i fuld størrelse til skæring eller plotning uden sideramme og margener. Filen til skæring udelader de mål og hjælpelag, Desk2D genkender, og siger hvor mange. Kontrollér den før skæring."
         },
         {
           "tagEn": "Blocks",
