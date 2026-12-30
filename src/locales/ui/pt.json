@@ -1,4 +1,7 @@
 {
+  "The file exceeds {limit} characters. Split it into smaller files.": "O arquivo tem mais de {limit} caracteres. Divida-o em arquivos menores.",
+  "The file exceeds {limit} data rows. Split it into smaller files.": "O arquivo tem mais de {limit} linhas de dados. Divida-o em arquivos menores.",
+  "More than {limit} points with labels. Choose points without labels or split the file.": "Mais de {limit} pontos com rótulos. Escolha pontos sem rótulos ou divida o arquivo.",
   "The SVG exceeds {limit} elements. Groups and repeated copies also count. Split the file and try again.": "O SVG tem mais de {limit} elementos. Grupos e cópias repetidas também contam. Divida o arquivo e tente novamente.",
   "File too large": "Arquivo muito grande",
   "Too many objects": "Muitos objetos",

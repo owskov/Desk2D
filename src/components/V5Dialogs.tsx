@@ -59,6 +59,7 @@ import {
 } from '@niche/index';
 import { useUiI18n } from './UiLanguageContext';
 import { PointsDelimiterField, PointsImportPreview, pointsDelimiterOption } from './PointsImportPreview';
+import { MAX_LABELLED_POINTS } from '@export/asciiPoints';
 import { resolveSheetSetOutput, type SheetSetBlockSession } from './v5SheetSetPdf';
 
 export type V5StudioTab = 'trace' | 'points' | 'sheetset' | 'stdpart';
@@ -403,6 +404,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
   const [ptsDelimOther, setPtsDelimOther] = useState('');
   const ptsDelimiter = pointsDelimiterOption(ptsDelim, ptsDelimOther);
   const parsedPts = useMemo(() => parseAsciiPoints(ptsText, { format: ptsFormat, scale: ptsScale, delimiter: ptsDelimiter }), [ptsText, ptsFormat, ptsScale, ptsDelimiter]);
+  const tooManyLabels = ptsMode === 'points-and-labels' && parsedPts.points.length > MAX_LABELLED_POINTS;
 
   // --- GAP-09: Multi-file Sheet Set Manager state ---
   // The current drawing stays LIVE in the set: edits made after the studio opened are re-synced.
@@ -795,10 +797,10 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                   {tr("Parsed:")} <strong>{parsedPts.points.length}</strong> {tr("point(s) · Format:")} <code>{parsedPts.detectedFormat}</code>
                 </div>
               </div>
-              {parsedPts.warnings.length > 0 && (
+              {!parsedPts.limit && parsedPts.warnings.length > 0 && (
                 <div style={{ fontSize: 12, color: 'var(--amber)' }}>{parsedPts.warnings.join(' ')}</div>
               )}
-              <PointsImportPreview parsed={parsedPts} chosen={ptsDelimiter !== 'auto'} />
+              <PointsImportPreview parsed={parsedPts} chosen={ptsDelimiter !== 'auto'} tooManyLabels={tooManyLabels} />
               <label>
                 {tr("Coordinate Data (CSV / TSV / Whitespace)")}
                 <textarea rows={6} value={ptsText} onChange={(e) => setPtsText(e.target.value)} style={{ fontFamily: 'monospace', width: '100%' }} />
@@ -1121,7 +1123,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
             <button
               type="button"
               className="btn-primary"
-              disabled={parsedPts.points.length === 0}
+              disabled={parsedPts.points.length === 0 || tooManyLabels}
               onClick={() => {
                 const res = importAsciiPointsToDocument(doc, parsedPts.points, { mode: ptsMode, layer: ptsLayer });
                 const applied = onApplyDoc(

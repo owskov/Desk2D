@@ -26,6 +26,21 @@ const rows = (html: string) => [...html.matchAll(/<tr data-point-row="[^"]*">(.*
   [...m[1].matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((c) => c[1]));
 
 describe('IMPORTPOINTS preview', () => {
+  it('gives a way out for a limit instead of advising a different delimiter', () => {
+    const result = parseAsciiPoints('1,2');
+    for (const limit of ['rows', 'chars'] as const) {
+      const html = renderToStaticMarkup(React.createElement(preview.PointsImportPreview, {
+        parsed: { ...result, points: [], limit },
+      }));
+      expect(html).toContain('Split it into smaller files');
+      expect(html).not.toContain('Choose the delimiter');
+    }
+    const html = renderToStaticMarkup(React.createElement(preview.PointsImportPreview, {
+      parsed: result, tooManyLabels: true,
+    }));
+    expect(html).toContain('Choose points without labels');
+  });
+
   it('shows the first five points with number, X, Y and Z and the delimiter found', () => {
     const text = 'ID|X|Y|Z\n' + Array.from({ length: 7 }, (_, i) => `P${i + 1}|${i * 10}|${i * 5}.5|${100 + i}`).join('\n');
     const html = render(text);

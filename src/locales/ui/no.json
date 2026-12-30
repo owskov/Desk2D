@@ -1,4 +1,7 @@
 {
+  "The file exceeds {limit} characters. Split it into smaller files.": "Filen inneholder mer enn {limit} tegn. Del den opp i mindre filer.",
+  "The file exceeds {limit} data rows. Split it into smaller files.": "Filen inneholder mer enn {limit} datarader. Del den opp i mindre filer.",
+  "More than {limit} points with labels. Choose points without labels or split the file.": "Mer enn {limit} punkter med etiketter. Velg punkter uten etiketter eller del opp filen.",
   "The SVG exceeds {limit} elements. Groups and repeated copies also count. Split the file and try again.": "SVG-filen har mer enn {limit} elementer. Grupper og gjentatte kopier teller også. Del opp filen og prøv igjen.",
   "File too large": "Filen er for stor",
   "Too many objects": "For mange objekter",
