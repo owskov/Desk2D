@@ -15,6 +15,8 @@ import {
   measureSketchEdge,
   pickSketchEdge,
   sketchDimensionConstraint,
+  sketchTargetFromDimension,
+  trySketchDimensionValue,
   sketchDimensionTextPoint,
   sketchEdgeFromDimension,
   sketchEdgeOf,
@@ -378,5 +380,95 @@ describe('SKETCHDIM command', () => {
     const doc = docWith(roughBox());
     expect(startCommand('SKETCHDIM', { ...doc, activeSpace: 'layout1' }, new Set()).nextState).toBeNull();
     expect(startCommand('SKETCHDIM', { ...doc, activeTraceId: 't1' }, new Set()).nextState).toBeNull();
+  });
+});
+
+describe('SKETCHDIM distances', () => {
+  const start = (d: CadDocument, ...ids: string[]) => startCommand('SKETCHDIM', d, new Set(ids)).nextState!;
+  type State = ReturnType<typeof start>;
+  const pick = (d: CadDocument, s: State, x: number, y: number) => handleCommandPoint(s, { x, y }, d, 0.1).nextState!;
+  const input = (d: CadDocument, s: State, v: string) => handleCommandInput(s, v, d, null, 2);
+  const distance = (d: CadDocument) => {
+    const dim = dims(d)[0];
+    return Math.hypot(dim.p2.x - dim.p1.x, dim.p2.y - dim.p1.y);
+  };
+
+  it('uses the normal of offset, reversed lines and keeps the gap editable in F2D', () => {
+    const d = docWith(L('a', [0, 0], [60, 80]), L('b', [55, 90], [1, 18]));
+    const place = start(d, 'a', 'b');
+    expect(place.mode).toBe('PLACE');
+    const box = pick(d, place, 70, 90);
+    expect(box.numbers?.[0]).toBeCloseTo(10);
+    const res = input(d, box, '25');
+    expect(res.pushUndo).toBe(true);
+    const saved = deserializeProject(serializeProject(res.docPatch!(d)));
+    expect(distance(saved)).toBeCloseTo(25, 5);
+    const dim = dims(saved)[0];
+    expect(sketchTargetFromDimension(saved, dim)?.type).toBe('gap');
+    const edit = trySketchDimensionValue(saved, dim.id, '12');
+    expect(edit.status).toBe('driving');
+    expect(distance(edit.doc)).toBeCloseTo(12, 5);
+    const b = edit.doc.entities[1];
+    if (b.type !== 'line') throw Error();
+    for (const p of [b.p1, b.p2]) expect(-0.8 * p.x + 0.6 * p.y).toBeCloseTo(12, 5);
+    expect(Math.hypot(b.p2.x - b.p1.x, b.p2.y - b.p1.y)).toBeCloseTo(90, 5);
+  });
+
+  it('picks two explicit endpoints and edits their Euclidean distance after reopening', () => {
+    const d = docWith(L('a', [0, -20], [0, 0]), L('b', [30, 40], [60, 40]));
+    const first = input(d, start(d), 'POINTS').nextState!;
+    const place = pick(d, pick(d, first, 0, 0), 30, 40);
+    expect(place.mode).toBe('PLACE');
+    const box = pick(d, place, -10, 30);
+    expect(box.numbers).toEqual([50]);
+    const saved = deserializeProject(serializeProject(input(d, box, '75').docPatch!(d)));
+    expect(distance(saved)).toBeCloseTo(75, 5);
+    const dim = dims(saved)[0];
+    expect(dim.assocRef1?.pointRole).toBe('p2');
+    expect(dim.assocRef2?.pointRole).toBe('p1');
+    expect(sketchTargetFromDimension(saved, dim)?.type).toBe('points');
+    expect(distance(trySketchDimensionValue(saved, dim.id, '55').doc)).toBeCloseTo(55, 5);
+  });
+
+  it('never substitutes an angle or places a dimension for ambiguous points or non-parallels', () => {
+    const d = docWith(L('a', [0, 0], [60, 0]), L('b', [0, 0], [0, 40]));
+    const points = input(d, start(d), 'POINTS').nextState!;
+    expect(pick(d, points, 0, 0)).toBe(points);
+    const second = input(d, pick(d, start(d), 20, 0), 'GAP').nextState!;
+    expect(second.mode).toBe('PICK_GAP');
+    expect(pick(d, second, 0, 20)).toBe(second);
+    expect(pick(d, second, 45, 0)).toBe(second);
+    expect(pick(d, start(d, 'a', 'b'), 10, 10).numbers?.[0]).toBeCloseTo(90);
+  });
+
+  it('handles POINT entities, a diagonal across a polyline and parallel sides of one closed profile', () => {
+    const d = docWith(...[0, 1].map((i): CadEntity => ({ ...base, type: 'point', id: String(i), position: { x: 3 * i, y: 4 * i } })));
+    const box = pick(d, start(d, '0', '1'), -1, 3);
+    expect(box.numbers).toEqual([5]);
+    expect(distance(input(d, box, '10').docPatch!(d))).toBeCloseTo(10, 5);
+    for (const [mode, first, second, current] of [
+      ['POINTS', [0, 0], [40, 30], 50], ['GAP', [20, 0], [20, 30], 30],
+    ] as const) {
+      const profile = docWith(P('p', [[0, 0], [40, 0], [40, 30], [0, 30]]));
+      const s = input(profile, start(profile, 'p'), mode).nextState!;
+      const place = pick(profile, pick(profile, s, first[0], first[1]), second[0], second[1]);
+      const value = pick(profile, place, 50, 20);
+      expect(value.numbers?.[0]).toBeCloseTo(current);
+      const result = input(profile, value, '60');
+      expect(result.nextState?.sketchDim?.error).toBeFalsy();
+      expect(distance(result.docPatch!(profile))).toBeCloseTo(60, 5);
+    }
+  });
+
+  it('does not move fixed geometry or add a rule on conflict', () => {
+    const d = docWith(L('a', [0, 0], [60, 0]), L('b', [0, 30], [60, 30]));
+    d.constraints = ['a', 'b'].map(id => ({ id: 'fix' + id, category: 'geometric', kind: 'fix', entityIds: [id] }));
+    const before = structuredClone(d);
+    const box = pick(d, start(d, 'a', 'b'), 75, 10);
+    expect(box.numbers).toEqual([30]);
+    const res = input(d, box, '50');
+    expect(res.docPatch).toBeUndefined();
+    expect(res.nextState?.sketchDim?.error).toBeTruthy();
+    expect(d).toEqual(before);
   });
 });

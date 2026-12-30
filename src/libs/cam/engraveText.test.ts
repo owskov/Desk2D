@@ -529,7 +529,12 @@ describe('engrave apply + DXF output', () => {
     expect(out.entities.some((e) => e.id === 'inside')).toBe(false);
     expect(out.entities.some((e) => e.id === 'outside')).toBe(true);
     expect(out.layers.find((l) => l.name === 'ENGRAVE')!.color).toBe('#123456');
-    expect(out.entities.find((e) => (e as { text?: string }).text === 'A')!.colorAci).toBe(5);
+    // graveringsramme-konflikt-01: the new text takes the layer's colour (one colour per layer in the laser program).
+    expect(out.entities.find((e) => (e as { text?: string }).text === 'A')!.colorAci).toBe(layerColorAci(out.layers.find((l) => l.name === 'ENGRAVE')!));
+    // A pen the user chose is kept on the text; the layer still keeps its colour.
+    const chosen = applyEngravePlan(doc, plan, P({ penFromLayer: false })).doc;
+    expect(chosen.entities.find((e) => (e as { text?: string }).text === 'A')!.colorAci).toBe(5);
+    expect(chosen.layers.find((l) => l.name === 'ENGRAVE')!.color).toBe('#123456');
   });
 
   it('keeps existing text when placing manually without a closed part boundary', () => {
@@ -1070,7 +1075,7 @@ describe('engrave apply + DXF output', () => {
     const savedArc = saved.blocks.MARK.entities[0];
     expect(savedArc).toMatchObject({ type: 'ellipse', startAngle: 0 });
     if (savedArc.type === 'ellipse') expect(savedArc.endAngle).toBeCloseTo(Math.PI);
-    expect(saved.entities.find((e) => e.type === 'text')).toMatchObject({ layer: 'ENGRAVE', colorAci: 5 });
+    expect(saved.entities.find((e) => e.type === 'text')).toMatchObject({ layer: 'ENGRAVE', colorAci: layerColorAci(saved.layers.find((l) => l.name === 'ENGRAVE')!) });
     const shortWrapped = inBlock([{ ...ellipse, startAngle: 2 * Math.PI - 0.0004, endAngle: 0.0004 }]);
     const tiny = { ...ellipse, rx: 0.005, ry: 0.0025 };
     const tinyArc = parseDxf(writeDxf(inBlock([tiny])));
@@ -1152,7 +1157,9 @@ describe('engrave apply + DXF output', () => {
     for (const [rgb, pen, exported] of [['#ff3b30', 1, 1], ['#ff0000', 1, 10], ['#ff0000', undefined, 10]] as const) {
       layer.color = rgb;
       layer.colorAci = pen;
-      const profile = P({ aci: 5 });
+      // A pen the user chose (graveringsramme-konflikt-01: otherwise the text takes the layer's colour, no warning).
+      const profile = P({ aci: 5, penFromLayer: false });
+      expect(planEngraving(doc, input, P({ aci: 5 })).warnings.join(' ')).not.toMatch(/already exists with colour/);
       const plan = planEngraving(doc, input, profile);
       expect(plan.fits).toBe(true);
       expect(plan.warnings.join(' ')).toMatch(new RegExp(`colour ${exported}.*pen 5`));
@@ -1171,11 +1178,18 @@ describe('engrave apply + DXF output', () => {
     const layer = parsed.layers.find((l) => l.name === 'ENGRAVE')!;
     expect(layer).toMatchObject({ color: '#ff0000', colorAci: 1 });
     expect(layerColorAci({ ...layer, color: '#ffffff' })).toBe(7);
-    const plan = planEngraving(parsed, { fileName: 'AB.dxf', index: 1 }, P());
+    const chosenPen = P({ penFromLayer: false });
+    const plan = planEngraving(parsed, { fileName: 'AB.dxf', index: 1 }, chosenPen);
     expect(plan.warnings.join(' ')).toMatch(/colour 1.*pen 5/);
-    const saved = parseDxf(writeDxf(applyEngravePlan(parsed, plan, P()).doc));
+    const saved = parseDxf(writeDxf(applyEngravePlan(parsed, plan, chosenPen).doc));
     expect(saved.layers.find((l) => l.name === 'ENGRAVE')).toMatchObject({ color: '#ff0000', colorAci: 1 });
     expect(saved.entities.find((e) => e.layer === 'ENGRAVE')).toMatchObject({ type: 'text', colorAci: 5 });
+    // By default the text takes the layer's indexed pen, not its true colour.
+    const applied = applyEngravePlan(parsed, planEngraving(parsed, { fileName: 'AB.dxf', index: 1 }, P()), P()).doc;
+    expect(applied.entities.find((e) => e.layer === 'ENGRAVE')).toMatchObject({ type: 'text', colorAci: 1, color: '#ff0000', colorTrueColor: true });
+    // … and its own true colour, so the layer and the text are one colour in the file (62 = 1, 420 = #ff0000).
+    const byLayer = parseDxf(writeDxf(applied));
+    expect(byLayer.entities.find((e) => e.layer === 'ENGRAVE')).toMatchObject({ type: 'text', color: '#ff0000', colorTrueColor: true });
   });
 
   it('blocks unsupported declared units and reports inferred units in the open-drawing plan', () => {

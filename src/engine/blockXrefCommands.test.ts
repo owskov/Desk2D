@@ -224,12 +224,14 @@ describe('advanced_blocks_xref — attributes without extra clicks', () => {
     }
   });
 
-  it('without a chosen copy, ATTDEF only accepts a click ON a copy of the block (no silent fallback copy)', () => {
+  it('positions ATTDEF beside the nearest copy of a named block, but never chooses a distant fallback', () => {
     const { doc } = makeOffice();
     const st = createAttDefPlaceState('SKRIVEBORD', { tag: 'REV', prompt: 'Rev', defaultValue: 'A', height: 120 });
     const miss = handleCommandPoint(st, { x: -5000, y: -5000 }, doc, 1);
     expect(miss.docPatch).toBeUndefined();
     expect(miss.nextState).toBe(st);
+    const beside = apply(doc, handleCommandPoint(st, { x: 4130, y: -150 }, doc, 1));
+    expect(beside.blocks.SKRIVEBORD.attDefs!.find(a => a.tag === 'REV')?.position).toEqual({ x: 130, y: -150 });
     // click on the third table (x 4000..5600) → field positioned relative to THAT copy
     const hit = apply(doc, handleCommandPoint(st, { x: 4100, y: 100 }, doc, 1));
     expect(hit.blocks.SKRIVEBORD.attDefs!.find((a) => a.tag === 'REV')!.position).toEqual({ x: 100, y: 100 });

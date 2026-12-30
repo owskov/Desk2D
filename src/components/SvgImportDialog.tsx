@@ -1,18 +1,40 @@
-import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { DISPLAY_WARNING } from '@export/svgDisplay';
+import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { FillChoice, preferredFill, rememberFill } from './FillChoice';
+import { cutOutlines, hasUnstrokedFills, type FillMode } from '@export/cutOutlines';
 import type { CadUnit } from '@core/index';
+import { readVectorSvg } from '@export/vectorImportWorker';
+import type { FillCounts } from '@export/solidImport';
 import { importSvgToCadDocument, type SvgImportResult } from '@export/svgImporter';
-import { SVG_SKIPPED_LABELS, svgImportedTemplate, SVG_SUMMARY_NOT_IMPORTED, SVG_SUMMARY_TEXTS } from '@export/svgImportLabels';
+import { SOLID_SUMMARY, SVG_SKIPPED_LABELS, svgImportedTemplate, SVG_SUMMARY_NOT_IMPORTED, SVG_SUMMARY_TEXTS } from '@export/svgImportLabels';
 import { useUiI18n } from './UiLanguageContext';
 
 /** What the user chose for one SVG file: the dpi for files without a physical size and a uniform scale factor. */
 export interface SvgImportChoice {
+  paint: FillMode;
   dpi: number;
   scaleFactor: number;
+  base?: SvgImportResult;
+}
+
+export function applySvgPaint(res: SvgImportResult, mode: FillMode): SvgImportResult {
+  const doc = cutOutlines(res.doc, mode);
+  return { ...res, doc, entityCount: doc.entities.length, fillCount: mode === 'outlines' ? 0 : res.fillCount };
+}
+
+export function svgLimitMessage(
+  limit: NonNullable<SvgImportResult['limit']>,
+  fmt: (template: string, vars: Record<string, number>) => string,
+): string {
+  return limit.kind === 'elements'
+    ? fmt('The SVG exceeds {limit} elements. Groups and repeated copies also count. Split the file and try again.', { limit: limit.max })
+    : fmt('The drawing exceeds {limit} objects. Export fewer layers or split the drawing.', { limit: limit.max });
 }
 
 interface Question {
-  name: string;
   text: string;
+  name: string;
+  base: SvgImportResult;
   targetUnits: CadUnit;
   resolve: (choice: SvgImportChoice | null) => void;
 }
@@ -27,10 +49,12 @@ const UNIT_TO_MM: Record<CadUnit, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, 
  */
 export function useSvgImportDialog() {
   const [queue, setQueue] = useState<Question[]>([]);
-  const askSvgSize = useCallback((name: string, text: string, targetUnits: CadUnit) =>
-    new Promise<SvgImportChoice | null>((resolve) => {
-      setQueue((current) => [...current, { name, text, targetUnits, resolve }]);
-    }), []);
+  const askSvgSize = useCallback(async (name: string, text: string, targetUnits: CadUnit) => {
+    const base = await readVectorSvg(text, name.replace(/\.svg$/i, ''), { targetUnits: 'mm', dpi: 96 });
+    return new Promise<SvgImportChoice | null>((resolve) => {
+      setQueue((current) => [...current, { name, text, base, targetUnits, resolve }]);
+    });
+  }, []);
   const question = queue[0];
   const finish = (choice: SvgImportChoice | null) => {
     setQueue((current) => current.filter((item) => item !== question));
@@ -94,12 +118,11 @@ function SvgImportDialog({ question, finish }: { question: Question; finish: (c:
   const fieldRef = useRef<HTMLInputElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
 
-  // One import at 96 dpi gives the geometry size and whether every length is physically fixed.
-  const base: SvgImportResult = useMemo(
-    () => importSvgToCadDocument(question.text, question.name, { targetUnits: 'mm', dpi: 96 }),
-    [question],
-  );
-  const dpiSizes = useMemo(() => new Map<number, { width: number; height: number }>([[96, base.sizeMm]]), [base]);
+  // One import at 96 dpi gives the geometry size; without a physical size it scales with 96 / dpi.
+  const { base } = question;
+  const showPaint = React.useMemo(() => hasUnstrokedFills(base.doc), [base.doc]);
+  const [paint, changePaint] = useState(() => preferredFill(false));
+  const dpiSizes = React.useMemo(() => new Map<number, { width: number; height: number }>([[96, base.sizeMm]]), [base]);
   const mode = svgSizeMode(base);
   useLayoutEffect(() => {
     const dialog = ref.current!;
@@ -123,11 +146,15 @@ function SvgImportDialog({ question, finish }: { question: Question; finish: (c:
   const unit = question.targetUnits;
 
   const submit = () => {
-    if (valid) finish({ dpi, scaleFactor: factor });
+    if (!valid) return;
+    if (showPaint) rememberFill(paint, false);
+    finish({ paint: showPaint ? paint : 'fills', dpi, scaleFactor: factor, base: unit === 'mm' && factor === 1 && dpi === 96 ? base : undefined });
   };
 
-  const source = mode === 'empty'
-    ? tr('The file has nothing Desk2D can import: no lines, curves, shapes or text.')
+  const source = base.limit ? svgLimitMessage(base.limit, trFmt) : mode === 'empty'
+    ? base.warnings.includes(DISPLAY_WARNING)
+      ? tr('Desk2D cannot tell which shapes the CSS shows. Save a copy with only the visible shapes and import it again.')
+      : tr('The file has nothing Desk2D can import: no lines, curves, shapes or text.')
     : base.physical
       ? tr('The file states its own size, so it comes in at that size.')
       : mode === 'height'
@@ -147,8 +174,9 @@ function SvgImportDialog({ question, finish }: { question: Question; finish: (c:
         <div className="modal-body confirm-dialog-body" id="svg-import-description">
           <strong><bdi>{question.name}</bdi></strong>
           <p className="confirm-dialog-message" data-testid="svg-import-source">{source}</p>
-          {mode === 'empty' && base.skipped.invalidLengths > 0 && (
-            <p className="confirm-dialog-detail">{tr('Objects with unreadable lengths')}: {base.skipped.invalidLengths}</p>
+          {showPaint && <FillChoice mode={paint} change={changePaint} />}
+          {mode === 'empty' && svgImportHasLosses(base) && (
+            <p className="confirm-dialog-message">{svgImportSummary(base, tr, trFmt, tr('en-US')).slice(1).join(' ')}</p>
           )}
           {mode === 'fixed' && (
             <p className="confirm-dialog-message">{tr('The objects have no size to scale (only points or text), so they come in as they are.')}</p>
@@ -210,7 +238,7 @@ function SvgImportDialog({ question, finish }: { question: Question; finish: (c:
 
 /** Lines that tell what an SVG import did not bring in (or changed), in the UI language. */
 export function svgImportSummary(
-  res: Pick<SvgImportResult, 'skipped' | 'textCount' | 'entityCount' | 'sizeMm'>,
+  res: Pick<SvgImportResult, 'skipped' | 'textCount' | 'entityCount' | 'sizeMm' | 'fillCount'>,
   tr: (text: string) => string,
   trFmt: (template: string, vars: Record<string, string | number>) => string,
   locale: string,
@@ -220,6 +248,9 @@ export function svgImportSummary(
   const lines = [trFmt(svgImportedTemplate(res.entityCount), {
     count: res.entityCount, width: nf(res.sizeMm.width), height: nf(res.sizeMm.height),
   })];
+  if (res.fillCount || res.skipped.fills || res.skipped.backgrounds || res.skipped.gradients || res.skipped.glyphs) {
+    lines.push(trFmt(SOLID_SUMMARY, { count: res.fillCount }));
+  }
   if (list.length > 0) lines.push(trFmt(SVG_SUMMARY_NOT_IMPORTED, { list: list.join(', ') }));
   if (res.textCount > 0) lines.push(trFmt(SVG_SUMMARY_TEXTS, { count: res.textCount }));
   return lines;
@@ -228,4 +259,19 @@ export function svgImportSummary(
 /** True when the import left something out that the user should hear about. */
 export function svgImportHasLosses(res: Pick<SvgImportResult, 'skipped' | 'textCount'>): boolean {
   return Object.values(res.skipped).some((n) => n > 0) || res.textCount > 0;
+}
+
+export function pdfFillSummary(
+  counts: FillCounts,
+  tr: (text: string) => string,
+  fmt: (template: string, vars: Record<string, string | number>) => string,
+): string[] {
+  const skipped = { ...counts, fills: counts.skipped };
+  const list = SVG_SKIPPED_LABELS.flatMap(([key, label]) => {
+    const n = skipped[key as keyof typeof skipped];
+    return n > 0 ? [`${tr(label)}: ${n}`] : [];
+  });
+  const lines = counts.imported || list.length ? [fmt(SOLID_SUMMARY, { count: counts.imported })] : [];
+  if (list.length) lines.push(fmt(SVG_SUMMARY_NOT_IMPORTED, { list: list.join(', ') }));
+  return lines;
 }

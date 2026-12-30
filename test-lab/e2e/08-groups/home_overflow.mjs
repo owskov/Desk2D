@@ -2,7 +2,7 @@
 export default {
   id: 'home_overflow',
   title: 'Reach the full Home ribbon with buttons and keyboard',
-  commands: ['LINE', 'MOVE', 'BLOCK', 'INSERT', 'DIST', 'AREA', 'CAL', 'GROUP', 'UNGROUP', 'QSELECT'],
+  commands: ['LINE', 'MOVE', 'MEASURE', 'DRAWORDER', 'BLOCK', 'INSERT', 'DIST', 'AREA', 'CAL', 'GROUP', 'UNGROUP', 'QSELECT'],
   async run(ctx) {
     const { assert, waitRaf } = ctx;
     const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 800 }, enablePreview: true });
@@ -31,8 +31,8 @@ export default {
         await waitRaf(page);
         const groups = await read();
         const visible = groups.filter(g => g.whole).flatMap(g => g.commands);
-        const required = atRight ? ['BLOCK', 'INSERT', 'DIST', 'AREA', 'CAL', 'GROUP', 'UNGROUP', 'QSELECT'] : ['LINE', 'MOVE'];
-        assert(required.every(c => visible.includes(c)), 'Incomplete Home groups: ' + JSON.stringify(groups));
+        const required = atRight ? ['BLOCK', 'INSERT', 'DIST', 'AREA', 'CAL', 'GROUP', 'UNGROUP', 'QSELECT'] : ['LINE', 'MOVE', 'MEASURE', 'DRAWORDER'];
+        assert(required.every(c => visible.includes(c)), `Incomplete Home groups at ${page.viewportSize().width}px (${atRight ? 'right' : 'left'}): ` + JSON.stringify(groups));
       };
       for (const [width, height] of [[1024, 680], [1280, 800], [1920, 1080]]) {
         await ctx.recordStep('Home', width + ' px', 'Reach both ends of the ribbon', async () => {
@@ -119,7 +119,9 @@ export default {
         await page.keyboard.press('Enter');
         await page.waitForSelector('#quick-setup', { timeout: 3000 });
         await page.keyboard.press('Escape');
-        await page.waitForSelector('#quick-setup', { state: 'detached', timeout: 3000 });
+        // QuickSetup restores focus in the next animation frame. Both conditions share the original deadline.
+        await page.waitForFunction(() => !document.querySelector('#quick-setup') &&
+          document.activeElement === document.querySelector('.ribbon-welcome'), null, { timeout: 3000 });
         assert(await welcome.evaluate(el => el === document.activeElement), 'Escape must return focus to Welcome');
         return 'Arrow keys scroll Home both ways; Escape returns focus to Welcome';
       });
@@ -227,6 +229,7 @@ export default {
               at(r.left + 1) && at(r.right - 1) && !covered;
           };
           const focus = document.activeElement;
+          const active = strip.querySelector('.space-tab.active');
           const app = document.querySelector('.cad-app').getBoundingClientRect();
           return {
             shifted: scrollX !== 0 || Math.abs(app.left) > 0.5 || document.documentElement.scrollLeft !== 0,
@@ -236,7 +239,8 @@ export default {
             focused: all.includes(focus) ? focus.textContent.trim() : null,
             focusWhole: all.includes(focus) ? whole(focus) && focus.matches(':focus-visible') && getComputedStyle(focus).outlineStyle !== 'none' : null,
             model: whole(all[0]),
-            active: whole(strip.querySelector('.space-tab.active')),
+            active: whole(active),
+            lastActive: active === all.at(-1),
             scrollLeft: strip.scrollLeft,
           };
         });
@@ -279,13 +283,16 @@ export default {
         await page.setViewportSize({ width: 1024, height: 680 });
         await waitRaf(page);
         await tabs.last().click();
-        await page.waitForFunction(() => document.querySelector('[data-testid="statusbar"] .space-tab:last-child')?.classList.contains('active'), null, { timeout: 4000 });
+        await page.waitForFunction(() => {
+          const tabs = document.querySelectorAll('[data-testid="statusbar"] .space-tab');
+          return tabs[tabs.length - 1]?.classList.contains('active');
+        }, null, { timeout: 4000 });
         await tabs.first().focus();
         await page.keyboard.press('Tab');
         await page.getByTestId('statusbar').locator('.st-btn').first().focus();
         await waitRaf(page);
         let s = await state();
-        assert(s.active && s.model && !s.shifted, 'Active layout tab hidden after focus left the strip: ' + JSON.stringify(s));
+        assert(s.lastActive && s.active && s.model && !s.shifted, 'Last layout tab inactive or hidden after focus left the strip: ' + JSON.stringify(s));
         const strip = page.locator('[data-testid="statusbar"] .space-tabs');
         const box = await strip.boundingBox();
         await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);

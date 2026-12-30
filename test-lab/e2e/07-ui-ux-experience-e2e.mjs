@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  withAcademyPage,
   attachDesk2dPageGuards,
   launchEdgeBrowser,
   submitCli,
@@ -99,6 +100,7 @@ export const SUITE07_MODAL_CLI_COMMANDS = [
   'ALIASEDIT',
   'CAM',
   'NEST',
+  'UNFOLD',
   'WIREREPORT',
   'GEOMCONSTRAINT',
   'DIMCONSTRAINT',
@@ -506,6 +508,16 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
       const testedModals = [];
       for (const cmd of SUITE07_MODAL_CLI_COMMANDS) {
         await submitCliAllowPreview(page, cmd);
+        if (cmd === 'MTEXT') {
+          // mtext-placering-01: MTEXT asks for placement point first; Esc cancels with no modal, then a point opens the modal.
+          const earlyModal = await page.locator('.modal-card').count();
+          assert(earlyModal === 0, 'MTEXT must ask for a placement point before opening .modal-card');
+          await page.keyboard.press('Escape');
+          await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+          assert((await page.locator('.modal-card').count()) === 0, 'Escape at MTEXT point prompt must cancel cleanly');
+          await submitCliAllowPreview(page, 'MTEXT');
+          await submitCli(page, '10,10');
+        }
         await page.waitForSelector('.modal-card', { timeout: 4000 });
         await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
         const box = await page.evaluate(() => {
@@ -708,7 +720,9 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
     await runner.test('7.4 Keyboard x Input-Focus safety (DEFECT-09 gate): Ctrl+F/1/8, checkbox Ctrl+Z undo & side-dock Escape', async () => {
       const { context, page, guards } = await openUiPage(browser, srv.baseUrl);
 
-      // Select all floorplan entities first so we can verify side-dock Escape does NOT wipe canvas selection!
+      // Select all entities first so we can verify side-dock Escape does NOT wipe canvas selection! A new user starts on
+      // a blank sheet (nybegynder-emne-02), so draw two lines to select.
+      for (const t of ['LINE', '0,0', '100,0', '100,50', '']) await submitCli(page, t);
       await submitCli(page, 'SELECTALL');
       const selectedBefore = await page.evaluate(() => (window.__DESK2D_TEST__.getStateSummary().selectionIds || []).length);
       assert(selectedBefore > 0, 'Expected selected entities before side-dock input Escape test');
@@ -796,6 +810,8 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
 
       // Ensure at least one .cli-log-line is present and at least one .st-btn:not(.on) exists
       await submitCli(page, 'AUDIT');
+      // CAM below needs a closed part for its status message; a new user starts on a blank sheet (nybegynder-emne-02).
+      for (const t of ['RECTANG', '0,0', '200,100']) await submitCli(page, t);
 
       const sampleCanvasPixel = () =>
         page.evaluate(() => {
@@ -1424,6 +1440,13 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           'A failed Import PDF should be offered as the file that failed to open');
         await closeFeedback(page);
         await page.setInputFiles('[data-testid="pdf-import-input"]', path.join(REPO_ROOT, 'test-lab', 'corpus', 'public', 'pdf', 'flange.pdf'));
+        // Page and scale are asked first (pdf-import-side-01).
+        await page.getByTestId('pdf-import-dialog').waitFor({ state: 'visible', timeout: 15000 });
+        await page.getByTestId('pdf-import-ok').click();
+        const fill = page.getByTestId('fill-import-dialog');
+        await fill.waitFor({ state: 'visible', timeout: 15000 });
+        assert(await fill.locator('input[value="fills"]').isChecked(), 'A drawing keeps the PDF fills by default');
+        await fill.getByTestId('fill-import-ok').click();
         await page.locator('.doc-tab.active', { hasText: 'flange.pdf' }).waitFor({ timeout: 20000 });
         await openFeedback(page);
         await page.getByTestId('feedback-opt-original').waitFor({ timeout: 8000 });
@@ -2238,7 +2261,9 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
 
       // The canvas keeps its own wheel handling: it swallows a mostly horizontal wheel without moving the view
       // (computeWheelZoomFactor), and a vertical wheel still zooms.
-      const origin = (page) => page.evaluate(() => window.__DESK2D_TEST__.worldToScreen(0, 0, 0));
+      // A world point away from the cursor: a wheel zoom keeps the point under the cursor in place, and on a blank start
+      // sheet (nybegynder-emne-02) that point is the origin.
+      const origin = (page) => page.evaluate(() => window.__DESK2D_TEST__.worldToScreen(100, 100, 0));
       const moved = (p, q) => Math.abs(p.x - q.x) + Math.abs(p.y - q.y) > 0.5;
       await runCase('canvas, 5 x left', at1280, origin, '[data-testid="cad-viewport"]', LEFT5, async (page, before) => {
         const afterLeft = await origin(page);
@@ -2316,7 +2341,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
           await submitCli(page, 'AISCRIPT');
           await page.waitForSelector('[data-testid="script-ai-setup"]', { timeout: 5000 });
-          await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'script-ai-preset', null, { timeout: 3000 });
+          await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'script-ai-request', null, { timeout: 3000 });
           const audit = async () => page.evaluate(() => {
             const dock = document.querySelector('[data-testid="script-console"]');
             const ai = document.querySelector('[data-testid="script-ai"]');
@@ -2383,8 +2408,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
     await runner.test('7.29 Academy Mode panel: WCAG AA contrast (Dark/Light), names, aria-expanded, 24px targets, focus ring, Esc & fit at 1280x720', async () => {
       const failures = [];
       for (const theme of ['dark', 'light']) {
-        const { context, page, guards } = await openUiPage(browser, srv.baseUrl, { width: 1280, height: 720 });
-        try {
+        await withAcademyPage(browser, srv.baseUrl, { viewport: { width: 1280, height: 720 } }, async ({ page, guards, network }) => {
           await page.evaluate(() => {
             localStorage.setItem('desk2d_show_preview_features_v1', '1');
             localStorage.setItem('desk2d_academy_mode_v1', '1');
@@ -2411,7 +2435,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           if (await page.getByTestId('academy-expand').count()) await page.getByTestId('academy-expand').click();
           if (!(await page.getByTestId('academy-collapse').waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false))) {
             failures.push(`${theme}: the panel did not open from its strip, so the Esc below cannot be judged`);
-            continue;
+            return;
           }
           await page.keyboard.press('Escape');
           // The Esc, with nothing to cancel, must take the open panel out of the way. Either it closes the panel and
@@ -2432,7 +2456,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
             }));
             failures.push(`${theme}: Esc with nothing to cancel neither closed the panel (mode off) nor folded it (mode on): ${JSON.stringify(seen)}`);
             // Reopening below would only time out; the failure above is the finding.
-            continue;
+            return;
           }
           if (theme === 'light') {
             await page.locator('.cad-topbar-right .qat-btn', { hasText: /Light|Dark/ }).first().click();
@@ -2499,7 +2523,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           // A command without a guide of its own: in the view "Manually" the open panel stays open with its neutral
           // note and its fold button (the standard view folds it to the strip, F-061).
           await page.getByTestId('academy-view-manual').click();
-          await submitCli(page, 'ID');
+          await submitCli(page, 'BREAK');
           await panel.waitFor({ state: 'visible', timeout: 5000 });
           await page.getByTestId('academy-empty').waitFor({ state: 'visible', timeout: 5000 });
           failures.push(...(await runAudit(`${theme} empty`, ['.academy-empty', '.academy-kicker', '.academy-cmd-chip', '.academy-view-label', '.academy-view-btn.is-on', '.academy-view-btn:not(.is-on)', '.academy-width-btn'])));
@@ -2522,11 +2546,14 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           if (!grip.focused || !grip.ring) failures.push(`${theme}: width grip has no visible keyboard focus ring`);
           await page.locator('[data-testid="cli-input"]').focus();
 
+          await network.start();
           await submitCli(page, 'LINE');
           await page.getByTestId('academy-play').waitFor({ state: 'visible', timeout: 5000 });
           const focusInPanel = await page.evaluate(() => Boolean(document.activeElement?.closest('[data-testid="academy-panel"]')));
           if (focusInPanel) failures.push(`${theme}: the panel took focus from the command`);
           failures.push(...(await runAudit(theme, ['.academy-kicker', '.academy-cmd-chip', '.academy-film-title', '.academy-note', '.academy-duration', '.academy-icon-btn'])));
+
+          await network.checkLine();
 
           // Keyboard: focus ring on Tab, Esc closes the panel only and returns focus to the command line.
           await page.getByTestId('academy-collapse').focus();
@@ -2554,7 +2581,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
             .then(() => true, () => false);
           if (!modeOffAgain) {
             failures.push(`${theme}: Esc in the panel did not turn Academy Mode off`);
-            continue;
+            return;
           }
           await submitCli(page, 'ACADEMY');
           await panel.waitFor({ state: 'visible', timeout: 5000 });
@@ -2566,9 +2593,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           if (guards.telemetry.pageErrors.length || guards.telemetry.consoleErrors.length) {
             failures.push(`${theme}: console/page errors ${[...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors].join(' | ')}`);
           }
-        } finally {
-          await context.close();
-        }
+        });
       }
       assert(failures.length === 0, `Academy panel accessibility: ${failures.join(' | ')}`);
       return 'Dark + Light: AA contrast, labelled 24px targets, aria-expanded, focus ring, Esc closes and keeps LINE, fits 1280x720';
@@ -2963,16 +2988,12 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
       return notes.join('; ');
     });
 
-    // 7.33 Insert -> Find Blocks (FINDBLOCKS, Preview): the Ribbon button has an accessible name, the name step's
+    // 7.33 Insert -> Find Blocks (FINDBLOCKS, standard with Preview off): the Ribbon button has an accessible name, the name step's
     // prompt and option chips fit and pass AA contrast in both themes at 1280 and 1920 px, the 0-found message is
     // readable, and Escape leaves every step without touching the drawing.
     await runner.test('7.33 Find Blocks: Ribbon name, prompt + chips fit and AA contrast (dark/light, 1280/1920), 0-found message, Escape without change', async () => {
       const { context, page, guards } = await openUiPage(browser, srv.baseUrl, { width: 1280, height: 720 });
       try {
-        await page.locator('[data-testid="ribbon-settings"]').click();
-        await page.getByTestId('settings-preview-features-toggle').check();
-        await page.locator('.modal-footer .btn-primary').click();
-        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
         // A blank drawing: the start drawing is a 9 m floor plan drawn in millimetres, where the 70 × 40 window
         // below is smaller than the pick aperture at the opening view, so ZOOM W refuses it and the pick hits a wall.
         await page.locator('[data-testid="ribbon-new"]').click();

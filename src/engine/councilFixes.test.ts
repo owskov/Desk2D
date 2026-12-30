@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { makeBaseProps } from '@core/index';
 import {
   allocateUniqueTableHandle,
   arctextGlyphs,
@@ -1266,7 +1267,7 @@ describe('Council R4 Regression Suite — Cumulative Polyline TRIM, LINE REVERSE
     );
     const trimCmd = startCommand('TRIM', docEl, new Set()).nextState!;
     const elRes = handleCommandPoint(trimCmd, { x: 50, y: 0 }, docEl, 5);
-    expect(elRes.logs?.join(' ')).toContain('Trimmed object');
+    expect(elRes.logs?.join(' ')).toContain('Opened closed curve');
     expect(elRes.docPatch).toBeDefined();
   });
 
@@ -1895,9 +1896,12 @@ describe('Council R7 Regression Suite — Mirror Parity, Unified Resolver, Non-U
       clipPolygon: [{ x: 30, y: 5 }, { x: 70, y: 5 }, { x: 70, y: 45 }, { x: 30, y: 45 }],
     };
     const mImg = mirrorEntity(img, { x: 0, y: 0 }, { x: 0, y: 100 });
+    // billede-placering-01: the box is the visible (clipped) part; the frame itself still spans x=-120..-20.
     const imgBB = entityBBox(mImg, doc);
-    expect(imgBB.minX).toBeCloseTo(-120, 3);
-    expect(imgBB.maxX).toBeCloseTo(-20, 3);
+    expect(imgBB.minX).toBeCloseTo(-70, 3);
+    expect(imgBB.maxX).toBeCloseTo(-30, 3);
+    expect(Math.min(mImg.position.x, mImg.position.x + mImg.width * Math.cos(mImg.rotation))).toBeCloseTo(-120, 3);
+    expect(Math.max(mImg.position.x, mImg.position.x + mImg.width * Math.cos(mImg.rotation))).toBeCloseTo(-20, 3);
     expect(mImg.clipPolygon).toBeDefined();
     expect(Math.min(...mImg.clipPolygon!.map((p) => p.x))).toBeCloseTo(-70, 3);
     expect(Math.max(...mImg.clipPolygon!.map((p) => p.x))).toBeCloseTo(-30, 3);
@@ -2415,12 +2419,17 @@ describe('Council R9 Regression Suite — MTEXT Baselines, DWG SOLID Triangulati
         entities: [{ ...base, id: 'imb', type: 'image', name: 'r.png', dataUrl: 'data:image/png;base64,AA==', position: { x: 0, y: 0 }, width: 100, height: 50, rotation: 0, opacity: 1 }],
       },
     );
-    const dxfClip = parseDxf(writeDxf(clipDoc), 'clips.dxf');
+    const clippedText = writeDxf(clipDoc);
+    expect(clippedText).toContain('\n1\nWIPEOUT\n2\nAcDbWipeout\n');
+    const dxfClip = parseDxf(clippedText, 'clips.dxf');
     const dwgClip = (await parseDwg(writeDwg(clipDoc), 'clips.dwg')).doc;
     expect(dxfClip.entities.some((e) => e.type === 'hatch' && e.pattern === 'SOLID')).toBe(true);
-    // The wipeout's frame is a polyline. The picture never is (billede-i-dxf-01): with no picture data to link it is
-    // left out of the DXF, and the DWG has no images.
-    expect(dxfClip.entities.filter((e) => e.type === 'polyline').length).toBe(1);
+    const masks = dxfClip.entities.filter(e => e.type === 'wipeout');
+    expect(masks).toHaveLength(1);
+    expect(masks[0].points).toHaveLength(4);
+    expect(masks[0].points).toEqual(expect.arrayContaining([{ x: 20, y: 20 }, { x: 60, y: 20 }, { x: 60, y: 60 }, { x: 20, y: 60 }]));
+    expect(dxfClip.entities.filter(e => e.type === 'polyline')).toHaveLength(0);
+    // The legacy DWG writer still exports the frame as a polyline.
     expect(dwgClip.entities.some((e) => e.type === 'hatch' && e.pattern === 'SOLID')).toBe(true);
     expect(dwgClip.entities.filter((e) => e.type === 'polyline').length).toBe(1);
     expect([...dxfClip.entities, ...dwgClip.entities].some((e) => e.type === 'image')).toBe(false);
@@ -7469,11 +7478,14 @@ describe('Council R26 Regression Suite — Exact BBox, Script UNDO Sync, LISP Co
     expect(rMark.undoStack?.length).toBe(6);
     expect(rMark.undoMarks).toEqual([6]);
 
+    // fortryd-graense (skabelon-indgange-01): Undo keeps at least 80 steps and more while they fit in memory, so the
+    // 80-step cap is tested on a heavy drawing (31,000 objects), where it still applies.
+    const heavy = { ...doc, entities: Array.from({ length: 31_000 }, (_, i) => ({ ...makeBaseProps(doc), type: 'point' as const, position: { x: i, y: 0 } })) } as typeof doc;
     // 2. Sol 80-cap: 80 host entries + UNDO M + POINT in same evaluation -> stack stays 80, mark shifts to 79!
-    const fullStack = Array.from({ length: 80 }, () => doc);
+    const fullStack = Array.from({ length: 80 }, () => heavy);
     const rCap = runAutoLisp(
       '(progn (command "UNDO" "M") (command "POINT" "5,5"))',
-      doc,
+      heavy,
       undefined,
       { undoStack: fullStack, redoStack: [], undoMarks: [], undoGroupStarts: [], undoControl: 'ALL', undoAuto: true },
     );
@@ -7485,12 +7497,12 @@ describe('Council R26 Regression Suite — Exact BBox, Script UNDO Sync, LISP Co
     // 3. Astra: 85-entity script caps undoStack at 80 (cannot undo all 85)
     const r85 = runAutoLisp(
       '(progn (repeat 85 (command "POINT" "1,1")) (command "UNDO" 85))',
-      doc,
+      heavy,
       undefined,
       { undoStack: [], redoStack: [], undoMarks: [], undoGroupStarts: [], undoControl: 'ALL', undoAuto: true },
     );
     expect(r85.error).toBeUndefined();
-    expect(r85.doc.entities.length).toBe(5); // 85 created - 80 max undo = 5 remain!
+    expect(r85.doc.entities.length - heavy.entities.length).toBe(5); // 85 created - 80 max undo = 5 remain!
 
     // 4. Astra: REDO under UNDO C ONE keeps undoStack capped at 1!
     const rRedoOne = runAutoLisp(
@@ -7682,11 +7694,14 @@ describe('Council R27 Regression Suite — Open-Group/80-Cap UNDO, Live GETVAR/O
     expect(rGroup100.doc.entities).toHaveLength(1);
     expect(rGroup100.undoStack?.length).toBe(1);
 
+    // fortryd-graense (skabelon-indgange-01): Undo keeps at least 80 steps and more while they fit in memory, so the
+    // 80-step cap is tested on a heavy drawing (31,000 objects), where it still applies.
+    const heavy = { ...doc, entities: Array.from({ length: 31_000 }, (_, i) => ({ ...makeBaseProps(doc), type: 'point' as const, position: { x: i, y: 0 } })) } as typeof doc;
     // 2. UNDO A OFF at full 80-entry cap MUST still return hostHistoryMutated=true with individual entries & shifted marks!
-    const fullStack = Array.from({ length: 80 }, () => doc);
+    const fullStack = Array.from({ length: 80 }, () => heavy);
     const rCapAutoOff = runAutoLisp(
       '(progn (command "POINT" "1,1") (command "POINT" "2,2") (command "POINT" "3,3"))',
-      doc,
+      heavy,
       undefined,
       { undoStack: fullStack, redoStack: [], undoMarks: [80], undoGroupStarts: [], undoControl: 'ALL', undoAuto: false },
     );
@@ -7694,11 +7709,11 @@ describe('Council R27 Regression Suite — Open-Group/80-Cap UNDO, Live GETVAR/O
     expect(rCapAutoOff.hostHistoryMutated).toBe(true);
     expect(rCapAutoOff.undoStack?.length).toBe(80);
     expect(rCapAutoOff.undoMarks).toEqual([77]); // shifted by 3 evictions!
-    expect(rCapAutoOff.undoStack![79].entities).toHaveLength(2); // 1 U reverts only 3rd point!
+    expect(rCapAutoOff.undoStack![79].entities).toHaveLength(heavy.entities.length + 2); // 1 U reverts only 3rd point!
 
     // 3. Mark at 79 + UNDO A OFF + 2 lines returns shifted mark [78] together with capped stack (80)!
-    const stack79 = Array.from({ length: 79 }, () => doc);
-    const rMark79 = runCadScript('LINE 0,0 10,0\n\nLINE 0,5 10,5\n\n', doc, {
+    const stack79 = Array.from({ length: 79 }, () => heavy);
+    const rMark79 = runCadScript('LINE 0,0 10,0\n\nLINE 0,5 10,5\n\n', heavy, {
       undoStack: stack79,
       redoStack: [],
       undoMarks: [79],

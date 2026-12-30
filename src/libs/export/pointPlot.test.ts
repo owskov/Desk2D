@@ -385,13 +385,57 @@ describe('points in SVG', () => {
 });
 
 describe('points on screen and in PNG (the canvas)', () => {
-  it('every PDMODE is drawn, PDMODE 1 is not, and the screen keeps its pixel size', () => {
+  it('keeps neighbouring marks separate on Fit and measures the same paths in preview and PDF', () => {
+    for (const pdsize of [6, -3, 0]) {
+      const doc = drawing([pt(-6, 0), pt(6, 0), line(-60, -32, 60, 32)], 34, pdsize);
+      for (const scale of [0, 1, 2]) {
+        const vp = { id: 'v', x: 60, y: 50, width: 300, height: 180, camera: { x: 0, y: 0, zoom: 1 }, scale, locked: false, frozenLayers: [] };
+        for (const viewports of [[], [vp]]) {
+          const layout = sheet(doc, { scale, viewports });
+          const printed = pdfInk(exportDocumentToPdf(doc, layout), MARK).strokes.filter(p => p.length === 2 && p[0].y === p[1].y);
+          expect(printed).toHaveLength(2);
+          const width = (printed[0][1].x - printed[0][0].x) / PT;
+          const height = viewports.length ? vp.height : windowMm().height;
+          near(width, pdsize > 0 ? (scale ? 12 / scale : 9.6 * 25.4 / 96) : (pdsize ? 0.03 : 0.05) * height);
+          for (const W of [480, 1280]) {
+            const preview = canvasInk(ctx => renderPlotPreview(ctx, W, 800, doc, layout), MARK);
+            const bars = preview.strokes.filter(p => p.length === 2 && p[0].y === p[1].y);
+            expect(bars).toHaveLength(2);
+            const { pxPerMm, sx } = computePaperSheetTransform(W, 800, layout);
+            for (const i of [0, 1]) for (const j of [0, 1]) near((bars[i][j].x - sx) / pxPerMm, printed[i][j].x / PT);
+          }
+        }
+      }
+    }
+  });
+
+  it('every PDMODE is drawn, PDMODE 1 is not, and the screen takes the PDSIZE size', () => {
     for (const mode of [0, 2, 3, 4, 32, 33, 34, 35, 64, 66, 98]) {
       expect(screenMarks(drawing([pt(0, 0)], mode, 6)), `PDMODE ${mode}`).toHaveLength(1);
     }
     expect(screenMarks(drawing([pt(0, 0)], 1, 6))).toHaveLength(0);
-    // PDSIZE 6 → 4.8 px from the point: the plus is 9.6 px across at any zoom, as before.
-    near(screenMarks(drawing([pt(0, 0)], 2, 6))[0].w, 9.6, 0.01);
+    // tastatur-valg-01: the screen follows PDSIZE as on paper. PDSIZE 6 units at zoom 2 → S = 12 px, the plus 24 px across.
+    near(screenMarks(drawing([pt(0, 0)], 2, 6))[0].w, 24, 0.01);
+    // PDSIZE -10 → 10 % of the 800 px view height across.
+    near(screenMarks(drawing([pt(0, 0)], 2, -10))[0].h, 80, 0.01);
+    near(screenMarks(drawing([pt(0, 0)], 2, 0))[0].w, 800 * 0.05);
+    near(screenMarks(drawing([pt(0, 0)], 2, -3))[0].w, 800 * 0.03);
+  });
+
+  it('keeps dot diameter and paper-space marks independent of preview resolution', () => {
+    for (const mode of [0, 3, 33, 66, 98]) {
+      for (const size of [0, 3, -2]) {
+        const doc = drawing([line(-60, -32, 60, 32)], mode, size);
+        const layout = sheet(doc, { paperEntities: [pt(70, 50)] });
+        const pdf = pdfMarks(doc, layout);
+        expect(pdf).toHaveLength(1);
+        const preview = pxMarks(canvasInk(ctx => renderPlotPreview(ctx, 420, 400, doc, layout), MARK));
+        expect(preview).toHaveLength(1);
+        const { pxPerMm } = computePaperSheetTransform(420, 400, layout);
+        near(preview[0].w / pxPerMm, pdf[0].w);
+        near(preview[0].h / pxPerMm, pdf[0].h);
+      }
+    }
   });
 
   it('the plot preview shows the printed size', () => {

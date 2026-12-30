@@ -1,4 +1,19 @@
-import { trUi, type AppLanguage } from '../libs/core/i18n';
+import { trFmt, trUi, type AppLanguage } from '../libs/core/i18n';
+import { TableImportLimitError } from '../libs/dxf/tableImportLimit';
+import { VECTOR_COUNT_ERROR, VECTOR_IMPORT_ENTITIES, VECTOR_IMPORT_MIB, VECTOR_SIZE_ERROR } from '../libs/export/vectorImportLimits';
+
+// Workers return plain error messages. Match only our exact, input-independent limits.
+export function vectorImportReason(message: string) {
+  if (message === VECTOR_SIZE_ERROR) return 'vectorSize';
+  if (message === VECTOR_COUNT_ERROR) return 'vectorCount';
+  return undefined;
+}
+
+export function vectorImportGuidance(reason: 'vectorSize' | 'vectorCount', lang: AppLanguage) {
+  return reason === 'vectorSize'
+    ? trFmt('The file exceeds {limit} MiB. Split it into smaller files in the original program.', { limit: VECTOR_IMPORT_MIB }, lang)
+    : trFmt('The drawing exceeds {limit} objects. Export fewer layers or split the drawing.', { limit: VECTOR_IMPORT_ENTITIES }, lang);
+}
 
 /** Which reader the file went to, from its name. A binary .dwt template is read as DWG but labelled with templates. */
 export type FailureFormat = 'f2d' | 'template' | 'dwg' | 'dxf' | 'other';
@@ -17,7 +32,8 @@ export function drawingFailure(name: string, error: unknown, size?: number, star
   const format = formatOf(name);
   const template = format === 'template';
   const message = error instanceof Error ? error.message : '';
-  const reason = size === 0 || /: file is empty\.$/.test(message) ? 'empty'
+  const reason = vectorImportReason(message) ?? (size === 0 || /: file is empty\.$/.test(message) ? 'empty'
+    : error instanceof TableImportLimitError ? 'tableLimit'
     : error instanceof SyntaxError ? 'json'
     : message.startsWith('Unsupported Free2dCad (.f2d) schemaVersion:') ? 'version'
     // A DWG header with too few bytes after it, or a DXF that stops before its first section ends.
@@ -25,7 +41,7 @@ export function drawingFailure(name: string, error: unknown, size?: number, star
     : /^Invalid (Free2dCad|Desk2D) /.test(message) ||
       /unrecognized DWG signature|non-DXF content|renamed as \.dxf|Binary DXF format is not supported/.test(message) ? 'structure'
     : /^Failed to decode (DWG|Binary DXF)|truncated or corrupt/.test(message) ? 'damaged'
-    : 'read';
+    : 'read');
   return { name, template, format, reason } as const;
 }
 
@@ -39,6 +55,9 @@ export function technicalDetail({ reason, template, format: kind, name }: Failur
     : kind === 'other' ? (/\.([^.]+)$/.exec(name)?.[1].toUpperCase() ?? '?')
     : 'F2D / JSON';
   const detail = {
+    vectorSize: trUi('File too large', lang),
+    vectorCount: trUi('Too many objects', lang),
+    tableLimit: trUi('Table too large', lang),
     json: trUi('Invalid or incomplete JSON', lang),
     version: trUi('Unsupported file version', lang),
     structure: trUi('Invalid file structure', lang),
@@ -50,8 +69,18 @@ export function technicalDetail({ reason, template, format: kind, name }: Failur
 }
 
 /** Why one damaged drawing could not be read, in the UI language. */
-export function failureReason({ reason }: Failure, lang: AppLanguage) {
+export function unreadableDwg(failure: Failure): boolean {
+  return failure.format === 'dwg' && (failure.reason === 'damaged' || failure.reason === 'structure');
+}
+
+export function failureReason(failure: Failure, lang: AppLanguage) {
+  if (unreadableDwg(failure)) {
+    return trUi('The file is not a readable drawing. Save it again as DWG or DXF in the program that created it.', lang);
+  }
+  const { reason } = failure;
+  if (reason === 'vectorSize' || reason === 'vectorCount') return vectorImportGuidance(reason, lang);
   return {
+    tableLimit: trUi('To keep all cells, split the table across separate drawings in the original program.', lang),
     json: trUi('The file may be incomplete.', lang),
     version: trUi('This file version is not supported.', lang),
     structure: trUi('The contents do not match the expected format.', lang),

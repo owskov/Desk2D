@@ -1,3 +1,4 @@
+import { withoutSurfaceMarks } from '@core/cutAnnotations';
 import { isEntityVisible, type CadDocument, type CadEntity } from '@core/index';
 import { trFmt, trUi, type AppLanguage } from '@core/i18n';
 import { historyCount, historyLine } from '@core/historyMessage';
@@ -6,6 +7,8 @@ import {
   analyzeCamContours,
   applyKerfToolpathPlan,
   getKerfPaths,
+  kerfScope,
+  kerfWidthMatches,
   planKerfToolpaths,
 } from './camOps';
 
@@ -126,7 +129,7 @@ export function substituteKerfToolpaths(doc: CadDocument, scopeIds: readonly str
   const useKerf = new Set<string>();
   const widths = new Set<number>();
   for (const [key, k] of info) {
-    if (!k.fresh) continue;
+    if (!k.fresh || k.embedded) continue;
     const kerf = byId.get(k.kerfId);
     if (!kerf || !inScope(kerf)) continue;
     useKerf.add(k.kerfId);
@@ -156,6 +159,29 @@ export function nestSheetsStaleKerf(doc: CadDocument): StaleKerfToolpath[] {
   const packed = new Set(doc.entities.filter((e) => !e.camKerf && e.nestCopy?.role === 'part').map((e) => e.id));
   if (packed.size === 0) return [];
   return staleKerfToolpaths(doc, (k) => kerfSourceEntityIds(k).every((id) => packed.has(id)));
+}
+
+/**
+ * Check the final, sheet-local geometry as well as the pre-translation stale check. In a mixed cut file
+ * the plates already ARE paths, so keep only the path of every other part. Ordinary drawing copies
+ * without pre-offset plates retain their editable source/path pairs.
+ */
+export function sheetCutFile(sheets: CadDocument, cutOnly = false) {
+  sheets = withoutSurfaceMarks(sheets);
+  const info = getKerfPaths(sheets);
+  const scope = kerfScope(info, analyzeCamContours(sheets).contours.map(c => c.id));
+  const stale = staleKerfToolpaths(sheets);
+  if (stale.length) return { error: 'stale' as const, count: stale.length };
+  if (scope.missing.length) return { error: 'missing' as const, count: scope.missing.length };
+  const plate = scope.embedded[0];
+  if (plate && scope.fresh.some(id => !kerfWidthMatches(info.get(id)!.width, info.get(plate)!.width, sheets.settings.units))) {
+    return { error: 'width' as const };
+  }
+  if (!plate && !cutOnly) return { doc: sheets };
+  const file = substituteKerfToolpaths(sheets, null).doc;
+  // A cut file carries the actual path instead of its outline. It must not be encoded
+  // as an offset on a source that is no longer in the file. Leave the drawing intact.
+  return { doc: { ...file, entities: file.entities.map(e => e.camKerf ? { ...e, camKerf: undefined } : e) } };
 }
 
 /** Said when a file is not written because of out-of-date toolpaths: what is old, and that one click makes them again. */

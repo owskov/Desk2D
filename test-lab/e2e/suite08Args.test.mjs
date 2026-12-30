@@ -27,6 +27,9 @@ describe('Suite 08 arguments', () => {
     const ids = ['startup_cleanup', 'command_comma'];
     expect(checkSuite08Sections('startup_cleanup, core', ids)).toEqual(['startup_cleanup', 'core']);
     expect(checkSuite08Sections('groups', ids)).toEqual(['groups']);
+    expect(checkSuite08Sections('8.1a', ids)).toEqual(['8.1a']);
+    expect(checkSuite08Sections('8.1a, startup_cleanup', ids)).toEqual(['8.1a', 'startup_cleanup']);
+    expect(() => checkSuite08Sections('8.1b', ids)).toThrow(Suite08ArgError);
     expect(() => checkSuite08Sections('startup_clean,command_comma,nope', ids)).toThrow(/Unknown Suite 08 groups: startup_clean, nope/);
     expect(() => checkSuite08Sections(' , ', ids)).toThrow(Suite08ArgError);
     expect(() => checkSuite08Sections('groups', [])).toThrow(/No Suite 08 groups found/);

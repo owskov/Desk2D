@@ -17,7 +17,7 @@ export type BatchSource =
    * `label` is shown in the list (»Current drawing — Tegning1«); `outputName` names the saved file (`Tegning1.dxf`),
    * so a file on disk never carries the list's wording. Without it the label names the file.
    */
-  | { kind: 'custom'; label: string; data: unknown; outputName?: string };
+  | { kind: 'custom'; label: string; data: unknown; outputName?: string; initialFields?: Record<string, string> };
 
 /** Per-item override of one operation rule: `undefined` = follow the global profile. */
 export type BatchOverrides = Record<string, boolean>;
@@ -77,7 +77,7 @@ export function createBatchItem<R = unknown>(source: BatchSource): BatchItem<R> 
     status: 'queued',
     warnings: [],
     note: '',
-    fields: {},
+    fields: source.kind === 'custom' ? { ...source.initialFields } : {},
     overrides: {},
     include: true,
     reviewed: false,
@@ -127,7 +127,8 @@ export function batchItemMatchesFilter<R>(item: BatchItem<R>, filter: BatchStatu
       if (item.status !== 'error') return false;
       break;
     case 'unreviewed':
-      if (item.reviewed) return false;
+      // Only a file with a result to look at can be reviewed: errors and files still in progress are not counted.
+      if (item.reviewed || (item.status !== 'ready' && item.status !== 'warning')) return false;
       break;
     case 'excluded':
       if (item.include) return false;
@@ -255,6 +256,8 @@ export interface BatchSummary {
   error: number;
   pending: number;
   included: number;
+  /** Files with a result to look at (OK or "to check"): the "reviewed" count is out of these, never out of errors. */
+  reviewable: number;
   reviewed: number;
   saveable: number;
 }
@@ -264,17 +267,25 @@ export interface BatchSummary {
  * items produce an output file — e.g. a cleanup that left no cut geometry.
  */
 export function summarizeBatch<R>(items: readonly BatchItem<R>[], canSave?: (item: BatchItem<R>) => boolean): BatchSummary {
-  const s: BatchSummary = { total: items.length, ready: 0, warning: 0, error: 0, pending: 0, included: 0, reviewed: 0, saveable: 0 };
+  const s: BatchSummary = { total: items.length, ready: 0, warning: 0, error: 0, pending: 0, included: 0, reviewable: 0, reviewed: 0, saveable: 0 };
   for (const it of items) {
     if (it.status === 'ready') s.ready += 1;
     else if (it.status === 'warning') s.warning += 1;
     else if (it.status === 'error') s.error += 1;
     else s.pending += 1;
     if (it.include) s.included += 1;
-    if (it.reviewed) s.reviewed += 1;
+    if (it.status === 'ready' || it.status === 'warning') {
+      s.reviewable += 1;
+      if (it.reviewed) s.reviewed += 1;
+    }
     if (isBatchItemSaveable(it, canSave)) s.saveable += 1;
   }
   return s;
+}
+
+// The review denominator belongs to the studio, not the exported JSON schema.
+export function batchReportSummary({ reviewable: _reviewable, ...summary }: BatchSummary) {
+  return summary;
 }
 
 /** Saveable files that have no current save ("✓ saved"): what the close warning counts. */

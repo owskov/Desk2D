@@ -1,9 +1,26 @@
+import { referencedDimStyle } from '@core/dimensionStyleRef';
+import { currentInputUnits, isImperialUnits } from '@core/coords';
+import { formatNumberForInput } from './numberInputModel';
+import { overridesForDimStyle, chooseLinearFormat, followLinearFormat, fractional, hasLinearOverride } from '@core/dimensionUnits';
+import { DimensionZeros, formatOptions, fractionOptions } from './DimensionFormat';
+import { SheetViewContext, ViewControls } from './SheetViewport';
+import { acceptsPaperHeight, mainViewRatio, setPaperHeight, validPaperHeight } from '@core/paperHeight';
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { siteBlockLabel } from '@core/siteSymbols';
 import { flushSync } from 'react-dom';
-import { DEG2RAD, HatchPatternName, RAD2DEG } from '@geom/index';
+import { HatchGallery, usePatternLabel } from './HatchGallery';
+import { getActiveAnnotationScale } from '@core/annotationOps';
+import {
+  hatchDrawingToPaper, hatchFieldNumber, hatchPaperScales, hatchPaperToDrawing, hatchPaperUnit,
+  hatchPatternSize, hatchScaleForSize, hatchSizeForScale, materialLimited, materialUnitScale, placedHatch,
+} from '@core/hatchSize';
+import { isMaterial, DEG2RAD, HATCH_PATTERNS, HatchPatternName, RAD2DEG } from '@geom/index';
 import {
   ALL_LINETYPES,
   applyInsertAttributeValues,
+  bomToCsv,
+  boundPartsList,
+  localeCsvSeparator,
   getInsertAttributeRows,
   syncBlockAttrParamLinks,
   syncBlockAttributes,
@@ -13,44 +30,79 @@ import {
   CAD_SWATCH_PALETTE,
   CadDocument,
   CadEntity,
+  clipImageEntity,
+  clipXrefEntity,
   cloneEntity,
   computeDimensionGeometry,
   CUSTOM_PROPERTY_MAX_COUNT,
   CUSTOM_PROPERTY_MAX_KEY_LEN,
   CUSTOM_PROPERTY_MAX_VALUE_LEN,
   downloadBlob,
+  editLiveWorksheetCell,
+  entityClipIsOff,
+  entityHasClip,
   followInsertPlacement,
   GDT_SYMBOL_CHAR,
   GdtSymbol,
   InsertEntity,
+  getEntityById,
   getEntityMetrics,
   getLayer,
+  isIsoLinkMember,
+  isoLinkOfEntity,
+  ISOLINK_MODE_LABEL,
   isEntityLocked,
   LinetypeName,
+  PROPERTIES_TABLE_ROWS,
+  resizeTableForTextHeight,
   sanitizeCustomProperties,
-  STANDARD_LINEWEIGHTS,
+  setImageClipOff,
+  setXrefClipOff,
+  lineweightChoices,
   normalizeHyperlinkUrl,
   resolveDimStyle,
   setDimPropertyOverride,
+  dimSuffix,
+  editDimTolerance,
+  hasMeasuredValue,
+  type DimToleranceField,
+  type DimStyle,
+  type DimensionEntity,
   setDimScaleOverride,
   stretchParamAxis,
+  tableColLetters,
   type DoubleClickEdit,
 } from '@core/index';
-import { evaluateTableFormulas, exportTableToCsv, tableCellRefKey, tableDefaultDecimalSeparator } from '@scripting/index';
+import {
+  evaluateFieldText,
+  diagnoseTableFormulas,
+  evaluateTableFormulas,
+  exportTableToCsv,
+  formatTableFormulaDiagnostic,
+  tableCellRefKey,
+  tableDefaultDecimalSeparator,
+  type TableFormulaCellDiagnostic,
+} from '@scripting/index';
+import { commandOptionLabel } from '@core/commandDisplay';
 import { isCamPartCandidate, isContourInsideAnother } from '@cam/index';
-import { isOpeningBlockInsert, selectedWireConnection, selectedWireNumbers } from '@niche/index';
+import { cutListCsvFileName, cutListTableToExcelCsv, excelCsvFormatFor, otherExcelCsvFormat, isOpeningBlockInsert, selectedWireConnection, selectedWireNumbers, setInsertFlip } from '@niche/index';
 import { AttributeValuesEditor } from './BlockXrefPanels';
 import { useUiI18n } from './UiLanguageContext';
-import { dimensionTextMovable } from '@core/entityOps';
-import { trFmt } from '@core/i18n';
+import { GroupProperties } from './GroupProperties';
+import { linetypeOptionText, OWN_LINETYPE_VALUE } from './LinetypePicker';
+import { linetypeOwnName } from '@core/linetypeChoice';
+import { architecturalReading, dimensionTextMovable } from '@core/entityOps';
+import { withInsertClip, withInsertClipOff } from '@core/blockClip';
+import { trFmt, trUi } from '@core/i18n';
+import { closeFromProperties, planPolylineClose } from './polylineClose';
 import { formatImageLength, imageHeightForWidth, isImageStretched } from '@core/imageSize';
 import { useImagePixelSize } from './useImagePixelSize';
 import { spaceEntities } from '@core/spaceEntities';
 import { dockCloseTitle } from './dockCloseTitle';
 import { CommitNumberInput } from './NumberInput';
-import { commitNumberDraft } from './numberInputModel';
 import { entityTypeLabel } from './entityTypeLabel';
 import {
+  lineEndAtLength,
   applyMultiEdit,
   countReverted,
   NumberRule,
@@ -65,6 +117,9 @@ import {
  * Commit numeric property edits on blur / Enter / arrow step so typing "125" creates 1 undo entry, not 3!
  * "12,5" and "12.5" give 12.5 in every UI language; Escape and an empty or unfinished field keep the stored value.
  */
+const isDrawingLength = (label: string) =>
+  /^(?:(?:Start|End|Center|Pos|Radius) [XY]|Radius|Diameter|(?:Inner|Outer) R|(?:Global |Wall )?Width|(?:Text )?Height|Offset|Size in the drawing|Length)$/.test(label);
+
 const DraftNumberInput: React.FC<{
   /** null: the selected objects hold different values (the field is empty and shows `placeholder`). */
   value: number | null;
@@ -74,26 +129,24 @@ const DraftNumberInput: React.FC<{
   disabled?: boolean;
   /** Degrees (Rotation °, Start Deg, Grain (°)): 45-1/2 is never read as a fraction there. */
   angle?: boolean;
+  drawingLength?: boolean;
   onCommit: (v: number) => void;
   onFocus?: () => void;
   /** A letter was refused, or the field was left holding text that is not a number ("12 mm"); nothing was committed. */
   onNotANumber?: () => void;
   /** The field was emptied and left; nothing was committed. */
   onEmpty?: () => void;
-}> = ({ value, step, label, placeholder, disabled, angle, onCommit, onFocus, onNotANumber, onEmpty }) => (
+}> = ({ value, step, label, placeholder, disabled, angle, drawingLength, onCommit, onFocus, onNotANumber, onEmpty }) => (
   <CommitNumberInput
     aria-label={label}
     step={step}
     disabled={disabled}
     placeholder={placeholder}
     angle={angle}
+    drawingLength={drawingLength}
     onFocus={onFocus}
     onRejectedInput={onNotANumber}
-    onBlur={(e) => {
-      const text = e.currentTarget.value.trim();
-      if (onNotANumber && text !== '' && commitNumberDraft(text, angle) === null) onNotANumber();
-    }}
-    value={value === null ? null : Number(value.toFixed(4))}
+    value={value === null || (drawingLength && isImperialUnits(currentInputUnits())) ? value : Number(value.toFixed(4))}
     cancelOnEscape
     onCommit={(v) => {
       if (v === null) onEmpty?.();
@@ -119,9 +172,31 @@ const DraftTextField: React.FC<{
   title?: string;
   placeholder?: string;
   ariaLabel?: string;
+  ariaInvalid?: boolean;
+  className?: string;
+  testId?: string;
   disabled?: boolean;
   style?: React.CSSProperties;
-}> = ({ value, onCommit, rows, multiline, editField, id, title, placeholder, ariaLabel, disabled, style }) => {
+  onFocus?: () => void;
+  onDraftChange?: (v: string | null) => void;
+}> = ({
+  value,
+  onCommit,
+  rows,
+  multiline,
+  editField,
+  id,
+  title,
+  placeholder,
+  ariaLabel,
+  ariaInvalid,
+  className,
+  testId,
+  disabled,
+  style,
+  onFocus,
+  onDraftChange,
+}) => {
   const [draft, setDraft] = useState<string | null>(null);
   const cancelRef = useRef(false);
   // The typed text is saved before anything can lose it, even without a blur: when the field goes away (its object
@@ -134,7 +209,7 @@ const DraftTextField: React.FC<{
     live.current.draft = null;
     if (!cancelRef.current && typed !== null && typed !== saved) commit(typed);
   };
-  const flushNow = () => flushSync(() => { flush(); setDraft(null); });
+  const flushNow = () => flushSync(() => { flush(); setDraft(null); onDraftChange?.(null); });
   useEffect(() => () => flush(), []);
   const pending = draft !== null && draft !== value;
   useEffect(() => {
@@ -153,20 +228,26 @@ const DraftTextField: React.FC<{
     placeholder,
     disabled,
     style,
+    className,
+    'data-testid': testId,
     'aria-label': ariaLabel,
+    'aria-invalid': ariaInvalid,
     'data-dblclick-field': editField,
     value: draft ?? value,
     onFocus: () => {
       cancelRef.current = false;
+      onFocus?.();
     },
     onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       live.current.draft = e.target.value;
       setDraft(e.target.value);
+      onDraftChange?.(e.target.value);
     },
     onBlur: () => {
       flush();
       cancelRef.current = false;
       setDraft(null);
+      onDraftChange?.(null);
     },
     onKeyDown: (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       // Ctrl+S saves the drawing with the typed text in it; the field keeps the cursor.
@@ -174,12 +255,16 @@ const DraftTextField: React.FC<{
         flushNow();
       } else if (e.key === 'Enter' && (!multiline || e.ctrlKey || e.metaKey)) {
         e.preventDefault();
-        e.currentTarget.blur();
+        const cli = document.querySelector<HTMLElement>('[data-testid="cli-input"]');
+        if (cli) cli.focus({ preventScroll: true });
+        else e.currentTarget.blur();
       } else if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
         cancelRef.current = true;
-        e.currentTarget.blur();
+        const cli = document.querySelector<HTMLElement>('[data-testid="cli-input"]');
+        if (cli) cli.focus({ preventScroll: true });
+        else e.currentTarget.blur();
       }
     },
   };
@@ -191,19 +276,20 @@ interface PropertiesPanelProps {
   selectedIds: Set<string>;
   blockEditorFields?: ReadonlyMap<string, BlockAttributeDef>;
   uiLang?: AppLanguage;
-  onUpdateEntities: (updater: (e: CadEntity) => CadEntity) => void;
+  onUpdateEntities: (updater: (e: CadEntity) => CadEntity, undoLabel?: string) => void;
   /**
    * Whole-document change as one undo step (used by ATTSYNC so layout/paper-space copies are synced too, and by
    * shared size fields that also update a size rule). `onOutcome` reports whether the change was kept.
    */
   onUpdateDoc?: (
     patch: (d: CadDocument) => CadDocument,
-    opts?: { onOutcome?: (applied: boolean, rejected?: boolean, finalDoc?: CadDocument) => void },
+    opts?: { undoLabel?: string; onOutcome?: (applied: boolean, rejected?: boolean, finalDoc?: CadDocument) => void },
   ) => void;
   /** Open Block Attributes › add field for the selected copy (block without any field yet). */
   onAddBlockField?: () => void;
   onUpdateCustomProperties?: (next: Record<string, string>) => void;
   onSelectIds: (ids: Set<string>) => void;
+  onJoinMore?: (id: string) => void;
   onClose: () => void;
   /** Screen edge the panel is docked on (default left). */
   dockSide?: 'left' | 'right';
@@ -215,23 +301,18 @@ interface PropertiesPanelProps {
   showCutListMeta?: boolean;
   /** A double-click on the drawing: put the cursor in this object's field (a new `nonce` asks again). */
   editFocusRequest?: { id: string; edit: DoubleClickEdit; nonce: number } | null;
+  /** Run one of the link actions (ISOLINK keyword) of the selected linked iso view. */
+  onIsoLinkAction?: (linkId: string, keyword: string) => void;
+  /** Currently focused table cell (synced with the on-canvas error callout). */
+  activeTableCell?: { entityId: string; row: number; col: number } | null;
+  onActiveTableCellChange?: (cell: { entityId: string; row: number; col: number } | null) => void;
 }
 
-const HATCH_PATTERNS: HatchPatternName[] = [
-  'SOLID',
-  'ANSI31',
-  'ANSI32',
-  'ANSI37',
-  'CROSS',
-  'NET',
-  'DASH',
-  'DOTS',
-  'AR-BRICK',
-  'AR-CONC',
-  'HEX',
-  'ZIGZAG',
-  'GRASS',
-];
+/** Move a picture by dx,dy with its clip (Properties Pos X / Pos Y, billede-placering-01). */
+function moveImageCorner(c: { position: { x: number; y: number }; clipPolygon?: { x: number; y: number }[] }, dx: number, dy: number) {
+  c.position = { x: c.position.x + dx, y: c.position.y + dy };
+  if (c.clipPolygon) c.clipPolygon = c.clipPolygon.map((q) => ({ x: q.x + dx, y: q.y + dy }));
+}
 
 export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   doc,
@@ -243,16 +324,22 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   onAddBlockField,
   onUpdateCustomProperties,
   onSelectIds,
+  onJoinMore,
   onClose,
   dockSide = 'left',
   dockFlyout = false,
   dockControls,
   showCutListMeta = false,
   editFocusRequest = null,
+  onIsoLinkAction,
+  activeTableCell = null,
+  onActiveTableCellChange,
 }) => {
   const { tr } = useUiI18n();
   const panelRef = useRef<HTMLElement>(null);
   const handledFocusRef = useRef<number | null>(null);
+  const [focusedTableCell, setFocusedTableCell] = useState<{ entityId: string; row: number; col: number } | null>(null);
+  const [tableCellDraft, setTableCellDraft] = useState<{ entityId: string; row: number; col: number; value: string } | null>(null);
   // A click on the word next to a checkbox (Closed, Bold, End Caps …) works like a click on the box.
   const checkUid = useId();
   const da = uiLang === 'da';
@@ -294,13 +381,51 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     () => (selectedIds.size === 0 ? [] : spaceObjects.filter((e) => selectedIds.has(e.id))),
     [spaceObjects, selectedIds],
   );
+  const view = React.useContext(SheetViewContext);
   const single = selected.length === 1 ? selected[0] : null;
-  const field = single?.type === 'text' ? blockEditorFields?.get(single.id) : undefined;
-  const hasSelectedField = selected.some((entity) => blockEditorFields?.has(entity.id));
+  // The selection is (part of) one linked iso view: say so and offer its actions.
+  const isoLinkView = useMemo(() => {
+    const link = selected.length > 0 ? isoLinkOfEntity(doc, selected[0]) : undefined;
+    return link && selected.every((e) => isIsoLinkMember(e, link.id)) ? link : undefined;
+  }, [doc, selected]);
+  // A dimension attached to a linked iso view measures the drawn (projected) length: say so where it is edited.
+  const dimOnIsoView = useMemo(() => {
+    // Drawings without linked views (almost all) skip the lookup; the shared id index serves the others.
+    if (!single || single.type !== 'dimension' || !doc.isoLinks?.length) return false;
+    return [single.assocRef1, single.assocRef2, single.assocRef3].some((r) => {
+      const t = r ? getEntityById(doc, r.entityId) : undefined;
+      return !!t && isIsoLinkMember(t);
+    });
+  }, [doc, single]);
+  const field = blockEditorFields && single?.type === 'text' ? single.attDef ?? blockEditorFields.get(single.id) : undefined;
+  const hasSelectedField = blockEditorFields && selected.some(e => blockEditorFields.has(e.id) || (e.type === 'text' && e.attDef));
   const prec = doc.settings.precision;
   const singleLocked = single ? isEntityLocked(single, doc) : false;
+  const [pendingClose, setPendingClose] = useState<CadEntity | null>(null);
+  useEffect(() => setPendingClose(null), [single, doc.settings.units]);
+  const closePlan = single?.type === 'polyline' && !single.closed && pendingClose === single
+    ? planPolylineClose(doc, single) : null;
+  const closePolyline = (choice?: 'merge' | 'segment') => {
+    if (single?.type !== 'polyline' || single.closed || singleLocked || !onUpdateDoc) return;
+    if (!choice && planPolylineClose(doc, single).kind === 'ask') {
+      setPendingClose(single);
+      return;
+    }
+    setPendingClose(null);
+    onUpdateDoc(d => closeFromProperties(d, single, choice));
+  };
+  const fixedPolyline = single?.type === 'polyline' && !single.closed &&
+    doc.constraints?.some(c => c.kind === 'fix' && c.entityIds.includes(single.id));
   const imagePixels = useImagePixelSize(single?.type === 'image' ? single.dataUrl : null);
   const allLocked = selected.length > 0 && selected.every((e) => isEntityLocked(e, doc));
+  const notes = doc.activeSpace === 'model' ? selected.filter(acceptsPaperHeight) : [];
+  const inInches = doc.settings.units === 'in' || doc.settings.units === 'ft';
+  const unitMm = inInches ? 25.4 : 1;
+  const paperLabel = tr('Height on paper') + (inInches ? ' (in)' : ' (mm)');
+  const paperOn = notes.length > 0 && notes.every(e => validPaperHeight(e.paperHeightMm));
+  const paperMixed = !paperOn && notes.some(e => validPaperHeight(e.paperHeightMm));
+  const commonHeight = paperOn && notes.every(e => e.paperHeightMm === notes[0].paperHeightMm)
+    ? notes[0].paperHeightMm! / unitMm : null;
   const anyLocked = selected.some((e) => isEntityLocked(e, doc));
 
   const commonVal = <T,>(getter: (e: CadEntity) => T): T | '*VARIES*' => {
@@ -335,7 +460,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     c.attributes = syncBlockAttrParamLinks(c, blk, 'paramToAttr').attributes;
   };
 
-  const updateSingle = (fn: (copy: CadEntity) => void) => {
+  const updateSingle = (fn: (copy: CadEntity) => void, undoLabel?: string) => {
     if (!single || singleLocked) return;
     // Probe mutation first so rejected/no-op values (e.g. Radius <= 0) NEVER push phantom undo entries or dirty the doc!
     const probe = cloneEntity(single);
@@ -346,7 +471,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
       const c = cloneEntity(e);
       fn(c);
       return c;
-    });
+    }, undoLabel);
   };
 
   /** Insert X, Y, rotation and scale: imported attribute text keeps its place on the block (#176). */
@@ -366,8 +491,13 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   const allText = sharedKind === 'text' && !typeCounts.has('mtext');
   const targetsLocked = allLocked;
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
+  const [invalidLength, setInvalidLength] = useState<{ label: string; nonPositive?: boolean } | null>(null);
+  const invalidLengthRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (invalidLength) invalidLengthRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [invalidLength]);
   // A new selection starts without the last edit's message.
-  useEffect(() => setNotice(null), [selectedIds]);
+  useEffect(() => { setNotice(null); setInvalidLength(null); }, [selectedIds]);
 
   // "Filter: CIRCLE (6)" narrows the selection to that type and stays shown (also after an edit) while the selection
   // is exactly what the filter picked; "All" brings the original selection back. A new pick (one object) ends it.
@@ -385,7 +515,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     trFmt(n === 1 ? one : many, { ...vars, n }, uiLang);
 
   /** Apply one edit to every selected (unlocked) object as one Undo step, and say what happened. */
-  const commitShared = (field: string, patch: (e: CadEntity) => CadEntity, sizeEdit = false) => {
+  const commitShared = (field: string, patch: (e: CadEntity) => CadEntity, sizeEdit = false, undoLabel?: string) => {
     const ids = new Set(selected.map((e) => e.id));
     const radiusOf = sizeEdit ? (e: CadEntity) => (e.type === 'circle' || e.type === 'arc' ? e.radius : undefined) : undefined;
     const run = (d: CadDocument) => applyMultiEdit(d, ids, patch, { isLocked: (e) => isEntityLocked(e, d), radiusOf });
@@ -420,7 +550,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
       setNotice(parts.length ? { text: parts.join(' '), error: pre.locked + pre.driven + pre.rulesUpdated + reverted > 0 } : null);
     };
     if (onUpdateDoc) {
-      onUpdateDoc((d) => run(d).doc ?? d, { onOutcome: report });
+      onUpdateDoc((d) => run(d).doc ?? d, { onOutcome: report, undoLabel });
     } else {
       onUpdateEntities((e) => (pre.changedIds.has(e.id) ? patch(e) : e));
       report(true, false, pre.doc);
@@ -434,8 +564,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     rule: NumberRule = 'any',
     step = 1,
     sizeEdit = false,
+    unit = '',
   ) => {
-    const shown = tr(label, 'prop');
+    const shown = unit ? `${tr(label)} (${unit})` : tr(label, 'prop');
     const val = sharedValue(sharedFrom, get);
     const varies = val === VARIES;
     return (
@@ -447,7 +578,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
           step={step}
           label={shown}
           disabled={targetsLocked}
-          angle={/°|\bDeg$/.test(label)}
+          drawingLength={isDrawingLength(label)} angle={/°|\bDeg$/.test(label)}
           onFocus={() => setNotice(null)}
           onNotANumber={() => setNotice({ text: trFmt('{field} must be a number.', { field: shown }, uiLang), error: true })}
           onEmpty={() => setNotice({ text: trFmt('{field} was left empty, so nothing changed. Type a number.', { field: shown }, uiLang) })}
@@ -470,12 +601,12 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     options: ReadonlyArray<{ value: string; label: string }>,
     set: (e: CadEntity, v: string) => CadEntity,
   ) => {
-    const shown = tr(label);
+    const shown = label === 'Dimension format' ? tr('Format for selection') : tr(label);
     const val = sharedValue(sharedFrom, get);
     const varies = val === VARIES;
     const known = varies || options.some((o) => o.value === val);
     return (
-      <div className="prop-row" key={label} data-shared-field={label}>
+      <div className={label === 'Dimension format' ? 'prop-row col' : 'prop-row'} key={label} data-shared-field={label}>
         <label>{shown}</label>
         <select
           aria-label={shown}
@@ -484,7 +615,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
           onChange={(e) => {
             const v = e.target.value;
             if (v === VARIES) return;
-            commitShared(shown, (ent) => set(ent, v));
+            const undoLabel = label === 'Dimension format' ? `${shown} · ${e.target.selectedOptions[0].text}` : undefined;
+            commitShared(shown, (ent) => set(ent, v), false, undoLabel);
           }}
         >
           {varies && <option value={VARIES}>{tr('Varies')}</option>}
@@ -499,7 +631,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   const numSet = <K extends string>(types: readonly string[], key: K, v: number) => (e: CadEntity): CadEntity => {
     if (!types.includes(e.type)) return e;
     const cur = (e as unknown as Record<K, number | undefined>)[key];
-    return cur !== undefined && unchangedNumber(cur, v) ? e : ({ ...e, [key]: v } as CadEntity);
+    return cur !== undefined && unchangedNumber(cur, v) ? e : ({ ...e, [key]: v, ...(key === 'height' ? { standardHeight: undefined } : {}) } as CadEntity);
   };
   const ROUND = ['circle', 'arc'] as const;
   const TEXTS = ['text', 'mtext'] as const;
@@ -512,13 +644,35 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   );
   const textHeightRotation = () => (
     <>
-      {sharedNum('Height', (e) => (e.type === 'text' || e.type === 'mtext' ? e.height : 0), (e, v) => numSet(TEXTS, 'height', v)(e), 'positive')}
+      {!paperOn && !paperMixed && sharedNum('Height', (e) => (e.type === 'text' || e.type === 'mtext' ? e.height : 0), (e, v) => numSet(TEXTS, 'height', v)(e), 'positive')}
       {sharedNum('Rotation °', (e) => (e.type === 'text' || e.type === 'mtext' ? e.rotation * RAD2DEG : 0),
         (e, v) => (e.type === 'text' || e.type === 'mtext') && !unchangedNumber(e.rotation * RAD2DEG, v) ? { ...e, rotation: v * DEG2RAD } : e)}
     </>
   );
   const textStyleOptions = (doc.textStyles ?? []).map((s) => ({ value: s.name, label: s.name }));
   const defaultTextStyle = doc.textStyles?.[0]?.name ?? 'Standard';
+  const applyLeaderTextStyle = (e: CadEntity, v: string): CadEntity => {
+    if (e.type !== 'leader' || (e.styleName ?? defaultTextStyle) === v) return e;
+    const st = doc.textStyles?.find((s) => s.name.toLowerCase() === v.toLowerCase());
+    return {
+      ...e,
+      styleName: v,
+      fontFamily: st?.fontFamily ?? 'sans',
+      widthFactor: st?.widthFactor && st.widthFactor > 0 ? st.widthFactor : 1,
+      obliqueDeg: st?.obliqueDeg && Math.abs(st.obliqueDeg) > 1e-4 ? st.obliqueDeg : 0,
+      bold: Boolean(st?.bold),
+      italic: Boolean(st?.italic),
+      annotative: st?.annotative ? true : undefined,
+    };
+  };
+  const leaderSharedFields = () => (
+    <>
+      {sharedNum('Text Height', (e) => (e.type === 'leader' ? e.textHeight : 0), (e, v) => numSet(['leader'], 'textHeight', v)(e), 'positive')}
+      {sharedSelect('Text Style', (e) => (e.type === 'leader' ? e.styleName ?? defaultTextStyle : ''), textStyleOptions, applyLeaderTextStyle)}
+      {sharedNum('Width Factor', (e) => (e.type === 'leader' ? e.widthFactor ?? 1 : 1),
+        (e, v) => e.type === 'leader' && !unchangedNumber(e.widthFactor ?? 1, v) ? { ...e, widthFactor: v } : e, 'positive', 0.1)}
+    </>
+  );
   const textStyleFields = (withTextOnly: boolean) => (
     <>
       {sharedSelect('Text Style', (e) => (e.type === 'text' || e.type === 'mtext' ? e.styleName ?? defaultTextStyle : ''), textStyleOptions,
@@ -533,12 +687,117 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   const dimStyleOptions = (doc.dimStyles?.length ? doc.dimStyles : [doc.dimStyle]).map((s) => ({ value: s.name, label: s.name }));
   const dimOverride = (key: 'textHeight' | 'precision', v: number) => (e: CadEntity): CadEntity =>
     e.type === 'dimension' ? setDimPropertyOverride(e, doc, key, v) : e;
+  const toleranceFields = () => {
+    const dims = sharedFrom.filter((e): e is DimensionEntity => e.type === 'dimension');
+    if (!dims.length || !dims.every(hasMeasuredValue)) return null;
+    const styles = dims.map((e) => resolveDimStyle(e, doc));
+    const mode = sharedValue(styles, (s) => s.toleranceMode ?? 'none');
+    const suffix = sharedValue(styles, dimSuffix);
+    const change = <K extends DimToleranceField,>(key: K, label: string, value: DimStyle[K] | undefined) =>
+      commitShared(label, (e) => e.type === 'dimension' ? editDimTolerance(e, doc, key, value) : e);
+    const row = (key: DimToleranceField, label: string, control: React.ReactNode) => {
+      const reset = tr('Use style value');
+      return (
+        <div className="prop-row dim-tol-row" data-shared-field={key}>
+          <label>{label}</label>
+          {control}
+          <button type="button" className="mini-btn" title={reset} aria-label={label + ' — ' + reset}
+            disabled={targetsLocked || !dims.some((e) =>
+              e.styleOverrides?.[key === 'tolerancePrecision' && e.dimType === 'angular' ? 'angularPrecision' : key] !== undefined)}
+            onClick={() => change(key, label, undefined)}>↶</button>
+        </div>
+      );
+    };
+    const number = (key: 'toleranceUpper' | 'toleranceLower' | 'tolerancePrecision', label: string) => {
+      const precision = key === 'tolerancePrecision';
+      const value = precision
+        ? sharedValue(dims, (e) => {
+            const style = resolveDimStyle(e, doc);
+            return e.dimType === 'angular' ? style.angularPrecision : style.tolerancePrecision;
+          })
+        : sharedValue(styles, (s) => key === 'toleranceLower' ? -(s.toleranceLower ?? 0) : s.toleranceUpper ?? 0);
+      return row(key, label, <CommitNumberInput
+        aria-label={label} step={precision ? 1 : 0.01} cancelOnEscape
+        value={typeof value === 'number' ? value : null}
+        placeholder={value === VARIES ? tr('Varies') : tr('Auto')}
+        onFocus={() => setNotice(null)}
+        onRejectedInput={() => setNotice({ text: trFmt('{field} must be a number.', { field: label }, uiLang), error: true })}
+        onCommit={(v) => {
+          if (v === null) return;
+          const err = numberRuleError(precision ? 'precision' : mode === 'symmetrical' ? 'nonNegative' : 'any', v);
+          if (err) setNotice({ text: trFmt(err, { field: label }, uiLang), error: true });
+          else change(key, label, v);
+        }}
+      />);
+    };
+    return (
+      <div className="dim-tolerance" data-testid="dim-tolerance" key={dims.map(e => e.id).join(',')}>
+        {row('toleranceMode', tr('Tolerance'), (
+          <select aria-label={tr('Tolerance')} value={mode} onChange={(e) => {
+            const group = e.currentTarget.closest('.dim-tolerance');
+            change('toleranceMode', tr('Tolerance'), e.target.value as DimStyle['toleranceMode']);
+            requestAnimationFrame(() => group?.scrollIntoView({ block: 'nearest' }));
+          }}>
+            {mode === VARIES && <option disabled value={VARIES}>{tr('Varies')}</option>}
+            <option value="none">{tr('None')}</option>
+            <option value="symmetrical">{tr('Symmetrical (±)')}</option>
+            <option value="deviation">{tr('Upper and lower')}</option>
+            <option value="limits">{tr('Limits (Max / Min)')}</option>
+          </select>
+        ))}
+        {mode !== 'none' && mode !== VARIES && <>
+          {number('toleranceUpper', mode === 'symmetrical' ? '±' : tr('Upper Tol'))}
+          {mode !== 'symmetrical' && number('toleranceLower', tr('Lower Tol'))}
+          {number('tolerancePrecision', tr('Decimals'))}
+        </>}
+        {row('dimPost', tr('Fit / suffix'), <DraftTextField
+          ariaLabel={tr('Fit / suffix')} value={suffix === VARIES ? '' : suffix ?? ''}
+          placeholder={suffix === VARIES ? tr('Varies') : 'H7, g6'}
+          onCommit={(v) => change('dimPost', tr('Fit / suffix'), v)}
+        />)}
+        <div className="prop-hint">↶ {tr('Use style value')}</div>
+      </div>
+    );
+  };
+  const linearOnly = sharedFrom.every(e => e.type === 'dimension' && e.dimType !== 'angular');
+  const fractionOnly = linearOnly && sharedFrom.every(e => e.type === 'dimension' && fractional(resolveDimStyle(e, doc).unitFormat));
+  const showFormatFirst = inInches && single?.type === 'dimension' && linearOnly;
   const dimensionFields = () => (
     <>
-      {sharedSelect('Dim Style', (e) => (e.type === 'dimension' ? e.styleName ?? doc.dimStyle.name : ''), dimStyleOptions,
-        (e, v) => e.type === 'dimension' && (e.styleName ?? doc.dimStyle.name) !== v ? { ...e, styleName: v } : e)}
+      {sharedSelect('Dim Style', (e) => (e.type === 'dimension' ? referencedDimStyle(doc, e.styleName)?.name ?? e.styleName ?? doc.dimStyle.name : ''), dimStyleOptions,
+        (e, v) => e.type === 'dimension' && (e.styleName ?? doc.dimStyle.name) !== v
+          ? { ...e, styleName: v, styleOverrides: overridesForDimStyle(e, doc, doc.dimStyles?.find(s => s.name === v) ?? doc.dimStyle) }
+          : e)}
+      {toleranceFields()}
       {sharedNum('Text Height', (e) => (e.type === 'dimension' ? resolveDimStyle(e, doc).textHeight : 0), (e, v) => dimOverride('textHeight', v)(e), 'positive', 0.5)}
-      {sharedNum('Precision', (e) => (e.type === 'dimension' ? resolveDimStyle(e, doc).precision : 0), (e, v) => dimOverride('precision', v)(e), 'precision', 1)}
+      {linearOnly && sharedSelect('Dimension format',
+        e => e.type === 'dimension' ? String(resolveDimStyle(e, doc).unitFormat ?? 2) : '', formatOptions(tr, single?.type === 'dimension' ? resolveDimStyle(single, doc).unitFormat : undefined),
+        (e, v) => {
+          if (e.type !== 'dimension') return e;
+          const style = resolveDimStyle(e, doc);
+          if ((style.unitFormat ?? 2) === Number(v)) return e;
+          return { ...e, styleOverrides: { ...e.styleOverrides, ...chooseLinearFormat(style, doc.settings.units, Number(v), true) } };
+        })}
+      {linearOnly && single?.type === 'dimension' && hasLinearOverride(single) && (
+        <div className="prop-row">
+          <strong>{tr('Custom format')}</strong>
+          <button type="button" className="btn-secondary" disabled={targetsLocked} data-testid="follow-dim-format"
+            onClick={() => commitShared(tr('Dimension format'), e => {
+              if (e.type !== 'dimension') return e;
+              const base = resolveDimStyle({ ...e, styleOverrides: undefined }, doc);
+              return followLinearFormat(e, base, doc.settings.units);
+            }, false, tr('Follow style'))}>{tr('Follow style')}</button>
+        </div>
+      )}
+      {linearOnly && single?.type === 'dimension' && (
+        <DimensionZeros disabled={targetsLocked} format={resolveDimStyle(single, doc).unitFormat ?? 2} zin={resolveDimStyle(single, doc).zeroSuppression ?? 0}
+          changeZero={zeroSuppression => updateSingle(c => {
+            if (c.type === 'dimension') c.styleOverrides = { ...c.styleOverrides, zeroSuppression };
+          })} />
+      )}
+      {fractionOnly ? sharedSelect('Precision',
+        e => e.type === 'dimension' ? String(resolveDimStyle(e, doc).precision) : '', fractionOptions(single?.type === 'dimension' ? resolveDimStyle(single, doc).precision : 6),
+        (e, v) => dimOverride('precision', Number(v))(e)) : sharedNum('Precision', (e) => (e.type === 'dimension' ? resolveDimStyle(e, doc).precision : 0), (e, v) => dimOverride('precision', v)(e), 'precision', 1)}
     </>
   );
   /** Scale and rotation about each copy's own insertion point; imported attribute text keeps its place (#176). */
@@ -558,10 +817,53 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   const polylineWidthField = () =>
     sharedNum('Global Width', (e) => (e.type === 'polyline' ? e.width ?? 0 : 0),
       (e, v) => e.type === 'polyline' && !unchangedNumber(e.width ?? 0, v) ? { ...e, width: v > 0 ? v : undefined } : e, 'nonNegative', 0.5);
+  const patternLabel = usePatternLabel();
+  const changePattern = (e: CadEntity, v: string): CadEntity =>
+    e.type === 'hatch' && (e.pattern !== v || e.customPatternName)
+      ? { ...e, pattern: v as HatchPatternName, customPatternName: undefined,
+          ...(isMaterial(v) ? placedHatch(v, e.loops, doc.settings.units, materialUnitScale(doc.settings.units), e.angle)
+            : v === 'AR-BRICK' ? { scale: 22 * materialUnitScale(doc.settings.units) } : {}) } : e;
+  const [paperDenominator, setPaperDenominator] = useState<number>();
+  const hatchSizes = () => {
+    const first = sharedFrom[0];
+    if (first?.type !== 'hatch' || !hatchPatternSize(first.pattern) || doc.settings.unsupportedSourceUnits ||
+        !sharedFrom.every(e => e.type === 'hatch' && !e.customPatternName && e.pattern === first.pattern)) return null;
+    const units = doc.settings.units;
+    const sheet = getActiveAnnotationScale(doc);
+    const choices = hatchPaperScales(units, sheet);
+    const denom = paperDenominator && choices.includes(paperDenominator) ? paperDenominator : sheet;
+    const size = (e: CadEntity) => e.type === 'hatch' ? hatchSizeForScale(e.pattern, e.scale) ?? 0 : 0;
+    const setSize = (e: CadEntity, v: number) => {
+      if (e.type !== 'hatch') return e;
+      const scale = hatchScaleForSize(e.pattern, v);
+      return scale ? numSet(['hatch'], 'scale', scale)(e) : e;
+    };
+    return (
+      <>
+        {sharedNum('Size in the drawing', e => hatchFieldNumber(size(e)), setSize, 'positive', 0.1, false, units)}
+        <div className="prop-row">
+          <label>{tr('Sheet scale')}</label>
+          <select aria-label={tr('Sheet scale')} data-testid="props-hatch-paper-scale" value={denom}
+            disabled={targetsLocked} onChange={e => setPaperDenominator(Number(e.target.value))}>
+            {choices.map(n => <option key={n} value={n}>1:{n}</option>)}
+          </select>
+        </div>
+        {sharedNum('Size on paper', e => hatchFieldNumber(hatchDrawingToPaper(size(e), denom, units)),
+          (e, v) => setSize(e, hatchPaperToDrawing(v, denom, units)), 'positive', 0.1, false, hatchPaperUnit(units))}
+      </>
+    );
+  };
   const hatchFields = () => (
     <>
-      {sharedSelect('Pattern', (e) => (e.type === 'hatch' ? e.pattern : ''), HATCH_PATTERNS.map((p) => ({ value: p, label: p })),
-        (e, v) => e.type === 'hatch' && (e.pattern !== v || e.customPatternName) ? { ...e, pattern: v as HatchPatternName, customPatternName: undefined } : e)}
+      {sharedSelect('Pattern', (e) => (e.type === 'hatch' ? e.pattern : ''), HATCH_PATTERNS.map(p => ({ value: p, label: patternLabel(p) })), changePattern)}
+      {hatchSizes()}
+      {!targetsLocked && <details open>
+        <summary>{tr('Search patterns')}</summary>
+        <HatchGallery value={single?.type === 'hatch' ? single.pattern : undefined}
+          onChange={p => commitShared(tr('Pattern'), e => changePattern(e, p))} />
+      </details>}
+      {sharedFrom.some(e => e.type === 'hatch' && materialLimited(e)) &&
+        <p role="status">{tr('Too many hatch lines. The pattern was enlarged to cover the area.', 'cmd.history')}</p>}
       {sharedNum('Scale', (e) => (e.type === 'hatch' ? e.scale : 0), (e, v) => numSet(['hatch'], 'scale', v)(e), 'positive', 0.25)}
       {sharedNum('Angle °', (e) => (e.type === 'hatch' ? e.angle : 0), (e, v) => numSet(['hatch'], 'angle', v)(e), 'any', 15)}
     </>
@@ -587,11 +889,25 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
 
   const numField = (label: string, val: number, onChange: (n: number) => void, step = 1, title?: string) => {
     const shown = tr(label, 'prop');
+    const length = isDrawingLength(label);
     return (
-      <div className="prop-row" key={label} title={title}>
-        <label>{shown}</label>
-        <DraftNumberInput value={val} step={step} label={shown} disabled={singleLocked} angle={/°|\bDeg$/.test(label)} onCommit={onChange} />
-      </div>
+      <React.Fragment key={label}>
+        <div className="prop-row" title={title}>
+          <label>{shown}</label>
+          <DraftNumberInput value={val} step={step} label={shown} disabled={singleLocked} drawingLength={length}
+            angle={/°|\bDeg$/.test(label)} onCommit={onChange}
+            onFocus={() => setInvalidLength(previous => previous?.label === label ? null : previous)}
+            onNotANumber={length ? () => setInvalidLength({ label }) : undefined} />
+        </div>
+        {invalidLength?.label === label && (
+          <p ref={invalidLengthRef} role="alert" className="prop-hint" style={{ color: 'var(--amber)' }}>
+            {invalidLength.nonPositive ? tr('Enter a length greater than zero. The value is unchanged.')
+              : label === 'Length' ? tr('Cannot read this length. The value is unchanged.')
+              : trFmt('{field} needs a valid length. The value is unchanged.', { field: shown }, uiLang)}
+            {inInches && !invalidLength.nonPositive && <span style={{ display: 'block' }}>{tr('Examples')} · 16′ · 1′-4 5/16″ · 5/16″</span>}
+          </p>
+        )}
+      </React.Fragment>
     );
   };
 
@@ -599,18 +915,31 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     <>
       {numField('Pos X', text.position.x, (v) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.position.x = v; }))}
       {numField('Pos Y', text.position.y, (v) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.position.y = v; }))}
-      {numField('Height', text.height, (v) => updateSingle((c) => { if ((c.type === 'text' || c.type === 'mtext') && v > minimumHeight) c.height = v; }))}
+      {!text.paperHeightMm && numField('Height', text.height, (v) => updateSingle((c) => { if ((c.type === 'text' || c.type === 'mtext') && v > minimumHeight && c.height !== v) { c.height = v; delete c.standardHeight; } }))}
       {numField('Rotation °', text.rotation * RAD2DEG, (v) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.rotation = v * DEG2RAD; }))}
     </>
   );
 
   const metrics = single ? getEntityMetrics(single, doc) : null;
+  const lineInches = inInches && doc.activeSpace === 'model' && single?.type === 'line' && metrics?.length
+    ? metrics.length * (doc.settings.units === 'ft' ? 12 : 1) : 0;
 
   // A double-click on the drawing: the cursor goes into the object's field with its text selected, so typing replaces
   // it. Once per request; the panel may just have opened, so the field is looked for over a few frames.
   useEffect(() => {
+    if (activeTableCell && single?.type === 'table' && activeTableCell.entityId === single.id) {
+      setFocusedTableCell(activeTableCell);
+    }
+  }, [activeTableCell, single?.id, single?.type]);
+
+  useEffect(() => {
     const req = editFocusRequest;
     if (!req || handledFocusRef.current === req.nonce || single?.id !== req.id) return undefined;
+    if (req.edit.kind === 'cell' && single?.type === 'table') {
+      const nextCell = { entityId: single.id, row: req.edit.row, col: req.edit.col };
+      setFocusedTableCell(nextCell);
+      onActiveTableCellChange?.(nextCell);
+    }
     const name = req.edit.kind === 'cell' ? `cell-${req.edit.row}-${req.edit.col}` : req.edit.kind === 'field' ? req.edit.field : null;
     if (!name) return undefined;
     handledFocusRef.current = req.nonce;
@@ -621,14 +950,42 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
       if (el && !el.disabled) {
         el.focus({ preventScroll: true });
         el.select();
-        el.scrollIntoView({ block: 'nearest' });
+        el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       } else if (++tries < 6) {
         raf = requestAnimationFrame(put);
       }
     };
     put();
     return () => cancelAnimationFrame(raf);
-  }, [editFocusRequest, single?.id]);
+  }, [editFocusRequest, single?.id, single?.type, onActiveTableCellChange]);
+
+  const singleTable = single?.type === 'table' ? single : null;
+  const tableDecimalSep = tableDefaultDecimalSeparator(doc.dimStyle?.decimalSeparator, uiLang);
+  const tableDiagnostics = useMemo(() => {
+    if (!singleTable) return null;
+    if (
+      tableCellDraft &&
+      tableCellDraft.entityId === singleTable.id &&
+      singleTable.rows <= 100
+    ) {
+      const { row: dr, col: dc, value: dv } = tableCellDraft;
+      const nextCells = singleTable.cells.map((r, rIdx) =>
+        rIdx === dr ? r.map((cell, cIdx) => (cIdx === dc ? dv : cell)) : r,
+      );
+      const nextFormulas = { ...(singleTable.formulas ?? {}) };
+      const fKey = `${dr},${dc}`;
+      const a1Key = tableCellRefKey(dr, dc);
+      if (dv.trim().startsWith('=')) {
+        nextFormulas[fKey] = dv.trim();
+        delete nextFormulas[a1Key];
+      } else {
+        delete nextFormulas[fKey];
+        delete nextFormulas[a1Key];
+      }
+      return diagnoseTableFormulas({ ...singleTable, cells: nextCells, formulas: nextFormulas }, { decimalSeparator: tableDecimalSep });
+    }
+    return diagnoseTableFormulas(singleTable, { decimalSeparator: tableDecimalSep });
+  }, [singleTable, tableCellDraft, tableDecimalSep]);
 
   return (
     <aside
@@ -646,7 +1003,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
             type="button"
             className="dock-close"
             onClick={onClose}
-            title={dockCloseTitle(tr("Properties"), uiLang, 'Ctrl+1')}
+            title={dockCloseTitle(tr("Properties"), uiLang, tr('Ctrl+1 after editing a field'))}
             aria-label={tr("Close Properties")}
           >
             ✕
@@ -655,7 +1012,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
       </div>
 
       <div className="dock-body">
-        {selected.length === 0 ? (
+        {view?.vp ? <ViewControls /> : selected.length === 0 ? (
           <div className="prop-empty">
             <div className="prop-section-title">{tr("Drawing Overview")}</div>
             <div className="prop-kv"><span>{tr("Drawing")}</span><strong>{doc.name}</strong></div>
@@ -665,7 +1022,10 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
             <div className="prop-kv"><span>{tr("Constraints")}</span><strong>{doc.constraints?.length ?? 0}</strong></div>
             <div className="prop-kv"><span>{tr("Parameters")}</span><strong>{doc.parameters?.length ?? 0}</strong></div>
             <div className="prop-kv"><span>{tr("Units")}</span><strong>{doc.settings.units}</strong></div>
-            <div className="prop-kv"><span>{tr("Grid Spacing")}</span><strong>{doc.settings.gridSpacing}</strong></div>
+            <div className="prop-kv"><span>{tr("Grid Spacing")}</span><strong>{inInches ? formatNumberForInput(doc.settings.gridSpacing, 8) : doc.settings.gridSpacing}
+              {doc.settings.units === 'ft' && doc.activeSpace === 'model' && <small style={{ display: 'block' }}>
+                {architecturalReading(doc.settings.gridSpacing * 12, doc.dimStyle)}
+              </small>}</strong></div>
 
             <div className="prop-section" style={{ marginTop: 10 }} data-testid="doc-custom-properties">
               <div className="prop-section-title">
@@ -745,7 +1105,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       if (e.key === 'Escape') {
                         e.preventDefault();
                         e.stopPropagation();
-                        e.currentTarget.blur();
+                        const cli = document.querySelector<HTMLElement>('[data-testid="cli-input"]');
+                        if (cli) cli.focus({ preventScroll: true });
+                        else e.currentTarget.blur();
                       }
                     }}
                   />
@@ -760,11 +1122,15 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       if (e.key === 'Enter' && newPropKey.trim()) {
                         e.preventDefault();
                         tryAddCustomProp();
-                        e.currentTarget.blur();
+                        const cli = document.querySelector<HTMLElement>('[data-testid="cli-input"]');
+                        if (cli) cli.focus({ preventScroll: true });
+                        else e.currentTarget.blur();
                       } else if (e.key === 'Escape') {
                         e.preventDefault();
                         e.stopPropagation();
-                        e.currentTarget.blur();
+                        const cli = document.querySelector<HTMLElement>('[data-testid="cli-input"]');
+                        if (cli) cli.focus({ preventScroll: true });
+                        else e.currentTarget.blur();
                       }
                     }}
                   />
@@ -793,6 +1159,15 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
           <div className="prop-section" data-testid="bedit-field-properties">
             <div className="prop-section-title">{tr("Block Field")}</div>
             <div className="prop-kv"><span>{tr("Field name")}</span><strong>{field.tag}</strong></div>
+            {(['defaultValue', 'prompt'] as const).map(key => (
+              <label key={key} style={{ display: 'grid', gap: 3, marginBottom: 6 }}>
+                {key === 'defaultValue' ? tr("Default value") : tr("Prompt (question shown when filling in)")}
+                <DraftTextField id={`bedit-${key}`} value={field[key]} disabled={singleLocked}
+                  onCommit={value => updateSingle(c => {
+                    if (c.type === 'text') c.attDef = { ...(c.attDef ?? field), [key]: value };
+                  })} />
+              </label>
+            ))}
             {textGeometryFields(single, 0)}
             <p className="prop-hint">
               {tr("Move the field with its canvas grip. Use Edit Values on an inserted block to change its value.")}
@@ -800,13 +1175,15 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
           </div>
         ) : hasSelectedField ? (
           <p className="prop-hint">
-            {tr("Select one field to edit its position, height and rotation.")}
+            {tr("Select one field to edit its default value, prompt, position, height and rotation.")}
           </p>
         ) : (
           <>
             <div className="prop-selection-header">
               <strong>
-                {single ? typeLabel(single.type) : trFmt("Selection ({v0})", { v0: selected.length }, uiLang)}
+                {isoLinkView
+                  ? `${tr("Linked iso view")} (${selected.length})`
+                  : single ? typeLabel(single.type) : trFmt("Selection ({v0})", { v0: selected.length }, uiLang)}
               </strong>
               {(selected.length > 1 || filterShown) && (
                 <select
@@ -837,6 +1214,35 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
               )}
             </div>
 
+            {dimOnIsoView && (
+              <p className="prop-hint" data-testid="isolink-dimension-note">
+                {tr("On a linked iso view: shows the drawn (projected) length, not the true length of the part.")}
+              </p>
+            )}
+            {isoLinkView && (
+              <div className="prop-section" data-testid="isolink-properties">
+                <div className="prop-section-title">{tr("Linked iso view")}</div>
+                <div className="prop-kv"><span>{tr("Projection")}</span><strong>{commandOptionLabel(ISOLINK_MODE_LABEL[isoLinkView.mode], 'ISOLINK', uiLang)}</strong></div>
+                <div className="prop-kv"><span>{tr("Originals")}</span><strong>{isoLinkView.sourceIds.length}</strong></div>
+                <p className="prop-hint">{tr("Follows its originals: edit those, and move or delete the whole view freely.")}</p>
+                {onIsoLinkAction && (
+                  <div className="prop-actions" data-testid="isolink-properties-actions" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
+                    {([['Switch projection', 'SWITCH'], ['Add originals', 'ADD'], ['Remove originals', 'REMOVE'], ['Select originals', 'ORIGINALS'], ['Break link', 'BREAK']] as const).map(([label, kw]) => (
+                      <button
+                        key={kw}
+                        type="button"
+                        className="mini-btn"
+                        data-isolink-action={kw}
+                        style={{ height: 'auto', minHeight: 24, whiteSpace: 'normal', lineHeight: 1.2, padding: '3px 6px', overflow: 'visible' }}
+                        onClick={() => onIsoLinkAction(isoLinkView.id, kw)}
+                      >
+                        {commandOptionLabel(label, 'ISOLINK', uiLang)}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
             {wire && (
               <div className="prop-kv" data-testid="wire-properties">
                 <strong>{wire.number}</strong>
@@ -849,10 +1255,28 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                 <span>{wireNumbers.slice(0, 4).join(', ')}{wireNumbers.length > 4 ? '…' : ''}</span>
               </div>
             )}
+            <GroupProperties
+              doc={doc}
+              selected={selected}
+              uiLang={uiLang}
+              disabled={allLocked}
+              onUpdateDoc={onUpdateDoc ? (patch) => onUpdateDoc(patch) : undefined}
+              onSelectIds={onSelectIds}
+              renderNameField={(f) => (
+                <DraftTextField value={f.value} onCommit={f.onCommit} placeholder={f.placeholder} ariaLabel={f.ariaLabel} id="props-group-name" />
+              )}
+            />
             {/* GENERAL PROPERTIES */}
             {anyLocked && (
               <div className="prop-hint" style={{ color: 'var(--amber)', marginBottom: 6 }}>
                 🔒 {allLocked ? (selected.length > 1 ? tr('The selected objects are on locked layers (read-only).') : tr('Selected object is on a locked layer (read-only).')) : tr('Some selected objects are on locked layers and will be skipped.')}
+              </div>
+            )}
+            {showFormatFirst && (
+              <div className="prop-section">
+                <div className="prop-section-title">{tr('Dimension format')}</div>
+                <div className="prop-kv" data-testid="prop-dim-text"><span>{tr("Dimension Text")}</span><strong>{computeDimensionGeometry(single, doc).label}</strong></div>
+                {dimensionFields()}
               </div>
             )}
             <div className="prop-section">
@@ -881,6 +1305,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
               <div className="prop-row">
                 <label>{tr("Color")}</label>
                 <select
+                  aria-label={tr("Color")}
                   disabled={allLocked}
                   value={colorShown}
                   onChange={(e) => {
@@ -904,27 +1329,41 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
 
               <div className="prop-row">
                 <label>{tr("Linetype")}</label>
-                <select
-                  disabled={allLocked}
-                  value={String(commonVal((e) => e.linetype))}
-                  onChange={(e) => {
-                    const lt = e.target.value as LinetypeName;
-                    if ((lt as string) === '*VARIES*') return;
-                    updateUnlockedSelected((ent) => ({ ...ent, linetype: lt }));
-                  }}
-                >
-                  {commonVal((e) => e.linetype) === '*VARIES*' && <option value="*VARIES*">{tr("Varies")}</option>}
-                  <option value="BYLAYER">{tr("ByLayer")}</option>
-                  {ALL_LINETYPES.map((lt) => (
-                    <option key={lt} value={lt}>{lt}</option>
-                  ))}
-                </select>
+                {(() => {
+                  const ltShown = commonVal((e) => e.linetype);
+                  // A file's own linetype name (DASHED_X, FENCELINE1) is shown as it is; the stored name never changes here.
+                  const ownName = ltShown === '*VARIES*' ? undefined : commonVal((e) => linetypeOwnName(e.linetype, e.linetypeName, doc.settings));
+                  const own = ownName !== '*VARIES*' ? ownName : undefined;
+                  return (
+                    <select
+                      aria-label={tr("Linetype")}
+                      disabled={allLocked}
+                      value={own ? OWN_LINETYPE_VALUE + own : String(ownName === '*VARIES*' ? ownName : ltShown)}
+                      onChange={(e) => {
+                        const lt = e.target.value as LinetypeName;
+                        if ((lt as string) === '*VARIES*' || e.target.value.startsWith(OWN_LINETYPE_VALUE)) return;
+                        updateUnlockedSelected((ent) => {
+                          const { linetypeName: _fileName, ...rest } = ent;
+                          return { ...rest, linetype: lt } as CadEntity;
+                        });
+                      }}
+                    >
+                      {(ltShown === '*VARIES*' || ownName === '*VARIES*') && <option value="*VARIES*">{tr("Varies")}</option>}
+                      {own && <option value={OWN_LINETYPE_VALUE + own}>{own}</option>}
+                      <option value="BYLAYER">{linetypeOptionText(tr, 'BYLAYER')}</option>
+                      {ALL_LINETYPES.map((lt) => (
+                        <option key={lt} value={lt}>{linetypeOptionText(tr, lt)}</option>
+                      ))}
+                    </select>
+                  );
+                })()}
               </div>
 
               {doc.plotStyleMode === 'stb' && (doc.stbTable?.length ?? 0) > 0 && (
                 <div className="prop-row">
                   <label>{tr("Plot Style")}</label>
                   <select
+                    aria-label={tr("Plot Style")}
                     disabled={allLocked}
                     value={String(commonVal((e) => e.plotStyleName ?? 'BYLAYER'))}
                     onChange={(e) => {
@@ -945,6 +1384,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
               <div className="prop-row">
                 <label>{tr("Lineweight")}</label>
                 <select
+                  aria-label={tr("Lineweight")}
                   disabled={allLocked}
                   value={String(commonVal((e) => e.lineweight))}
                   onChange={(e) => {
@@ -957,26 +1397,49 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   <option value="-1">{tr("ByLayer")}</option>
                   <option value="-2">{tr("ByBlock")}</option>
                   {commonVal((e) => e.lineweight) === -3 && <option value="-3">{tr("Default")}</option>}
-                  {STANDARD_LINEWEIGHTS.map((w) => (
+                  {lineweightChoices(commonVal((e) => e.lineweight)).map((w) => (
                     <option key={w} value={w}>{w.toFixed(2)} mm</option>
                   ))}
                 </select>
               </div>
 
-              {single && numField('LT Scale', single.ltscale, (v) => updateSingle((c) => { c.ltscale = Math.max(0.05, v); }), 0.1)}
-              {single && numField('Transp %', Math.round((single.transparency ?? 0) * 100), (v) => updateSingle((c) => { c.transparency = Math.max(0, Math.min(0.9, v / 100)); }), 5)}
-              {single && (
-                <div className="prop-row">
-                  <label htmlFor={`${checkUid}-1`}>{tr("Annotative")}</label>
-                  <input
-                    id={`${checkUid}-1`}
-                    type="checkbox"
-                    disabled={singleLocked}
-                    checked={!!single.annotative}
-                    onChange={(e) => updateSingle((c) => { c.annotative = e.target.checked; })}
-                  />
-                </div>
+              {notes.length > 0 && (
+                <fieldset disabled={notes.every(e => isEntityLocked(e, doc))}
+                  style={{ border: 0, padding: '6px 0', margin: 0, minWidth: 0 }}>
+                  <label style={{ display: 'flex', alignItems: 'start', gap: 6, lineHeight: 1.4 }}>
+                    <input type="checkbox" checked={paperOn}
+                      ref={box => { if (box) box.indeterminate = paperMixed; }}
+                      onChange={event => {
+                        const on = event.target.checked;
+                        const ratio = on ? mainViewRatio(doc) : undefined;
+                        updateUnlockedSelected(e => setPaperHeight(doc, e,
+                          on ? e.paperHeightMm ?? (inInches ? 2.54 : 2.5) : undefined, ratio));
+                      }} />
+                    {tr('Same height on paper at every scale')}
+                  </label>
+                  {(paperOn || paperMixed) && (
+                    <div className="prop-row col" style={{ marginTop: 6, gap: 3 }}>
+                      <label>{paperLabel}</label>
+                      <DraftNumberInput label={paperLabel} value={commonHeight} placeholder={tr('Varies')}
+                        step={inInches ? 0.01 : 0.1} onFocus={() => setNotice(null)}
+                        onNotANumber={() => setNotice({ text: trFmt('{field} must be a number.', { field: paperLabel }, uiLang), error: true })}
+                        onCommit={value => {
+                          const mm = value * unitMm;
+                          if (!validPaperHeight(mm)) {
+                            setNotice({ text: trFmt(numberRuleError('positive', value) ?? '{field} must be a number.', { field: paperLabel }, uiLang), error: true });
+                            return;
+                          }
+                          const ratio = mainViewRatio(doc);
+                          updateUnlockedSelected(e => setPaperHeight(doc, e, mm, ratio));
+                        }} />
+                    </div>
+                  )}
+                </fieldset>
               )}
+              {single && numField('LT Scale', single.ltscale, (v) => updateSingle((c) => { c.ltscale = Math.max(0.05, v); }), 0.1,
+                tr('Tab applies the value and moves to the next field. Enter applies it and moves to the command line. Esc cancels the edit.'))}
+              {single && numField('Transp %', Math.round((single.transparency ?? 0) * 100), (v) => updateSingle((c) => { c.transparency = Math.max(0, Math.min(0.9, v / 100)); }), 5)}
+
               {single && single.type === 'insert' && (doc.blocks[single.blockName]?.dynamicParams?.length ?? 0) > 0 && (
                 <fieldset disabled={singleLocked} className="prop-section" style={{ marginTop: 6, border: 'none', padding: 0 }}>
                   <div className="prop-section-title">{tr("Dynamic Block")}</div>
@@ -990,16 +1453,12 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                             id={`${checkUid}-2-${param.id}`}
                             type="checkbox"
                             checked={isY ? !!single.dynamicValues?.flipY : !!single.dynamicValues?.flipX}
-                            onChange={(e) =>
+                            onChange={(e) => {
+                              const checked = e.target.checked;
                               updateSingle((c) => {
-                                if (c.type === 'insert') {
-                                  c.dynamicValues = {
-                                    ...(c.dynamicValues ?? {}),
-                                    ...(isY ? { flipY: e.target.checked } : { flipX: e.target.checked }),
-                                  };
-                                }
-                              })
-                            }
+                                if (c.type === 'insert') setInsertFlip(doc, c, param, checked);
+                              });
+                            }}
                           />
                         </div>
                       );
@@ -1084,7 +1543,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                 <div className="prop-section" style={{ marginTop: 6 }}>
                   <div className="prop-section-title">{tr("Block Attributes")}</div>
                   <p className="prop-hint" style={{ margin: '2px 0 4px' }}>
-                    "{single.blockName}{tr("\" has no fields (e.g. a seat number) yet.")}
+                    {trFmt('"{name}" has no fields (e.g. a seat number) yet.', { name: siteBlockLabel(single.blockName, tr('Scale bar')) }, uiLang)}
                   </p>
                   <button type="button" className="mini-btn" data-testid="props-add-field-btn" disabled={singleLocked} onClick={onAddBlockField}>
                     {tr("+ Add Field…")}
@@ -1132,6 +1591,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     <label>{tr("Part name")}</label>
                     <DraftTextField
                       key={`${single.id}:cutPartName`}
+                      ariaLabel={tr("Part name")}
                       placeholder={tr("Panel 1, 2, …")}
                       disabled={singleLocked}
                       value={single.cutListMeta?.partName ?? ''}
@@ -1145,6 +1605,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   <div className="prop-row">
                     <label>{tr("Quantity")}</label>
                     <DraftNumberInput
+                      label={tr("Quantity")}
                       value={single.cutListMeta?.quantity ?? 1}
                       step={1}
                       disabled={singleLocked}
@@ -1157,16 +1618,20 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     />
                   </div>
                   <div className="prop-row">
-                    <label title={tr("Direction of the wood grain: 0° = along X, 90° = along Y. Length is measured along the grain.")}>{tr("Grain (°)")}</label>
-                    <DraftNumberInput
-                      value={single.cutListMeta?.grainAngleDeg ?? 0}
-                      step={90}
-                      angle
+                    <label title={tr("Direction of the wood grain: 0° = along X, 90° = along Y. Length is measured along the grain. Leave it empty when the material has no grain (MDF, acrylic): the part may then turn freely in nesting. A part with a grain lies along the sheet's grain in nesting.")}>{tr("Grain (°)")}</label>
+                    <DraftTextField
+                      key={`${single.id}:cutGrain`}
+                      placeholder={tr("— (none)")}
+                      ariaLabel={tr("Grain (°)")}
                       disabled={singleLocked}
+                      value={single.cutListMeta?.grainAngleDeg !== undefined ? String(single.cutListMeta.grainAngleDeg) : ''}
                       onCommit={(v) =>
                         updateSingle((c) => {
-                          const g = ((v % 360) + 360) % 360;
-                          setCutMeta(c, { grainAngleDeg: g === 0 ? undefined : g });
+                          // Empty = no grain; 0° is a fixed grain along X (it used to mean "none" and was not kept).
+                          const raw = v.trim().replace(/°$/, '').replace(',', '.');
+                          const n = raw === '' ? Number.NaN : Number(raw);
+                          if (raw !== '' && !Number.isFinite(n)) return;
+                          setCutMeta(c, { grainAngleDeg: Number.isFinite(n) ? Math.round((((n % 180) + 180) % 180) * 1e6) / 1e6 % 180 : undefined });
                         })
                       }
                     />
@@ -1175,6 +1640,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     <label>{tr("Material")}</label>
                     <DraftTextField
                       key={`${single.id}:cutMaterial`}
+                      ariaLabel={tr("Material")}
                       placeholder={tr("(as chosen in CUTLIST)")}
                       disabled={singleLocked}
                       value={single.cutListMeta?.material ?? ''}
@@ -1188,6 +1654,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   <div className="prop-row">
                     <label>{tr("Thickness (")}{doc.settings.units})</label>
                     <DraftNumberInput
+                      label={`${tr("Thickness (")}${doc.settings.units})`}
                       value={single.cutListMeta?.thickness ?? 0}
                       step={doc.settings.units === 'in' ? 0.125 : 1}
                       disabled={singleLocked}
@@ -1206,6 +1673,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   <div style={{ display: 'flex', gap: 4, flex: 1 }}>
                     <DraftTextField
                       key={`${single.id}:url`}
+                      ariaLabel={tr("Hyperlink")}
                       disabled={singleLocked}
                       style={{ flex: 1, minWidth: 0 }}
                       placeholder="https://..."
@@ -1247,6 +1715,24 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     {numField('Start Y', single.p1.y, (v) => updateSingle((c) => { if (c.type === 'line') c.p1.y = v; }))}
                     {numField('End X', single.p2.x, (v) => updateSingle((c) => { if (c.type === 'line') c.p2.x = v; }))}
                     {numField('End Y', single.p2.y, (v) => updateSingle((c) => { if (c.type === 'line') c.p2.y = v; }))}
+                    {inInches && doc.activeSpace === 'model' && metrics?.length !== undefined && metrics.length > 0 &&
+                      numField('Length', metrics.length, (value) => {
+                        if (!lineEndAtLength(single, value)) { setInvalidLength({ label: 'Length', nonPositive: true }); return; }
+                        updateSingle(c => {
+                          if (c.type === 'line') c.p2 = lineEndAtLength(c, value) ?? c.p2;
+                        }, `${tr('Length')} ${formatNumberForInput(metrics.length!)} → ${formatNumberForInput(value)} ${doc.settings.units}`);
+                      }, 0.125)}
+                    {lineInches > 0 && <div className="prop-hint" style={{ textAlign: 'right' }}>
+                      {architecturalReading(lineInches, doc.dimStyle)}
+                    </div>}
+                  </>
+                )}
+
+                {single.type === 'point' && (
+                  <>
+                    {/* billede-placering-01 (User Test): an imported survey point shows where it is. */}
+                    {numField('Pos X', single.position.x, (v) => updateSingle((c) => { if (c.type === 'point') c.position.x = v; }))}
+                    {numField('Pos Y', single.position.y, (v) => updateSingle((c) => { if (c.type === 'point') c.position.y = v; }))}
                   </>
                 )}
 
@@ -1287,9 +1773,44 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                         id={`${checkUid}-3`}
                         type="checkbox"
                         checked={single.closed}
-                        onChange={(e) => updateSingle((c) => { if (c.type === 'polyline') c.closed = e.target.checked; })}
+                        disabled={fixedPolyline}
+                        onChange={(e) => {
+                          if (e.target.checked) closePolyline();
+                          else updateSingle(c => { if (c.type === 'polyline') c.closed = false; });
+                        }}
                       />
                     </div>
+                    {fixedPolyline && <p className="prop-hint">{trUi('Nothing changed. Unlock the fixed point or object first.', uiLang, 'cmd.history')}</p>}
+                    {closePlan?.kind === 'ask' && (
+                      <div role="group" aria-label={tr("Closed")} data-testid="props-close-gap"
+                        style={{ display: 'grid', gap: 5, marginBottom: 8 }}
+                        onKeyDown={e => {
+                          if (e.key === 'Escape') {
+                            e.stopPropagation();
+                            setPendingClose(null);
+                            document.getElementById(`${checkUid}-3`)?.focus();
+                          }
+                        }}>
+                        <strong role="status">{tr("Gap")} {Number(closePlan.gap.toPrecision(6))} {doc.settings.units}</strong>
+                        {closePlan.tolerance != null && (
+                          <button type="button" className="mini-btn" onClick={() => closePolyline('merge')}>
+                            {tr("Move end to start")}
+                          </button>
+                        )}
+                        <button type="button" className="mini-btn" onClick={() => closePolyline('segment')}>
+                          {tr("Close with a segment")}
+                        </button>
+                        {onJoinMore && doc.activeSpace === 'model' && (
+                          <button type="button" className="mini-btn" onClick={() => {
+                            setPendingClose(null);
+                            onJoinMore(single.id);
+                          }}>{tr("Select more objects")} (JOIN)</button>
+                        )}
+                        <button type="button" className="mini-btn" autoFocus onClick={() => setPendingClose(null)}>
+                          {tr("Cancel")}
+                        </button>
+                      </div>
+                    )}
                     {polylineWidthField()}
                   </>
                 )}
@@ -1342,7 +1863,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                 {single.type === 'dimension' && (
                   <>
                     <div className="prop-kv"><span>{tr("Dim Type")}</span><strong>{single.dimType.toUpperCase()}</strong></div>
-                    <div className="prop-kv" data-testid="prop-dim-text"><span>{tr("Dimension Text")}</span><strong>{computeDimensionGeometry(single, doc).label}</strong></div>
+                    {!showFormatFirst && <div className="prop-kv" data-testid="prop-dim-text"><span>{tr("Dimension Text")}</span><strong>{computeDimensionGeometry(single, doc).label}</strong></div>}
                     <div className="prop-row">
                       <label>{tr("Override")}</label>
                       <DraftTextField
@@ -1352,16 +1873,25 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                         disabled={singleLocked}
                         placeholder={tr("Auto value")}
                         value={single.textOverride ?? ''}
-                        onCommit={(v) => updateSingle((c) => { if (c.type === 'dimension') c.textOverride = v || undefined; })}
+                        onCommit={(v) => updateSingle((c) => {
+                          if (c.type === 'dimension') {
+                            const nextVal = v || undefined;
+                            if (nextVal !== c.textOverride) {
+                              c.textOverride = nextVal;
+                              delete c.holeCountRefs;
+                              delete c.holePartIds;
+                            }
+                          }
+                        })}
                       />
                     </div>
-                    {numField('Dim Scale', single.dimScale ?? resolveDimStyle(single, doc).scale, (v) => updateSingle((c) => {
+                    {!single.paperHeightMm && numField('Dim Scale', single.dimScale ?? resolveDimStyle(single, doc).scale, (v) => updateSingle((c) => {
                       if (c.type !== 'dimension' || !(v >= 0.001)) return;
                       const updated = setDimScaleOverride(c, doc, v);
                       if (updated.dimScale === undefined) delete c.dimScale;
                       else c.dimScale = updated.dimScale;
                     }), 0.1)}
-                    {dimensionFields()}
+                    {!showFormatFirst && dimensionFields()}
                     {dimensionTextMovable(single) && (
                       <div className="prop-row col" data-testid="props-dim-text-place">
                         <p className="prop-hint" style={{ margin: '2px 0 4px' }}>
@@ -1383,7 +1913,11 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   </>
                 )}
 
-                {single.type === 'leader' && (
+                {single.type === 'leader' && (() => {
+                  const lStyle = single.styleName
+                    ? doc.textStyles?.find((s) => s.name.toLowerCase() === single.styleName!.toLowerCase())
+                    : undefined;
+                  return (
                   <>
                     <div className="prop-row col">
                       <label>{tr("Callout Text")}</label>
@@ -1396,13 +1930,74 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                         onCommit={(v) => updateSingle((c) => { if (c.type === 'leader') c.text = v; })}
                       />
                     </div>
-                    {numField('Text Height', single.textHeight, (v) => updateSingle((c) => { if (c.type === 'leader' && v > 0.5) c.textHeight = v; }))}
+                    {!single.paperHeightMm && numField('Text Height', single.textHeight, (v) => updateSingle((c) => { if (c.type === 'leader' && v > 0 && c.textHeight !== v) { c.textHeight = v; delete c.standardHeight; } }))}
+                    {sharedSelect('Text Style', (e) => (e.type === 'leader' ? e.styleName ?? defaultTextStyle : ''), textStyleOptions, applyLeaderTextStyle)}
+                    <div className="prop-row">
+                      <label>{tr("Font")}</label>
+                      <select
+                        value={single.fontFamily ?? lStyle?.fontFamily ?? 'sans'}
+                        onChange={(e) => updateSingle((c) => { if (c.type === 'leader') c.fontFamily = e.target.value as 'sans' | 'mono' | 'serif'; })}
+                      >
+                        <option value="sans">{tr("Sans (Inter/Arial)")}</option>
+                        <option value="mono">{tr("Monospace (ISO)")}</option>
+                        <option value="serif">{tr("Serif (Roman)")}</option>
+                      </select>
+                    </div>
+                    <div className="prop-row">
+                      <label htmlFor={`${checkUid}-lbold`}>{tr("Bold")}</label>
+                      <input id={`${checkUid}-lbold`} type="checkbox" checked={Boolean(single.bold ?? lStyle?.bold)} onChange={(e) => updateSingle((c) => { if (c.type === 'leader') c.bold = e.target.checked; })} />
+                    </div>
+                    <div className="prop-row">
+                      <label htmlFor={`${checkUid}-litalic`}>{tr("Italic")}</label>
+                      <input id={`${checkUid}-litalic`} type="checkbox" checked={Boolean(single.italic ?? lStyle?.italic)} onChange={(e) => updateSingle((c) => { if (c.type === 'leader') c.italic = e.target.checked; })} />
+                    </div>
+                    {numField('Width Factor', single.widthFactor ?? lStyle?.widthFactor ?? 1, (v) => updateSingle((c) => { if (c.type === 'leader' && v > 0) c.widthFactor = v; }), 0.1)}
+                    {numField('Oblique (°)', single.obliqueDeg ?? lStyle?.obliqueDeg ?? 0, (v) => updateSingle((c) => { if (c.type === 'leader') c.obliqueDeg = v; }), 1)}
                   </>
-                )}
+                  );
+                })()}
 
                 {single.type === 'insert' && (
                   <>
-                    <div className="prop-kv"><span>{tr("Block Name")}</span><strong>{single.blockName}</strong></div>
+                    <div className="prop-kv"><span>{tr("Block Name")}</span><strong>{siteBlockLabel(single.blockName, tr('Scale bar'))}</strong></div>
+                    <div className="prop-kv" data-testid="prop-clip-status">
+                      <span>{tr("Clipped")}</span>
+                      <strong>
+                        {single.clipPolygon?.length
+                          ? `${tr("Yes")} ✂`
+                          : entityClipIsOff(single)
+                            ? tr("Off")
+                            : tr("No")}
+                      </strong>
+                    </div>
+                    {entityHasClip(single) && (
+                      <div className="prop-row" data-testid="prop-clip-actions">
+                        <label>{tr("Clip Boundary")}</label>
+                        <div style={{ display: 'flex', gap: 4 }}>
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            disabled={singleLocked}
+                            onClick={() => {
+                              const nextOff = Boolean(single.clipPolygon?.length);
+                              onUpdateEntities((e) => (e.id === single.id && e.type === 'insert' ? withInsertClipOff(e, nextOff, doc) ?? e : e));
+                            }}
+                          >
+                            {single.clipPolygon?.length ? tr("Off") : tr("On")}
+                          </button>
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            disabled={singleLocked}
+                            onClick={() => {
+                              onUpdateEntities((e) => (e.id === single.id && e.type === 'insert' ? withInsertClip(e, undefined) : e));
+                            }}
+                          >
+                            {tr("Remove Clip")}
+                          </button>
+                        </div>
+                      </div>
+                    )}
                     {numField('Pos X', single.position.x, (v) => updateInsertPlacement((c) => { c.position.x = v; }))}
                     {numField('Pos Y', single.position.y, (v) => updateInsertPlacement((c) => { c.position.y = v; }))}
                     {insertFields()}
@@ -1447,70 +2042,294 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   </div>
                 )}
 
-                {single.type === 'table' && (
+                {single.type === 'table' && (() => {
+                  const diags = tableDiagnostics ?? new Map<string, TableFormulaCellDiagnostic>();
+                  const activeCell =
+                    focusedTableCell && focusedTableCell.entityId === single.id && focusedTableCell.row < single.rows && focusedTableCell.col < single.cols
+                      ? focusedTableCell
+                      : null;
+                  const diagList = Array.from(diags.values());
+                  const activeDiag: TableFormulaCellDiagnostic | null = (() => {
+                    if (diagList.length === 0) return null;
+                    if (activeCell) {
+                      const direct = diags.get(`${activeCell.row},${activeCell.col}`);
+                      if (direct) return direct;
+                      const byCause = diagList.find(
+                        (d) =>
+                          (d.causeCell && d.causeCell.row === activeCell.row && d.causeCell.col === activeCell.col) ||
+                          (d.otherCell && d.otherCell.row === activeCell.row && d.otherCell.col === activeCell.col),
+                      );
+                      if (byCause) return byCause;
+                    }
+                    return diagList[0];
+                  })();
+                  const formattedDiag = activeDiag ? formatTableFormulaDiagnostic(activeDiag, uiLang) : null;
+
+                  // Keep rendering instant on huge tables: the initial rows + active row + error/cause rows.
+                  const visibleRowSet = new Set<number>();
+                  for (let r = 0; r < Math.min(single.rows, PROPERTIES_TABLE_ROWS); r++) visibleRowSet.add(r);
+                  if (activeCell) visibleRowSet.add(activeCell.row);
+                  let extraErrRows = 0;
+                  for (const d of diagList) {
+                    if (!visibleRowSet.has(d.row) && extraErrRows < 10) {
+                      visibleRowSet.add(d.row);
+                      extraErrRows++;
+                    }
+                    if (d.jumpTarget && d.jumpTarget.row < single.rows && !visibleRowSet.has(d.jumpTarget.row) && extraErrRows < 12) {
+                      visibleRowSet.add(d.jumpTarget.row);
+                      extraErrRows++;
+                    }
+                  }
+                  const visibleRows = Array.from(visibleRowSet).sort((a, b) => a - b);
+
+                  const commitTableCell = (ri: number, ci: number, nextVal: string) => {
+                    if (singleLocked || single.bomBinding) return;
+                    if (single.worksheetBinding?.bidirectional && ri >= 1 && onUpdateDoc) {
+                      onUpdateDoc((d) => {
+                        const res = editLiveWorksheetCell(d, single.id, ri, ci, nextVal);
+                        return res.updatedEntityId ? res.doc : d;
+                      });
+                      return;
+                    }
+                    const fKey = `${ri},${ci}`;
+                    onUpdateEntities((ent) => {
+                      if (ent.id !== single.id || ent.type !== 'table' || isEntityLocked(ent, doc)) return ent;
+                      const nextCells = ent.cells.map((r, rIdx) =>
+                        rIdx === ri ? r.map((cell, cIdx) => (cIdx === ci ? nextVal : cell)) : r,
+                      );
+                      const nextFormulas = { ...(ent.formulas ?? {}) };
+                      const a1Key = tableCellRefKey(ri, ci);
+                      if (nextVal.trim().startsWith('=')) {
+                        nextFormulas[fKey] = nextVal.trim();
+                        delete nextFormulas[a1Key];
+                      } else {
+                        delete nextFormulas[fKey];
+                        delete nextFormulas[a1Key];
+                      }
+                      return evaluateTableFormulas(
+                        { ...ent, cells: nextCells, formulas: nextFormulas },
+                        { decimalSeparator: tableDecimalSep },
+                      );
+                    });
+                  };
+
+                  const focusCellInGrid = (row: number, col: number) => {
+                    if (row < 0 || row >= single.rows || col < 0 || col >= single.cols) return;
+                    const nextCell = { entityId: single.id, row, col };
+                    setFocusedTableCell(nextCell);
+                    onActiveTableCellChange?.(nextCell);
+                    requestAnimationFrame(() => {
+                      const el = panelRef.current?.querySelector<HTMLInputElement>(`[data-dblclick-field="cell-${row}-${col}"]`);
+                      if (el && !el.disabled) {
+                        el.focus({ preventScroll: true });
+                        el.select();
+                        el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                      }
+                    });
+                  };
+
+                  const activeFormulaKey = activeCell ? `${activeCell.row},${activeCell.col}` : '';
+                  const activeA1Key = activeCell ? tableCellRefKey(activeCell.row, activeCell.col) : '';
+                  const activeFormula = activeCell ? (single.formulas?.[activeFormulaKey] ?? single.formulas?.[activeA1Key]) : undefined;
+                  const activeRawVal = activeCell ? (single.cells[activeCell.row]?.[activeCell.col] ?? '') : '';
+                  const activeEditVal = activeFormula ?? activeRawVal;
+
+                  return (
                   <>
                     <div className="prop-row col">
                       <label htmlFor="prop-table-title">{tr("Title")}</label>
                       <DraftTextField key={single.id} id="prop-table-title" editField="title" disabled={singleLocked} value={single.title ?? ''} title={single.title} onCommit={(v) => updateSingle((c) => { if (c.type === 'table') c.title = v; })} />
                     </div>
-                    {numField('Text Height', single.textHeight, (v) => updateSingle((c) => { if (c.type === 'table' && v > 1) c.textHeight = v; }))}
+                    {!single.paperHeightMm && numField('Text Height', single.textHeight, (v) => updateSingle((c) => {
+                      if (c.type === 'table' && v > 0) {
+                        const resized = resizeTableForTextHeight(c, v, { evaluateText: (raw) => evaluateFieldText(raw, doc, c) });
+                        if (c.textHeight !== resized.textHeight) delete c.standardHeight;
+                        c.textHeight = resized.textHeight;
+                        c.colWidths = resized.colWidths;
+                        c.rowHeights = resized.rowHeights;
+                      }
+                    }))}
                     <div className="prop-kv"><span>{tr("Grid")}</span><strong>{single.rows} × {single.cols}</strong></div>
-                    {single.rows > 8 && <div className="prop-table-preview-note">{tr("Showing the first 8 rows")}</div>}
-                    <div key={single.id} className="prop-table-grid" role="region" aria-label={tr("Table cells")} tabIndex={0}>
-                      {single.cells.slice(0, 8).map((row, ri) => (
-                        <div key={ri} className="prop-table-grid-row">
-                          {row.map((val, ci) => {
+                    {activeCell && (
+                      <div className="prop-table-formula-bar" data-testid="prop-table-active-cell">
+                        <span className="prop-table-cell-ref" data-testid="prop-table-active-ref">{activeA1Key}</span>
+                        <DraftTextField
+                          key={`${single.id}-bar-${activeCell.row}-${activeCell.col}`}
+                          testId="prop-table-formula-bar-input"
+                          ariaLabel={trFmt('Cell {cell}', { cell: activeA1Key }, uiLang)}
+                          disabled={singleLocked || !!single.bomBinding}
+                          value={activeEditVal}
+                          onDraftChange={(v) => setTableCellDraft(v === null ? null : { entityId: single.id, row: activeCell.row, col: activeCell.col, value: v })}
+                          onCommit={(nextVal) => commitTableCell(activeCell.row, activeCell.col, nextVal)}
+                        />
+                        {activeFormula && (
+                          <span
+                            className={`prop-table-cell-eval${diags.has(activeFormulaKey) ? ' is-error' : ''}`}
+                            data-testid="prop-table-active-eval"
+                            title={activeRawVal}
+                          >
+                            {activeRawVal}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                    {single.rows > visibleRows.length && <div className="prop-table-preview-note">{trFmt('Showing the first {v0} rows', { v0: PROPERTIES_TABLE_ROWS }, uiLang)}</div>}
+                    <div
+                      key={single.id}
+                      className="prop-table-grid"
+                      data-fit-cols={single.cols <= 4 ? 'true' : 'false'}
+                      role="region"
+                      aria-label={tr("Table cells")}
+                      tabIndex={0}
+                    >
+                      <div className="prop-table-grid-header" aria-hidden="true">
+                        <span className="prop-table-row-num" />
+                        {Array.from({ length: single.cols }, (_, ci) => (
+                          <span key={ci} className="prop-table-col-head">{tableColLetters(ci)}</span>
+                        ))}
+                      </div>
+                      <div className="prop-table-grid-row prop-table-colwidths-row" aria-label={tr("Column Widths")}>
+                        <span className="prop-table-row-num" />
+                        {single.colWidths.slice(0, single.cols).map((cw, ci) => (
+                          <DraftNumberInput
+                            key={`cw-${ci}`}
+                            value={cw}
+                            step={1}
+                            disabled={singleLocked}
+                            label={trFmt('Column {v0} width', { v0: ci + 1 }, uiLang)}
+                            onCommit={(nextW) => updateSingle((c) => {
+                              if (c.type === 'table' && nextW > 0) {
+                                c.colWidths = c.colWidths.map((w, idx) => (idx === ci ? Math.max(0.001, nextW) : w));
+                              }
+                            })}
+                          />
+                        ))}
+                      </div>
+                      {visibleRows.map((ri) => {
+                        const row = single.cells[ri] ?? [];
+                        return (
+                        <div key={ri} className="prop-table-grid-row" data-table-row={ri}>
+                          <span className="prop-table-row-num" aria-hidden="true">{ri + 1}</span>
+                          {Array.from({ length: single.cols }, (_, ci) => {
+                            const val = row[ci] ?? '';
                             const fKey = `${ri},${ci}`;
-                            const display = single.formulas?.[fKey] ?? val;
+                            const a1Key = tableCellRefKey(ri, ci);
+                            const display = single.formulas?.[fKey] ?? single.formulas?.[a1Key] ?? val;
+                            const cellDiag = diags.get(fKey);
+                            const isCause = Boolean(
+                              activeDiag &&
+                              ((activeDiag.causeCell && activeDiag.causeCell.row === ri && activeDiag.causeCell.col === ci) ||
+                                (activeDiag.otherCell && activeDiag.otherCell.row === ri && activeDiag.otherCell.col === ci)),
+                            );
+                            const isFocused = Boolean(activeCell && activeCell.row === ri && activeCell.col === ci);
+                            const cellClasses = [
+                              cellDiag ? 'is-formula-error' : '',
+                              isCause && !cellDiag ? 'is-formula-cause' : '',
+                              isFocused ? 'is-cell-active' : '',
+                            ].filter(Boolean).join(' ') || undefined;
                             return (
                               <DraftTextField
                                 key={ci}
                                 editField={`cell-${ri}-${ci}`}
                                 ariaLabel={trFmt('Row {v0}, column {v1}', { v0: ri + 1, v1: ci + 1 }, uiLang)}
-                                disabled={singleLocked}
+                                ariaInvalid={cellDiag ? true : undefined}
+                                className={cellClasses}
+                                title={cellDiag ? formatTableFormulaDiagnostic(cellDiag, uiLang).summary : `${a1Key}: ${display}`}
+                                disabled={singleLocked || !!single.bomBinding}
                                 value={display}
-                                onCommit={(nextVal) => {
-                                  if (singleLocked) return;
-                                  onUpdateEntities((ent) => {
-                                    if (ent.id !== single.id || ent.type !== 'table' || isEntityLocked(ent, doc)) return ent;
-                                    const nextCells = ent.cells.map((r, rIdx) =>
-                                      rIdx === ri ? r.map((cell, cIdx) => (cIdx === ci ? nextVal : cell)) : r,
-                                    );
-                                    const nextFormulas = { ...(ent.formulas ?? {}) };
-                                    const a1Key = tableCellRefKey(ri, ci);
-                                    if (nextVal.trim().startsWith('=')) {
-                                      nextFormulas[fKey] = nextVal.trim();
-                                      delete nextFormulas[a1Key];
-                                    } else {
-                                      delete nextFormulas[fKey];
-                                      delete nextFormulas[a1Key];
-                                    }
-                                    return evaluateTableFormulas(
-                                      { ...ent, cells: nextCells, formulas: nextFormulas },
-                                      { decimalSeparator: tableDefaultDecimalSeparator(doc.dimStyle?.decimalSeparator, uiLang) },
-                                    );
-                                  });
+                                onFocus={() => {
+                                  const nextCell = { entityId: single.id, row: ri, col: ci };
+                                  setFocusedTableCell(nextCell);
+                                  onActiveTableCellChange?.(nextCell);
                                 }}
+                                onDraftChange={(v) => setTableCellDraft(v === null ? null : { entityId: single.id, row: ri, col: ci, value: v })}
+                                onCommit={(nextVal) => commitTableCell(ri, ci, nextVal)}
                               />
                             );
                           })}
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
+                    {activeDiag && formattedDiag && (
+                      <div className="prop-table-error-box" data-testid="prop-table-formula-error" role="status">
+                        <div className="prop-table-error-head">
+                          <strong className="prop-table-error-title">⚠ {formattedDiag.title}</strong>
+                          {diagList.length > 1 && (
+                            <span className="prop-table-error-chips">
+                              {diagList.slice(0, 6).map((d) => (
+                                <button
+                                  key={`${d.row},${d.col}`}
+                                  type="button"
+                                  className={`prop-table-error-chip${d.row === activeDiag.row && d.col === activeDiag.col ? ' active' : ''}`}
+                                  onClick={() => focusCellInGrid(d.row, d.col)}
+                                >
+                                  {d.ref}
+                                </button>
+                              ))}
+                            </span>
+                          )}
+                        </div>
+                        <p className="prop-table-error-cause">{formattedDiag.cause}</p>
+                        <p className="prop-table-error-fix">{formattedDiag.fix}</p>
+                        {!singleLocked && activeDiag.jumpTarget && (
+                          <button
+                            type="button"
+                            className="mini-btn prop-table-error-jump"
+                            data-testid="prop-table-error-jump"
+                            onClick={() => focusCellInGrid(activeDiag.jumpTarget!.row, activeDiag.jumpTarget!.col)}
+                          >
+                            {activeDiag.jumpTarget.row === activeDiag.row && activeDiag.jumpTarget.col === activeDiag.col
+                              ? trFmt('Edit {cell}', { cell: activeDiag.jumpTarget.ref }, uiLang)
+                              : trFmt('Go to {cell}', { cell: activeDiag.jumpTarget.ref }, uiLang)}
+                          </button>
+                        )}
+                      </div>
+                    )}
                     <button
                       type="button"
                       className="mini-btn"
                       style={{ width: '100%' }}
                       onClick={() => {
-                        const csv = exportTableToCsv(single);
+                        // A cut list opens right in Excel: ';' and decimal commas when the app's or the PC's language
+                        // writes a decimal comma, else ',' and points (the line below says which); other tables as before.
+                        if (single.cutList) {
+                          const blob = new Blob([cutListTableToExcelCsv(single, excelCsvFormatFor(uiLang))], { type: 'text/csv;charset=utf-8' });
+                          downloadBlob(blob, cutListCsvFileName(doc, single.cutList.language as AppLanguage));
+                          return;
+                        }
+                        const csv = single.bomBinding
+                          ? bomToCsv(boundPartsList(doc, single.bomBinding), single.bomBinding.columns, localeCsvSeparator())
+                          : exportTableToCsv(single);
                         const blob = new Blob([csv], { type: 'text/csv' });
                         downloadBlob(blob, `${single.title || 'table'}.csv`);
                       }}
                     >
                       {tr("Export Table CSV")}
                     </button>
+                    {single.cutList && (
+                      <div className="prop-hint" data-testid="cutlist-csv-format">
+                        {excelCsvFormatFor(uiLang) === 'semicolon'
+                          ? tr('For Excel with semicolons and decimal commas (Danish, German and other languages with a decimal comma).', 'cutListCsv')
+                          : tr('For Excel with commas and decimal points (English).', 'cutListCsv')}{' '}
+                        <button
+                          type="button"
+                          className="mini-btn"
+                          style={{ marginTop: 4 }}
+                          data-testid="cutlist-csv-other"
+                          onClick={() => {
+                            const other = otherExcelCsvFormat(excelCsvFormatFor(uiLang));
+                            const blob = new Blob([cutListTableToExcelCsv(single, other)], { type: 'text/csv;charset=utf-8' });
+                            downloadBlob(blob, cutListCsvFileName(doc, single.cutList!.language as AppLanguage));
+                          }}
+                        >
+                          {excelCsvFormatFor(uiLang) === 'semicolon' ? tr('Save CSV with , and .') : tr('Save CSV with ; and ,')}
+                        </button>
+                      </div>
+                    )}
                   </>
-                )}
+                  );
+                })()}
 
                 {single.type === 'spline' && (
                   <>
@@ -1655,7 +2474,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                         <option value="concave">{tr("Concave (Inside)")}</option>
                       </select>
                     </div>
-                    {numField('Height', single.height, (v) => updateSingle((c) => { if (c.type === 'arctext' && v > 0.5) c.height = v; }))}
+                    {numField('Height', single.height, (v) => updateSingle((c) => { if (c.type === 'arctext' && v > 0.5 && c.height !== v) { c.height = v; delete c.standardHeight; } }))}
                     {numField('Offset', single.offsetFromArc ?? 0, (v) => updateSingle((c) => { if (c.type === 'arctext') c.offsetFromArc = v; }))}
                   </>
                 )}
@@ -1669,13 +2488,87 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       <input id={`${checkUid}-10`} type="checkbox" checked={single.loaded} onChange={(e) => updateSingle((c) => { if (c.type === 'xref') c.loaded = e.target.checked; })} />
                     </div>
                     {numField('Opacity', single.opacity ?? 0.5, (v) => updateSingle((c) => { if (c.type === 'xref') c.opacity = Math.max(0.1, Math.min(1, v)); }), 0.1)}
-                    <div className="prop-kv"><span>{tr("Clipped")}</span><strong>{single.clipPolygon?.length ? 'Yes' : 'No'}</strong></div>
+                    <div className="prop-kv" data-testid="prop-clip-status">
+                      <span>{tr("Clipped")}</span>
+                      <strong>
+                        {single.clipPolygon?.length
+                          ? `${tr("Yes")} ✂`
+                          : entityClipIsOff(single)
+                            ? tr("Off")
+                            : tr("No")}
+                      </strong>
+                    </div>
+                    {entityHasClip(single) && (
+                      <div className="prop-row" data-testid="prop-clip-actions">
+                        <label>{tr("Clip Boundary")}</label>
+                        <div style={{ display: 'flex', gap: 4 }}>
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            disabled={singleLocked}
+                            onClick={() => {
+                              const nextOff = Boolean(single.clipPolygon?.length);
+                              onUpdateEntities((e) => (e.id === single.id && e.type === 'xref' ? setXrefClipOff(e, nextOff) ?? e : e));
+                            }}
+                          >
+                            {single.clipPolygon?.length ? tr("Off") : tr("On")}
+                          </button>
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            disabled={singleLocked}
+                            onClick={() => {
+                              onUpdateEntities((e) => (e.id === single.id && e.type === 'xref' ? clipXrefEntity(e, undefined) : e));
+                            }}
+                          >
+                            {tr("Remove Clip")}
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </>
                 )}
 
                 {single.type === 'image' && (
                   <>
                     <div className="prop-kv"><span>{tr("Image")}</span><strong>{single.name}</strong></div>
+                    {entityHasClip(single) && (
+                      <>
+                        <div className="prop-kv" data-testid="prop-clip-status">
+                          <span>{tr("Clipped")}</span>
+                          <strong>{single.clipPolygon?.length ? `${tr("Yes")} ✂` : tr("Off")}</strong>
+                        </div>
+                        <div className="prop-row" data-testid="prop-clip-actions">
+                          <label>{tr("Clip Boundary")}</label>
+                          <div style={{ display: 'flex', gap: 4 }}>
+                            <button
+                              type="button"
+                              className="mini-btn"
+                              disabled={singleLocked}
+                              onClick={() => {
+                                const nextOff = Boolean(single.clipPolygon?.length);
+                                onUpdateEntities((e) => (e.id === single.id && e.type === 'image' ? setImageClipOff(e, nextOff) ?? e : e));
+                              }}
+                            >
+                              {single.clipPolygon?.length ? tr("Off") : tr("On")}
+                            </button>
+                            <button
+                              type="button"
+                              className="mini-btn"
+                              disabled={singleLocked}
+                              onClick={() => {
+                                onUpdateEntities((e) => (e.id === single.id && e.type === 'image' ? clipImageEntity(e, undefined) : e));
+                              }}
+                            >
+                              {tr("Remove Clip")}
+                            </button>
+                          </div>
+                        </div>
+                      </>
+                    )}
+                    {/* billede-placering-01 (User Test): the corner the picture was placed at, to check or type; a clip moves with it. */}
+                    {numField('Pos X', single.position.x, (v) => updateSingle((c) => { if (c.type === 'image') moveImageCorner(c, v - c.position.x, 0); }))}
+                    {numField('Pos Y', single.position.y, (v) => updateSingle((c) => { if (c.type === 'image') moveImageCorner(c, 0, v - c.position.y); }))}
                     {numField('Width', single.width, (v) => updateSingle((c) => { if (c.type === 'image' && v > 1) c.width = v; }))}
                     {numField('Height', single.height, (v) => updateSingle((c) => { if (c.type === 'image' && v > 1) c.height = v; }))}
                     {/* A stretched picture (e.g. from an older version) is put right with one click; nothing changes by itself. */}
@@ -1816,9 +2709,6 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   </>
                 )}
 
-                {single.groupId && (
-                  <div className="prop-kv"><span>{tr("Group")}</span><strong>{single.groupId}</strong></div>
-                )}
                 </fieldset>
                 {sharedNotice}
               </div>
@@ -1846,6 +2736,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   {sharedKind === 'insert' && insertFields()}
                   {sharedKind === 'polyline' && polylineWidthField()}
                   {sharedKind === 'hatch' && hatchFields()}
+                  {sharedKind === 'leader' && leaderSharedFields()}
                 </fieldset>
                 {sharedNotice}
               </div>
@@ -1855,7 +2746,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
             {metrics && Object.keys(metrics).length > 0 && (
               <div className="prop-section">
                 <div className="prop-section-title">{tr("Measurements (")}{doc.settings.units})</div>
-                {metrics.length !== undefined && <div className="prop-kv"><span>{tr("Length")}</span><strong>{metrics.length.toFixed(prec)}</strong></div>}
+                {metrics.length !== undefined && <div className="prop-kv"><span>{tr("Length")}</span><strong>{lineInches && Number(metrics.length.toFixed(prec)) !== metrics.length
+                  ? formatNumberForInput(metrics.length) : metrics.length.toFixed(prec)}</strong></div>}
                 {metrics.perimeter !== undefined && <div className="prop-kv"><span>{tr("Perimeter")}</span><strong>{metrics.perimeter.toFixed(prec)}</strong></div>}
                 {metrics.area !== undefined && <div className="prop-kv"><span>{tr("Area")}</span><strong>{metrics.area.toFixed(prec)} {doc.settings.units}²</strong></div>}
                 {metrics.angleDeg !== undefined && <div className="prop-kv"><span>{tr("Angle")}</span><strong>{metrics.angleDeg.toFixed(2)}°</strong></div>}

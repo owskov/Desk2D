@@ -1,4 +1,4 @@
-import { createContext, useContext, useLayoutEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from 'react';
 import type { CadDocument } from '@core/index';
 import { undoCommandStep, type CommandStepUndoEntry } from '../engine/commandRunner';
 
@@ -67,9 +67,16 @@ export class PanelUndo {
     this.refresh?.();
   }
 
+  /** Draft steps recorded so far: a button that undoes "the last step" can check that nothing came after it. */
+  get recordedSteps() {
+    return this.recorded;
+  }
+  private recorded = 0;
+
   record(change: Restore, replay?: Restore) {
     // All fields updated by one interaction (e.g. X, Y, and their displayed strings) form one step.
     if (!this.batch) {
+      this.recorded += 1;
       this.clearFuture();
       const step = { changes: [], replay: [], top: this.top };
       this.batch = step;
@@ -128,6 +135,8 @@ export class PanelUndo {
       this.steps.push(last);
     }
     const result = undoCommandStep(this.name, this.steps);
+    // Consume an empty studio Undo at the opening boundary. A null result would undo the drawing.
+    if (!last && this.name === 'AITOLASER') result.logs = [];
     this.steps = result.remaining;
     if (last?.prevState.applied) this.pendingPair = last;
     else if (last?.prevState.replay.length || last?.prevState.selection) this.future.push({ entry: last, next: this.next });
@@ -138,7 +147,10 @@ export class PanelUndo {
 
 export const PanelUndoContext = createContext<PanelUndo | null>(null);
 
-/** Like useState, for draft options only. Never record previews, messages or pointer motion. */
+/**
+ * Like useState, for draft options only. Never record previews, messages or pointer motion. The third value sets the
+ * field without an undo step of the panel: for a field that follows a change made outside the panel (mtext-lagfarve-01).
+ */
 export function usePanelState<T>(initial: T | (() => T)) {
   const panel = useContext(PanelUndoContext);
   const [value, setValue] = useState(initial);
@@ -153,5 +165,9 @@ export function usePanelState<T>(initial: T | (() => T)) {
     };
     panel.record(() => restore(before), () => restore(value));
   }, [value, panel]);
-  return [value, setValue] as const;
+  const follow = useCallback((v: T) => {
+    previous.current = v;
+    setValue(() => v);
+  }, []);
+  return [value, setValue, follow] as const;
 }

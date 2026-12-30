@@ -39,21 +39,23 @@ describe('Laser-Heal Preview placement (bank-f-002-03)', () => {
     // The Core studio itself is untouched: still graduated, still only Insert + Tools.
     expect(isCommandInPreview('AILASER')).toBe(false);
     expect(isCommandVisibleInUi('AILASER', false)).toBe(true);
-    expect(getFeatureSpec('ai_laser_studio').ribbonTabs).toEqual(['insert', 'tools']);
+    expect(getFeatureSpec('ai_laser_studio').ribbonTabs).toEqual(['insert', 'tools', 'output']);
     expect(getFeatureSpec('laser_heal').ribbonTabs).toEqual(['output']);
     // Not graduated: Ole approved Laser-Heal for release as Preview only (22/12).
     expect(getFeatureSpec('laser_heal').ownerApproved).toBe(false);
   });
 
-  it('the Output-tab entry is the Preview LASERHEAL button; AILASER keeps only its Tools button', () => {
-    expect(RIBBON_COMMAND_LOCATIONS.AILASER).toEqual([{ location: 'tools' }]);
+  it('the Output-tab Export entry is the Preview LASERHEAL button; AILASER sits in Tools and in Parts, Laser & Nesting', () => {
+    // ailaser-ukendt-lag-01: Laser Studio is also found with the other laser tools on Output, for a DXF too.
+    expect(RIBBON_COMMAND_LOCATIONS.AILASER).toEqual([{ location: 'tools' }, { location: 'output' }]);
     expect(RIBBON_COMMAND_LOCATIONS.LASERHEAL).toEqual([{ location: 'output', feature: 'laser_heal' }]);
     expect(hasVisibleRibbonLocation('LASERHEAL', false, false)).toBe(false);
     expect(hasVisibleRibbonLocation('LASERHEAL', true, false)).toBe(true);
     expect(hasVisibleRibbonLocation('AILASER', false, false)).toBe(true);
-    // Ribbon source: one LASERHEAL button behind feat('laser_heal'), one AILASER button (Tools), none on Output.
+    // Ribbon source: one LASERHEAL button behind feat('laser_heal'); AILASER in Tools and alongside Unfold on Output.
+    // Laser file, Nest on Remnant and Box Maker already fill the preceding three rows.
     expect(ribbonSource.match(/cmd="LASERHEAL"/g)?.length).toBe(1);
-    expect(ribbonSource.match(/cmd="AILASER"/g)?.length).toBe(1);
+    expect(ribbonSource.match(/cmd="AILASER"/g)?.length).toBe(2);
     expect(ribbonSource).toMatch(/\{feat\('laser_heal'\) && \(\s*<ToolBtn\s+cmd="LASERHEAL"/);
     // Core Output layout is unchanged: Laser Clean stays in the Split Parts / 2D Nesting column (no extra column), and
     // the Preview button fills the third row of the two-button Export DWG / DXF column, so Output does not widen and
@@ -67,6 +69,13 @@ describe('Laser-Heal Preview placement (bank-f-002-03)', () => {
     expect(col('LASERCLEAN')).toContain('cmd="SPLITPARTS"');
     expect(col('LASERHEAL')).toContain('cmd="DXFOUT"');
     expect(col('LASERHEAL')).toContain('cmd="DWGOUT"');
+    const outputAiLaser = ribbonSource.indexOf('cmd="AILASER"', ribbonSource.indexOf('cmd="FINGERBOX"'));
+    const outputCol = ribbonSource.slice(ribbonSource.lastIndexOf('<div className="ribbon-col">', outputAiLaser), ribbonSource.indexOf('</div>', outputAiLaser));
+    expect(col('LASERFILE')).toContain('cmd="NESTREMNANT"');
+    expect(col('LASERFILE')).toContain('cmd="FINGERBOX"');
+    expect(outputCol).toContain('cmd="UNFOLD"');
+    expect(outputCol).not.toContain('cmd="LASERFILE"');
+    expect(outputCol).not.toContain('cmd="LASERCLEAN"');
     expect(ribbonSource).not.toMatch(/feat\('dxf_laser_cleanup'\) \|\| feat\('laser_heal'\)/);
   });
 
@@ -75,7 +84,7 @@ describe('Laser-Heal Preview placement (bank-f-002-03)', () => {
     expect(ribbonSource).toMatch(/cmd="LASERHEAL"\s+label="Laser-Heal"/);
     // The hint under the Preview switch shows only while Preview is ticked, so Core Settings is unchanged.
     expect(settingsSource).toMatch(
-      /\{previewEnabled && \(\s*<p className="prop-hint"[^>]*data-testid="settings-preview-laser-heal">\s*\{__tr\("Laser-Heal: click Output → Laser-Heal/,
+      /\{previewEnabled && \(\s*<p className="prop-hint"[^>]*data-testid="settings-preview-laser-heal">\s*\{__tr\("Laser-Heal requires Preview\. Click Output → Laser-Heal/,
     );
     const heal = getVisibleHelpArticles(true).find((a) => a.id === 'laser-heal');
     expect(heal?.steps[0]).toMatch(/Output → Laser-Heal \(under Export DXF\)/);
@@ -108,7 +117,11 @@ describe('Laser-Heal Preview placement (bank-f-002-03)', () => {
     const coreText = [coreStudio!.title, coreStudio!.summary, ...coreStudio!.steps, ...(coreStudio!.tips ?? [])].join('\n');
     expect(coreText).not.toMatch(/Laser-Heal|LASERHEAL|Apply plan/i);
     expect(coreText).toMatch(/Apply to Drawing/);
+    expect(coreText).not.toMatch(/zero (fine )?detail/i);
+    expect(coreStudio!.summary).toContain('simplify curves');
     const preview = getVisibleHelpArticles(true);
+    const studio = preview.find((a) => a.id === 'ai-to-laser-studio')!;
+    expect(studio.tips?.join(' ')).toMatch(/Laser-Heal.*dust.*micro-holes.*SCORE.*Ctrl\+Z/);
     const heal = preview.find((a) => a.id === 'laser-heal');
     expect(heal?.relatedCommands).toContain('LASERHEAL');
     expect(heal?.steps.join(' ')).toMatch(/Show Preview \/ Experimental Features/);
@@ -129,6 +142,12 @@ describe('Laser-Heal Preview placement (bank-f-002-03)', () => {
       // The command description in F1 Help › Commands (LASERCLEAN next to it is translated too).
       expect(localizeCommandMeta(heal, lang as AppLanguage).description, lang).not.toBe(heal.description);
       // The Laser-Heal guide tells the reader to turn on Preview with the names the Settings dialog shows.
+      const studio = searchHelpContent('AILASER', COMMAND_CATALOG, true, lang as AppLanguage)
+        .articles.find(a => a.id === 'ai-to-laser-studio');
+      expect(studio?.tips?.join(' '), lang).toMatch(/Laser-Heal.*SCORE.*Ctrl\+Z/);
+      const core = searchHelpContent('AILASER', COMMAND_CATALOG, false, lang as AppLanguage)
+        .articles.find(a => a.id === 'ai-to-laser-studio');
+      expect(core?.tips?.join(' '), lang).not.toContain('Laser-Heal');
       const text = JSON.stringify(help[`../../locales/help/${lang}.json`]);
       const step = text.match(/"[^"]*LASERHEAL[^"]*"/g)?.find((t) => t.includes('Preview')) ?? '';
       expect(step, lang).toContain(`${cat['Settings']} → ${cat['Show Preview / Experimental Features']}`);

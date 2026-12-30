@@ -326,8 +326,8 @@ async function runWorkflow(ctx, page) {
     return 'Align Leaders -> pick 2 -> Done -> click line (5 clicks); both landings at the clicked x';
   });
 
-  // 8. TCOUNT verb-first: pick two texts, Done, numbering chip.
-  await recordStep('TCOUNT', 'Ribbon Annotate -> Number Items (0 selected)', 'Verb-first + chip', async () => {
+  // 8. TCOUNT verb-first: pick two texts, Done, Before default keeps names, Replace overwrites, no doubling.
+  await recordStep('TCOUNT', 'Ribbon Annotate -> Number Items (0 selected)', 'Verb-first + placement chips', async () => {
     await annotate();
     const a = textByValue(doc0, 'A');
     const b = textByValue(doc0, 'B');
@@ -337,11 +337,29 @@ async function runWorkflow(ctx, page) {
     await clickWorld(-22, 104);
     await clickChip(page, /^Done$/i);
     await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.step === 0, null, { timeout: 4000 });
+    const promptBefore = await page.locator('[data-testid="cli-prompt"]').innerText();
+    assert(promptBefore.includes('"A" → "1 A"'), `TCOUNT prompt missing live preview: ${promptBefore}`);
+    assert(await page.locator('.cli-opt-chip', { hasText: /^Before$/ }).getAttribute('aria-pressed') === 'true', 'TCOUNT should default to Before for named texts');
     await clickChip(page, /^D-01, D-02/);
     await waitForNoCommand(page);
-    const [ta, tb] = [await byId(a.id), await byId(b.id)];
-    assert(ta.text === 'D-01' && tb.text === 'D-02', `TCOUNT numbering wrong: ${ta.text}, ${tb.text}`);
-    return 'Number Items -> pick 2 texts -> Done -> "D-01, D-02" (5 clicks)';
+    let [ta, tb] = [await byId(a.id), await byId(b.id)];
+    assert(ta.text === 'D-01 A' && tb.text === 'D-02 B', `TCOUNT Before numbering wrong: ${ta.text}, ${tb.text}`);
+    // Re-running the same numbering (noun-first, keeping selection) must not double the prefix, and Replace overwrites cleanly.
+    await submitCli(page, 'TCOUNT');
+    await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.step === 0, null, { timeout: 4000 });
+    await clickChip(page, /^D-01, D-02/);
+    await waitForNoCommand(page);
+    [ta, tb] = [await byId(a.id), await byId(b.id)];
+    assert(ta.text === 'D-01 A' && tb.text === 'D-02 B', `TCOUNT re-run doubled prefix: ${ta.text}, ${tb.text}`);
+    // Verify Replace mode too.
+    await submitCli(page, 'TCOUNT');
+    await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.step === 0, null, { timeout: 4000 });
+    await clickChip(page, /^Replace$/);
+    await clickChip(page, /^D-01, D-02/);
+    await waitForNoCommand(page);
+    [ta, tb] = [await byId(a.id), await byId(b.id)];
+    assert(ta.text === 'D-01' && tb.text === 'D-02', `TCOUNT Replace numbering wrong: ${ta.text}, ${tb.text}`);
+    return 'Number Items -> pick 2 texts -> Before keeps names ("D-01 A"), re-run does not double, Replace overwrites ("D-01")';
   });
 
   // 9. STROKEFONT verb-first: pick text, font, Convert -> strokes + hidden editable copy.
@@ -384,7 +402,7 @@ async function runWorkflow(ctx, page) {
     assert((await byId(text.id)).annotative, 'CANNOSCALE did not mark the picked text on Done');
     await waitForState(page, () => {
       const command = window.__DESK2D_TEST__.getStateSummary().activeCommand;
-      return command?.name === 'CANNOSCALE' && /1 annotative object follows/.test(command.prompt);
+      return command?.name === 'CANNOSCALE' && /Fixed paper height: 0\. Text following 1:[\d.]+: 1\./.test(command.prompt);
     }, null, 'scale list showing one annotative object after Done');
     const before = (await renderedText()).filter((draw) => draw.label === 'SCALE').at(-1)?.font;
     await clickChip(page, /^1:10$/);
@@ -822,9 +840,12 @@ async function runWorkflow(ctx, page) {
       await watchRenderedText();
       await cli('RECTANG', '0,0', '160,80');
       for (const center of ['20,20','140,20','20,60','140,60']) await cli('CIRCLE', center, '5');
-      // Start as with a freshly opened DXF, before there is room for dimension rows.
-      await cli('ZOOM', 'E');
+      // Smart Dimension keeps the chosen view. Leave room for dimension rows on all sides.
+      const framePart = () => cli('ZOOM', 'W', '-55,-50', '215,135');
+      const currentZoom = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().camera.zoom);
+      await framePart();
       await annotate();
+      const chosenZoom = await currentZoom();
       const props = page.locator('[data-side-panel="props"]');
       const showInspector = async () => {
         if (!await props.isVisible()) await page.locator('[data-dock-tab="props"]').click();
@@ -862,6 +883,7 @@ async function runWorkflow(ctx, page) {
         return { leftLabel, bottomLabel, topLabel, dimLineBelowPx, committedLeft, labelCount: labels.length };
       };
       const checkInspector = async () => {
+        assert(await currentZoom() === chosenZoom, 'Smart Dimension changed the user zoom');
         if (viewport.width === 1920) assert(await props.isVisible(), 'Smart Dimension hid a pinned inspector');
         const panel = await props.isVisible() ? await props.boundingBox() : null;
         const { leftLabel, committedLeft } = await outerDimBounds();
@@ -908,7 +930,7 @@ async function runWorkflow(ctx, page) {
       await checkInspector();
       const made = await ents('dimension');
       assert(made.length === 7 && made.filter(d => d.dimType === 'diameter').length === 1, 'Expected 2 overall, 4 positions and 1 grouped diameter');
-      assert((await ents('line')).filter(l => l.layer === 'CENTER').length === 10, 'Expected four centre crosses and two symmetry axes');
+      assert((await ents('line')).filter(l => l.layer === 'CENTER').length === 0, 'Smart Dimension added unwanted centre lines');
       assert((await renderedText()).some(t => t.label.includes('4x')), 'Grouped diameter not drawn');
       await screenshot('SmartDim-applied');
       await clickRibbonTool(page, /^Smart Dimension$/i);
@@ -919,7 +941,7 @@ async function runWorkflow(ctx, page) {
       await waitRaf(page);
       assert(!(await ents('dimension')).length, 'Smart Dimension did not undo in one step');
       assert(!(await ents('line')).some(l => l.layer === 'CENTER'), 'Undo left centre lines behind');
-      await cli('ZOOM', 'E');
+      await framePart();
       await clickRibbonTool(page, /^Smart Dimension$/i);
       await clickChip(page, /^Pick part$/i);
       await clickWorld(80, 0);
@@ -950,7 +972,7 @@ async function runWorkflow(ctx, page) {
       assert(await diameterText() === '4x <>', 'The updated set must contain one four-hole callout');
       const rows = (await ents('dimension')).filter(d => d.linearDir === 'horizontal').sort((a,b) => b.textPos.y-a.textPos.y);
       assert(rows.map(d=>d.p2.x-d.p1.x).join(',') === '20,140,160', 'Position dimensions must be inside the overall size');
-      assert((await ents('line')).filter(l=>l.layer==='CENTER').length === 10, 'Expected exactly four crosses and two axes');
+      assert((await ents('line')).filter(l=>l.layer==='CENTER').length === 0, 'Updating the partial set added unwanted centre lines');
       await page.keyboard.press('Control+Z');
       await waitRaf(page);
       assert(await diameterText() === '2x <>', 'Undo should restore the partial set');
@@ -1049,8 +1071,8 @@ async function runWorkflow(ctx, page) {
         await clickChip(page, /^Apply$/i);
         await waitForNoCommand(page);
         const centers = (await ents('line')).filter(l => l.layer === 'CENTER');
-        assert((await ents('dimension')).length === 7 && centers.length === 10,
-          'An unpicked duplicate must not suppress the two axes or four crosses');
+        assert((await ents('dimension')).length === 7 && centers.length === 0,
+          'An unpicked duplicate must not change dimensions or add centre lines');
         await clickRibbonTool(page, /^Smart Dimension$/i);
         await waitForNoCommand(page);
         assert((await lastLogs()).toLowerCase().includes('nothing added'), 'Repeat should explain that nothing was added');
@@ -1080,6 +1102,35 @@ async function runWorkflow(ctx, page) {
         const left = await worldToPagePoint(page, old.find(d => Math.abs(d.p2.y-d.p1.y) === 80).textPos.x, 40);
         assert(bottom.y < view.y + view.height && left.x > view.x,
           'Existing dimensions clipped after DXF reopen in ' + phase + JSON.stringify({view,bottom,left}));
+        // A label can be inside the viewport and still be behind a floating message.
+        const { topLabel, bottomLabel } = await outerDimBounds();
+        assert(topLabel && bottomLabel, 'Missing reopened hole or overall label in ' + phase);
+        const messages = page.locator('.drafting-prompt, .command-outcome-bar');
+        if (phase === 'cancel') {
+          assert(!await messages.count(), 'Cancel left a message over the plate');
+          return;
+        }
+        const message = await messages.boundingBox();
+        assert(message, 'Missing Smart Dimension message in ' + phase);
+        const start = await worldToPagePoint(page, total.p1.x, total.textPos.y);
+        const end = await worldToPagePoint(page, total.p2.x, total.textPos.y);
+        const line = { left: Math.min(start.x, end.x), right: Math.max(start.x, end.x), top: bottom.y - 1, bottom: bottom.y + 1 };
+        for (const box of [topLabel.box, bottomLabel.box, line]) {
+          assert(message.y >= box.bottom || message.y + message.height <= box.top ||
+            message.x >= box.right || message.x + message.width <= box.left,
+            'Smart Dimension message covers a dimension in ' + phase + JSON.stringify({ message, box }));
+        }
+        if (phase === 'preview' || phase === 'pick') {
+          await messages.locator('.cmd-cancel-x').click({ trial: true, timeout: 2000 });
+          if (phase === 'preview') {
+            assert((await messages.innerText()).includes('4 holes'), 'Lost the incorrect hole count warning');
+          }
+        } else {
+          const actions = phase === 'move' ? ['zoom', 'dismiss'] : ['zoom', 'dim-layer-move', 'undo', 'dismiss'];
+          for (const action of actions) {
+            await page.getByTestId('outcome-' + action + '-btn').click({ trial: true, timeout: 2000 });
+          }
+        }
       };
       await clickRibbonTool(page, /^Smart Dimension$/i);
       await waitForCommand(page, 'SMARTDIM');
@@ -1087,11 +1138,37 @@ async function runWorkflow(ctx, page) {
       await clickChip(page, /^Cancel$/i);
       await waitForNoCommand(page);
       await existingFits('cancel');
+      // Leave the new-layer notice open through picking, preview and Apply.
+      if (!await page.getByTestId('layer-add-input').isVisible()) {
+        await clickRibbonTab(page, 'Home');
+        await clickRibbonTool(page, /^Layers?$/i);
+        await clickRibbonTab(page, 'Annotate');
+      }
+      await page.getByTestId('layer-add-input').fill('SMART_DIMS');
+      await page.getByTestId('layer-add-btn').click();
+      const checkLayerNotice = async () => {
+        await page.getByTestId('file-notice-make-layer-current').click({ trial: true, timeout: 2000 });
+        const notice = await page.getByTestId('file-notice').boundingBox();
+        const dock = await page.locator('.smartdim-dock').boundingBox();
+        assert(notice && dock && notice.x + notice.width <= dock.x, 'Layer notice overlaps Smart Dimension');
+      };
       await clickRibbonTool(page, /^Smart Dimension$/i);
+      await clickChip(page, /^Pick part$/i);
+      await existingFits('pick');
+      await checkLayerNotice();
+      await clickChip(page, /^All$/i);
+      await clickChip(page, /^Done$/i);
+      await checkLayerNotice();
+      await page.locator('.drafting-prompt .cmd-cancel-x').click({ trial: true, timeout: 2000 });
       await clickChip(page, /^Apply$/i);
       await waitForNoCommand(page);
       await existingFits('apply');
+      await checkLayerNotice();
       assert((await ents('dimension')).length === 7, 'Expected one new position dimension');
+      await page.getByTestId('outcome-dim-layer-move-btn').click();
+      await existingFits('move');
+      await checkLayerNotice();
+      await page.getByTestId('outcome-dismiss-btn').click();
       return 'Editable plate dimensions, grouped diameter, preview, Escape and Undo';
     });
     await recordStep(`Automatic dimensions and GD&T builder ${viewport.width}`, 'Ribbon Annotate -> Auto Space / Dim Break / GD&T Tol', 'Menus, canvas result, Undo/Redo', async () => {
@@ -1167,6 +1244,7 @@ async function runWorkflow(ctx, page) {
       const gapSample = breakHalfGap * 0.5;
       const beforeVertexGap = await scenePixel(25 - gapSample, -10);
       const beforeExtensionGap = await scenePixel(10, -5 - gapSample);
+      const beforeExtensionLine = await scenePixel(10, -5 - breakHalfGap * 1.6);
       await clickRibbonTool(page, /^Dim Break$/i);
       await clickChip(page, /^Automatic/);
       await waitForNoCommand(page);
@@ -1179,7 +1257,9 @@ async function runWorkflow(ctx, page) {
       assert(internalBreaks.length === 4, 'Internal primitive boundaries produced duplicate automatic gaps');
       const afterVertexGap = await scenePixel(25 - gapSample, -10);
       const afterExtensionGap = await scenePixel(10, -5 - gapSample);
+      const afterExtensionLine = await scenePixel(10, -5 - breakHalfGap * 1.6);
       await screenshot('Automatic-internal-and-extension-crossings');
+      assert(beforeExtensionLine.slice(0, 3).every((c, i) => Math.abs(c - afterExtensionLine[i]) < 10), 'Break removed the extension line beyond the gap');
       assert(beforeVertexGap.slice(0, 3).some((c, i) => Math.abs(c - afterVertexGap[i]) > 25), 'Polyline vertex gap is not visible');
       assert(beforeExtensionGap.slice(0, 3).some((c, i) => Math.abs(c - afterExtensionGap[i]) > 25), `Automatic extension-line gap is not visible: ${beforeExtensionGap} -> ${afterExtensionGap}`);
       await page.keyboard.press('Control+Z');

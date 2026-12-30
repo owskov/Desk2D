@@ -510,7 +510,15 @@ export default {
         assert(field?.type === 'text' && field.text === 'PLADS', 'Clicking the label must select the field');
         const inspector = page.getByTestId('bedit-field-properties');
         assert(await inspector.getByText('PLADS', { exact: true }).isVisible(), 'The field name must appear in Properties');
-        assert(await inspector.locator('textarea, input[type="text"]:not([data-number-input]), select').count() === 0, 'Properties must not offer text or formatting edits that BSAVE cannot keep');
+        assert(await inspector.locator('textarea, input[type="text"]:not([data-number-input]), select').count() === 2, 'Only the default and prompt are editable, never the tag');
+        const setField = async (id, value) => {
+          const box = inspector.locator('#bedit-' + id);
+          await box.fill(value);
+          await box.press('Enter');
+          await waitRaf(page);
+        };
+        await setField('defaultValue', 'Reserved');
+        await setField('prompt', 'Seat number');
         assert(await inspector.locator('input[data-number-input]').count() === 4, 'Properties must expose position, height, and rotation');
         await capture('bedit-field-properties');
         const undoBeforeFieldCommands = (await summary()).undoDepth;
@@ -529,7 +537,8 @@ export default {
         await clickRibbonTool(page, /^Create Block$/i);
         const blockDialog = page.locator('.modal-card');
         await blockDialog.getByLabel('Block Name').fill('FIELD_AS_GEOMETRY');
-        await blockDialog.getByRole('checkbox', { name: /Convert selected/i }).uncheck();
+        // The label reads "Turn the selected object into a block insert" since 9194fa2c3 (all 13 languages).
+        await blockDialog.getByRole('checkbox', { name: /^Turn the (\d+ )?selected objects? into a block insert$/i }).uncheck();
         await blockDialog.getByRole('button', { name: /^Create Block \(/ }).click();
         await waitNoModal();
         await waitRaf(page);
@@ -601,7 +610,7 @@ export default {
         let doc = await getActiveDoc(page);
         assert(doc.blocks.SKRIVEBORD.entities.length === before + 1, `BSAVE must add the line to the block (${before} → ${doc.blocks.SKRIVEBORD.entities.length})`);
         const savedField = doc.blocks.SKRIVEBORD.attDefs.find((a) => a.tag === 'PLADS');
-        assert(savedField?.position.x === pastedField.position.x && savedField.position.y === pastedField.position.y && savedField.defaultValue === '?', 'BSAVE must save the pasted position on the field definition and keep the default');
+        assert(savedField?.position.x === pastedField.position.x && savedField.position.y === pastedField.position.y && savedField.defaultValue === 'Reserved' && savedField.prompt === 'Seat number', 'BSAVE must save the pasted position, default and prompt');
         for (const [index, x] of [0, 2000, 4000].entries()) {
           const copy = tableAt(doc, x);
           const position = copy?.attributeOverrides?.PLADS?.position;
@@ -623,6 +632,37 @@ export default {
           'One Undo must restore the field position before BEDIT');
         await page.keyboard.press('Control+y');
         await waitRaf(page);
+        // Add a new field in the editor, change the draft before BSAVE, then undo the whole edit.
+        await escAll();
+        await clickWorld(800, 0);
+        await clickRibbonTool(page, /^Block Editor$/i);
+        await page.getByTestId('bedit-edit-geometry-btn').click();
+        await waitNoModal();
+        await clickRibbonTool(page, /^Add Field$/i);
+        assert(await page.getByTestId('attdef-free-option').count() === 0, 'No loose field in BEDIT');
+        await page.getByTestId('attdef-tag').fill('PLADS');
+        assert(await page.getByTestId('attdef-place-btn').isDisabled(), 'A duplicate tag cannot replace an existing field');
+        await page.getByTestId('attdef-tag').fill('PN');
+        await page.getByTestId('attdef-default').fill('16');
+        await page.getByTestId('attdef-place-btn').click();
+        await waitNoModal();
+        await clickWorld(200, 200);
+        await submitCli(page, '');
+        await waitRaf(page);
+        await setField('defaultValue', '25');
+        await page.locator('.bedit-banner button', { hasText: /BSAVE/ }).first().click();
+        await waitRaf(page);
+        const withField = await getActiveDoc(page);
+        assert(withField.blocks.SKRIVEBORD.attDefs.some(a => a.tag === 'PN' && a.defaultValue === '25'), 'New definition');
+        assert(!withField.blocks.SKRIVEBORD.entities.some(e => e.type === 'text' && e.text === 'PN'), 'No static label');
+        for (const x of [0, 2000, 4000, 6000]) {
+          assert(tableAt(withField, x).attributes?.PN === '25', 'Every copy must receive the new default');
+          assert(tableAt(withField, x).attributes?.PLADS === tableAt(doc, x).attributes?.PLADS, 'Old values must survive');
+        }
+        await undo();
+        const restored = await getActiveDoc(page);
+        assert(!restored.blocks.SKRIVEBORD.attDefs.some(a => a.tag === 'PN') &&
+          restored.entities.every(e => e.attributes?.PN === undefined), 'One Undo removes the field and all values');
         // BCLOSE with unsaved changes asks in the bar; Discard keeps the block unchanged.
         await escAll();
         await clickWorld(800, 0);
@@ -916,8 +956,8 @@ export default {
         return 'Enter → 0,0; Esc attaches nothing; Scale 0.5 + click; undo';
       });
 
-      // 10. XCLIP: verb-first pick + two corners; noun-first; Off.
-      await recordStep('Clip an Xref (XCLIP)', 'Insert > Clip Block / Xref > click Xref > 2 corners', 'Verb-First + Noun-First', async () => {
+      // 10. XCLIP: verb-first pick + two corners; existing clip protection + Esc; noun-first; Off/On/Delete.
+      await recordStep('Clip an Xref (XCLIP)', 'Insert > Clip Block / Xref > click Xref > 2 corners; Esc preserves clip; Off/On', 'Verb-First + Noun-First', async () => {
         await escAll();
         await clickRibbonTool(page, /^Clip Block \/ Xref$/i);
         await waitCmd('XCLIP');
@@ -929,20 +969,30 @@ export default {
         assert(xr?.clipPolygon?.length === 4, 'XCLIP must clip the Xref to 4 corners');
         assert(Math.abs(Math.min(...xr.clipPolygon.map((p) => p.x)) + 500) < 15 && Math.abs(Math.max(...xr.clipPolygon.map((p) => p.x)) - 4200) < 15, `Clip corners wrong: ${JSON.stringify(xr.clipPolygon)}`);
         await capture('xclip-result');
-        // Noun-first: Xref selected → corners straight away; Off removes the clip.
+        // Re-running XCLIP on an already-clipped Xref announces it and protects the clip on Esc.
         await escAll();
         await clickWorld(3000, -200);
         await clickRibbonTool(page, /^Clip Block \/ Xref$/i);
         await waitCmd('XCLIP');
-        await page.locator('.cli-opt-chip', { hasText: /Off/ }).first().click();
+        assert((await page.locator('.cli-opt-chip', { hasText: /^New boundary$/ }).count()) === 1, 'Already-clipped Xref must offer New boundary');
+        await page.keyboard.press('Escape');
+        await waitNoCmd();
+        doc = await getActiveDoc(page);
+        assert(doc.entities.find((e) => e.type === 'xref')?.clipPolygon?.length === 4, 'Esc must keep existing Xref clip intact');
+        // Noun-first: Xref selected → Off hides the clip (keeps boundary); Undo restores it.
+        await escAll();
+        await clickWorld(3000, -200);
+        await clickRibbonTool(page, /^Clip Block \/ Xref$/i);
+        await waitCmd('XCLIP');
+        await page.locator('.cli-opt-chip', { hasText: /^Off$/ }).first().click();
         await waitRaf(page);
         doc = await getActiveDoc(page);
         xr = doc.entities.find((e) => e.type === 'xref');
-        assert(!xr?.clipPolygon, 'XCLIP › Off must remove the clip');
+        assert(!xr?.clipPolygon, 'XCLIP › Off must hide the active clip');
         await undo();
         doc = await getActiveDoc(page);
         assert(doc.entities.find((e) => e.type === 'xref')?.clipPolygon?.length === 4, 'Undo must restore the clip');
-        return 'Verb-first pick + corners; noun-first Off; undo restores';
+        return 'Verb-first pick + corners; existing-clip protection + Esc; noun-first Off; undo restores';
       });
 
       // 11. Xref Manager (XREF) + XBIND: Insert merges layers, Bind prefixes; verb-first XBIND pick.
@@ -990,15 +1040,15 @@ export default {
         assert(lines.length >= 4, `The reopened file must contain the table outline (got ${doc.entities.map((e) => e.type).join(',')})`);
         const fieldDefs = doc.blocks.SKRIVEBORD?.attDefs ?? [];
         assert(
-          fieldDefs.some((a) => a.tag === 'PLADS' && a.defaultValue === '?' && Math.abs(a.height - 120) < 1e-6),
-          `The reopened WBLOCK file must keep the field PLADS (blocks: ${Object.keys(doc.blocks).join(',')}; ${fieldDefs.length} field/text objects)`,
+          fieldDefs.some((a) => a.tag === 'PLADS' && a.defaultValue === 'Reserved' && a.prompt === 'Seat number' && Math.abs(a.height - 120) < 1e-6),
+          `The reopened WBLOCK file must keep the edited PLADS field, got ${JSON.stringify(fieldDefs)}`,
         );
         const label = doc.entities.find((e) => e.type === 'text' && e.text === 'PLADS');
-        assert(label && !doc.entities.some((e) => e.type === 'text' && e.text === '?'), 'The model space field must display PLADS instead of its default');
+        assert(label && !doc.entities.some((e) => e.type === 'text' && e.text === 'Reserved'), 'The model space field must display PLADS instead of its default');
         assert(doc.blocks.SKRIVEBORD?.dynamicParams?.some((p) => p.name === 'Width'), 'The named block must keep the Width grip');
         assert(await canvasPatch(label.position.x, label.position.y - 5, label.position.x + 390, label.position.y + 130) > 25,
           'The reopened file must draw the field name on the canvas');
-        return `Reopened SKRIVEBORD.dwg: ${lines.length} outline objects, visible field name PLADS, default value and Width grip preserved`;
+        return `Reopened SKRIVEBORD.dwg: ${lines.length} outline objects, visible field name PLADS, edited default, prompt and Width grip preserved`;
       });
 
       // 13. Title blocks live on layouts: ATTDEF + ATTEDIT clicks land on the paper sheet (not a pan).
@@ -1076,6 +1126,47 @@ export default {
         assert(tb.subarray(0, 6).toString('latin1') === 'AC1015' && dl.suggestedFilename() === 'TB.dwg', `WBLOCK on the layout must save TB.dwg as AC1015 (got ${dl.suggestedFilename()})`);
         assert((await getActiveDoc(page)).activeSpace !== 'model', 'WBLOCK must not leave the layout');
         return 'Layout: Add Field > SHEET > ghost > click title block (field inside TB); ATTEDIT opens its values; click-select the title block on the sheet > ATTEDIT; WBlock saves TB.dwg (AC1015)';
+      });
+
+      await recordStep('Keep BCLOSE with its drawing', 'Edit the same block in two tabs > delete field > Cancel > switch tabs', 'Canvas', async () => {
+        const banner = page.locator('.bedit-banner');
+        const confirm = page.getByTestId('bclose-confirm');
+        const cancel = banner.getByRole('button', { name: /BCLOSE/ });
+        const tab = (name) => page.locator('.doc-tab', { hasText: name });
+        for (const name of ['CleanDesk', 'EditedDesk']) {
+          await page.setInputFiles('[data-testid="file-open-input"]', {
+            name: name + '.dxf', mimeType: 'application/dxf', buffer: Buffer.from(makeOfficeDxf()),
+          });
+          await tab(name).waitFor();
+          await clickRibbonTab(page, 'Insert');
+          await clickRibbonTool(page, /^Block Editor$/i);
+          await page.getByTestId('bedit-block-select').selectOption('SKRIVEBORD');
+          await page.getByTestId('bedit-edit-geometry-btn').click();
+          await cancel.waitFor();
+          await waitRaf(page);
+        }
+        await clickWorld(826, 445);
+        await page.getByTestId('bedit-field-properties').getByText('PLADS', { exact: true }).waitFor();
+        await page.keyboard.press('Delete');
+        await cancel.click();
+        await confirm.waitFor();
+        await tab('CleanDesk').click();
+        await waitRaf(page);
+        assert(await cancel.isVisible() && !await confirm.isVisible(), 'A clean editor must not offer to discard edits from another drawing');
+        await tab('EditedDesk').click();
+        await confirm.waitFor();
+        await banner.getByRole('button', { name: /BSAVE/ }).click();
+        await banner.waitFor({ state: 'hidden' });
+        const edited = await getActiveDoc(page);
+        assert(!edited.blocks.SKRIVEBORD.attDefs?.length && inserts(edited).every(e => e.attributes?.PLADS === undefined),
+          'BSAVE must remove the deleted field and its values');
+        await tab('CleanDesk').click();
+        await cancel.click();
+        await banner.waitFor({ state: 'hidden' });
+        const clean = await getActiveDoc(page);
+        assert(clean.blocks.SKRIVEBORD.attDefs?.[0]?.tag === 'PLADS' && tableAt(clean, 0).attributes?.PLADS === '1',
+          'The other drawing must retain its definition and value');
+        return 'Only the edited drawing showed the question and lost the deleted field';
       });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, `Console/page errors: ${JSON.stringify([...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors]).slice(0, 300)}`);

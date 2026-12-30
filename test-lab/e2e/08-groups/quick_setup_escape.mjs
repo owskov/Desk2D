@@ -38,7 +38,9 @@ export default {
         await strip.getByText('Kreis', { exact: true }).first().waitFor({ timeout: 2000 })
           .catch(() => { throw new Error('Escape dropped the chosen language (Deutsch)'); });
         assert(await theme() === 'dark', 'Escape applied the unconfirmed theme');
-        assert((await ctx.getActiveDoc(page)).entities.length > 0, 'Escape replaced the sample with a blank drawing');
+        // nybegynder-emne-02: a new user starts on a blank mm sheet; Escape must not switch it to the inch blank.
+        const doc = await ctx.getActiveDoc(page);
+        assert(doc.entities.length === 0 && doc.settings.units === 'mm', 'Escape replaced the blank mm start drawing');
         assert(JSON.stringify(await privacy()) === JSON.stringify(before), 'Escape changed the statistics choices');
         return 'dialog closed, Deutsch kept, theme/drawing unchanged, statistics untouched';
       });
@@ -47,7 +49,7 @@ export default {
         await page.reload();
         await setup.waitFor();
         assert(await language.inputValue() === 'de', 'Escape lost the chosen language after restart');
-        assert(await startWith('floorplan').getAttribute('aria-pressed') === 'true' && await startWith('blank-in').getAttribute('aria-pressed') === 'false' &&
+        assert(await startWith('blank-mm').getAttribute('aria-pressed') === 'true' && await startWith('blank-in').getAttribute('aria-pressed') === 'false' &&
           await themeList.inputValue() === 'dark' && await unitsList.inputValue() === 'mm', 'Escape saved an unconfirmed drawing, theme or unit');
         assert(!await setup.getByRole('checkbox').first().isChecked(), 'Escape opted out of the welcome screen');
         assert(JSON.stringify(await privacy()) === JSON.stringify(before), 'Escape changed the statistics choices after restart');

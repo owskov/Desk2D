@@ -5,17 +5,20 @@ import {
   CadDocument,
   CadEntity,
   DwgCompareResult,
+  REVISION_CLOUD_LAYER,
+  addRevisionClouds,
   compareDrawings,
   compareResultCounts,
+  computeDimensionGeometry,
   entityBBox,
   friendlyEntityTypeName,
   importCompareEntitiesSafe,
-  localeCsvSeparator,
   type ChangeBox,
   type DwgCompareChangeKind,
 } from '@core/index';
 import type { CompareFileFacts, CompareOrderBasis } from '@core/compareOrder';
-import { CompareFilterKind, compareResultToCsv, filterCompareResult } from '@export/index';
+import { CompareFilterKind, compareChangeText, compareResultToCsv, filterCompareResult } from '@export/index';
+import { csvDelimiterForLang } from '../libs/cam/nestSheetOverview';
 import { computeTiledViewportRects } from '@renderer/index';
 import { fitWindowAroundPanels, type ScreenRect } from '../libs/ui/fitAroundPanels';
 import { useUiI18n } from './UiLanguageContext';
@@ -323,34 +326,77 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
   const counts = compareResultCounts(shown, newer);
   const removedCount = counts.removed;
   const addedCount = counts.added;
-  // "+ 0" turns -0 (a zero step mirrored by the swap) into 0, so the list never shows "X -0".
-  const number = (v: number) => (Math.round(v * 1e4) / 1e4 + 0).toLocaleString(tr("en-US"), { maximumFractionDigits: 4 });
-  const value = (v: number | string) => (typeof v === 'number' ? number(v) : `“${v}”`);
+  // In the drawing's decimals (sammenlign-panel-01). "+ 0" turns -0 (a zero step mirrored by the swap) into 0,
+  // so the list never shows "X -0".
+  const precision = Math.max(0, Math.min(8, Math.round(doc.settings.precision ?? 2)));
+  // Save the clouds shown as real revision clouds on their own layer (sammenlign-panel-01): one Ctrl+Z removes them.
+  // The note is kept as data and worded at render time, so it follows a language switch; it goes away once Ctrl+Z
+  // has taken the clouds out of the drawing again.
+  const [cloudNote, setCloudNote] = useState<{ added: number } | null>(null);
+  useEffect(() => setCloudNote(null), [session.raw, session.filter]);
+  const cloudsInDrawing = useMemo(
+    () => cloudNote !== null && addRevisionClouds(doc, shown.revClouds).added === 0,
+    [cloudNote, doc, shown.revClouds],
+  );
+  const cloudNoteText = !cloudNote || !cloudsInDrawing ? null
+    : cloudNote.added === 0 ? tr("The clouds are already saved in the drawing.")
+    : cloudNote.added === 1 ? trFmt('1 cloud saved on layer {v0}. Ctrl+Z removes it.', { v0: REVISION_CLOUD_LAYER }, lang)
+    : trFmt('{v0} clouds saved on layer {v1}. Ctrl+Z removes them.', { v0: cloudNote.added, v1: REVISION_CLOUD_LAYER }, lang);
+  const saveClouds = () => {
+    const clouds = shown.revClouds;
+    if (addRevisionClouds(doc, clouds).added === 0) {
+      setCloudNote({ added: 0 });
+      return;
+    }
+    let added = 0;
+    onCommitDoc((d) => {
+      const res = addRevisionClouds(d, clouds);
+      added = res.added;
+      return res.doc;
+    }, true, {
+      onOutcome: (applied) => {
+        if (!applied || added === 0) return;
+        setCloudNote({ added });
+        onLog([`DWGCOMPARE: Saved ${added} revision cloud(s) on layer ${REVISION_CLOUD_LAYER}. Ctrl+Z removes them.`]);
+      },
+    });
+  };
+  const localeTag = tr("en-US");
+  const number = (v: number) => (Number(v.toFixed(precision)) + 0).toLocaleString(localeTag, { maximumFractionDigits: precision, useGrouping: false });
+  // No thousands separator: "(2,100, 60)" would read as three numbers.
+  let decimalMark: ',' | '.' = '.';
+  try { decimalMark = (1.5).toLocaleString(localeTag).includes(',') ? ',' : '.'; } catch { /* keep '.' */ }
+  const changeFormat = { lang, units: doc.settings.units, precision, decimalMark } as const;
   const typeName = (e: CadEntity) => tr(friendlyEntityTypeName(e.type));
-  const KIND_LABEL: Record<DwgCompareChangeKind, string> = { radius: tr("Radius"), length: tr("Length"), text: tr("Text"), layer: tr("Layer") };
+  const KIND_LABEL: Record<DwgCompareChangeKind, string> = { radius: tr("Diameter / radius"), length: tr("Length"), text: tr("Text"), layer: tr("Layer"), dimension: tr("Value") };
   const where = (e: CadEntity) => {
     const p = 'position' in e && e.position ? e.position as Point2D : 'center' in e && e.center ? e.center as Point2D : 'p1' in e && e.p1 ? e.p1 as Point2D : null;
     return p ? `(${number(p.x)}, ${number(p.y)})` : '';
   };
-  const label = (e: CadEntity) => {
-    const name = e.type === 'insert' ? e.blockName : 'text' in e && typeof e.text === 'string' ? e.text : '';
+  /** A dimension names the value it shows, so a removed or added dimension is never just "Dimension (0, 0)". */
+  const shownValue = (e: CadEntity, d: CadDocument) => {
+    if (e.type !== 'dimension') return '';
+    try { return computeDimensionGeometry(e, d).label; } catch { return ''; }
+  };
+  const label = (e: CadEntity, d: CadDocument = doc) => {
+    const name = e.type === 'insert' ? e.blockName : 'text' in e && typeof e.text === 'string' ? e.text : shownValue(e, d);
     return [typeName(e), name ? `“${name.length > 40 ? `${name.slice(0, 40)}…` : name}”` : '', where(e)].filter(Boolean).join(' ');
   };
   // The list of changes, older → newer. Objects of this drawing are selected on a click; all are marked.
   const olderOnly = newer ? shown.onlyInB : shown.onlyInA, newerOnly = newer ? shown.onlyInA : shown.onlyInB;
   const olderSide = newer ? 'B' : 'A', newerSide = newer ? 'A' : 'B';
   const groups: Array<{ key: string; title: string; glyph: string; rows: ChangeRow[]; detail?: string }> = [
-    { key: 'removed', glyph: '−', title: tr("Removed"), rows: olderOnly.map((e) => ({ key: `${olderSide}:${e.id}`, boxKeys: [`${olderSide}:${e.id}`], ...(olderSide === 'A' ? { selectId: e.id } : {}), text: label(e) })) },
-    { key: 'added', glyph: '+', title: tr("Added"), rows: newerOnly.map((e) => ({ key: `${newerSide}:${e.id}`, boxKeys: [`${newerSide}:${e.id}`], ...(newerSide === 'A' ? { selectId: e.id } : {}), text: label(e) })) },
+    { key: 'removed', glyph: '−', title: tr("Removed"), rows: olderOnly.map((e) => ({ key: `${olderSide}:${e.id}`, boxKeys: [`${olderSide}:${e.id}`], ...(olderSide === 'A' ? { selectId: e.id } : {}), text: label(e, olderSide === 'A' ? doc : comparedDoc ?? doc) })) },
+    { key: 'added', glyph: '+', title: tr("Added"), rows: newerOnly.map((e) => ({ key: `${newerSide}:${e.id}`, boxKeys: [`${newerSide}:${e.id}`], ...(newerSide === 'A' ? { selectId: e.id } : {}), text: label(e, newerSide === 'A' ? doc : comparedDoc ?? doc) })) },
     { key: 'moved', glyph: '→', title: tr("Moved"), rows: moved.map((m) => {
       const sign = newer ? -1 : 1;
       return { key: `A:${m.from.id}`, boxKeys: [`A:${m.from.id}`, `B:${m.to.id}`], selectId: m.from.id,
         text: `${label(newer ? m.from : m.to)} · X ${number(sign * m.dx)} / Y ${number(sign * m.dy)}` };
     }) },
     { key: 'changed', glyph: 'Δ', title: tr("Changed"), rows: changed.map((c) => {
-      const [before, after] = newer ? [c.valueB, c.valueA] : [c.valueA, c.valueB];
+      const what = compareChangeText(c, newer, changeFormat);
       return { key: `A:${c.from.id}`, boxKeys: [`A:${c.from.id}`, `B:${c.to.id}`], selectId: c.from.id,
-        text: `${typeName(c.from)} ${where(newer ? c.from : c.to)} · ${KIND_LABEL[c.kind]}: ${value(before)} → ${value(after)}` };
+        text: `${typeName(c.from)} ${where(newer ? c.from : c.to)} · ${what.label}: ${what.values}` };
     }), detail: (Object.keys(counts.changedByKind) as DwgCompareChangeKind[]).filter((k) => counts.changedByKind[k] > 0)
       .map((k) => `${KIND_LABEL[k]} ${counts.changedByKind[k]}`).join(' · ') },
   ];
@@ -504,15 +550,28 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
           disabled={Boolean(exportBlockedReason)}
           title={exportBlockedReason}
           onClick={() => {
-            const csv = compareResultToCsv(shown, { current: session.currentName, compared: session.comparedName, currentIsNewer: newer }, localeCsvSeparator());
+            // In the app language, with its separator and decimal mark, as the other lists (sammenlign-panel-01).
+            const csv = compareResultToCsv(shown, { current: session.currentName, compared: session.comparedName, currentIsNewer: newer },
+              csvDelimiterForLang(lang), { lang, units: doc.settings.units, precision });
             onDownloadBlob(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }), `${doc.name.replace(/[\\/:*?"<>|\s]+/g, '_')}_compare.csv`);
             onLog(['DWGCOMPARE: Exported the list of changes as CSV.']);
           }}
         >
           {tr("Export CSV")}
         </button>
+        <button
+          type="button"
+          className="mini-btn"
+          data-testid="compare-save-clouds-btn"
+          disabled={shown.revClouds.length === 0}
+          title={tr("Adds the clouds to the drawing as revision clouds on their own layer, REVISION_CLOUDS. They are saved with the drawing and never go into a cutting file.")}
+          onClick={saveClouds}
+        >
+          {tr("Save clouds in drawing")}
+        </button>
         <button type="button" className="mini-btn" onClick={onReopenCompare}>{tr("Compare again…")}</button>
       </div>
+      {cloudNoteText && <p className="prop-hint" role="status" data-testid="compare-clouds-saved">{cloudNoteText}</p>}
       {totalChanges > 0 && (
         <details className="compare-change-list" data-testid="compare-change-list" open>
           <summary>{trFmt('List of changes ({v0})', { v0: totalChanges }, lang)}</summary>

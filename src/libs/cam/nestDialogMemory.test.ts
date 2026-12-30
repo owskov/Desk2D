@@ -1,10 +1,14 @@
 import { describe, expect, it, beforeEach } from 'vitest';
 import {
   clearNestDialogSettings,
+  nestPartGeomSig,
   recallNestDialogSettings,
+  reconcileRememberedParts,
   rememberNestDialogSettings,
   type NestRememberedSettings,
 } from './nestDialogMemory';
+import { createBlankDocument, makeBaseProps } from '@core/index';
+import { extractNestableParts } from './nestingEngine';
 
 const sample = (over: Partial<NestRememberedSettings> = {}): NestRememberedSettings => ({
   units: 'mm',
@@ -25,6 +29,18 @@ const sample = (over: Partial<NestRememberedSettings> = {}): NestRememberedSetti
 
 describe('A.3 · Nesting Studio remembers sheet size, gap and Fill Sheet across reopenings', () => {
   beforeEach(() => clearNestDialogSettings());
+
+  it('recomputes a single row’s text default in a larger selection but keeps an explicit quantity', () => {
+    const doc = createBlankDocument('parts', 'mm');
+    doc.entities.push({ ...makeBaseProps(doc), type: 'circle', id: 'a', center: { x: 0, y: 0 }, radius: 5 });
+    const [part] = extractNestableParts(doc).parts;
+    const saved = { qty: 6, enabled: true, rot: 'auto' as const, geomSig: nestPartGeomSig(part) };
+    const reopen = (automaticQty: boolean) => reconcileRememberedParts(
+      [part], sample({ partStates: { a: { ...saved, automaticQty } } }),
+    );
+    expect(reopen(true).partQty).toEqual({});
+    expect(reopen(false).partQty).toEqual({ a: 6 });
+  });
 
   it('recalls custom sheet size, gap, margin, kerf and Fill Sheet for the same drawing', () => {
     rememberNestDialogSettings('doc-1', sample());

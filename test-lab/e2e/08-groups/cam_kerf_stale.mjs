@@ -386,6 +386,9 @@ export default {
         assert(/1 kerf toolpath is out of date/.test(notice), `the notice says what is old: "${notice}"`);
         const refresh = page.getByTestId('file-notice-refresh-kerf');
         assert(/Make the toolpaths again/.test(await refresh.innerText()), 'one click in the notice');
+        // pdf-import-side-02: other notices hide after 7 s; this one keeps its one click until the user acts.
+        await page.waitForTimeout(7600);
+        assert(await refresh.isVisible(), 'The out-of-date kerf notice must stay after 7 s');
         // Batch ZIP takes the same answer and is not written either.
         await clickRibbonTab(page, 'Output');
         await clickRibbonTool(page, /^Batch ZIP$/i);
@@ -404,19 +407,24 @@ export default {
         await waitRaf(page);
         const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), exportDxf()]);
         const shapes = readDxfShapes((await readFile(await dl.path())).toString('utf8'));
-        // The sheet file is a drawing of the packed parts: their outlines (r 10) and their kerf toolpaths (r 8.5, CAM_KERF).
-        const paths = shapes.filter((s) => s.kind === 'circle' && close(s.r, 8.5)).sort((a, b) => a.cx - b.cx);
-        const outlines = shapes.filter((s) => s.kind === 'circle' && close(s.r, 10)).sort((a, b) => a.cx - b.cx);
-        const moved = (await getActiveDoc(page)).entities.find((e) => e.id === target.id);
-        assert(paths.length === 2 && outlines.length === 2, `sheet file: 2 holes, each with 1 path: ${JSON.stringify(shapes.filter((s) => s.kind === 'circle'))}`);
-        // The file is zeroed at the sheet corner: the moved hole is the one 0.01 off the whole-mm grid of the nest.
-        assert(close(moved.center.x - Math.round(moved.center.x), 0.01, 1e-6) && paths.filter((c) => close(c.cx - Math.round(c.cx), 0.01, 1e-6)).length === 1, `the moved hole has its new path (0.01 off): ${JSON.stringify(paths)}`);
-        assert(paths.every((c, i) => close(c.cx, outlines[i].cx) && close(c.cy, outlines[i].cy)), `every path is centred on its hole: ${JSON.stringify({ paths, outlines })}`);
+        // Sheets only is a cut file. Measure the actual DXF entities, without reconstructing any toolpaths.
+        const paths = shapes.filter((s) => s.kind === 'circle').sort((a, b) => a.cx - b.cx);
+        const outer = shapes.filter((s) => s.kind === 'poly');
+        assert(outer.length === 2 && outer.every((p) => close(p.maxX - p.minX, 103) && close(p.maxY - p.minY, 53)),
+          `sheet file: expected two 103 × 53 toolpaths: ${JSON.stringify(outer)}`);
+        assert(paths.length === 2 && paths.every((c) => close(c.r, 8.5)), `expected two r8.5 toolpaths only: ${JSON.stringify(paths)}`);
+        const current = await getActiveDoc(page);
+        const outlines = current.entities.filter((e) => packed.some((p) => p.id === e.id))
+          .map((e) => ({ cx: e.center.x - e.nestCopy.sheetBox.x, cy: e.center.y - e.nestCopy.sheetBox.y }))
+          .sort((a, b) => a.cx - b.cx);
+        assert(outlines.length === 2 && paths.every((c, i) => close(c.cx, outlines[i].cx) && close(c.cy, outlines[i].cy)),
+          `every path is centred on its hole in the drawing: ${JSON.stringify({ paths, outlines })}`);
+        assert(paths.filter((c) => close(c.cx - Math.round(c.cx), 0.01, 1e-6)).length === 1, 'Expected one hole moved by 0.01');
         const holes = paths;
         return `blocked "${notice.slice(0, 150)}" (DXF and Batch ZIP) → ${dl.suggestedFilename()}: holes ${holes.map((c) => `r ${c.r} @ ${c.cx.toFixed(3)}`).join(', ')}`;
       });
 
-      await recordStep('E · Laser Studio', 'Open plate › CNC / CAM Kerf 3 › Tools › Illustrator → Laser › Save · MOVE hole @0.01,0 › Laser Studio › one click › Save', '103 × 53 and r 8.5 once each, no bridges; stale blocked with one click', async () => {
+      await recordStep('E · Laser Studio', 'Open plate › CNC / CAM Kerf 3 › Tools › Laser Studio › Cut CAM_KERF › Save · MOVE hole @0.01,0 › Laser Studio › Refresh › Cut CAM_KERF › Save', '103 × 53 and r 8.5 once each, no bridges; stale blocked with one click', async () => {
         await openDxf('kerf-laser.dxf', plateDxf(100, 50, 20, 4));
         await openCam();
         await page.getByTestId('cam-scope-all').check();
@@ -428,8 +436,18 @@ export default {
           await clickRibbonTab(page, 'Tools');
           await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="AILASER"]').first().click();
           await studio.waitFor({ state: 'visible', timeout: 5000 });
+          // With Preview on (Laser-Heal) the open drawing is suggested, not loaded by itself (laser-heal-ux-01).
+          await page.waitForFunction(() => document.querySelector('[data-testid="ailaser-suggest-load"]') || document.querySelector('[data-testid="bfs-row"]'), null, { timeout: 15000 });
+          const load = page.getByTestId('ailaser-suggest-load');
+          if (await load.isVisible().catch(() => false)) await load.click();
         };
         const saveFile = async () => {
+          // A fresh Studio session must ask about the generated layer, even after refreshing stale toolpaths.
+          const kerf = page.locator('[data-testid="laser-plan-unknown"][data-layer="CAM_KERF"]');
+          await kerf.waitFor({ state: 'visible' });
+          assert(await page.getByTestId('bfs-save').isDisabled(), 'Saving waits for the CAM_KERF role');
+          await kerf.getByTestId('laser-plan-role-cut').click();
+          await kerf.waitFor({ state: 'detached' });
           const { name, bytes } = await download(() => page.getByTestId('bfs-save').click());
           const text = /\.zip$/i.test(name) ? [...unzipStored(bytes).values()][0].toString('utf8') : bytes.toString('utf8');
           return plateFacts(readDxfShapes(text));
@@ -486,6 +504,43 @@ export default {
         assert(/1 text on a marking layer is not cut/.test(dxf), `DXF message: "${dxf}"`);
         await closeCam();
         return `"${said}"`;
+      });
+
+      await recordStep('G · CNC after moving a cutout', 'Move hole › reject old paths › recalculate › center zero › tabs › review travel', 'Fresh numbered cuts, bridges and limits in the approved program', async () => {
+        await openDxf('moved-cutout.dxf', plateDxf(160, 100, 50, 4));
+        await openCam();
+        await page.getByTestId('cam-scope-all').check();
+        await setKerf(3);
+        await applyKerf();
+        await closeCam();
+        await move(await hole(25), 5, 0);
+        await openCam();
+        const save = () => page.getByTestId('cam-export-gcode').click();
+        await noDownload(save, 'G-code with a stale hole path');
+        assert(/out of date|changed|update|again/i.test(await camMsg()), 'G-code should explain the stale path');
+        await applyKerf();
+        await page.getByTestId('cam-work-zero').selectOption('center');
+        await page.getByTestId('cam-hold-inner').click();
+        await page.getByTestId('cam-simulate').click();
+        const preview = page.getByTestId('cam-toolpath-preview');
+        await preview.getByTestId('cam-axes').waitFor();
+        const order = await preview.locator('[data-path] text').allTextContents();
+        assert(order.join() === '1,2' && await preview.locator('[data-tab]').count() > 0, 'simulation shows two numbered paths and tabs');
+        await page.getByTestId('cam-confirm-tool-depth').check();
+        await noDownload(save, 'unreviewed travel outside the stock');
+        const travel = page.getByTestId('cam-check-travel');
+        assert(await travel.evaluate(e => e === document.activeElement), 'travel warning should receive focus');
+        await travel.check();
+        const nc = (await download(save)).bytes.toString('utf8');
+        assert(nc.includes('XY zero: center') && nc.includes('Path 1 (Inner Cutout)') && nc.includes('Path 2 (Outer Profile)'), 'center origin and cut order in G-code');
+        const [inner, outer] = nc.split('Path 2 (Outer Profile)');
+        assert(inner.includes('Holding tab') && outer.includes('Holding tab'), 'both pieces have bridges');
+        // Original center (80,50), moved circle (85,50), compensated radius 23.5.
+        const points = [...inner.matchAll(/^G[0123] X([0-9.-]+) Y([0-9.-]+)/gm)];
+        assert(points.length > 2 && points.every(([, x, y]) => Math.abs(Math.hypot(+x - 5, +y) - 23.5) < 0.02), 'only the moved cutout was machined');
+        assert(outer.includes('X-81.5') && outer.includes('X81.5') && outer.includes('Y-51.5') && outer.includes('Y51.5'), 'centered limits after compensation');
+        await closeCam();
+        return 'stale cut blocked, new center X5 Y0, travel ±81.5 × ±51.5 mm';
       });
 
       assert(freshDxf !== null, 'step A ran');

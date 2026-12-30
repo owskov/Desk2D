@@ -32,22 +32,21 @@ async function nodeFs(): Promise<NodeFs> {
 }
 const repoUrl = (fromRoot: string) => new URL(`../../../${fromRoot}`, import.meta.url);
 
-describe('Academy Mode (Preview)', () => {
-  it('is a Preview feature that is off by default and hidden in Core', () => {
+describe('Academy Mode', () => {
+  it('is available in Core but stays off until enabled', () => {
     const spec = getFeatureSpec('academy_mode');
     expect(spec.tier).toBe('preview');
-    expect(spec.ownerApproved).toBe(false);
-    expect(isFeatureEnabled('academy_mode', false)).toBe(false);
+    expect(spec.ownerApproved).toBe(true);
+    expect(isFeatureEnabled('academy_mode', false)).toBe(true);
     expect(isFeatureEnabled('academy_mode', true)).toBe(true);
     expect(getFeatureForCommand('ACADEMY').id).toBe('academy_mode');
-    expect(isCommandVisibleInUi('ACADEMY', false)).toBe(false);
+    expect(isCommandVisibleInUi('ACADEMY', false)).toBe(true);
     expect(COMMAND_CATALOG.some((c) => c.name === 'ACADEMY')).toBe(true);
 
     const store = memoryStorage();
     expect(readAcademyMode(store)).toBe(false);
     expect(readAcademyMode(null)).toBe(false);
-    // Preview off keeps Core unchanged even when the saved choice is on.
-    expect(isAcademyModeActive(false, true)).toBe(false);
+    expect(isAcademyModeActive(false, true)).toBe(true);
     expect(isAcademyModeActive(true, false)).toBe(false);
     expect(isAcademyModeActive(true, true)).toBe(true);
 
@@ -72,6 +71,14 @@ describe('Academy Mode (Preview)', () => {
     for (const film of HELP_VIDEO_TUTORIALS.filter((v) => v.academyCommand)) {
       const cmd = film.academyCommand!;
       expect(pickAcademyFilm(cmd, true)?.slug, `${cmd}`).toBe(film.slug);
+    }
+  });
+
+  it('shows the short nesting tutorial, not a workflow or the longer deep dive', () => {
+    for (const preview of [false, true]) {
+      const film = pickAcademyFilm('NEST', preview, 'da');
+      expect(film?.slug).toBe('nest');
+      expect(film?.relatedCommands).toEqual(['NEST']);
     }
   });
 
@@ -110,9 +117,8 @@ describe('Academy Mode (Preview)', () => {
   });
 
   it('never shows a task film that only uses the command (User Test r1 B4)', () => {
-    // Commands without a one-command guide of their own must show the empty state, never a task film that merely
-    // uses the command (such as a survey import for AREA, or the tour for ZOOM).
-    for (const cmd of ['ARC', 'ROTATE', 'AREA', 'ZOOM', 'ORTHO', 'TRIM', 'POLYGON']) {
+    // The tour uses ZOOM and the LINE guide mentions ORTHO. Neither is a dedicated guide.
+    for (const cmd of ['ZOOM', 'ORTHO']) {
       expect(pickAcademyFilm(cmd, true), cmd).toBeNull();
     }
     // Commands that now have their own command guide open that guide directly.
@@ -124,6 +130,13 @@ describe('Academy Mode (Preview)', () => {
       ['DIST', 'cmd-dist'],
       ['INSERT', 'cmd-insert'],
       ['DIMANGULAR', 'cmd-dimangular'],
+      ['ARC', 'cmd-arc'],
+      ['ROTATE', 'cmd-rotate'],
+      ['AREA', 'cmd-area'],
+      ['TRIM', 'cmd-trim'],
+      ['POLYGON', 'cmd-polygon'],
+      ['ID', 'cmd-id'],
+      ['LAYER', 'cmd-layer'],
     ] as const) {
       expect(pickAcademyFilm(cmd, true)?.slug, cmd).toBe(slug);
     }
@@ -131,13 +144,13 @@ describe('Academy Mode (Preview)', () => {
     for (const cmd of commands) {
       const film = pickAcademyFilm(cmd, true);
       if (!film) continue;
-      expect(film.slug, `${cmd} → ${film.slug}`).toMatch(/^cmd-/);
+      expect(film.slug, `${cmd} → ${film.slug}`).toMatch(cmd === 'NEST' ? /^nest$/ : /^cmd-/);
       expect(film.academyCommand).toBe(cmd);
     }
   });
 
   it('shows no film for commands without one and leaves Academy, Help and Undo alone', () => {
-    expect(pickAcademyFilm('ID', true)).toBeNull();
+    expect(pickAcademyFilm('BREAK', true)).toBeNull();
     expect(pickAcademyFilm('NOSUCHCOMMAND', true)).toBeNull();
     expect(pickAcademyFilm('', true)).toBeNull();
     for (const cmd of ['ACADEMY', 'HELP', 'UNDO', 'REDO', 'OPTIONS']) {
@@ -154,14 +167,14 @@ describe('Academy Mode (Preview)', () => {
     expect(typeof da?.title).toBe('string');
   });
 
-  it('is documented in F1 Help only while Preview features are shown', () => {
+  it('is documented in F1 Help with and without Preview', () => {
     const article = HELP_ARTICLES.find((a) => a.id === 'academy-mode');
     expect(article?.requiresFeatures).toEqual(['academy_mode']);
     expect(article?.relatedCommands).toContain('ACADEMY');
     const withPreview = searchHelpContent('academy', COMMAND_CATALOG, true);
     expect(withPreview.articles.some((a) => a.id === 'academy-mode')).toBe(true);
     const core = searchHelpContent('academy', COMMAND_CATALOG, false);
-    expect(core.articles.some((a) => a.id === 'academy-mode')).toBe(false);
-    expect(core.commands.some((c) => c.name === 'ACADEMY')).toBe(false);
+    expect(core.articles.some((a) => a.id === 'academy-mode')).toBe(true);
+    expect(core.commands.some((c) => c.name === 'ACADEMY')).toBe(true);
   });
 });

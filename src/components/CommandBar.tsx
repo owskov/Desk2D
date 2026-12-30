@@ -1,3 +1,5 @@
+import { lengthSpace } from '@core/coords';
+import { isLengthSpaceStep } from '../engine/commandStepComma';
 import { useFieldHistory } from './useFieldHistory';
 import { commandChoiceLabel, commandPrompt, commandHistoryLine, LIST_PEEK_ROWS, LIST_REPORT_HEADER } from '@core/commandDisplay';
 import { COMMAND_CATALOG, localizeCommandMeta, resolveCommandName } from '@core/commands';
@@ -20,7 +22,7 @@ import {
   type TypedCommaMode,
   VerifiedAutocompleteSuggestion,
 } from '@core/index';
-import { ActiveCommandState, CommandPointMeta, isCommandTextStep, isObjectPickStep, isPickingRotationReference, isRotateAngleStep, TEXT_HEIGHT_STEP, TEXT_ROTATION_STEP } from '../engine/commandRunner';
+import { ActiveCommandState, CommandPointMeta, isCommandTextStep, isObjectPickStep, isPickingRotationReference, TEXT_HEIGHT_STEP, TEXT_ROTATION_STEP } from '../engine/commandRunner';
 import {
   clearCliHint,
   clearRibbonHighlight,
@@ -31,6 +33,7 @@ import {
 } from './commandLearningStore';
 import { useUiI18n } from './UiLanguageContext';
 import { correctedScroll, readPosition, resolvePosition, type ReadingPosition } from './commandHistory';
+import { addRecall, isRecalling, recallItems, RECALL_START, stepRecall, type RecallCursor, type RecallEntry } from './commandRecall';
 
 const CLI_PREVIEW_DEBOUNCE_MS = 160;
 const CLI_SHORT_PREFIX_DEBOUNCE_MS = 340;
@@ -53,7 +56,7 @@ export interface CommandBarSubmitOrigin {
 
 interface CommandBarProps {
   actionsRef?: React.Ref<CommandBarActions>;
-  onRotationDraft?: (text: string) => void;
+  onDraft?: (text: string) => string | void;
   logs: string[];
   logIds: number[];
   logReset: number;
@@ -67,17 +70,20 @@ interface CommandBarProps {
   aiEnabled?: boolean;
   inputRef: React.RefObject<HTMLInputElement | null>;
   historyExpanded?: boolean;
+  smartDimDockRef?: React.Ref<HTMLDivElement>;
   notice?: React.ReactNode;
   /** Drawing open errors: a full-width card above the history, never squeezed into the tools area. */
   drawingNotice?: React.ReactNode;
   multipleNotices?: boolean;
   onToggleHistory?: () => void;
   onClearLogs?: () => void;
-  onSubmit: (value: string, inputMeta?: CommandPointMeta, origin?: CommandBarSubmitOrigin) => void;
+  onSubmit: (value: string, inputMeta?: CommandPointMeta, origin?: CommandBarSubmitOrigin) => string | void;
   /** "Comma on the command line" choice (#252): with the decimal mark, the prompt shows points as 10,5;20. */
   commaMode?: TypedCommaMode | null;
+  hatchRepair?: { label: string; onClick: () => void };
   onOptionClick: (keyword: string) => void;
-  onCancel: () => void;
+  onEscape: () => void;
+  onCancelCommand: () => void;
 }
 
 interface HistoryProps {
@@ -88,6 +94,7 @@ interface HistoryProps {
   // Include width changes in the same snapshot as the rows.
   besideTools: boolean;
   multipleNotices?: boolean;
+  ariaLabel?: string;
 }
 
 // Each pane owns its scroll intent. Snapshot the old DOM before React changes
@@ -173,7 +180,7 @@ class HistoryPane extends React.PureComponent<HistoryProps, {}, ReadingPosition>
   }
 
   render() {
-    const { lines, ids, emptyText } = this.props;
+    const { lines, ids, emptyText, ariaLabel } = this.props;
     const expanded = emptyText !== undefined;
     return (
       <div
@@ -181,6 +188,10 @@ class HistoryPane extends React.PureComponent<HistoryProps, {}, ReadingPosition>
         onScroll={() => this.remember(ids)}
         className={expanded ? 'cli-history-drawer-body' : 'cli-history'}
         data-testid={expanded ? undefined : 'cli-history'}
+        role={expanded ? undefined : 'log'}
+        aria-live={expanded ? undefined : 'polite'}
+        aria-relevant={expanded ? undefined : 'additions'}
+        aria-label={expanded ? undefined : ariaLabel}
       >
         {expanded && !lines.length && <div className="cli-history-empty">{emptyText}</div>}
         {lines.map((line, i) => (
@@ -196,6 +207,9 @@ class HistoryPane extends React.PureComponent<HistoryProps, {}, ReadingPosition>
 
 /** True when the items of a flex row no longer share one line. */
 function rowWraps(row: HTMLElement): boolean {
+  // Two lines fit beside F2. Give the prompt more room before it needs a third.
+  const prompt = row.querySelector<HTMLElement>('.cli-prompt');
+  if (prompt && prompt.offsetHeight > 2 * parseFloat(getComputedStyle(prompt).lineHeight) + 1) return true;
   const boxes = Array.from(row.children, (child) => child.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 2);
   if (boxes.length < 2) return false;
   const firstBottom = Math.min(...boxes.map((r) => r.bottom));
@@ -204,7 +218,7 @@ function rowWraps(row: HTMLElement): boolean {
 
 export const CommandBar: React.FC<CommandBarProps> = ({
   actionsRef,
-  onRotationDraft,
+  onDraft,
   logs: rawLogs,
   logIds,
   logReset,
@@ -218,6 +232,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   aiEnabled = false,
   inputRef,
   historyExpanded = false,
+  smartDimDockRef,
   notice,
   drawingNotice,
   multipleNotices,
@@ -225,10 +240,12 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   onClearLogs,
   onSubmit,
   commaMode = null,
+  hatchRepair,
   onOptionClick,
-  onCancel,
+  onEscape,
+  onCancelCommand,
 }) => {
-  const { tr, localeRev } = useUiI18n();
+  const { tr, trFmt, localeRev } = useUiI18n();
   const logs = useMemo(() => uiLang === 'en' ? rawLogs : rawLogs.map(line => commandHistoryLine(line, uiLang)), [rawLogs, uiLang, localeRev]);
   const compact = useMemo(() => ({ lines: logs.slice(-40), ids: logIds.slice(-40) }), [logs, logIds]);
   // The compact history shows three rows. Show the newest LIST report whole above the command
@@ -260,13 +277,17 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     };
   }, [!!peekLines]);
   const [text, setText] = useState('');
-  const rotationDraft = activeCommand?.name === 'ROTATE' && activeCommand.step === 1 &&
-    !activeCommand.pointModifier && (isPickingRotationReference(activeCommand) || isRotateAngleStep(activeCommand))
-    ? text.trim() : '';
-  React.useLayoutEffect(() => onRotationDraft?.(rotationDraft), [onRotationDraft, rotationDraft]);
+  const draft = activeCommand ? text.trim() : '';
+  React.useLayoutEffect(() => {
+    const corrected = onDraft?.(draft);
+    if (typeof corrected === 'string') setText(corrected);
+  }, [onDraft, draft]);
   const [focused, setFocused] = useState(false);
-  const [cmdHistory, setCmdHistory] = useState<string[]>([]);
-  const [histIdx, setHistIdx] = useState(-1);
+  const [recallLog, setRecallLog] = useState<RecallEntry[]>([]);
+  const [recall, setRecall] = useState<RecallCursor>(RECALL_START);
+  const recallList = useMemo(() => recallItems(recallLog, Boolean(activeCommand)), [recallLog, activeCommand]);
+  // A line that Up/Down recalled shows no list of look-alikes: the next Up goes on back through the history.
+  const recalling = isRecalling(recallList, recall, text);
   // -1 means no explicit choice. Enter still submits the typed command.
   const [selectedAuto, setSelectedAuto] = useState(-1);
   const userPickedAuto = selectedAuto >= 0;
@@ -298,7 +319,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   }, [text, customAliases, lispCommands, showPreviewFeatures]);
   const verifiedSuggestions: VerifiedAutocompleteSuggestion[] = useMemo(
     () =>
-      focused && !activeCommand && !isLispExpr && !typedPreviewCommand && text.trim().length > 0
+      focused && !activeCommand && !isLispExpr && !typedPreviewCommand && !recalling && text.trim().length > 0
         ? filterCommandAutocompleteSuggestions(
             searchCommands(text, 32, customAliases, uiLang).filter((c) =>
               isCommandVisibleInUi(c.name, showPreviewFeatures),
@@ -307,7 +328,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
             lispCommands,
           ).slice(0, 7)
         : [],
-    [focused, activeCommand, isLispExpr, typedPreviewCommand, text, customAliases, lispCommands, showPreviewFeatures, uiLang],
+    [focused, activeCommand, isLispExpr, typedPreviewCommand, recalling, text, customAliases, lispCommands, showPreviewFeatures, uiLang],
   );
   const suggestionMetas = useMemo(() => verifiedSuggestions.map((s) => s.meta), [verifiedSuggestions]);
   const suggestionSubmitTokens = useMemo(
@@ -442,7 +463,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   const clearText = () => {
     pastedRef.current = false;
     editor.reset();
-    setHistIdx(-1);
+    setRecall(RECALL_START);
     setSelectedAuto(-1);
     setText('');
   };
@@ -456,9 +477,6 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     if (trimmed || !activeCommand) {
       clearCliHint();
     }
-    if (trimmed) {
-      setCmdHistory((prev) => [trimmed, ...prev.slice(0, 49)]);
-    }
     if (!activeCommand) {
       setCliPreviewCommand(null);
     }
@@ -469,7 +487,10 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     const origin: CommandBarSubmitOrigin | undefined = pasted || viaSpace
       ? { ...(pasted ? { pasted: true } : {}), ...(viaSpace ? { space: true } : {}) }
       : undefined;
-    onSubmit(val, suppressConstraints ? { suppressConstraints: true } : undefined, origin);
+    const submitted = onSubmit(val, suppressConstraints ? { suppressConstraints: true } : undefined, origin);
+    // Placement keys can be part of a word or separate actions. Recall the actual answer.
+    const answer = typeof submitted === 'string' ? submitted.trim() : trimmed;
+    if (answer) setRecallLog((prev) => addRecall(prev, answer, Boolean(activeCommand)));
   };
 
   const pendingSelectAllRef = useRef(false);
@@ -530,7 +551,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       e.preventDefault();
       e.stopPropagation();
       clearText();
-      onCancel();
+      onEscape();
       return;
     }
     // ROOMTAG click prompt: a typed room name may hold spaces; an empty Space still finishes like Enter.
@@ -538,6 +559,10 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       isCommandTextStep(activeCommand ?? null, text) || (activeCommand?.name === 'ROOMTAG' && text.trim().length > 0);
     // Keep a space typed right after a comma ("100, 50" or "95,5, 52,25") inside the input instead of splitting on
     // Space and submitting a dangling trailing comma ("95,5," -> komma-forvalg-tal-01).
+    // A plain number or coordinate commits immediately. A foot mark or a
+    // relative distance can still be followed by the fractional part.
+    if (e.key === ' ' && activeCommand && (/['′]/.test(text) || /^\s*@[^,;]+$/.test(text)) &&
+        lengthSpace(text, units) && isLengthSpaceStep(activeCommand)) return;
     const afterTrailingComma = Boolean(activeCommand) && /,\s*$/.test(text);
     if (e.key === 'Enter' || (e.key === ' ' && !isLispExpr && !isTextStep && !afterTrailingComma)) {
       if (e.key === ' ' && (isTextStep || afterTrailingComma)) return;
@@ -572,28 +597,21 @@ export const CommandBar: React.FC<CommandBarProps> = ({
         return;
       }
     }
-    if (e.key === 'ArrowUp') {
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
       e.preventDefault();
-      if (verifiedSuggestions.length > 0) {
-        setSelectedAuto(prev => prev <= 0 ? verifiedSuggestions.length - 1 : prev - 1);
-      } else if (cmdHistory.length > 0) {
-        const next = Math.min(cmdHistory.length - 1, histIdx + 1);
-        setHistIdx(next);
-        editor.edit(cmdHistory[next] ?? '');
+      const up = e.key === 'ArrowUp';
+      // Up on a half-typed name goes to the history like on an empty line (the list hides while recalling and the
+      // typed text comes back with Down). Down, or Up once the person has moved into the list, moves in the list.
+      if (verifiedSuggestions.length > 0 && (userPickedAuto || !up || !recallList.length)) {
+        setSelectedAuto((prev) => up ? (prev <= 0 ? verifiedSuggestions.length - 1 : prev - 1) : (prev + 1) % verifiedSuggestions.length);
+        return;
       }
-      return;
-    }
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      if (verifiedSuggestions.length > 0) {
-        setSelectedAuto((prev) => (prev + 1) % verifiedSuggestions.length);
-      } else if (histIdx > 0) {
-        const next = histIdx - 1;
-        setHistIdx(next);
-        editor.edit(cmdHistory[next] ?? '');
-      } else {
-        setHistIdx(-1);
-        setText('');
+      // Up walks back through every earlier command (or answer, inside a command); Down comes forward again and
+      // ends on what was being typed before the first Up.
+      const step = stepRecall(recallList, recall, text, up ? 'up' : 'down');
+      if (step) {
+        setRecall(step.cursor);
+        editor.edit(step.text);
       }
     }
   };
@@ -617,7 +635,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
                 <span className="cli-auto-alias">({entry.validAliases.join(', ')})</span>
               )}
               {showPreviewFeatures && isCommandInPreview(s.name) && (
-                <span className="preview-badge">{tr("Preview")}</span>
+                <span className="preview-badge">{tr("Preview feature")}</span>
               )}
               <span className="cli-auto-desc">{localizeCommandMeta(s, uiLang).description}</span>
             </button>
@@ -627,9 +645,15 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     );
   const hasTools = !!notice || (historyExpanded && verifiedSuggestions.length > 0);
   const promptText = activeCommand
-    ? commaMode === 'decimal'
-      ? commandPrompt(activeCommand, uiLang).replace(/\bx,y\b/g, 'x;y')
-      : commandPrompt(activeCommand, uiLang)
+    ? (() => {
+        let p = commandPrompt(activeCommand, uiLang);
+        if (commaMode === 'decimal') p = p.replace(/\bx,y\b/g, 'x;y');
+        if (activeCommand.name === 'MEASUREGEOM') {
+          // The MEASUREGEOM chips right beside the prompt carry each option + key letter, so drop the duplicate [list] here to keep 1280px single-line and jitter-free.
+          p = p.replace(/(?:\s+(?:or|eller|oder|o|ou|oppure|of|albo|lub|veya|ya da)|,\s*eller|，或|\s*或)?\s*\[[^\]]*\]\s*([:：])$/, '$1');
+        }
+        return p;
+      })()
     : uiLang === 'da'
       ? scriptingVisible
         ? 'Kommando (skriv L, C, PL, TR, F, O, (lisp)...):'
@@ -644,7 +668,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   // 0 = translated name · alias, 1 = command name · alias, 2 = alias only. The prompt keeps every word. 3 = the
   // row wraps even with the alias only (a long prompt with many choices), so the chip shows its full name again.
   const hintFitKey = hintShown
-    ? [uiLang, promptText, formattedCliHint?.cmd, ...(activeCommand?.options ?? []).map((o) => o.keyword), inputRowWidth].join('\u0001')
+    ? [uiLang, promptText, hatchRepair?.label, formattedCliHint?.cmd, ...(activeCommand?.options ?? []).map((o) => o.keyword), inputRowWidth].join('\u0001')
     : '';
   React.useLayoutEffect(() => { setHintFit(0); }, [hintFitKey]);
   React.useLayoutEffect(() => {
@@ -712,9 +736,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
           ))}
           {peekLines.length > LIST_PEEK_ROWS && (
             <div className="cli-log-line cli-list-peek-more">
-              {uiLang === 'da'
-                ? `… ${peekLines.length - LIST_PEEK_ROWS} linjer mere. F2 viser hele rapporten.`
-                : `… ${peekLines.length - LIST_PEEK_ROWS} more lines. F2 shows the full report.`}
+              {trFmt('… {count} more lines. F2 shows the full report.', { count: peekLines.length - LIST_PEEK_ROWS })}
             </div>
           )}
         </div>
@@ -726,19 +748,38 @@ export const CommandBar: React.FC<CommandBarProps> = ({
           {notice}
           {historyExpanded && popup}
         </div>
-        <HistoryPane besideTools={!!notice && !historyExpanded} multipleNotices={multipleNotices} {...compact} reset={logReset} />
+        <HistoryPane besideTools={!!notice && !historyExpanded} multipleNotices={multipleNotices} ariaLabel={tUi('cli.history.title', uiLang)} {...compact} reset={logReset} />
+        <div className="smartdim-dock" ref={smartDimDockRef} />
       </div>
 
       {/* Prompt + Clickable Option Chips + Input */}
-      <div ref={inputRowRef} className={`cli-input-row${activeCommand ? ' cli-input-row-active' : ''}${activeCommand?.name === 'PLACEBLOCK' ? ' cli-place-block' : ''}${activeCommand?.name === 'VPLAYER' || activeCommand?.name === 'MVIEW' ? ' cli-sheet-command' : ''}`}>
+      <div ref={inputRowRef} className={`cli-input-row${activeCommand ? ' cli-input-row-active' : ''}${activeCommand?.name === 'PLACEBLOCK' ? ' cli-place-block' : ''}${activeCommand?.name === 'VPLAYER' || activeCommand?.name === 'MVIEW' || activeCommand?.name === 'TCOUNT' ? ' cli-sheet-command' : ''}${activeCommand?.name === 'MEASUREGEOM' ? ' cli-measure-geom' : ''}`}>
+        {/* The FILLET prompt can sit directly over the next edge. Keep its close target off the drawing. */}
+        {activeCommand?.name === 'FILLET' && (
+          <button type="button" className="cmd-cancel-x" aria-label={tr("Cancel")} title={tr("Cancel")}
+            onClick={onCancelCommand}>
+            ✕
+          </button>
+        )}
         <span id="cli-prompt" className="cli-prompt" data-testid="cli-prompt">
           {promptText}
         </span>
 
         {activeCommand && activeCommand.options.length > 0 && (
           <div className="cli-options">
+            {hatchRepair && (
+              <button type="button" className="cli-opt-chip" data-testid="outcome-hatch-bridge-btn"
+                onClick={() => {
+                  inputRef.current?.focus({ preventScroll: true });
+                  clearText();
+                  hatchRepair.onClick();
+                }}>
+                {hatchRepair.label}
+              </button>
+            )}
             {activeCommand.options.map((opt) => {
               const word = commandChoiceLabel(opt, activeCommand.name, uiLang);
+              const circleDiameter = activeCommand.name === 'CIRCLE' && opt.keyword === 'D' && opt.label === 'Diameter';
               const label = activeCommand.name === 'MLINE' && opt.keyword === 'W'
                 ? `${word} ${activeCommand.numbers?.[0]} ${units}` : word;
               return <button
@@ -746,8 +787,10 @@ export const CommandBar: React.FC<CommandBarProps> = ({
                 type="button"
                 className={[
                   'cli-opt-chip',
-                  activeCommand.name === 'MVIEW' && opt.keyword === 'ARRANGE' ? 'cli-opt-start-group' : '',
+                  circleDiameter ? 'cli-opt-diameter' : '',
+                  (activeCommand.name === 'MVIEW' && opt.keyword === 'ARRANGE') || (activeCommand.name === 'TCOUNT' && opt.keyword === ',1,1') ? 'cli-opt-start-group' : '',
                   activeCommand.name === 'VPLAYER' && opt.keyword.includes(',') ? 'cli-opt-layer' : '',
+                  activeCommand.name === 'MEASUREGEOM' && opt.keyword === 'Q' ? 'cli-opt-quick' : '',
                 ].filter(Boolean).join(' ')}
                 title={label}
                 aria-pressed={opt.pressed}
@@ -755,14 +798,16 @@ export const CommandBar: React.FC<CommandBarProps> = ({
                   // Return keyboard control to the command before the option can open another UI.
                   inputRef.current?.focus({ preventScroll: true });
                   clearText();
-                  setHistIdx(-1);
                   onOptionClick(opt.keyword);
                 }}
               >
                 {opt.colorSwatches?.map((color, i) => (
                   <span key={i} className="cli-color-swatch" style={{ backgroundColor: color }} aria-hidden="true" />
                 ))}
-                {label}
+                {circleDiameter && <span aria-hidden="true">Ø </span>}
+                {activeCommand.name === 'MEASUREGEOM' && opt.keyword !== 'CALC' && !label.includes('(')
+                  ? `${label} (${opt.keyword})`
+                  : label}
               </button>;
             })}
           </div>
@@ -795,7 +840,8 @@ export const CommandBar: React.FC<CommandBarProps> = ({
           placeholder={
             activeCommand
               ? isObjectPickStep(activeCommand) || activeCommand.name === 'SMARTDIM' ||
-                isPickingRotationReference(activeCommand) || (activeCommand.name === 'ROTATE' && activeCommand.mode === 'REF_NEW')
+                isPickingRotationReference(activeCommand) || (activeCommand.name === 'ROTATE' && activeCommand.mode === 'REF_NEW') ||
+                (activeCommand.name === 'DRAWORDER' && activeCommand.step === 0 && !activeCommand.mode)
                 ? undefined
                 : isCommandTextStep(activeCommand)
                   ? tr("Type text and press Enter...")

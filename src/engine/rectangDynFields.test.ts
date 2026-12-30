@@ -283,6 +283,16 @@ describe('RECTANG dynamic Width/Height entry (K2)', () => {
     expect(pt).toEqual({ kind: 'point', point: { x: 74, y: 40 } });
   });
 
+  it('checks a marked decimal comma using the rectangle document even when another document is active', () => {
+    const state = startRectAfterFirstCorner(createBlankDocument('Frame', 'in'), { x: 0, y: 0 });
+    const width = "1'-4,5\"";
+    withInputUnits('mm', () => {
+      expect(inspectRectCursorComma(state, width, '8', null, 'in').action).toBe('ask');
+      expect(inspectRectCursorComma(state, width, '8', null, 'ft').action).toBe('ask');
+    });
+    withInputUnits('in', () => expect(inspectRectCursorComma(state, width, '8', null, 'mm').action).toBe('refuse'));
+  });
+
   it('respects user comma choice and shared decimal-comma rule (500,5 / 200,25 / 500,200 / 50,-90)', () => {
     const doc = createBlankDocument('Comma', 'mm');
     const state = startRectAfterFirstCorner(doc, { x: 0, y: 0 });

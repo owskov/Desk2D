@@ -6,6 +6,8 @@ import type { Point2D } from '@geom/index';
 import { aciToHex, createId, parseAngleExpr, type CadDocument, type CadEntity } from '@core/index';
 import {
   applyEngravePlan,
+  engraveColour,
+  engravePen,
   planEngraving,
   sanitizeEngraveProfile,
   type EngraveFrameConfirmation,
@@ -157,7 +159,7 @@ export function tryHandleEngravePoint(state: ActiveCommandState, worldPt: Point2
   lastPlacement = { rotationDeg: plan.rotationDeg, height: plan.height, center: { x: plan.center.x, y: plan.center.y } };
   const shrunk = p.height !== undefined && plan.height < p.height - 1e-9;
   const logs = [
-    `ENGRAVE: Placed "${plan.text}${plan.subText ? ` / ${plan.subText}` : ''}" on layer ${p.profile.layer} (pen ${p.profile.aci}) at ${at}, rot ${rotDeg}°${shrunk ? ' (shrunk to keep the margin)' : ''}. Ctrl+Z undoes it.`,
+    `ENGRAVE: Placed "${plan.text}${plan.subText ? ` / ${plan.subText}` : ''}" on layer ${p.profile.layer} (pen ${engravePen(doc, p.profile)}) at ${at}, rot ${rotDeg}°${shrunk ? ' (shrunk to keep the margin)' : ''}. Ctrl+Z undoes it.`,
   ];
   return {
     nextState: null,
@@ -195,7 +197,7 @@ export function tryComputeEngravePreview(state: ActiveCommandState, cursor: Poin
   const p = readPayload(state);
   if (!p) return { entities: [], rubberBands: [] };
   const plan = planAt(doc, p, cursor, state.numbers?.[0] ?? 0);
-  const color = aciToHex(p.profile.aci);
+  const color = engraveColour(doc, p.profile).color;
   const entities: CadEntity[] = plan.strokes
     .filter((s) => s.length >= 2)
     .map(

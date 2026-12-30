@@ -2,9 +2,11 @@
  * Paper Space sheet helpers shared by the canvas (MVIEW mouse placement), the Layouts dialog
  * and the sheet/publish exporters. Pure functions only (no DOM, no React).
  */
+import { drawingScaleOptions, formatDrawingScale } from './drawingScale';
+import { pointFitPadMm } from './pointMarker';
 import { createId, entityBBox } from './entityOps';
 import { type AppLanguage, formatUi, trUi } from './i18n';
-import type { Point2D } from '@geom/index';
+import { pointInPolygon, type Point2D } from '@geom/index';
 import {
   type CadDocument,
   type LayoutConfig,
@@ -37,7 +39,8 @@ export const PAPER_SHEET_SIDE_PAD = 36;
 export const PAPER_SHEET_BOTTOM_PAD = 24;
 /** Default sheet margin (mm) used by the paper renderer & PDF title block. */
 export const PAPER_SHEET_MARGIN_MM = 10;
-export const VIEWPORT_SCALE_PRESETS = [0, 1, 2, 5, 10, 20, 25, 50, 100, 200, 500];
+/** Fit (0) and the shared drawing scales, for the sheet and viewport pickers. */
+export const VIEWPORT_SCALE_PRESETS: readonly number[] = drawingScaleOptions();
 const TITLE_HEIGHT_MM = 22;
 
 /** Warn about intersections without changing the two corners the user picked. */
@@ -180,7 +183,7 @@ export interface ViewportModelTransform {
 export function computeViewportModelTransform(
   vp: Pick<PaperViewport, 'x' | 'y' | 'width' | 'height' | 'camera' | 'scale' | 'viewTwistAngle'>,
   units: CadDocument['settings']['units'],
-  fitBox?: { size: { width: number; height: number }; center: Point2D } | null,
+  fitBox?: { size: { width: number; height: number }; center: Point2D; points?: Pick<CadDocument['settings'], 'pdmode' | 'pdsize'> } | null,
   padMm = 0,
 ): ViewportModelTransform {
   const paperCx = vp.x + vp.width * 0.5;
@@ -203,6 +206,7 @@ export function computeViewportModelTransform(
     const ctr = fitBox?.center ?? { x: vp.camera.x, y: vp.camera.y };
     const rotW = twistRad === 0 ? size.width : size.width * Math.abs(cos) + size.height * Math.abs(sin);
     const rotH = twistRad === 0 ? size.height : size.width * Math.abs(sin) + size.height * Math.abs(cos);
+    if (fitBox?.points) padMm = pointFitPadMm(fitBox.points.pdmode, fitBox.points.pdsize, vp.height);
     const availW = Math.max(1e-3, vp.width - 2 * padMm);
     const availH = Math.max(1e-3, vp.height - 2 * padMm);
     paperMmPerModelUnit =
@@ -346,6 +350,66 @@ export function normalizePaperRect(
   return { x: Math.round(x1 * 10) / 10, y: Math.round(y1 * 10) / 10, width, height };
 }
 
+export function viewportContains(v: PaperViewport, p: Point2D, slack = 0) {
+  if (v.clipPolygon && v.clipPolygon.length >= 3) return pointInPolygon(p, v.clipPolygon);
+  return p.x >= v.x - slack && p.y >= v.y - slack && p.x <= v.x + v.width + slack && p.y <= v.y + v.height + slack;
+}
+
+export function viewAt(views: readonly PaperViewport[], point: Point2D) {
+  for (let i = views.length - 1; i >= 0; i--) if (viewportContains(views[i], point)) return views[i];
+  return null;
+}
+
+/** DEFPOINTS (as in other CAD programs) or a layer set not to print: a viewport frame on it never prints. */
+export function isNonPrintingLayerName(doc: Pick<CadDocument, 'layers'>, name: string | undefined): boolean {
+  if (!name) return false;
+  if (name.toUpperCase() === 'DEFPOINTS') return true;
+  const key = name.toLowerCase();
+  return doc.layers.some((l) => l.name.toLowerCase() === key && l.printable === false);
+}
+
+/**
+ * Does the frame of `vp` print in PDF and print? A frame on DEFPOINTS or on a layer set not to print never does.
+ * Otherwise its Print border choice; a viewport without one (older sheets, received DXF/DWG) keeps its frame.
+ * What the viewport shows prints either way.
+ */
+export function viewportPrintsBorder(doc: Pick<CadDocument, 'layers'>, vp: Pick<PaperViewport, 'layer' | 'plotBorder'>): boolean {
+  if (isNonPrintingLayerName(doc, vp.layer)) return false;
+  return vp.plotBorder !== false;
+}
+
+/**
+ * The layer a DXF or DWG file gets for the viewport: its own layer while the frame prints, otherwise its own
+ * non-printing layer or DEFPOINTS, so other programs leave the frame out of print too.
+ */
+export function viewportFileLayer(doc: Pick<CadDocument, 'layers'>, vp: Pick<PaperViewport, 'layer' | 'plotBorder'>): string {
+  const own = vp.layer && (vp.layer.toUpperCase() === 'DEFPOINTS' || doc.layers.some((l) => l.name.toLowerCase() === vp.layer!.toLowerCase()))
+    ? vp.layer : undefined;
+  if (viewportPrintsBorder(doc, vp)) return own ?? '0';
+  return own && isNonPrintingLayerName(doc, own) ? own : 'DEFPOINTS';
+}
+
+/** The drawing with a DEFPOINTS layer (not printing) when a viewport frame needs one in a DXF or DWG file. */
+export function withViewportBorderLayer<T extends Pick<CadDocument, 'layers' | 'layouts'>>(doc: T): T {
+  if (doc.layers.some((l) => l.name.toUpperCase() === 'DEFPOINTS')) return doc;
+  const needs = (doc.layouts ?? []).some((l) => (l.viewports ?? []).some((vp) => viewportFileLayer(doc, vp) === 'DEFPOINTS'));
+  if (!needs) return doc;
+  return {
+    ...doc,
+    layers: [...doc.layers, { name: 'DEFPOINTS', color: '#ffffff', linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, frozen: false, locked: false, printable: false }],
+  };
+}
+
+/** A viewport read from file data with its frame fields kept only when well-formed (layer text, Print border yes/no). */
+export function cleanViewportBorderFields<T extends PaperViewport>(vp: T): T {
+  const { layer, plotBorder, ...rest } = vp;
+  return {
+    ...rest,
+    ...(typeof layer === 'string' && layer.trim() ? { layer } : {}),
+    ...(typeof plotBorder === 'boolean' ? { plotBorder } : {}),
+  } as T;
+}
+
 /** Build a new MVIEW viewport for a picked sheet rectangle, centred on the current model view. */
 export function createViewportFromRect(
   rect: { x: number; y: number; width: number; height: number },
@@ -362,6 +426,8 @@ export function createViewportFromRect(
     scale: Number.isFinite(scale) && scale >= 0 ? scale : 0,
     locked: false,
     frozenLayers: [],
+    // A clean sheet without boxes around each view (skitsemaal-eksport-01): tick Print border to get the frame.
+    plotBorder: false,
   };
 }
 
@@ -383,6 +449,13 @@ export function titleBlockZoneMm(layout: Pick<LayoutConfig, 'paperSize' | 'orien
   return { x: m, y: m, width: paperSheetSizeMm(layout).pw - 2 * m, height: TITLE_HEIGHT_MM };
 }
 
+/** `p` (sheet mm) is on Desk2D's own title block where the sheet shows it (also with a Full page margin). */
+export function onDesk2dTitleBlock(layout: Pick<LayoutConfig, 'paperSize' | 'orientation' | 'showTitleBlock' | 'pageMargin'>, p: Point2D): boolean {
+  if (!layout.showTitleBlock) return false;
+  const m = layout.pageMargin === 'full' ? 0 : PAPER_SHEET_MARGIN_MM;
+  return p.x >= m && p.x <= paperSheetSizeMm(layout).pw - m && p.y >= m && p.y <= m + TITLE_HEIGHT_MM;
+}
+
 /**
  * True when something drawn on the sheet itself (paper space) lies where Desk2D's title block
  * would be printed, typically the customer's own title block. Viewports do not count.
@@ -390,6 +463,8 @@ export function titleBlockZoneMm(layout: Pick<LayoutConfig, 'paperSize' | 'orien
 export function sheetHasOwnTitleArea(doc: CadDocument, layout: LayoutConfig): boolean {
   const ents = layout.paperEntities;
   if (!ents?.length) return false;
+  // Notes the user wrote in the strip on a sheet with Desk2D's title block switched on are not a title block of its own.
+  if (layout.keepTitleBlock && layout.showTitleBlock) return false;
   // The screen asks on every redraw: remember the answer per paper content, blocks and sheet size.
   const key = `${layout.paperSize}|${layout.orientation}`;
   const hit = ownTitleAreaCache.get(ents);
@@ -403,6 +478,12 @@ export function sheetHasOwnTitleArea(doc: CadDocument, layout: LayoutConfig): bo
   return value;
 }
 const ownTitleAreaCache = new WeakMap<readonly unknown[], { blocks: unknown; layers: unknown; key: string; value: boolean }>();
+
+// The frame is ink only. It never changes the margin, printable area or scale.
+export function sheetPrintsBorder(doc: CadDocument, layout: LayoutConfig): boolean {
+  return layout.pageMargin !== 'full' &&
+    (layout.showSheetBorder ?? (layout.showTitleBlock || !sheetHasOwnTitleArea(doc, layout)));
+}
 
 /**
  * Imported sheets that carry their own content in the title strip start without Desk2D's title
@@ -423,11 +504,106 @@ export function titleBlockLabels(lang: AppLanguage = 'en') {
     sheet: trUi('SHEET', lang, 'titleBlock'),
     date: trUi('DATE', lang, 'titleBlock'),
     rev: trUi('REV', lang, 'titleBlock'),
+    material: trUi('MATERIAL', lang, 'titleBlock'),
     asShown: trUi('AS SHOWN', lang, 'titleBlock'),
     fit: trUi('FIT', lang, 'titleBlock'),
     footer: (sheetName: string, page: number, count: number) =>
       formatUi(trUi('Generated by Desk2D - {sheet} - Page {page}/{count}', lang, 'titleBlock'), { sheet: sheetName, page, count }),
   };
+}
+
+/**
+ * The lines of Desk2D's title block, as fractions of its width (screen, PDF, DWG and DXF use the same). Without a
+ * material it is the title block of earlier versions. With one, the title cell gives room for a Material cell of full
+ * height between the drawing number and the scale, so the material also fits on A4 portrait.
+ */
+export function titleBlockColumns(layout: Pick<LayoutConfig, 'material'>): {
+  number: number;
+  material?: number;
+  scale: number;
+  sheet: number;
+  /** Where the line through the middle runs, from–to (the Material cell has none). */
+  middle: Array<[number, number]>;
+} {
+  if (!titleBlockMaterial(layout)) return { number: 0.48, scale: 0.72, sheet: 0.88, middle: [[0.48, 1]] };
+  return { number: 0.36, material: 0.56, scale: 0.72, sheet: 0.88, middle: [[0.36, 0.56], [0.72, 1]] };
+}
+
+/** The material the title block shows (one line), or '' for none. */
+export function titleBlockMaterial(layout: Pick<LayoutConfig, 'material'>): string {
+  return (layout.material ?? '').replace(/\s*[\r\n]+\s*/g, ' ').trim();
+}
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * The revision as the title block shows it after its REV label: a leading "Rev", "Rev.", "Revision" or the label
+ * itself is left out, so "Rev A" is printed "REV A" and not "REV Rev A". The field keeps what the user typed.
+ */
+export function revisionValue(raw: string | undefined, revLabel = 'REV'): string {
+  const value = (raw ?? '').trim();
+  const words = ['revision', 'rev', 'rew', ...(revLabel.trim() ? [escapeRe(revLabel.trim())] : [])];
+  const m = new RegExp(`^(?:${words.join('|')})(?:\\s*[.:]\\s*|\\s+|(?=\\d))`, 'i').exec(value);
+  return m && value.length > m[0].length ? value.slice(m[0].length).trim() : value;
+}
+
+/** Width of bold Helvetica text in em, rounded up per letter, so a fitted text never runs out of its cell. */
+function boldWidthEm(text: string): number {
+  let em = 0;
+  for (const ch of text) {
+    em += /[ÆŒæœ]/.test(ch) ? 1 : /[MWmw@%]/.test(ch) ? 0.95 : /[A-ZÀ-Ý&]/.test(ch) ? 0.78
+      : /[\s.,:;'!|ijlft()[\]\-/]/.test(ch) ? 0.34 : 0.62;
+  }
+  return em;
+}
+
+/** Splits text into lines no wider than `room` pt at `sizePt`; a word longer than a line is split. */
+function wrapBold(text: string, room: number, sizePt: number): string[] {
+  const fits = (s: string) => boldWidthEm(s) * sizePt <= room;
+  const lines: string[] = [];
+  let line = '';
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    const next = line ? `${line} ${word}` : word;
+    if (fits(next)) { line = next; continue; }
+    if (line) lines.push(line);
+    let rest = word;
+    while (!fits(rest) && rest.length > 1) {
+      let n = rest.length - 1;
+      while (n > 1 && !fits(rest.slice(0, n))) n--;
+      lines.push(rest.slice(0, n));
+      rest = rest.slice(n);
+    }
+    line = rest;
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+/**
+ * A material in its cell: one line at 9 pt when it fits, otherwise two lines and smaller letters, then more lines (not
+ * below 5.5 pt), and as a last resort the end is cut with »…«. It never runs into the cells next to it (User Test R1 #3).
+ */
+function fitMaterial(text: string, room: number, bottom: number, top: number, centre: number) {
+  const tries: Array<[number, number]> = [[9, 1], [9, 2], [8, 2], [7, 2], [6.5, 2], [7, 9], [6.5, 9], [6, 9], [5.5, 9]];
+  for (const [sizePt, most] of tries) {
+    const lineHeight = sizePt * 1.15;
+    const cap = sizePt * 0.72;
+    const maxLines = Math.min(most, Math.max(1, Math.floor((top - bottom - cap) / lineHeight) + 1));
+    let lines = wrapBold(text, room, sizePt);
+    if (lines.length > maxLines) {
+      if (sizePt > 5.5) continue;
+      // Only the last try (5.5 pt, as many lines as the cell holds) gets here.
+      lines = lines.slice(0, maxLines);
+      let last = lines[maxLines - 1];
+      while (last && boldWidthEm(`${last}…`) * sizePt > room) last = last.slice(0, -1);
+      lines[maxLines - 1] = `${last.trimEnd()}…`;
+    }
+    let firstBaseline = centre - cap / 2 + ((lines.length - 1) * lineHeight) / 2;
+    firstBaseline = Math.min(firstBaseline, top - cap);
+    firstBaseline = Math.max(firstBaseline, bottom + (lines.length - 1) * lineHeight);
+    return { lines, sizePt, lineHeight, firstBaseline };
+  }
+  return { lines: [text], sizePt: 5.5, lineHeight: 0, firstBaseline: centre };
 }
 
 /** One text of Desk2D's title block: position of its baseline start in pt from the page's lower left corner, size in pt. */
@@ -449,21 +625,23 @@ const PT_PER_MM = 72 / 25.4;
  * block on screen is the one on paper.
  */
 export function titleBlockTexts(
-  doc: Pick<CadDocument, 'name' | 'settings'>,
+  doc: Pick<CadDocument, 'name' | 'settings'> & Partial<Pick<CadDocument, 'layouts'>>,
   layout: LayoutConfig,
   pageWidthPt: number,
   footer: string,
   lang: AppLanguage = 'en',
   today = new Date().toISOString().slice(0, 10),
+  setPosition?: string,
 ): TitleBlockText[] {
   const L = titleBlockLabels(lang);
   const margin = layout.pageMargin === 'full' ? 0 : PAPER_SHEET_MARGIN_MM * PT_PER_MM;
   const y = margin;
   const w = pageWidthPt - 2 * margin;
   const h = TITLE_HEIGHT_MM * PT_PER_MM;
-  const col1 = margin + w * 0.48;
-  const col2 = margin + w * 0.72;
-  const col3 = margin + w * 0.88;
+  const cols = titleBlockColumns(layout);
+  const col1 = margin + w * cols.number;
+  const col2 = margin + w * cols.scale;
+  const col3 = margin + w * cols.sheet;
   const titleText = resolveSheetTitle(layout, doc.name);
   // Old drawings may still carry the demo author/number/revision; never print them.
   const fields = clearDemoTitleFields(layout);
@@ -472,6 +650,26 @@ export function titleBlockTexts(
   const fittedTitlePt = estTitleW > maxTitlePt ? Math.max(6.5, 13 * (maxTitlePt / estTitleW)) : 13;
   const t = (x: number, ty: number, text: string, sizePt: number, role: TitleBlockText['role'], bold = false): TitleBlockText =>
     ({ x, y: ty, text, sizePt, bold, role });
+  const revision = revisionValue(fields.revision, L.rev);
+  // Sheet position belongs to the drawing, even when only a subset is printed.
+  const index = doc.layouts?.findIndex(l => l.id === layout.id) ?? -1;
+  const position = setPosition ?? (index >= 0 && doc.layouts ? `${index + 1}/${doc.layouts.length}` : '');
+  const sheetLabel = layout.sheetFraction && position
+    ? `${L.sheet} ${position}`
+    : index >= 0 && doc.layouts && doc.layouts.length > 1
+      ? formatUi(trUi('{sheet} {number} of {total}', lang, 'titleBlock'),
+        { sheet: L.sheet, number: index + 1, total: doc.layouts.length })
+      : L.sheet;
+  const material = titleBlockMaterial(layout);
+  const materialTexts: TitleBlockText[] = [];
+  if (material && cols.material !== undefined) {
+    const colM = margin + w * cols.material;
+    const fit = fitMaterial(material, col2 - colM - 12, y + 3, y + h - 12, y + h * 0.5 - 0.76);
+    materialTexts.push(
+      t(colM + 6, y + h - 10, L.material, 5.5, 'label'),
+      ...fit.lines.map((line, i) => t(colM + 6, fit.firstBaseline - i * fit.lineHeight, line, fit.sizePt, 'value', true)),
+    );
+  }
   return [
     t(margin + 8, y + h - 13, L.title, 6, 'label'),
     t(margin + 8, y + 12, titleText, fittedTitlePt, 'title', true),
@@ -480,12 +678,13 @@ export function titleBlockTexts(
     t(col1 + 6, y + h * 0.5 + 4, fields.drawingNumber || '', 9, 'value', true),
     t(col1 + 6, y + h * 0.5 - 9, L.author, 5.5, 'label'),
     t(col1 + 6, y + 5, fields.author || '', 8, 'value'),
+    ...materialTexts,
     t(col2 + 6, y + h - 10, L.scale, 5.5, 'label'),
     t(col2 + 6, y + h * 0.5 + 4, sheetScaleLabel(layout, lang), 9, 'value', true),
     t(col2 + 6, y + h * 0.5 - 9, L.units, 5.5, 'label'),
     t(col2 + 6, y + 5, doc.settings.units.toUpperCase(), 8, 'value'),
-    t(col3 + 6, y + h - 10, L.sheet, 5.5, 'label'),
-    t(col3 + 6, y + h * 0.5 + 4, fields.revision ? `${layout.paperSize} ${L.rev} ${fields.revision}` : layout.paperSize, 8.5, 'value', true),
+    t(col3 + 6, y + h - 10, sheetLabel, 5.5, 'label'),
+    t(col3 + 6, y + h * 0.5 + 4, revision ? `${layout.paperSize} ${L.rev} ${revision}` : layout.paperSize, 8.5, 'value', true),
     t(col3 + 6, y + h * 0.5 - 9, L.date, 5.5, 'label'),
     t(col3 + 6, y + 5, today, 7.5, 'value'),
   ];
@@ -563,6 +762,19 @@ export function nextSheetName(
   }
 }
 
+export function newPaperSheet(doc: CadDocument, lang: AppLanguage, options: {
+  paperSize?: LayoutConfig['paperSize']; orientation?: LayoutConfig['orientation']; name?: string; withViewport?: boolean;
+} = {}): LayoutConfig {
+  const paperSize = options.paperSize ?? (doc.settings.units === 'in' || doc.settings.units === 'ft' ? 'ArchD' : 'A3');
+  const name = options.name || nextSheetName(doc.layouts, trUi('Sheet', lang), paperSize);
+  const sheet: LayoutConfig = {
+    id: createId('layout'), name, autoName: !options.name, paperSize, orientation: options.orientation ?? 'landscape',
+    scale: 0, monochrome: false, showTitleBlock: true, title: '', author: '', drawingNumber: '', revision: '',
+  };
+  if (options.withViewport) sheet.viewports = [createViewportFromRect(paperDrawingArea(sheet), doc, 0)];
+  return sheet;
+}
+
 export const DEFAULT_LAYOUT_TITLE = 'UNTITLED DRAWING';
 const DEFAULT_LAYOUT_NAME_RE = /^layout\s*\d+(\s*\([^)]*\))?$/i;
 
@@ -576,10 +788,23 @@ export function isDefaultLayoutName(name: string): boolean {
  * printed on another paper size, the name follows it ("Layout 1 (A4)") so the PDF footer and the
  * sheet tab never claim the wrong sheet. A name the user typed is returned unchanged.
  */
-export function autoLayoutNameForPaper(name: string, paperSize: string): string {
-  const m = /^(layout\s*\d+)\s*\(([^)]*)\)$/i.exec(name.trim());
-  if (!m || !(m[2].trim() in PAPER_SIZES_MM) || m[2].trim() === paperSize) return name;
-  return `${m[1]} (${paperSize})`;
+export function automaticSheetWord(name: string, automatic = true): string | undefined {
+  if (!automatic) return undefined;
+  // Old drawings have no provenance flag. Match only the historical localized generators.
+  const m = /^(Layout)\s*\d+\s*\(([^)]*)\)$/i.exec(name.trim())
+    ?? /^(Sheet|Ark|Plan|Plano|Feuille|Foglio|Blad|Arkusz|Folha|Pafta|图纸) [1-9]\d* \(([^)]+)\)$/.exec(name);
+  return m && Object.hasOwn(PAPER_SIZES_MM, m[2].trim()) ? m[1] : undefined;
+}
+
+export function autoLayoutNameForPaper(name: string, paperSize: string, automatic = true): string {
+  return automaticSheetWord(name, automatic) ? name.trim().replace(/\([^)]*\)$/, '(' + paperSize + ')') : name;
+}
+
+/** Never leave a stale suffix when the resized name is taken. */
+export function resizedSheetName(layout: LayoutConfig, size: string, layouts: readonly LayoutConfig[]): string {
+  const name = autoLayoutNameForPaper(layout.name, size, layout.autoName);
+  if (name === layout.name || !sheetNameTaken(layouts, name, layout.id)) return name;
+  return nextSheetName(layouts, automaticSheetWord(name)!, size);
 }
 
 /** Demo title-block values older Desk2D versions wrote into every new or imported sheet. */
@@ -608,8 +833,8 @@ export function isPristineDefaultLayout(layout: LayoutConfig): boolean {
   // Page Setup edits (paper size/orientation/scale/drawing no./revision/author/title block) make it "yours".
   const sizeInName = layout.name.match(/\(([^)]+)\)/)?.[1];
   return (
-    isDefaultLayoutName(layout.name) &&
-    (!layout.title || layout.title === DEFAULT_LAYOUT_TITLE) &&
+    layout.autoName === undefined && isDefaultLayoutName(layout.name) &&
+    (!layout.title || (layout.title === DEFAULT_LAYOUT_TITLE && layout.autoTitle !== '')) &&
     (layout.viewports?.length ?? 0) === 0 &&
     (layout.paperEntities?.length ?? 0) === 0 &&
     (!sizeInName || sizeInName === layout.paperSize) &&
@@ -618,6 +843,8 @@ export function isPristineDefaultLayout(layout: LayoutConfig): boolean {
     layout.orientation === 'landscape' &&
     (layout.scale ?? 0) === 0 &&
     layout.showTitleBlock !== false &&
+    !layout.sheetFraction &&
+    !layout.material &&
     (!layout.drawingNumber || layout.drawingNumber === defaultDrawingNumber(layout.id)) &&
     (!layout.revision || layout.revision === 'A') &&
     (!layout.author || layout.author === 'Desk2D User') &&
@@ -645,16 +872,30 @@ export function drawingBaseName(name: string): string {
   return name.replace(/\.(dwg|dxf|f2d|dwt|f2dt|json)$/i, '').trim() || 'Drawing';
 }
 
+const AUTO_PARSER_TITLE = 'Imported_DXF';
+
+/** True when a sheet title stored in file metadata was explicitly entered by the user (not an automatic filename/placeholder). */
+export function isStoredUserSheetTitle(title: unknown, autoTitle?: unknown): boolean {
+  const t = typeof title === 'string' ? title.trim() : '';
+  const a = typeof autoTitle === 'string' ? autoTitle.trim() : '';
+  return Boolean(t) && t !== a && (autoTitle === '' || (t !== DEFAULT_LAYOUT_TITLE && t !== AUTO_PARSER_TITLE));
+}
+
+/** An explicit empty marker distinguishes a typed legacy placeholder from an untouched one. */
+export function typedSheetTitle(title: string): Pick<LayoutConfig, 'title' | 'autoTitle'> {
+  return { title, autoTitle: title.trim() && !isStoredUserSheetTitle(title) ? '' : undefined };
+}
+
 /**
  * Human sheet title for title blocks & sheet lists: an explicit title wins, then a user-given
  * sheet name, then the drawing name (never the placeholder "UNTITLED DRAWING").
  */
 export function resolveSheetTitle(layout: LayoutConfig, drawingName: string): string {
-  const title = (layout.title ?? '').trim();
-  const auto = (layout.autoTitle ?? '').trim();
-  if (title === 'Imported_DXF' || (title && auto && title === auto)) return drawingBaseName(drawingName);
-  if (title && title !== DEFAULT_LAYOUT_TITLE) return layout.title!;
-  if (layout.name && !isDefaultLayoutName(layout.name)) return layout.name;
+  if (isStoredUserSheetTitle(layout.title, layout.autoTitle)) return layout.title;
+  const name = layout.name?.trim();
+  if (name && (layout.autoName === false || (name !== 'Model' && !isDefaultLayoutName(name) && !automaticSheetWord(name)))) {
+    return layout.name;
+  }
   return drawingBaseName(drawingName);
 }
 
@@ -662,7 +903,7 @@ export function resolveSheetTitle(layout: LayoutConfig, drawingName: string): st
 export function sheetScaleLabel(layout: LayoutConfig, lang: AppLanguage = 'en'): string {
   const first = layout.viewports?.length ? layout.viewports[0].scale : layout.scale;
   if (layout.viewports?.some((viewport) => viewport.scale !== first)) return titleBlockLabels(lang).asShown;
-  return first > 0 ? `1:${first}` : titleBlockLabels(lang).fit;
+  return formatDrawingScale(first, titleBlockLabels(lang).fit);
 }
 
 /** Human-readable list of viewport scales for the PDF dialog when a sheet uses viewports (never shows "0"). */
@@ -673,7 +914,7 @@ export function viewportScalesSummary(layout: Pick<LayoutConfig, 'viewports'>, l
   const seen = new Set<string>();
   const labels: string[] = [];
   for (const vp of vps) {
-    const label = vp.scale > 0 ? `1:${Number(vp.scale.toFixed(2))}` : fit;
+    const label = formatDrawingScale(vp.scale, fit);
     if (!seen.has(label)) {
       seen.add(label);
       labels.push(label);
@@ -687,12 +928,17 @@ export function paperLayoutsForPublishing(doc: CadDocument): LayoutConfig[] {
   return doc.layouts.length > 0 ? doc.layouts : [createDefaultLayouts(doc.settings.units)[0]];
 }
 
+// A border choice selects the sheet for publishing without changing automatic paper, scale or title suggestions.
+export function isUntouchedPublishSheet(layout: LayoutConfig): boolean {
+  return layout.showSheetBorder === undefined && isPristineDefaultLayout(layout);
+}
+
 /**
  * Layouts that should be published by default: every sheet the user created or edited. When ALL
  * sheets are untouched auto-sheets, only the first is kept (one page showing the model).
  */
 export function defaultPublishLayouts(layouts: readonly LayoutConfig[]): LayoutConfig[] {
-  const edited = layouts.filter((l) => !isPristineDefaultLayout(l));
+  const edited = layouts.filter((l) => !isUntouchedPublishSheet(l));
   if (edited.length > 0) return edited;
   return layouts.length > 0 ? [layouts[0]] : [];
 }

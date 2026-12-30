@@ -1,3 +1,4 @@
+import { isSurfaceFinish } from '@core/surfaceFinish';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   attributeDefKeys,
@@ -94,8 +95,11 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
   onDirtyChange,
 }) => {
   const { tr, trFmt } = useUiI18n();
+  const surface = isSurfaceFinish(doc.blocks[insert.blockName]);
   const ownRows = useMemo(() => getInsertAttributeRows(insert, doc), [insert, doc]);
   const rows: readonly (InsertAttributeRowLike)[] = sharedRows ?? ownRows;
+  const fieldPrompt = (r: InsertAttributeRowLike) =>
+    r.tag === 'TAG' && r.prompt === 'Designation' && insert.blockName.startsWith('ELEC-') ? tr('Designation') : r.prompt;
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const cancelBlurRef = useRef(false);
 
@@ -157,9 +161,9 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
       {rows.map((r, idx) => (
         <React.Fragment key={r.tag}>
         <div className="prop-row">
-          <label htmlFor={`attv-${insert.id}-${idx}`} title={r.prompt || r.name}>
-            {r.name}
-            {r.invisible ? ' (hidden)' : ''}
+          <label htmlFor={`attv-${insert.id}-${idx}`} title={fieldPrompt(r) || r.name}>
+            {surface && r.tag === 'ROUGHNESS' ? tr('Roughness') : surface && r.tag === 'PROCESS' ? tr('Process (optional)') : r.name}
+            {r.invisible ? ` (${tr('hidden')})` : ''}
             {r.extra ? tr(" (no field in block)") : ''}
             {r.constant ? tr(" (constant)") : ''}
           </label>
@@ -171,7 +175,7 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
             disabled={disabled || r.constant}
             title={r.constant ? tr("A constant field has the same value on every copy. Change it in the block.") : undefined}
             data-testid={`attr-value-${r.tag}`}
-            placeholder={r.varies ? tr("Different values") : r.prompt || r.defaultValue}
+            placeholder={r.varies ? tr("Different values") : surface && r.tag === 'PROCESS' ? '' : fieldPrompt(r) || r.defaultValue}
             data-varies={r.varies ? 'true' : undefined}
             aria-describedby={r.varies ? `attv-${insert.id}-${idx}-varies` : undefined}
             value={drafts[r.tag] ?? r.value}
@@ -190,13 +194,19 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
                 // Guard the synchronous blur against re-committing the same drafts before React flushes setDrafts({}).
                 if (commitOnBlur) cancelBlurRef.current = true;
                 commit();
-                if (commitOnBlur) (e.currentTarget as HTMLInputElement).blur();
+                if (commitOnBlur) {
+                  const cli = document.querySelector<HTMLElement>('[data-testid="cli-input"]');
+                  if (cli) cli.focus({ preventScroll: true });
+                  else (e.currentTarget as HTMLInputElement).blur();
+                }
               } else if (e.key === 'Escape' && (dirtyTags.length > 0 || commitOnBlur)) {
                 e.preventDefault();
                 e.stopPropagation();
                 cancelBlurRef.current = true;
                 cancel();
-                (e.currentTarget as HTMLInputElement).blur();
+                const cli = commitOnBlur ? document.querySelector<HTMLElement>('[data-testid="cli-input"]') : null;
+                if (cli) cli.focus({ preventScroll: true });
+                else (e.currentTarget as HTMLInputElement).blur();
               }
             }}
           />
@@ -264,6 +274,7 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
 // ---------------------------------------------------------------------------
 
 export interface AttributesPanelProps {
+  activeBeditBlock?: string | null;
   doc: CadDocument;
   selectedIds: Set<string>;
   initialTab?: string;
@@ -311,6 +322,7 @@ const AttributeSyncPanel: React.FC<Pick<AttributesPanelProps, 'doc' | 'onClose' 
                 <strong>{item.blockName}</strong> · {item.insertCount === 1
                   ? trFmt('{v0} of 1 copy to update', { v0: count })
                   : trFmt('{v0} of {v1} copies to update', { v0: count, v1: item.insertCount })}
+                {item.formatChanged && <div>{tr("Use the block’s field positions and formatting")}</div>}
                 {item.missingTags.length > 0 && <div>{tr("Add")} {item.missingTags.join(', ')} {tr("with the default value")}</div>}
                 {item.obsoleteTags.length > 0 && <div>{tr("Remove")} {item.obsoleteTags.join(', ')}</div>}
               </div>
@@ -346,6 +358,7 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
   doc,
   selectedIds,
   initialTab: requestedTab,
+  activeBeditBlock,
   onClose,
   onCommitDoc,
   onLog,
@@ -432,8 +445,9 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
   const blockNames = Object.keys(doc.blocks).filter((n) => !n.startsWith('*') || n === selectedInsert?.blockName);
   // '' = "the block I click": nothing selected → the user just clicks the block on the canvas (no dropdown detour).
   // FREE_FIELD = a field before its block exists, placed on the drawing (insert-feltvaerdier-01).
-  const [blkName, setBlkName] = useState(selectedInsert?.blockName ?? (blockNames.length === 0 ? FREE_FIELD : ''));
-  const free = blkName === FREE_FIELD || blockNames.length === 0;
+  const editing = initialTab === 'values' && selectedInsert ? null : activeBeditBlock;
+  const [blkName, setBlkName] = useState(editing ?? selectedInsert?.blockName ?? (blockNames.length === 0 ? FREE_FIELD : ''));
+  const free = !editing && (blkName === FREE_FIELD || blockNames.length === 0);
   const blk: BlockDefinition | undefined = free ? undefined : doc.blocks[blkName];
   const autoHeight = inferBlockAttributeTextHeight(blk, doc.settings.textHeight);
   const [tag, setTag] = useState('');
@@ -457,18 +471,23 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
   const tagExists = Boolean(blk?.attDefs?.some((a) => a.tag === cleanTag));
   const parsedHeight = Number(heightRaw);
   const explicitHeight = Number.isFinite(parsedHeight) && parsedHeight > 0 ? parsedHeight : undefined;
-  const heightPlaceholder = free ? String(doc.settings.textHeight || 2.5) : blk ? `${Number(autoHeight.toFixed(3))} (block text)` : 'Auto (picked block)';
+  const inferredHeight = String(Number(autoHeight.toFixed(3)));
+  const heightPlaceholder = editing ? inferredHeight : free ? String(doc.settings.textHeight || 2.5)
+    : blk ? trFmt('{height} (block text)', { height: Number(inferredHeight) }) : tr('Auto (picked block)');
+  const defaultPrompt = editing ? cleanTag : trFmt('Enter {tag}', { tag: cleanTag });
   // Only copies in the space you are looking at can be clicked (a layout click never reaches Model Space).
   const refInsert = blk
     ? (spaceEnts.find((e): e is InsertEntity => e.type === 'insert' && e.blockName === blkName && selectedIds.has(e.id)) ??
       spaceEnts.find((e): e is InsertEntity => e.type === 'insert' && e.blockName === blkName))
     : undefined;
   const anyCopyPlaced = blkName ? Boolean(refInsert) : spaceEnts.some((e) => e.type === 'insert');
-  const canPlace = Boolean(cleanTag) && (free || anyCopyPlaced) && Boolean(onStartCommandState);
+  const duplicate = editing && cleanTag && spaceEnts.some(e => e.type === 'text' &&
+    (e.attDef || e.blockEditorFieldSourceId) && e.text.toUpperCase() === cleanTag);
+  const canPlace = Boolean(cleanTag) && !duplicate && (editing || free || anyCopyPlaced) && Boolean(onStartCommandState);
 
   const buildDef = (): Omit<BlockAttributeDef, 'position'> => ({
     tag: cleanTag,
-    prompt: prompt.trim() || `Enter ${cleanTag}`,
+    prompt: prompt.trim() || defaultPrompt,
     // Empty default shows "?" on the drawing so an unfilled field is still visible (same as chained fields).
     defaultValue: defVal || '?',
     // 0 = use the text height of whichever block gets clicked (a free field: the drawing's text height).
@@ -486,12 +505,12 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
 
   const placeOnCanvas = () => {
     if (!canPlace || !onStartCommandState) return;
-    if (free) {
-      onStartCommandState(createAttDefPlaceState('', buildDef(), undefined, { free: true }));
+    if (editing || free) {
+      onStartCommandState(createAttDefPlaceState(editing || '', buildDef(), undefined, { free: true }));
       onClose();
       return;
     }
-    // Selected copy → place relative to it; otherwise the user clicks ON whichever copy they want (strict pick).
+    // Selected copy → place relative to it; otherwise a named block also accepts a click next to a copy.
     const anchorId = selectedInsert?.blockName === blkName ? selectedInsert.id : undefined;
     onStartCommandState(createAttDefPlaceState(blkName, buildDef(), anchorId));
     onClose();
@@ -509,7 +528,7 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
       </label>
       <label className="span-2">
         {tr("Prompt (question shown when filling in)")}
-        <input type="text" value={prompt} data-testid="attdef-prompt" placeholder={cleanTag ? `Enter ${cleanTag}` : 'e.g. Revision letter'} onKeyDown={submitOnEnter} onChange={(e) => setPrompt(e.target.value)} />
+        <input type="text" value={prompt} data-testid="attdef-prompt" placeholder={editing || cleanTag ? defaultPrompt : tr('e.g. Revision letter')} onKeyDown={submitOnEnter} onChange={(e) => setPrompt(e.target.value)} />
       </label>
       <label>
         {tr("Text height")}
@@ -534,6 +553,30 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
       {tr("The dialog closes; click where the field goes. It shows its name on the drawing. Select it together with the drawing and use BLOCK: it becomes a field of the new block, and INSERT asks for its value.")}
     </p>
   );
+
+  if (editing) {
+    return (
+      <>
+        <div className="modal-header">
+          <h3>{tr("Add Field")} · {editing}</h3>
+          <button type="button" onClick={onClose} aria-label={tr("Close dialog")}>✕</button>
+        </div>
+        <div className="modal-body" ref={defineRef}>
+          {fieldInputs}
+          <p className="prop-hint" role="status">
+            {duplicate ? tr("This field already exists. Select it in Properties or use another name.")
+              : tr("Place the field, then save the block (BSAVE) to add it to every copy.")}
+          </p>
+        </div>
+        <div className="modal-footer">
+          <button type="button" className="btn-secondary" onClick={onClose}>{tr("Cancel")}</button>
+          <button type="button" className="btn-primary" data-testid="attdef-place-btn" disabled={!canPlace} onClick={placeOnCanvas}>
+            {tr("Place Field on Canvas →")}
+          </button>
+        </div>
+      </>
+    );
+  }
 
   if (blockNames.length === 0) {
     const anonCount = Object.keys(doc.blocks).length;
@@ -669,7 +712,7 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
                     return;
                   }
                   onCommitDoc((d) => updateInsertAttributes(d, selectedInsert.id, attrs), true);
-                  onLog([`ATTEDIT: ${values} on "${selectedInsert.blockName}".`]);
+                  onLog([historyLine('ATTEDIT: {values} on "{name}".', { values, name: selectedInsert.blockName })]);
                   if (multiCopy) {
                     // Several copies: stay open for the next one.
                     setSavedNote(trFmt('Saved on copy {v0} of {v1}.', { v0: copyIndex + 1, v1: selectedInserts.length }));
@@ -708,11 +751,11 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
         </section>
 
         {/* 2. Field definitions */}
-        <section aria-label={tr("Fields on the block")} ref={defineRef} style={{ borderTop: '1px solid var(--border)', paddingTop: 8 }}>
+        {!activeBeditBlock && <section aria-label={tr("Fields on the block")} ref={defineRef} style={{ borderTop: '1px solid var(--border)', paddingTop: 8 }}>
           <div className="prop-section-title">{tr("Fields on the block (ATTDEF)")}</div>
-          <label style={{ display: 'block' }}>
+          <label style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
             {tr("Block")}
-            <select value={blkName} data-testid="attdef-block" onChange={(e) => setBlkName(e.target.value)}>
+            <select style={{ minWidth: 0 }} value={blkName} data-testid="attdef-block" onChange={(e) => setBlkName(e.target.value)}>
               <option value="">{tr("— the block I click on the canvas —")}</option>
               <option value={FREE_FIELD} data-testid="attdef-free-option">{tr("— no block yet: a field on the drawing —")}</option>
               {blockNames.map((n) => {
@@ -727,18 +770,18 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
               <div key={key} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
                 <span>
                   <code>{ad.tag}</code> {tr("default \"")}{ad.defaultValue}{tr("\" · height")} {Number(ad.height.toFixed(3))}
-                  {ad.align && ad.align !== 'left' ? ` · ${ad.align}` : ''}
-                  {ad.invisible ? ' · hidden' : ''}
+                  {ad.align && ad.align !== 'left' ? ` · ${ad.align === 'center' ? tr('Center') : tr('Right')}` : ''}
+                  {ad.invisible ? ` · ${tr('hidden')}` : ''}
                 </span>
                 <button
                   type="button"
                   className="mini-btn"
                   style={{ flex: '0 0 auto' }}
-                  aria-label={`Remove field ${ad.tag}`}
-                  title={`Remove field ${ad.tag} from every "${blkName}" copy`}
+                  aria-label={trFmt('Remove field {tag}', { tag: ad.tag })}
+                  title={trFmt('Remove field {tag} from all copies of "{name}"', { tag: ad.tag, name: blkName })}
                   onClick={() => {
                     onCommitDoc((d) => removeAttributeDefFromBlock(d, blkName, key), true);
-                    onLog([`ATTDEF: Removed field "${ad.tag}" from "${blkName}".`]);
+                    onLog([historyLine('ATTDEF: Removed field "{tag}" from "{name}".', { tag: ad.tag, name: blkName })]);
                   }}
                 >
                   ×
@@ -793,7 +836,7 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
           {free ? freeHint : <p className="prop-hint" style={{ margin: '4px 0 0' }}>
             {tr("The dialog closes; click on")} {blkName ? trFmt('a copy of {v0}', { v0: blkName }) : tr('the block')} {tr("where the field goes (")}{doc.activeSpace === 'model' ? tr('with snaps') : tr('live preview; snaps work in Model Space only')}{tr("), then type the next field name or press Enter. Every copy of the block gets the field.")}
           </p>}
-        </section>
+        </section>}
       </div>
       <div className="modal-footer">
         <button type="button" className="btn-secondary" onClick={onClose}>{tr("Close")}</button>

@@ -1,5 +1,6 @@
-import { CadDocument, createId, makeBaseProps, TableEntity } from '@core/index';
+import { CadDocument, computeTableLayout, createId, makeBaseProps, TABLE_MIN_ROW_HEIGHT_RATIO, TableEntity } from '@core/index';
 import { inflateRawSync } from './pdfUnicodeAndImages';
+import { detectCsvDelimiter } from '@core/csvDelimiter';
 
 /**
  * GAP-11: Pure TypeScript CSV / TSV / Excel (`.xlsx` OOXML ZIP) Data Link importer & updater.
@@ -43,8 +44,10 @@ function crc32(bytes: Uint8Array): number {
   return (c ^ 0xffffffff) >>> 0;
 }
 
-interface ZipDirectoryEntry {
+export interface ZipDirectoryEntry {
   name: string;
+  /** General purpose bit flags; bit 0 means the entry is encrypted. */
+  flags: number;
   method: number;
   crc: number;
   compSize: number;
@@ -52,8 +55,9 @@ interface ZipDirectoryEntry {
   localOff: number;
 }
 
-function indexZipDirectory(bytes: Uint8Array): ZipDirectoryEntry[] | null {
-  if (bytes.byteLength > MAX_XLSX_INPUT_BYTES || bytes.length < 22) return null;
+/** The entries of a ZIP's central directory, or null when it is no ZIP (or larger than `maxInputBytes`). */
+export function indexZipDirectory(bytes: Uint8Array, maxInputBytes = MAX_XLSX_INPUT_BYTES): ZipDirectoryEntry[] | null {
+  if (bytes.byteLength > maxInputBytes || bytes.length < 22) return null;
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
   // Locate EOCD signature 0x06054b50 scanning backwards from end (max 64KB comment)
@@ -79,6 +83,7 @@ function indexZipDirectory(bytes: Uint8Array): ZipDirectoryEntry[] | null {
   const list: ZipDirectoryEntry[] = [];
   for (let i = 0; i < declaredEntries && cdPos + 46 <= bytes.length; i++) {
     if (dv.getUint32(cdPos, true) !== 0x02014b50) return null;
+    const flags = dv.getUint16(cdPos + 8, true);
     const method = dv.getUint16(cdPos + 10, true);
     const crc = dv.getUint32(cdPos + 16, true);
     const compSize = dv.getUint32(cdPos + 20, true);
@@ -90,15 +95,17 @@ function indexZipDirectory(bytes: Uint8Array): ZipDirectoryEntry[] | null {
     if (cdPos + 46 + nameLen + extraLen + commentLen > bytes.length) return null;
     const name = decoder.decode(bytes.subarray(cdPos + 46, cdPos + 46 + nameLen));
     cdPos += 46 + nameLen + extraLen + commentLen;
-    list.push({ name, method, crc, compSize, uncompSize, localOff });
+    list.push({ name, flags, method, crc, compSize, uncompSize, localOff });
   }
   return list;
 }
 
-function extractZipEntry(
+/** One entry's bytes, checked against its headers, sizes and CRC-32; counts them against `budget`. */
+export function extractZipEntry(
   bytes: Uint8Array,
   entry: ZipDirectoryEntry,
   budget: { remaining: number },
+  maxEntryBytes = MAX_XLSX_ENTRY_BYTES,
 ): Uint8Array {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (entry.localOff + 30 > bytes.length || dv.getUint32(entry.localOff, true) !== 0x04034b50) {
@@ -131,19 +138,22 @@ function extractZipEntry(
   if (dataStart + entry.compSize > bytes.length) {
     throw new Error(`ZIP entry "${entry.name}" is truncated.`);
   }
-  if (entry.uncompSize > MAX_XLSX_ENTRY_BYTES || entry.uncompSize > budget.remaining) {
+  if ((localFlags & 0x01) !== 0 || (entry.flags & 0x01) !== 0) {
+    throw new Error(`ZIP entry "${entry.name}" is encrypted.`);
+  }
+  if (entry.uncompSize > maxEntryBytes || entry.uncompSize > budget.remaining) {
     throw new Error(`ZIP entry "${entry.name}" exceeds decoded memory safety budget.`);
   }
 
   const rawSlice = bytes.subarray(dataStart, dataStart + entry.compSize);
   let out: Uint8Array;
   if (entry.method === 0) {
-    if (entry.compSize !== entry.uncompSize || entry.compSize > MAX_XLSX_ENTRY_BYTES || entry.compSize > budget.remaining) {
+    if (entry.compSize !== entry.uncompSize || entry.compSize > maxEntryBytes || entry.compSize > budget.remaining) {
       throw new Error(`ZIP stored entry "${entry.name}" failed size validation.`);
     }
     out = new Uint8Array(rawSlice);
   } else if (entry.method === 8) {
-    const maxCap = Math.min(MAX_XLSX_ENTRY_BYTES, budget.remaining);
+    const maxCap = Math.min(maxEntryBytes, budget.remaining);
     const inflated = inflateRawSync(rawSlice, 0, maxCap, true);
     if (!inflated) {
       throw new Error(`ZIP deflate decompression failed for "${entry.name}".`);
@@ -611,7 +621,7 @@ export function parseDelimitedTable(text: string, formatHint?: 'csv' | 'tsv'): P
   const delim =
     formatHint === 'tsv' || (formatHint !== 'csv' && firstLine.includes('\t') && !firstLine.includes(','))
       ? '\t'
-      : firstLine.includes(';') && !firstLine.includes(',')
+      : (firstLine.includes(';') && !firstLine.includes(',')) || detectCsvDelimiter(clean) === ';'
         ? ';'
         : ',';
 
@@ -763,12 +773,26 @@ export function applyDataLinkToDocument(
     colCount,
   };
 
+  const title = parsed.sheetName ? `${options.sourceName} (${parsed.sheetName})` : options.sourceName;
+
   if (existingTarget) {
     const scale = existingTarget.textHeight > 0 ? th / existingTarget.textHeight : 1;
-    const colWidths = Array.from({ length: colCount }, (_, c) =>
-      existingTarget.colWidths[c] === undefined ? th * 14 : existingTarget.colWidths[c] * scale);
-    const rowHeights = Array.from({ length: rowCount }, (_, r) =>
-      existingTarget.rowHeights[r] === undefined ? th * 2.4 : existingTarget.rowHeights[r] * scale);
+    const layout = computeTableLayout(parsed.rows, th, { title: existingTarget.title });
+    const minRowH = th * TABLE_MIN_ROW_HEIGHT_RATIO;
+    const refRowH =
+      existingTarget.rowHeights.length > 1
+        ? existingTarget.rowHeights[existingTarget.rowHeights.length - 1] * scale
+        : (existingTarget.rowHeights[0] !== undefined ? existingTarget.rowHeights[0] * scale : layout.rowHeights[0]);
+    const colWidths = Array.from({ length: colCount }, (_, c) => {
+      if (existingTarget.colWidths[c] === undefined) return layout.colWidths[c];
+      const scaled = existingTarget.colWidths[c] * scale;
+      return scaled >= layout.colWidths[c] - 1e-3 * Math.max(1, scale) ? scaled : layout.colWidths[c];
+    });
+    const rowHeights = Array.from({ length: rowCount }, (_, r) => {
+      if (existingTarget.rowHeights[r] === undefined) return Math.max(refRowH, minRowH);
+      const scaled = existingTarget.rowHeights[r] * scale;
+      return scaled >= minRowH - 1e-3 * Math.max(1, scale) ? scaled : minRowH;
+    });
     const updated: TableEntity = {
       ...existingTarget,
       rows: rowCount,
@@ -790,6 +814,7 @@ export function applyDataLinkToDocument(
 
   const base = makeBaseProps(doc);
   const id = createId();
+  const layout = computeTableLayout(parsed.rows, th, { title });
   const table: TableEntity = {
     ...base,
     id,
@@ -797,14 +822,11 @@ export function applyDataLinkToDocument(
     position: options.position ?? { x: 0, y: 0 },
     rows: rowCount,
     cols: colCount,
-    colWidths: Array.from({ length: colCount }, (_, c) => {
-      const maxLen = parsed.rows.reduce((m, r) => Math.max(m, (r[c] ?? '').length), 6);
-      return Math.max(th * 8, Math.min(th * 30, maxLen * th * 0.85 + th * 3));
-    }),
-    rowHeights: Array.from({ length: rowCount }, () => th * 2.4),
+    colWidths: layout.colWidths,
+    rowHeights: layout.rowHeights,
     cells: parsed.rows,
     textHeight: th,
-    title: parsed.sheetName ? `${options.sourceName} (${parsed.sheetName})` : options.sourceName,
+    title,
     dataLinkMeta: meta,
   };
 

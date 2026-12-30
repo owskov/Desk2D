@@ -1,5 +1,6 @@
 import { isBBoxValid } from '@geom/index';
 import { isKerfToolpath, nestSourceIds } from './kerfSources';
+import { nestRemnantStockIds } from './nestPrep';
 import {
   BlockDefinition,
   CadDocument,
@@ -32,6 +33,26 @@ const UNIT_TO_MM: Record<CadUnit, number> = {
 
 /** The same layer list as 2D Nesting and CNC (core NON_PART_LAYER_RE, 13 languages). */
 const NON_CUTTING_LAYER_RE = NON_PART_LAYER_RE;
+
+/** One offer per group. Never turn rows back on or overwrite an edited count. */
+export function repeatedQtyOffers(
+  visible: readonly ExtractedNestPart[],
+  enabled: (id: string) => boolean,
+  quantities: Readonly<Record<string, number>>,
+) {
+  const offers = new Map<string, { first: ExtractedNestPart; qty: number; values: Record<string, number> }>();
+  for (const part of visible) {
+    const group = part.repeatedQty;
+    if (!group || !enabled(part.id) || (quantities[part.id] ?? 1) !== 1) continue;
+    let offer = offers.get(group.groupId);
+    if (!offer) {
+      offer = { first: part, qty: group.qty, values: {} };
+      offers.set(group.groupId, offer);
+    }
+    offer.values[part.id] = group.qty;
+  }
+  return [...offers.values()];
+}
 
 export type NestRotationPresetId = '0' | '0-180' | '90' | '45' | '15' | '5';
 export type NestPartRotOverride = 'auto' | NestRotationPresetId;
@@ -107,6 +128,12 @@ export interface CompositeNestBuildResult {
   doubtfulLayers: NestDoubtfulLayer[];
   /** Interior contours treated as separate parts because `groupHoles` is false. */
   detachedHoleCount: number;
+  legacyKerfCount: number;
+  /**
+   * Composite ids of outlines that an earlier nesting in their own drawing or tab used as its remnant sheet
+   * (`nestRemnantStockIds`). Absent: read them from `compositeDoc` itself.
+   */
+  earlierRemnantIds?: Set<string>;
 }
 
 const EXT_ENTITY_PREFIX = '__nf:';
@@ -118,6 +145,15 @@ function parseExternalSourceIdFromEntityId(entityId: string): string | null {
   const secondColon = entityId.indexOf(':', EXT_ENTITY_PREFIX.length);
   if (secondColon <= EXT_ENTITY_PREFIX.length) return null;
   return entityId.slice(EXT_ENTITY_PREFIX.length, secondColon);
+}
+
+/** The open tab or file a composite entity came from, and its index in that source's entities. */
+export function externalEntityRef(entityId: string): { sourceId: string; index: number } | null {
+  const sourceId = parseExternalSourceIdFromEntityId(entityId);
+  if (!sourceId) return null;
+  const rest = entityId.slice(EXT_ENTITY_PREFIX.length + sourceId.length + 1);
+  const index = Number.parseInt(rest, 10);
+  return Number.isInteger(index) && index >= 0 ? { sourceId, index } : null;
 }
 
 function remapBlockNamesInEntity(ent: CadEntity, blockMap: ReadonlyMap<string, string>): CadEntity {
@@ -294,6 +330,7 @@ export function buildCompositeNestDocument(
     | 'excludeNonCuttingLayers'
     | 'layerChoices'
     | 'undecidedLayers'
+    | 'legacyKerf'
   >,
 ): CompositeNestBuildResult {
   const targetUnits = baseDoc.settings.units;
@@ -307,7 +344,7 @@ export function buildCompositeNestDocument(
     const entityIds = includeBaseDoc ? [...baseEntityIds] : [];
     const extraction = includeBaseDoc
       ? extractNestableParts(baseDoc, entityIds, extractOpts)
-      : { parts: [], skipped: [], doubtfulLayers: [], detachedHoleCount: 0 };
+      : { parts: [], skipped: [], doubtfulLayers: [], detachedHoleCount: 0, legacyKerfCount: 0 };
     const partMetaById = new Map<string, NestPartSourceMeta>();
     for (const p of extraction.parts) {
       partMetaById.set(p.id, {
@@ -331,6 +368,7 @@ export function buildCompositeNestDocument(
       skippedCountBySourceId,
       doubtfulLayers: extraction.doubtfulLayers ?? [],
       detachedHoleCount: extraction.detachedHoleCount ?? 0,
+      legacyKerfCount: extraction.legacyKerfCount ?? 0,
     };
   }
 
@@ -364,6 +402,7 @@ export function buildCompositeNestDocument(
   const laneGap = Math.max(mmToTarget(500), hasBaseBounds ? (baseMaxX - baseMinX) * 0.05 : 0);
 
   // Pre-compute external scaled geometry so we know exact per-source bbox
+  const extRemnantIds = new Set<string>();
   const preparedExternal: Array<{
     src: NestExternalSource;
     entities: CadEntity[];
@@ -536,9 +575,11 @@ export function buildCompositeNestDocument(
       entities: [],
     };
 
+    // The packed copies are left out below, so read which outline they were nested on first.
+    const srcStock = nestRemnantStockIds(src.doc);
     for (let i = 0; i < src.doc.entities.length; i++) {
       const orig = src.doc.entities[i];
-      if (isKerfToolpath(orig) || (orig.type === 'polyline' && orig.nestedOutput) || orig.nestCopy) continue;
+      if (orig.isoLinkId || isKerfToolpath(orig) || (orig.type === 'polyline' && orig.nestedOutput) || orig.nestCopy) continue;
       const vis = isEntityVisible(orig, src.doc);
       const scaled = needsScale ? scaleEntity(orig, { x: 0, y: 0 }, factor) : orig;
       const remapped = remapBlockNamesInEntity(scaled, blockMap);
@@ -547,6 +588,7 @@ export function buildCompositeNestDocument(
         id: `${EXT_ENTITY_PREFIX}${src.sourceId}:${i}:${orig.id}`,
         layer: resolveLayerName(orig.layer, vis),
       };
+      if (srcStock.has(orig.id)) extRemnantIds.add(nsEnt.id);
       scaledEnts.push(nsEnt);
       const bb = entityBBox(nsEnt, tempDoc);
       if (isBBoxValid(bb)) {
@@ -602,7 +644,10 @@ export function buildCompositeNestDocument(
     entities: mergedEntities,
   };
 
-  const extraction = extractNestableParts(compositeDoc, sourceEntityIds, extractOpts);
+  const extraction = extractNestableParts(compositeDoc, sourceEntityIds, {
+    ...extractOpts,
+    exchangeSources: new Set(externalSources.filter(s => s.doc.importedCadFormat).map(s => EXT_ENTITY_PREFIX + s.sourceId)),
+  });
 
   const extById = new Map<string, NestExternalSource>();
   for (const src of externalSources) extById.set(src.sourceId, src);
@@ -695,6 +740,8 @@ export function buildCompositeNestDocument(
     skippedCountBySourceId,
     doubtfulLayers: extraction.doubtfulLayers ?? [],
     detachedHoleCount: extraction.detachedHoleCount ?? 0,
+    legacyKerfCount: extraction.legacyKerfCount ?? 0,
+    earlierRemnantIds: new Set([...nestRemnantStockIds(compositeDoc), ...extRemnantIds]),
   };
 }
 

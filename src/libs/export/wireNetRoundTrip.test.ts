@@ -5,6 +5,7 @@ import {
   getAllBuiltInSymbols,
   loadAppLanguage,
   makeBaseProps,
+  resolveBlockAttributeTexts,
   type CadDocument,
   type InsertEntity,
   type PolylineEntity,
@@ -16,7 +17,11 @@ import { inspectDxfExport, parseDxf, writeDxf } from '@dxf/index';
 import { parseDwg } from '@dwg/reader';
 import { serializeDrawingDwg } from './drawingDwg';
 import { dwgLossQuestion, saveDetail } from './saveNotice';
-import { handleCommandInput, handleCommandPoint, startCommand } from '../../engine/commandRunner';
+import { createPlaceBlockCommandState, handleCommandInput, handleCommandPoint, startCommand } from '../../engine/commandRunner';
+
+import { deserializeProject, serializeProject } from './projectIO';
+import { exportDocumentToPdf } from './pdfExporter';
+import { importPdfToCadDocument } from './pdfImporter';
 
 /**
  * Wire and pipe connections (FR-044) through DXF and DWG (ledning-dwg-forbindelse-01). Before the fix a connected
@@ -65,7 +70,7 @@ const blockOf = (doc: CadDocument, id: string) => (doc.entities.find((e) => e.id
 
 /** The connections as the user sees them: number, symbol and pin at each end, signal. */
 const connections = (doc: CadDocument) => (doc.wireNets ?? []).map((n) => [
-  n.wireNumber, `${blockOf(doc, n.from.insertId)}:${n.from.pinId}`, `${blockOf(doc, n.to.insertId)}:${n.to.pinId}`, n.signalName ?? '',
+  n.wireNumber, `${blockOf(doc, n.from.insertId!)}:${n.from.pinId}`, `${blockOf(doc, n.to.insertId)}:${n.to.pinId}`, n.signalName ?? '',
 ]);
 
 const byDxf = async (doc: CadDocument) => parseDxf(writeDxf(doc), 'Skema.dxf');
@@ -109,7 +114,7 @@ describe.each([
     };
     const after = rerouteConnectedWires(moved, new Set([pump.id])).doc;
     const wire = after.entities.find((e) => e.id === pipe.entityId) as PolylineEntity;
-    const start = pinPoint(after, pipe.from.insertId, pipe.from.pinId);
+    const start = pinPoint(after, pipe.from.insertId!, pipe.from.pinId!);
     const end = pinPoint(after, pipe.to.insertId, pipe.to.pinId);
     expect(wire.vertices[0].x).toBeCloseTo(start.x, 6);
     expect(wire.vertices[0].y).toBeCloseTo(start.y, 6);
@@ -347,5 +352,71 @@ describe('User Test R2', () => {
     expect(saveDetail('Annotative setting not kept (1)', 'da')).toBe('Indstillingen Annotativ er ikke gemt for 1 objekt (størrelsen er uændret)');
     expect(inspectDxfExport(doc, 'da').arrayNotice).toContain('DXF kan ikke gemme indstillingen Annotativ for 1 objekt');
     expect(inspectDxfExport(schematic(), 'da').arrayNotice).toBeUndefined();
+  });
+});
+
+const panelSymbols = ['PUSHBUTTON-NC', 'CONTACT-NC', 'RCD', 'RCBO', 'MAIN-SWITCH', 'CONTACTOR',
+  'THERMAL-RELAY', 'BREAKER-3P', 'SMOKE-ALARM', 'RELAY-COIL'];
+const panelTags = ['S1', 'K1', 'Q1', 'Q2', 'Q3', 'K2', 'F1', 'Q4', 'B1', 'K1'];
+
+function controlPanel() {
+  let doc = createBlankDocument('Panel', 'mm');
+  const components = panelSymbols.map((id, i) => {
+    if (i === 0) {
+      const block = getAllBuiltInSymbols().find(s => s.id === 'ELEC-' + id)!.block;
+      const state = createPlaceBlockCommandState(block.name, 1, 1, 180, block);
+      doc = handleCommandPoint({ ...state, fromSymbolLibrary: true }, { x: 0, y: 0 }, doc, 2).docPatch!(doc);
+      return doc.entities[0] as InsertEntity;
+    }
+    const insert = addInsert(doc, 'ELEC-' + id, (i % 5) * 70, -Math.floor(i / 5) * 90, i === 3 ? Math.PI / 2 : 0);
+    insert.attributes = { TAG: panelTags[i] };
+    return insert;
+  });
+  const ref = (i: number, pinId: string) => ({ insertId: components[i].id, pinId });
+  doc = connectBlockPinsWithWire(doc, ref(0, '12'), ref(1, '21')).doc;
+  return doc;
+}
+
+describe('electrical panel exchange', () => {
+  it.each([
+    ['F2D', async (doc: CadDocument) => deserializeProject(serializeProject(doc))],
+    ['DXF', byDxf],
+    ['DWG', byDwg],
+  ] as const)('retains the device geometry, references, rotation, pins and wire through %s', async (_, reopen) => {
+    const original = controlPanel();
+    const back = await reopen(await reopen(original));
+    expect(connections(back)).toEqual(connections(original));
+    expect(back.entities.find(e => e.id === back.wireNets![0].labelEntityId)).toMatchObject({ text: 'W001', height: 3.5 });
+    for (const [i, id] of panelSymbols.entries()) {
+      const name = 'ELEC-' + id;
+      const ins = back.entities.find((e): e is InsertEntity => e.type === 'insert' && e.blockName === name)!;
+      expect(ins.attributes?.TAG).toBe(panelTags[i]);
+      expect(ins.rotation ?? 0).toBeCloseTo(i === 0 ? Math.PI : i === 3 ? Math.PI / 2 : 0);
+      if (i === 0) {
+        const [tag] = resolveBlockAttributeTexts(ins, back.blocks[name]);
+        expect(tag.rotation).toBeCloseTo(0);
+        expect(tag.position.y).toBeCloseTo(-original.blocks[name].attDefs![0].position.y - tag.height);
+      }
+      expect(back.blocks[name].connectionPins).toEqual(original.blocks[name].connectionPins);
+      expect(back.blocks[name].entities).toHaveLength(original.blocks[name].entities.length);
+      for (const pin of original.blocks[name].connectionPins!) {
+        const a = pinPoint(original, original.entities[i].id, pin.id);
+        const b = pinPoint(back, ins.id, pin.id);
+        expect(b.x).toBeCloseTo(a.x);
+        expect(b.y).toBeCloseTo(a.y);
+      }
+    }
+  });
+
+  it('prints every device reference and wire number and reads back the PDF vectors', async () => {
+    const doc = controlPanel();
+    const bytes = exportDocumentToPdf(doc, doc.layouts[0]);
+    const pdf = new TextDecoder('latin1').decode(bytes);
+    for (const tag of new Set([...panelTags, 'W001'])) {
+      expect(pdf.split('(' + tag + ') Tj').length - 1).toBe(tag === 'K1' ? 2 : 1);
+    }
+    const back = (await importPdfToCadDocument(bytes)).doc;
+    const lines = Object.values(doc.blocks).flatMap(b => b.entities.filter(e => e.type === 'line'));
+    expect(back.entities.filter(e => e.type === 'line').length).toBeGreaterThanOrEqual(lines.length);
   });
 });

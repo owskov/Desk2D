@@ -452,7 +452,7 @@ export default {
 
         await startTool();
         await expectStep('PICK', 'Start');
-        await click(152, 100);
+        await click(140, 100); // Circle centre
         const placing = await expectStep('PLACE', 'Pick the circle');
         assert(/diameter dimension/i.test(placing.activeCommand.prompt), 'A circle must start as a diameter: ' + placing.activeCommand.prompt);
         assert(await page.locator('.cli-opt-chip', { hasText: /^Radius$/i }).isVisible() &&
@@ -501,8 +501,11 @@ export default {
         await radiusInput.fill('12,5');
         await key('Enter');
         // The first number with a comma asks once whether it is a point or a number (#252); the dimension waits.
+        // In English the default "Separates x and y" has the focus (#252, command_comma_number_default); Danish and
+        // other decimal-comma languages focus Decimal mark.
         await question.waitFor();
-        assert(await decimal.evaluate((el) => el === document.activeElement), 'Decimal mark must have the focus in the comma question');
+        const separator = page.getByTestId('comma-choice-separator');
+        assert(await separator.evaluate((el) => el === document.activeElement), 'The default "Separates x and y" must have the focus in the English comma question');
         await stillTypingRadius('Comma question open');
         // Esc closes only the question: the dimension, its box and the typed 12,5 stay.
         await key('Escape');
@@ -521,10 +524,10 @@ export default {
         assert(rRule?.dimensionId && rRule.expression === '12.5', 'The radius rule must store 12.5, got ' + JSON.stringify(rRule));
         assert((await state()).undoDepth === arcDepth + 1, 'The radius must be one Undo step');
         await capture('13-arc-12-5');
-        return 'circle Ø30 and arc R12.5 (typed 12,5, comma question: Esc kept everything, Decimal mark by mouse), one Undo step each';
+        return 'circle Ø30 and arc R12.5 (typed 12,5, comma question with the default focused: Esc kept everything, Decimal mark by mouse), one Undo step each';
       });
 
-      await recordStep('Sketch Dim', 'Comma question by keyboard', 'First 12,5 in a new window: Enter answers Decimal mark and places the dimension', async () => {
+      await recordStep('Sketch Dim', 'Comma question by keyboard', 'First 12,5 in a new window: Tab to Decimal mark and Enter answer the question and place the dimension', async () => {
         const kb = await ctx.openWorkflowPage({ viewport });
         const p = kb.page;
         const kbState = () => p.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
@@ -555,6 +558,9 @@ export default {
           await p.keyboard.press('Enter');
           const q = p.getByTestId('comma-choice-dialog');
           await q.waitFor();
+          // English focuses "Separates x and y" (#252); Tab moves to Decimal mark and Enter answers it.
+          await p.keyboard.press('Tab');
+          assert(await p.getByTestId('comma-choice-decimal').evaluate((el) => el === document.activeElement), 'Tab must move to Decimal mark');
           await p.keyboard.press('Enter');
           await q.waitFor({ state: 'hidden' });
           await waitRaf(p);
@@ -570,7 +576,7 @@ export default {
         } finally {
           await kb.context.close();
         }
-        return 'Ø12.5 from the keyboard alone: 12,5 Enter, Enter on Decimal mark, one Undo step, choice remembered';
+        return 'Ø12.5 from the keyboard alone: 12,5 Enter, Tab to Decimal mark, Enter, one Undo step, choice remembered';
       });
 
       await recordStep('Sketch Dim', 'Conflict', 'Names the dimension in the way, outlines it in red, Add as driven in the box', async () => {
@@ -614,7 +620,7 @@ export default {
 
       let lineA;
       let lineB;
-      await recordStep('Sketch Dim', 'Angle between two lines', 'Two clicks, the mouse picks the quadrant, type the angle', async () => {
+      await recordStep('Sketch Dim', 'Angle between two lines', 'Choose Angle, the mouse picks the quadrant, type the angle', async () => {
         await key('Escape');
         for (const input of ['LINE', '0,-90', '50,-90']) await submitCli(page, input);
         await key('Escape');
@@ -627,6 +633,8 @@ export default {
         await startTool();
         await click(25, -90);
         await expectStep('PLACE', 'Pick the first line');
+        await page.locator('.cli-opt-chip', { hasText: /^Angle$/ }).click();
+        await expectStep('PICK_ANGLE', 'Choose Angle');
         await click(75, -80);
         const anglePlace = await expectStep('PLACE', 'Pick the second line');
         assert(/into the angle/i.test(anglePlace.activeCommand.prompt), 'The second line must start an angle: ' + anglePlace.activeCommand.prompt);
@@ -712,6 +720,15 @@ export default {
         await click(25, -200);
         await expectStep('PLACE', 'Pick the first corner line');
         await click(50, -180);
+        await expectStep('VALUE', 'Place length on the adjacent edge');
+        assert(/^Length$/i.test((await boxLabel(placeBox)).trim()), 'The adjacent edge must not change a length into an angle');
+        await key('Escape');
+        await expectStep('PICK', 'Leave the length uncommitted');
+        await click(25, -200);
+        await expectStep('PLACE', 'Pick the first corner line again');
+        await page.locator('.cli-opt-chip', { hasText: /^Angle$/ }).click();
+        await expectStep('PICK_ANGLE', 'Choose Angle');
+        await click(50, -180);
         await expectStep('PLACE', 'Pick the second corner line');
         await moveTo(45, -195);
         await click(45, -195);
@@ -785,6 +802,62 @@ export default {
         return 'corner closed at 60° with the second line still 40 long; fillet R10 → R20 trimmed both lines; length 70 moved the corner without turning; one Ctrl+Z each';
       });
 
+      await recordStep('Sketch Dim', 'Driving distances', 'Parallel gap, two points, Escape and Undo / Redo', async () => {
+        await key('Escape');
+        // The radius step selected decimal comma. Separate coordinates unambiguously.
+        for (const input of ['ZOOM', 'W', '-30;350', '220;500']) await submitCli(page, input);
+        const before = (await getActiveDoc(page)).entities.length;
+        for (const [a, b] of [['0;400', '100;400'], ['10;430', '110;430'], ['130;400', '130;420'], ['160;460', '180;460']]) {
+          for (const input of ['LINE', a, b]) await submitCli(page, input);
+          await key('Escape');
+        }
+        const lines = (await getActiveDoc(page)).entities.slice(before);
+        assert(lines.length === 4 && lines.every(e => e.type === 'line'), 'Expected four lines for the distance checks');
+        const depth = (await state()).undoDepth;
+        const field = page.getByTestId('sketch-dim-place-box-input');
+        await startTool();
+        await page.locator('.cli-opt-chip', { hasText: /^Parallel distance$/ }).click();
+        await click(50, 400);
+        await expectStep('PICK_GAP', 'First parallel edge');
+        await click(130, 410);
+        await expectStep('PICK_GAP', 'Non-parallel second pick');
+        await click(50, 430);
+        await expectStep('PLACE', 'Second parallel edge');
+        await click(-12, 415);
+        await expectStep('VALUE', 'Place gap');
+        assert(Number(await field.inputValue()) === 30 && await placeBox.isVisible(), 'The gap is 30, not the distance between endpoints');
+        await field.fill('45');
+        await key('Enter');
+        await expectStep('PICK', 'Gap applied');
+        const gap = dims(await getActiveDoc(page)).at(-1);
+        assert(near(lineLen(gap), 45) && gap.assocRef1.pointRole === 'edge', 'Gap dimension must follow both edges');
+        await page.locator('.cli-opt-chip', { hasText: /^Point distance$/ }).click();
+        await click(130, 420);
+        await click(160, 460);
+        await expectStep('PLACE', 'Second endpoint');
+        await click(170, 425);
+        await expectStep('VALUE', 'Place point distance');
+        assert(Number(await field.inputValue()) === 50, 'Euclidean distance must be 50');
+        await key('Escape');
+        await expectStep('PICK', 'Esc cancels point dimension');
+        assert((await state()).undoDepth === depth + 1, 'Esc must not commit');
+        await page.locator('.cli-opt-chip', { hasText: /^Point distance$/ }).click();
+        await click(130, 420);
+        await click(160, 460);
+        await click(170, 425);
+        await field.fill('60');
+        await key('Enter');
+        await key('Escape');
+        const points = dims(await getActiveDoc(page)).at(-1);
+        assert(near(lineLen(points), 60) && points.sketchPoints, 'Point distance must drive geometry');
+        await key('Control+z');
+        assert(!entity(await getActiveDoc(page), points.id), 'Undo removes only the last dimension');
+        await key('Control+y');
+        assert(near(lineLen(entity(await getActiveDoc(page), points.id)), 60), 'Redo restores the point distance');
+        await capture('distances');
+        return 'Parallel gap 30 to 45, point distance 50 to 60, rejected skew, Escape, Undo and Redo';
+      });
+
       await recordStep('Sketch Dim', 'Command line in all 13 languages at 1280 px', 'Every step fits on one row (User Test R1 bug 1)', async () => {
         const langs = ['en', 'da', 'de', 'es', 'fr', 'it', 'nl', 'no', 'pl', 'pt', 'sv', 'tr', 'zh'];
         const lp = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 800 } });
@@ -847,6 +920,8 @@ export default {
             await p.keyboard.press('Escape');
             await waitRaf(p);
             await at(25, 0);
+            await p.locator('.cli-opt-chip').nth(3).click();
+            await check('second edge');
             await at(75, 10);
             await check('angle placement');
             await at(55, 8);

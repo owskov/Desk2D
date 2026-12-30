@@ -1,6 +1,6 @@
 import { trFmt, trUi, hasUiKey, type AppLanguage } from './i18n';
 import { fill, NUM, type Template } from './runnerResultText';
-import { UNAVAILABLE_TEXT } from './commandWords';
+import { LAYER_WITH_ARGUMENT_HINT, UNAVAILABLE_TEXT } from './commandWords';
 
 // #308: the history lines left in English after #297. The engine and the app keep writing English, so scripts,
 // MCP and tests read the same text; the line is translated when it is shown. Command names, the options and
@@ -43,6 +43,9 @@ const LINES: ReadonlySet<string> = new Set([
   'MLINE created.',
   'WIPEOUT created.',
   'REVCLOUD created.',
+  'DIMANGULAR: Select a second straight line.',
+  'DIMANGULAR: Select a different second line.',
+  'DIMANGULAR: The selected lines are parallel and do not form an angle.',
   // App: clipboard, erase, layers, tabs and views.
   'Command step undone.',
   'OOPS: Nothing recently erased in this drawing to restore.',
@@ -61,8 +64,21 @@ const LINES: ReadonlySet<string> = new Set([
   'Close Saved Tabs: All open tabs have unsaved changes.',
   'VIEW: Restored saved camera view.',
   'VIEW: Deleted saved view.',
+  // script-svar-01: the dash commands a script answers.
+  'WBLOCK: For objects, click the "Model" tab and run the script again.',
+  '-PURGE: Desk2D keeps no zero-length geometry, empty texts or orphaned data to purge.',
+  '-PURGE: Desk2D purges only unused layers and blocks. Nothing else was purged.',
+  'PLOT: Not plotted (Proceed with plot = No).',
+  'MTEXT: No text was typed, so nothing was placed.',
+  'UNITS: Desk2D shows lengths as decimals.',
+  'UNITS: Desk2D measures angles in decimal degrees from east, counterclockwise.',
+  'MSPACE: Switched to Model Space.',
   // Words for things Desk2D does not have: the closest thing that does the same (commandWords.ts).
+  'DIMEDIT: Choose a direction different from the dimension line.',
+  'DIMEDIT: Extension lines updated.',
+  'ELLIPSE: Isocircle created.',
   ...Object.entries(UNAVAILABLE_TEXT).filter(([k]) => k !== 'notAvailable').map(([, line]) => line),
+  LAYER_WITH_ARGUMENT_HINT,
 ]);
 
 const TEMPLATES: readonly Template[] = [
@@ -75,6 +91,14 @@ const TEMPLATES: readonly Template[] = [
   [re(`${CMD}: Click a Circle or Arc\\.`), '{cmd}: Click a Circle or Arc.', ['cmd']],
   [re(`${CMD}: That polyline segment is straight\\. Click a circle, an arc or a curved segment\\.`),
     '{cmd}: That polyline segment is straight. Click a circle, an arc or a curved segment.', ['cmd']],
+  [re(`${CMD}: That region edge is straight\\. Click a round hole, a curved edge or a rounded corner, or use DIMLINEAR\\.`),
+    '{cmd}: That region edge is straight. Click a round hole, a curved edge or a rounded corner, or use DIMLINEAR.', ['cmd']],
+  [re(`${CMD}: You clicked inside the region, not on a curved edge\\. Click directly on the rim of a round hole, a curved outer edge or a rounded corner\\.`),
+    '{cmd}: You clicked inside the region, not on a curved edge. Click directly on the rim of a round hole, a curved outer edge or a rounded corner.', ['cmd']],
+  [re(`${CMD}: That curve is not circular \\(e\\.g\\. an ellipse, spline or stretched edge\\)\\. Click a circle, circular arc or round hole, or measure it with DIMLINEAR\\.`),
+    '{cmd}: That curve is not circular (e.g. an ellipse, spline or stretched edge). Click a circle, circular arc or round hole, or measure it with DIMLINEAR.', ['cmd']],
+  [re(`${CMD}: A straight line has no radius or diameter\\. Click a circle, arc, round hole or rounded corner, or use DIMLINEAR\\.`),
+    '{cmd}: A straight line has no radius or diameter. Click a circle, arc, round hole or rounded corner, or use DIMLINEAR.', ['cmd']],
   // udvikling-opstart-01: SMARTDIM's own select step keeps the wording of smartDimDisplay for more than 1 object.
   [re(`(?!SMARTDIM: Selected all (?!1 ))${CMD}: Selected all (\\d+) unlocked visible object\\(s\\)\\. (Press Enter to continue|Choose Done or press Enter)\\.`),
     (m) => `{cmd}: ${one(m[2], 'Selected the only unlocked visible object.', 'Selected all {count} unlocked visible objects.')} ${m[3]}.`, ['cmd', 'count']],
@@ -167,6 +191,8 @@ const TEMPLATES: readonly Template[] = [
   [/^(['_.-]*[A-Z][A-Z0-9_]*) is not available in Desk2D\.$/, UNAVAILABLE_TEXT.notAvailable, ['name']],
   [/^Unknown command (".*")\. Type HELP for all commands\.$/s, 'Unknown command {name}. Type HELP for all commands.', ['name']],
   [/^Unknown command (".*")\. Type HELP for all 155\+ commands\.$/s, 'Unknown command {name}. Type HELP for all 155+ commands.', ['name']],
+  [/^Unknown command (".*")\. Did you mean:$/s, 'Unknown command {name}. Did you mean:', ['name']],
+  [/^Unknown command (".*")\. Did you mean: (.+)\?$/s, 'Unknown command {name}. Did you mean: {suggestions}?', ['name', 'suggestions']],
   [re(`(.+) placed at \\(${NUM}, ${NUM}\\) — Ctrl\\+Z to undo\\.`, 's'), '{name} placed at ({x}, {y}) — Ctrl+Z to undo.', ['name', 'x', 'y']],
   [re(`M2P first point: \\(${NUM}, ${NUM}\\)`), 'M2P first point: ({x}, {y})', ['x', 'y']],
   [re(`FROM base point: \\(${NUM}, ${NUM}\\)`), 'FROM base point: ({x}, {y})', ['x', 'y']],
@@ -198,6 +224,13 @@ const TEMPLATES: readonly Template[] = [
     'Invalid input {input}: there is no angle lock with <. Type the length and the angle together, for example @10<{angle}.', ['input', 'angle']],
   [/^(.+?) was not used as a length toward the cursor, because there is no angle lock with <(.+)\. Type @\1<\2\.$/s,
     '{value} was not used as a length toward the cursor, because there is no angle lock with <{angle}. Type @{value}<{angle}.', ['value', 'angle']],
+  // broek-mellemrum-01: feet/inch marks and invalid spaced fractions in inch/foot drawings (lengthFractions.ts).
+  [/^Invalid input (".*")\. Check the length\. 16", 1', 1'4"\.$/s,
+    "Invalid input {input}. Check the length. 16\", 1', 1'4\".", ['input']],
+  [/^Invalid input (".*"): a space only joins a whole number and a proper fraction \(e\.g\. 14-1\/2\)\. Type (.+) for a sum\.$/s,
+    'Invalid input {input}: a space only joins a whole number and a proper fraction (e.g. 14-1/2). Type {sum} for a sum.', ['input', 'sum']],
+  [/^Invalid input (".*"): for a fraction type 14-1\/2 with a hyphen, or press Enter after each number\.$/s,
+    'Invalid input {input}: for a fraction type 14-1/2 with a hyphen, or press Enter after each number.', ['input']],
   // bank-f-033-02: the drawing results. The command, its mode in parentheses (2P, TTR, SER …) and the sizes
   // (R=…, Ø=…, rx=…) stay as written.
   [/^(CIRCLE|ARC)( \([A-Za-z0-9]+\)|) created \(((?:R|Ø)=[^()]*)\)\.$/, (m) => `${m[1]}{mode} created ({size}).`, ['', 'mode', 'size']],
@@ -222,8 +255,30 @@ const TEMPLATES: readonly Template[] = [
   [/^Current layer set to (".*")\.$/s, 'Current layer set to {name}.', ['name']],
   [/^LAYERSTATE: (Saved|Restored|Deleted) snapshot (".*")\.$/s, (m) => `LAYERSTATE: ${m[1]} snapshot {name}.`, ['', 'name']],
   [/^Deleted layer (".*") \(all entities moved to layer 0\)\.$/s, 'Deleted layer {name} (all entities moved to layer 0).', ['name']],
+  [/^Deleted layer (".*") \(all entities moved to layer 0\)\. Current layer is now 0\.$/s,
+    'Deleted layer {name} (all entities moved to layer 0). Current layer is now 0.', ['name']],
   [/^Isolated layer (".*")\. \(Use LAYUNISO to restore\.\)$/s, 'Isolated layer {name}. (Use LAYUNISO to restore.)', ['name']],
   [/^VIEW: Saved named view (".*")\.$/s, 'VIEW: Saved named view {name}.', ['name']],
+  // script-svar-01: the dash commands a script answers, and -HATCH P's scale and angle.
+  [re(`Invalid input (".*") for ${CMD}: the selected objects already use (".*") \\(circular block reference\\)\\.`, 's'),
+    'Invalid input {input} for {cmd}: the selected objects already use {name} (circular block reference).', ['input', 'cmd', 'name']],
+  [re(`Invalid input "" for ${CMD}: Select objects \\(no objects were selected\\)\\.`), 'Invalid input "" for {cmd}: Select objects (no objects were selected).', ['cmd']],
+  [/^VIEW: Restored view (".*")\.$/s, 'VIEW: Restored view {name}.', ['name']],
+  [/^VIEW: Deleted (".*")\.$/s, 'VIEW: Deleted {names}.', ['names']],
+  [re(`DIMSTYLE: (".*") — text height ${NUM}, arrow size ${NUM}, (\\d+) decimals, scale ${NUM}\\.`, 's'),
+    'DIMSTYLE: {name} — text height {height}, arrow size {arrow}, {digits} decimals, scale {scale}.', ['name', 'height', 'arrow', 'digits', 'scale']],
+  [/^DIMSTYLE: (".*") was not changed\.$/s, 'DIMSTYLE: {name} was not changed.', ['name']],
+  [/^DIMSTYLE: Current dimension style: (".*")\.$/s, 'DIMSTYLE: Current dimension style: {name}.', ['name']],
+  [/^DIMSTYLE: Saved the current settings as (".*"), now the current dimension style\.$/s,
+    'DIMSTYLE: Saved the current settings as {name}, now the current dimension style.', ['name']],
+  [/^UNITS: (\d+) decimal places?\.$/, (m) => one(m[1], 'UNITS: 1 decimal place.', 'UNITS: {count} decimal places.'), ['count']],
+  [/^STYLE: (".*") is now the current text style\.$/s, 'STYLE: {name} is now the current text style.', ['name']],
+  [re(`HATCH: Pattern scale set to ${NUM}\\.`), 'HATCH: Pattern scale set to {value}.', ['value']],
+  [re(`HATCH: Pattern angle set to ${NUM}°\\.`), 'HATCH: Pattern angle set to {value}°.', ['value']],
+  [/^Invalid input (".*") for HATCH: the scale must be greater than 0\.$/s, 'Invalid input {input} for HATCH: the scale must be greater than 0.', ['input']],
+  [/^UNGROUP: Ungrouped (".*")\.$/s, 'UNGROUP: Ungrouped {name}.', ['name']],
+  [/^GROUP: Grouped (\d+) objects? as (".*")\.$/s, (m) => one(m[1], 'GROUP: Grouped 1 object as {name}.', 'GROUP: Grouped {count} objects as {name}.'), ['count', 'name']],
+  [/^BLOCK (".*") redefined \((\d+) entit(?:y|ies)\)\.$/s, (m) => one(m[2], 'BLOCK {name} redefined (1 entity).', 'BLOCK {name} redefined ({count} entities).'), ['name', 'count']],
   [/^FIND: No matches found for (".*")\.$/s, 'FIND: No matches found for {text}.', ['text']],
   [/^Decoding binary (DWG|DWT) (".*")\.\.\.$/s, (m) => `Decoding binary ${m[1]} {file}...`, ['', 'file']],
   [/^Opened drawing (".*")\.$/s, 'Opened drawing {file}.', ['file']],

@@ -1,5 +1,7 @@
+import { markTrimmedUndoStack, undoStepsToKeep } from '@core/undoBudget';
 import {
   CadDocument,
+  COMMAND_CATALOG,
   dashCommandName,
   layersStructurallyEqual,
   preserveViewLayerFlags,
@@ -40,11 +42,16 @@ import {
 } from './lisp';
 import { nextEraseBuffer, restoreErased, type EraseBuffer } from '../../engine/eraseBuffer';
 import { SCRIPT_OOPS_NOTHING } from './scriptOops';
+import { questionOf, scriptDashCommand, startScriptDashCommand } from '../../engine/scriptDashCommands';
+import { keyword } from '../../engine/scriptDashPrompts';
+import { scriptFilePickerNotice, scriptWaitingEndText, scriptWaitingText, SCRIPT_FILE_PICKER_ACTIONS } from '@core/scriptAnswerText';
 
 export interface CadScriptResult {
   doc: CadDocument;
   logs: string[];
   commandsExecuted: number;
+  /** Commands that ran before the error: the command the error stopped counts only if it changed the drawing. */
+  commandsBeforeError?: number;
   /** Host-level action names requested by the script (e.g. 'save', 'dxf', 'dwg', 'svg', 'undo', 'redo') */
   requestedActions?: string[];
   /** Exact document snapshots captured at the moment each host action executed */
@@ -63,6 +70,8 @@ export interface CadScriptResult {
   registeredCommands?: string[];
   /** Updated AutoLISP environment after inline LISP expressions */
   lispEnv?: Map<string, unknown>;
+  /** What the run left out and why (IMAGEATTACH and other file pickers), in English; the console shows them translated. */
+  notices?: string[];
   error?: string;
 }
 
@@ -342,6 +351,19 @@ function formatScriptLispFeed(raw: unknown): string | null {
   return null;
 }
 
+/** The English error when Enter (a line end) or the end of the script ends a draw command that drew nothing. */
+export function scriptEndWaitingText(cmd: string): string {
+  return `${cmd} ended without drawing anything because it was still waiting for input. Add the missing value to this line.`;
+}
+
+/** A draw command (LINE, CIRCLE, RECTANG …): ending it without a new object is never what a script meant. */
+const isDrawCommand = (name: string): boolean => COMMAND_CATALOG.some((c) => c.name === name && c.category === 'draw');
+
+/** The English error when a script line starts a command while the previous one still waits for input. */
+export function scriptStillWaitingText(cmd: string, word: string): string {
+  return `${cmd} is still waiting for input, so "${word}" was read as part of it. Put an empty line before "${word}" to end ${cmd}.`;
+}
+
 function unknownCommandMessage(token: string, lispNames: Iterable<string>): string {
   // A word for something Desk2D does not have names the closest thing that does the same, never a look-alike.
   const hint = unavailableCommandHint(token);
@@ -473,6 +495,8 @@ function* runCadScriptSteps(
   }
 
   let currentDoc = doc;
+  /** The drawing when the command that is still waiting for input started (null when no command waits). */
+  let openCmdStartDoc: CadDocument | null = null;
   const undoStack: CadDocument[] = hostHistory ? [...hostHistory.undoStack] : [];
   const redoStack: CadDocument[] = hostHistory ? [...hostHistory.redoStack] : [];
   const initialHostUndoLen = undoStack.length;
@@ -501,7 +525,8 @@ function* runCadScriptSteps(
   }
   let mutationSeq = 0;
   const requestedActions: string[] = [];
-  const requestedHostActionsRaw: Array<{ action: string; doc: CadDocument; seq: number }> = [];
+  const requestedHostActionsRaw: Array<{ action: string; doc: CadDocument; seq: number; payload?: unknown }> = [];
+  const notices: string[] = [];
   let activeState: ActiveCommandState | null = null;
   const suspendedStack: ActiveCommandState[] = [];
   // OOPS in the script brings back what the latest ERASE of the same script took away (erase-oops-alt).
@@ -525,7 +550,6 @@ function* runCadScriptSteps(
       cand.dimStyle === doc.dimStyle &&
       cand.currentLayer === doc.currentLayer);
 
-  const SCRIPT_MAX_UNDO_HISTORY = 80;
   const SCRIPT_MAX_OPEN_GROUP_HISTORY = 10000;
 
   const shiftAndPruneIndices = (arr: number[], droppedFromFront: number, maxLen: number) => {
@@ -569,10 +593,12 @@ function* runCadScriptSteps(
       }
       return;
     }
-    const maxLen = undoControl === 'ONE' ? 1 : SCRIPT_MAX_UNDO_HISTORY;
+    // The same memory-based limit as the app's own Undo (at least 80 steps), so a script never cuts it shorter.
+    const maxLen = undoControl === 'ONE' ? 1 : undoStepsToKeep(undoStack);
     if (undoStack.length > maxLen) {
       const dropped = undoStack.length - maxLen;
       undoStack.splice(0, dropped);
+      if (undoControl !== 'ONE') markTrimmedUndoStack(undoStack);
       shiftAndPruneIndices(undoGroupStarts, dropped, undoStack.length);
       shiftAndPruneIndices(undoMarks, dropped, undoStack.length);
     }
@@ -617,9 +643,8 @@ function* runCadScriptSteps(
     stack.pop();
     if (dir === 'undo') {
       redoStack.push(currentDoc);
-      if (redoStack.length > SCRIPT_MAX_UNDO_HISTORY) {
-        redoStack.splice(0, redoStack.length - SCRIPT_MAX_UNDO_HISTORY);
-      }
+      const keepRedo = undoStepsToKeep(redoStack);
+      if (redoStack.length > keepRedo) redoStack.splice(0, redoStack.length - keepRedo);
       shiftAndPruneIndices(undoGroupStarts, 0, undoStack.length);
       shiftAndPruneIndices(undoMarks, 0, undoStack.length);
     } else {
@@ -669,6 +694,7 @@ function* runCadScriptSteps(
       }
     }
     const before = currentDoc;
+    const startedIdle = activeState === null;
     let blockedByTrace = false;
     if (res.undoRedo === 'undo') {
       applyUndoOrRedo('undo');
@@ -715,7 +741,8 @@ function* runCadScriptSteps(
     }
     if (res.exportAction) {
       requestedActions.push(res.exportAction);
-      requestedHostActionsRaw.push({ action: res.exportAction, doc: currentDoc, seq: mutationSeq });
+      const payload = res.exportAction === 'plotPdf' ? res.plotRequest : res.exportAction === 'wblock' ? res.wblockRequest : undefined;
+      requestedHostActionsRaw.push({ action: res.exportAction, doc: currentDoc, seq: mutationSeq, ...(payload ? { payload } : {}) });
     }
     if (!blockedByTrace || res.nextState === null) {
       activeState = syncCommandStateWithDoc(res.nextState, currentDoc);
@@ -725,6 +752,8 @@ function* runCadScriptSteps(
     if (activeState === null && suspendedStack.length > 0) {
       activeState = suspendedStack.pop()!;
     }
+    if (activeState === null) openCmdStartDoc = null;
+    else if (startedIdle) openCmdStartDoc = before;
   };
 
   let errTokIdx = -1;
@@ -827,7 +856,11 @@ function* runCadScriptSteps(
           const inv = cmdRes.logs?.some((l) => l.startsWith('Invalid input'));
           applyResult(cmdRes, cur.name);
           if (inv) {
-            error = cmdRes.logs?.find((l) => l.startsWith('Invalid input')) ?? `Invalid input "${feed}".`;
+            const invalidLine = cmdRes.logs?.find((l) => l.startsWith('Invalid input'));
+            // Shown once, as the error, not again as an output line.
+            const at = invalidLine ? logs.lastIndexOf(invalidLine) : -1;
+            if (at >= 0) logs.splice(at, 1);
+            error = invalidLine ?? `Invalid input "${feed}".`;
             break;
           }
           continue;
@@ -902,6 +935,18 @@ function* runCadScriptSteps(
             requestedHostActionsRaw.push({ action: ha.action, doc: ha.doc, seq: ha.keepDirty ? -1 : mutationSeq });
           }
         }
+        commandsExecuted++;
+        continue;
+      }
+      // script-svar-01: -PURGE, -INSERT, -PLOT … take their answers from the script, on this line or the next ones.
+      const dashCmd = forcedBuiltin ? null : scriptDashCommand(token);
+      if (dashCmd) {
+        if (currentDoc.activeSpace !== 'model' && !PAPER_SPACE_SAFE_SCRIPT_COMMANDS.has(dashCmd.slice(1))) {
+          const layoutName = currentDoc.layouts.find((l) => l.id === currentDoc.activeSpace)?.name ?? 'Paper Space';
+          error = `Paper Space is active ("${layoutName}"): "${dashCmd}" targets Model Space geometry. Switch to Model Space (MSPACE) first.`;
+          break;
+        }
+        applyResult(startScriptDashCommand(dashCmd, currentDoc, selection), dashCmd);
         commandsExecuted++;
         continue;
       }
@@ -1121,6 +1166,16 @@ function* runCadScriptSteps(
         error = scriptDialogStopText(token, res.openDialog);
         break;
       }
+      // IMAGEATTACH and the other file pickers cannot be answered from a script: say so, never skip them silently.
+      if (res.exportAction && SCRIPT_FILE_PICKER_ACTIONS.has(res.exportAction)) {
+        const pickerRest = restOfLine(i);
+        if (pickerRest) {
+          error = scriptDialogStopText(token, 'filePicker');
+          break;
+        }
+        notices.push(`Line ${tok.lineIdx + 1}: ${scriptFilePickerNotice(token.trim())}`);
+        res = { ...res, exportAction: undefined };
+      }
       const dashRest = res.nextState === null && isDashWord(token) ? restOfLine(i) : '';
       if (dashRest) {
         error = scriptDashNoOptionsText(token, dashRest);
@@ -1138,6 +1193,8 @@ function* runCadScriptSteps(
 
     // Check transparent `'command` while another command is active (skip on literal text-entry steps!)
     const curState: ActiveCommandState = activeState;
+    // The empty lines at the end of the file are not answers: the end of the script is (see below).
+    if (curState.scriptDash?.required && !tok.isLisp && token.trim() === '' && tokens.slice(i + 1).every((t) => !t.isLisp && t.value.trim() === '')) break;
     const isLiteralTextStep =
       (curState.name === 'TEXT' && curState.step === 1) ||
       (curState.name === 'LEADER' && curState.mode === 'TEXT') ||
@@ -1225,6 +1282,22 @@ function* runCadScriptSteps(
       }
     }
 
+    // A paper size, a device name or an MText line: the answer is the rest of the line, spaces included.
+    if (curState.scriptDash?.line && !tok.quoted && token.trim() !== '') {
+      // A text line keeps its leading spaces when it is the whole line (-MTEXT "  second line").
+      const startsLine = i === 0 || tokens[i - 1].lineIdx !== tok.lineIdx;
+      const tail = (lines[tok.lineIdx] ?? '').slice(startsLine ? 0 : tok.startCol).replace(/\s*;.*$/, '').replace(/\s+$/, '');
+      while (i + 1 < tokens.length && tokens[i + 1].lineIdx === tok.lineIdx && tokens[i + 1].value.trim() !== '') i++;
+      const res = handleCommandInput(curState, tail, currentDoc, null, 5, prevSelection);
+      const inv = res.logs?.find((l) => l.startsWith('Invalid input'));
+      applyResult(res, curState.name);
+      if (inv) {
+        error = inv;
+        break;
+      }
+      continue;
+    }
+
     let resolvedToken = token;
     if (!isLiteralTextStep && !tok.quoted && /^![A-Za-z_][A-Za-z0-9_$-]*$/.test(token.trim())) {
       const varName = token.trim().slice(1).toUpperCase();
@@ -1251,10 +1324,37 @@ function* runCadScriptSteps(
       break;
     }
     const invalid = res.logs?.some((l) => l.startsWith('Invalid input'));
-    applyResult(res, curState.name);
+    // A command word where a dash command waits for an answer: the answer is missing (-PURGE without A/*/N).
+    // Stop with the command and its question instead of using the word as the answer or running it.
+    const missing = invalid && !tok.quoted && answerIsMissing(curState, resolvedToken);
+    const startDoc = openCmdStartDoc;
+    if (!missing) applyResult(res, curState.name);
+    // "CIRCLE 0,0" and a line end: Enter ends CIRCLE without a circle. Say so instead of a quiet success
+    // (core-find-scripts-01 user test).
+    if (!invalid && resolvedToken.trim() === '' && activeState === null && startDoc && currentDoc === startDoc && isDrawCommand(curState.name)) {
+      errTokIdx = i > 0 ? i - 1 : i; // the line with the command's last value, not the line break after it
+      error = scriptEndWaitingText(curState.name);
+      openCmdStartDoc = startDoc;
+      break;
+    }
 
+    if (missing) {
+      error = scriptWaitingText(curState.name.replace(/_PICK$/, ''), questionOf(curState), resolvedToken.trim());
+      break;
+    }
     if (invalid) {
-      error = res.logs?.find((l) => l.startsWith('Invalid input')) ?? `Invalid input "${resolvedToken}".`;
+      // A command name read as input means the running command still waited for more (core-find-scripts-01):
+      // "LINE 0,0 50,0" followed by "CIRCLE …" needs an empty line to end LINE first.
+      const word = resolvedToken.trim();
+      // A dash command's prompt says what it takes instead (script-svar-01: "A" is Add for -GROUP, not ARC).
+      const startsOther = !tok.quoted && !curState.scriptDash && resolveCommandName(word, aliases) !== null && resolveCommandName(word, aliases) !== curState.name;
+      const invalidLine = res.logs?.find((l) => l.startsWith('Invalid input'));
+      if (invalidLine) {
+        // The error replaces the engine's "Invalid input" line, so the panel does not show both.
+        const at = logs.lastIndexOf(invalidLine);
+        if (at >= 0) logs.splice(at, 1);
+      }
+      error = startsOther ? scriptStillWaitingText(curState.name, word) : invalidLine ?? `Invalid input "${resolvedToken}".`;
       break;
     }
   }
@@ -1265,17 +1365,41 @@ function* runCadScriptSteps(
 
   // If the script ended while a multi-point command (e.g. PLINE/SPLINE/LINE/-LAYER) was still open,
   // send a final Enter so accumulated geometry is cleanly committed.
-  if (!error && activeState !== null) {
+  // A dash command's prompts take Enter for their defaults; one without a default stops the run with its question.
+  const lastWritten = [...tokens].reverse().find((t) => t.isLisp || t.value.trim() !== '');
+  const lastLine = lastWritten ? lastWritten.lineIdx + 1 : totalLines;
+  for (let guard = 0; !error && activeState !== null && guard < 64; guard++) {
     const finalState: ActiveCommandState = activeState;
+    const startDoc = openCmdStartDoc;
     const res = handleCommandInput(finalState, '', currentDoc, null, 5, prevSelection);
-    if (res.openDialog) error = scriptDialogStopText(midCommandWord(finalState, ''), res.openDialog);
-    else applyResult(res, finalState.name);
+    // The dialog after the last line also names that line (script-svar-01).
+    if (res.openDialog) {
+      error = `Line ${lastLine}: ${scriptDialogStopText(midCommandWord(finalState, ''), res.openDialog)}`;
+      break;
+    }
+    if (finalState.scriptDash && res.logs?.some((l) => l.startsWith('Invalid input'))) {
+      error = `Line ${lastLine}: ${scriptWaitingEndText(finalState.name, questionOf(finalState))}`;
+      break;
+    }
+    applyResult(res, finalState.name);
+    // "CIRCLE 0,0" with no radius: Enter ends CIRCLE without a circle. Say so instead of a quiet success
+    // (core-find-scripts-01 user test).
+    if (startDoc && currentDoc === startDoc && activeState === null && isDrawCommand(finalState.name)) {
+      error = `Line ${lastLine}: ${scriptEndWaitingText(finalState.name)}`;
+      openCmdStartDoc = startDoc;
+      break;
+    }
+    if (!finalState.scriptDash && !finalState.scriptDashAfterSelect) break;
   }
+  // The command an error stopped counts as run only if it already changed the drawing.
+  const failedCmdDidNothing = Boolean(error) && openCmdStartDoc !== null && currentDoc === openCmdStartDoc;
+  const commandsBeforeError = failedCmdDidNothing ? Math.max(0, commandsExecuted - 1) : commandsExecuted;
 
   const requestedHostActions: HostActionSnapshot[] = requestedHostActionsRaw.map((h) => ({
     action: h.action,
     doc: h.doc,
     keepDirty: h.seq < mutationSeq,
+    ...(h.payload ? { payload: h.payload } : {}),
   }));
 
   if (
@@ -1292,12 +1416,31 @@ function* runCadScriptSteps(
     doc: currentDoc,
     logs,
     commandsExecuted,
+    commandsBeforeError,
     ...(requestedActions.length > 0 ? { requestedActions } : {}),
     ...(requestedHostActions.length > 0 ? { requestedHostActions } : {}),
     ...(hostHistoryMutated ? { hostHistoryMutated: true, undoStack, redoStack } : {}),
     ...(emitUndoMeta ? { undoMetaMutated: true, undoGroupStarts, undoMarks, undoControl, undoAuto } : {}),
     ...(registeredCommands.size > 0 ? { registeredCommands: Array.from(registeredCommands) } : {}),
     ...(lispEnv.size > 0 || hasTblCursors ? { lispEnv } : {}),
+    ...(notices.length > 0 ? { notices } : {}),
     ...(error ? { error } : {}),
   };
+}
+
+/**
+ * The script gave a command where the active command waits for an answer: a word that is a command name (not one of
+ * the command's own options), first on its script line.
+ */
+function answerIsMissing(state: ActiveCommandState, token: string): boolean {
+  const t = token.trim();
+  // Other commands say it with scriptStillWaitingText (core-find-scripts-01): an empty line ends them.
+  if (!state.scriptDash || !t || !/^[A-Za-z_.'-]/.test(t)) return false;
+  if (state.options?.some((o) => o.keyword.toUpperCase() === t.toUpperCase())) return false;
+  // One of the choices in the question ("A" for Add in "[?/Order/Add/…]") is an answer, even when it is a command too.
+  if (state.scriptDash) {
+    const choices = /\[([^\]]*)\]/.exec(questionOf(state))?.[1].split('/') ?? [];
+    if (keyword(t, choices)) return false;
+  }
+  return Boolean(resolveCommandName(t) || scriptDashCommand(t));
 }

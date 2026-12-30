@@ -1,4 +1,4 @@
-import { ExactLoopArea, HatchPatternName, Point2D, PolylineVertex } from '@geom/index';
+import { ExactLoopArea, HatchPatternName, Point2D, PolylineVertex, type Projection2DMode } from '@geom/index';
 import type { DimDecimalSeparator } from './dimDecimalSeparator';
 
 export type LinetypeName =
@@ -14,6 +14,31 @@ export type LinetypeName =
   | 'DASHDOT'
   | 'BORDER'
   | 'DIVIDE';
+
+/** A DXF group as the file wrote it: code and text value. */
+export type DxfRawPair = [number, string];
+
+/** A text or shape style a complex linetype element points to (DXF group 340), as the file wrote its STYLE record. */
+export interface LinetypeStyleRecord {
+  /** The style name (empty for a shape file, STYLE 70 bit 1). */
+  name: string;
+  /** The record's groups after the name (70, 40, 41, 50, 71, 42, 3, 4 …). */
+  pairs: DxfRawPair[];
+}
+
+/** See `DrawingSettings.linetypeDefinitions`. */
+export interface LinetypeDefinition {
+  /** The name as the file spelled it, when not upper case. */
+  name?: string;
+  /** LTYPE group 3. */
+  description?: string;
+  /**
+   * The linetype has text or shapes (LTYPE group 74 not 0). Desk2D draws its dashes only. `pairs` (72, 73, 40 and
+   * the elements 49/74/75/340/46/50/44/45/9) are the file's definition, written back as they are; a 340 value is
+   * `@n`, the index in `styles`. Without `pairs` the reader could not keep it, and a save writes the built-in.
+   */
+  complex?: { pairs?: DxfRawPair[]; styles?: LinetypeStyleRecord[] };
+}
 
 export type EntityColor = 'BYLAYER' | 'BYBLOCK' | string;
 
@@ -117,20 +142,38 @@ export interface SectionStyle {
 }
 
 export interface WirePinRef {
+  kind?: never;
   insertId: string;
   pinId: string;
 }
+
+export interface WireRailRef {
+  kind: 'rail';
+  railKey: string;
+  /** Fraction along the directed LINE, measured from p1. */
+  t: number;
+  pinId?: never;
+  insertId?: never;
+}
+
+export type WireEndpoint = WirePinRef | WireRailRef;
 
 export interface WireNet {
   id: string;
   wireNumber: string;
   entityId: string;
-  from: WirePinRef;
+  /** A rail connection always stores its rail first, regardless of click order. */
+  from: WireEndpoint;
   to: WirePinRef;
   signalName?: string;
   gauge?: string;
   /** TEXT entity that shows the wire number on the drawing (kept at the wire midpoint on reroute) */
   labelEntityId?: string;
+  /**
+   * True when the user typed the number (wire list or the label on the drawing), false when Desk2D gave it.
+   * Missing in older drawings: then a number other than W001, W002 … counts as the user's own.
+   */
+  numberSetByUser?: boolean;
 }
 
 export interface DimStyle {
@@ -178,6 +221,8 @@ export interface DimStyle {
   roundOff?: number;
   /** Linear unit format ($DIMLUNIT / DXF 277: 2=Decimal, 3=Engineering, 4=Architectural, 5=Fractional) */
   unitFormat?: number;
+  /** DIMFRAC (276). Stacked and diagonal values survive the inline preview. */
+  fractionFormat?: 0 | 1 | 2;
   /** Zero suppression bitmask ($DIMZIN / DXF 78: 4=leading, 8=trailing) */
   zeroSuppression?: number;
   /** Decimal separator in the dimension text ($DIMDSEP / DXF 278: 44=',', 46='.'). Missing = '.'. */
@@ -201,6 +246,12 @@ export interface DimStyle {
   textInside?: boolean;
   /** Draw the dimension line between the extension lines also when the arrows are outside (DIMTOFL / group 172). Missing = yes. */
   lineInside?: boolean;
+  /**
+   * First / second extension line off (DIMSE1 / DIMSE2, groups 75 / 76). Missing = drawn. Desk2D uses them for the
+   * extension arc of a radius or diameter (first arrow / second arrow) and writes them back unchanged.
+   */
+  suppressExt1?: boolean;
+  suppressExt2?: boolean;
 }
 
 /** DimStyle fields a single dimension may override (`ACAD`/`DSTYLE` XDATA). */
@@ -215,11 +266,14 @@ export type DimStyleOverrides = Partial<
     | 'linearFactor'
     | 'roundOff'
     | 'unitFormat'
+    | 'fractionFormat'
     | 'zeroSuppression'
     | 'textMove'
     | 'fit'
     | 'textInside'
     | 'lineInside'
+    | 'suppressExt1'
+    | 'suppressExt2'
     | 'decimalSeparator'
     | 'toleranceMode'
     | 'toleranceUpper'
@@ -264,6 +318,8 @@ export interface DrawingSettings {
   unsupportedSourceUnitsCode?: number;
   /** Set on import when units were not declared by `$INSUNITS` (assumed or inferred): shown before dimensioned output. */
   importUnitsNote?: string;
+  /** Imported LUNITS is independent of model units and DIMLUNIT. */
+  lengthFormat?: number;
   precision: number;
   gridVisible: boolean;
   gridSpacing: number;
@@ -298,6 +354,11 @@ export interface DrawingSettings {
    * file's upper-case name. Objects and layers drawn with a name Desk2D has no built-in for carry it as `linetypeName`.
    */
   linetypePatterns?: Record<string, number[]>;
+  /**
+   * linjetyper-bevares-01: what else a DXF/DWG drawing's LTYPE table says about a linetype, by the same upper-case
+   * name: its spelling and description, and for a linetype with text or shapes its definition as the file wrote it.
+   */
+  linetypeDefinitions?: Record<string, LinetypeDefinition>;
   pdmode: number; // 0=dot, 1=none, 2=plus, 3=X, 4=tick, +32 circle, +64 square (see pointMarker.ts)
   /** > 0: size in drawing units; 0 and < 0: relative, see plotPointMarkSizeMm in pointMarker.ts */
   pdsize: number;
@@ -326,6 +387,11 @@ export interface DrawingSettings {
   annotativeScale?: number;
   /** Default transparency for newly created objects (0..0.9) */
   defaultTransparency?: number;
+  /**
+   * Linetype of newly drawn objects (CELTYPE), chosen on the Ribbon with nothing selected. Missing: ByLayer, the
+   * usual choice: new objects follow their layer (stregtype-indgang-01).
+   */
+  currentLinetype?: Exclude<LinetypeName, 'BYLAYER'>;
   /** Show parametric constraint icon badges on canvas */
   showConstraints?: boolean;
   /** Live dynamic constraint inference while drawing (CONSTRAINTINFER) */
@@ -344,7 +410,7 @@ export interface DrawingSettings {
   hatchGapTolerance?: number;
   /** Hatch island detection mode (FR-014) */
   hatchIslandMode?: 'normal' | 'outer' | 'ignore';
-  /** Rhino-style persistent selection across chained commands (FR-008) */
+  /** PERSISTSEL: objects stay selected after Move, Scale and similar commands (FR-008) */
   persistentSelection?: boolean;
   /** Granular Undo/Redo: preserve camera, active layer & OSNAP when undoing (FR-012) */
   granularUndo?: boolean;
@@ -406,6 +472,8 @@ export interface AssociativeArrayMeta {
 /** See `BaseEntity.nestCopy`. */
 /** Objects on the packed parts of one layer that the cutting files leave out (texts, open lines, dimensions …). */
 export interface NestLeftOutLayer {
+  /** Circles included in lines (absent on older nests). */
+  circles?: number;
   layer: string;
   texts: number;
   lines: number;
@@ -424,6 +492,8 @@ export interface NestCopyTag {
   sheet?: number;
   /** Part only: human-readable part name (marking text, block name, or label) for sheet summaries and PDFs. */
   partName?: string;
+  /** Preserve an explicit name even when it looks exactly like an automatic label. */
+  customPartName?: boolean;
   /** Optional material/layer group name when nested per material (nesting-materialer-01). */
   material?: string;
   /**
@@ -440,6 +510,28 @@ export interface NestCopyTag {
   mark?: boolean;
   /** Sheet only: what the run left off its sheets (parts that did not fit, text and open lines on the parts). */
   left?: { unplaced: number; texts: number; lines: number; other?: number; byLayer?: NestLeftOutLayer[] };
+  /**
+   * The object's geometry signature when Apply made it, and how many objects the run had then. A later nest of the
+   * same parts replaces this run only when both still match (nothing moved, turned, edited or deleted).
+   */
+  fp?: string;
+  members?: number;
+}
+
+/**
+ * ISOLINK (Preview): a linked iso view. Its member entities are regenerated from `sourceIds`
+ * on every committed edit (same Ctrl+Z step), with a FIXED projection origin so the view never jumps.
+ */
+export interface IsoLinkDef {
+  id: string;
+  mode: Projection2DMode;
+  cylinderRadius?: number;
+  /** Originals, in projection order (block inserts are projected through their block geometry). */
+  sourceIds: string[];
+  /** Projection origin in world coordinates, fixed when the link was made. */
+  sourceOrigin: Point2D;
+  /** Where the view sits relative to its projection (moving the whole view only changes this). */
+  placementOffset: Point2D;
 }
 
 export interface BaseEntity {
@@ -463,14 +555,22 @@ export interface BaseEntity {
   ltscale: number;
   visible?: boolean;
   groupId?: string;
+  /** ROOMTAG ownership, independent of user groups. Only intact sets can be replaced. */
+  roomTagPart?: { areaId: string; count: number; signature: string };
   /** Per-object transparency 0..0.9 (undefined = BYLAYER) */
   transparency?: number;
   /** Attached hyperlink (GOTOURL) */
   url?: string;
+  /** Explicit printed cap height, independent of legacy CANNOSCALE. */
+  paperHeightMm?: number;
   /** Annotative flag — scales automatically with annotativeScale */
   annotative?: boolean;
+  /** Last automatic model height. A missing or changed height requires explicit plot consent. */
+  standardHeight?: number;
   /** Associative array membership metadata */
   arrayMeta?: AssociativeArrayMeta;
+  /** ISOLINK: id of the linked iso view this generated object belongs to (never exported to DXF/DWG/PDF). */
+  isoLinkId?: string;
   /** Optional named SectionStyle override (FR-015) */
   sectionStyleId?: string;
   /** Optional named STB plot style override on this entity (GAP-08) */
@@ -480,6 +580,8 @@ export interface BaseEntity {
     sourceId: string;
     /** For chained contours assembled from multiple loose entities: all original entity IDs in the contour. */
     sourceIds?: string[];
+    /** Sheets-only toolpath. In DXF/DWG store its verified offset on the source instead of a second cut curve. */
+    sheetOffset?: boolean;
     width: number;
     sourceSig: string;
     /** Geometry signature of the toolpath itself when it was made (a moved, copied or edited path is out of date). */
@@ -495,7 +597,7 @@ export interface BaseEntity {
   /**
    * 2D Nesting output: the NEST run that made it, whether it is a packed part or the sheet frame/label, and for a
    * part the original object(s) it was copied from. Lets an export of the whole drawing see that it would hold both
-   * the originals and their packed copies (a laser would cut every part twice). Kept in .f2d.
+   * the originals and their packed copies (a laser would cut every part twice). Also kept as DXF/DWG XDATA.
    */
   nestCopy?: NestCopyTag;
   /** Optional woodworking Cut List / BOM part metadata (FR-041) */
@@ -505,6 +607,12 @@ export interface BaseEntity {
     thickness?: number;
     grainAngleDeg?: number;
     quantity?: number;
+    /**
+     * The outline is already the cut path for this kerf (drawing units): offset outwards by kerf / 2, as the Box
+     * Maker draws it. The cut list then shows the finished size (cut path minus kerf) beside the cut size, so the
+     * kerf is never added a second time.
+     */
+    kerf?: number;
   };
 }
 
@@ -521,6 +629,7 @@ export interface FilletMemoryMeta {
 }
 
 export interface LineEntity extends BaseEntity {
+  rail?: { key: string; name: string };
   type: 'line';
   p1: Point2D;
   p2: Point2D;
@@ -531,6 +640,8 @@ export interface LineEntity extends BaseEntity {
    * the id; p1 lies on the picked wall face, p2 on the other face. Lets room areas bridge the opening.
    */
   wallJamb?: string;
+  /** Circle or arc picked for this arm of a CENTERMARK. */
+  centerMarkOf?: string;
 }
 
 export interface SlotMeta {
@@ -555,6 +666,8 @@ export interface PolylineEntity extends BaseEntity {
 }
 
 export interface CircleEntity extends BaseEntity {
+  /** An intentional ring, not an inferred countersink symbol. */
+  cutFromFill?: true;
   type: 'circle';
   center: Point2D;
   radius: number;
@@ -670,6 +783,8 @@ export interface AssociativeFillBoundary {
 }
 
 export interface HatchEntity extends BaseEntity {
+  /** The source painted a separate stroke in the same operation. */
+  importedWithStroke?: true;
   type: 'hatch';
   loops: Point2D[][];
   pattern: HatchPatternName;
@@ -774,19 +889,29 @@ export type DimensionKind =
   | 'jogged';
 
 export interface DimensionAssocRef {
+  /** Fraction along a straight wall extended to the original corner before a relief. */
+  wallFraction?: number;
   entityId: string;
-  pointRole: 'p1' | 'p2' | 'center' | 'start' | 'end' | 'vertex' | 'rim' | 'edge';
+  pointRole: 'p1' | 'p2' | 'center' | 'start' | 'end' | 'vertex' | 'rim' | 'edge' | 'jamb';
+  /** Unstretched block coordinates of a jamb corner or its projection onto the wall face. */
+  jambPoint?: Point2D;
   /** Optional loop index for multi-loop entities such as `region` */
   loopIndex?: number;
   vertexIndex?: number;
   angle?: number;
+  /** Direction along a straight edge (`+1` along p->q, `-1` along q->p) so 2-line angular dims keep their quadrant under ROTATE/STRETCH. */
+  edgeSign?: 1 | -1;
 }
 
 export interface DimensionEntity extends BaseEntity {
   type: 'dimension';
   dimType: DimensionKind;
+  /** Extension line angle relative to the dimension line, in radians (DXF 52). Omitted for perpendicular. */
+  extensionAngle?: number;
   /** A dimension taken from paper space into a block keeps its paper-only measurement until exploded. */
   blockPaperSpace?: boolean;
+  /** Explicit sketch point pair. Ordinary associative dimensions keep their normal edit flow. */
+  sketchPoints?: boolean;
   p1: Point2D; // linear/aligned start, angular vertex, circle/arc center
   p2: Point2D; // linear/aligned end, angular ray1 point, circle rim / arc start
   p3?: Point2D; // angular ray2 point, arcLength end point
@@ -825,6 +950,12 @@ export interface DimensionEntity extends BaseEntity {
   dstyleUnmapped?: Array<[number, number, string]>;
   /** Draw the diameter's radial extension to its external label. */
   diameterLeader?: boolean;
+  /**
+   * Radius and diameter: the arc it measures, as counter-clockwise start and end angles in radians around `p1`.
+   * An arrow outside this arc gets a thin extension arc from the arc's nearer end (maal-hjaelpebue-01). Missing for a
+   * whole circle and for dimensions whose arc is not known (received files).
+   */
+  arcExtent?: { start: number; end: number };
   styleName?: string;
   /** Jog center / bend point for DIMJOGGED / DIMJOGLINE */
   jogPoint?: Point2D;
@@ -840,6 +971,17 @@ export interface DimensionEntity extends BaseEntity {
   assocRef1?: DimensionAssocRef;
   assocRef2?: DimensionAssocRef;
   assocRef3?: DimensionAssocRef;
+  /**
+   * Hole-count link managed by Desk2D (e.g. SMARTDIM's "2x Ø12" / "4x Ø10"): entity IDs of the holes
+   * counted by this callout. Unset on user-edited overrides and imported/legacy files so Desk2D never
+   * silently changes manual or received hole counts.
+   */
+  holeCountRefs?: string[];
+  /**
+   * Optional IDs of the part outline entities surrounding the counted holes (set when SMARTDIM ran on a
+   * complete part). Used to drop holes moved off the part and safely count new identical holes inside it.
+   */
+  holePartIds?: string[];
 }
 
 export type GdtSymbol =
@@ -898,6 +1040,8 @@ export interface ArcTextEntity extends BaseEntity {
 }
 
 export interface LeaderEntity extends BaseEntity {
+  /** A tip attached to a surviving endpoint after a cut. */
+  arrowRef?: DimensionAssocRef;
   type: 'leader';
   points: Point2D[];
   /** Optional extra arrow branches for MLEADER */
@@ -911,6 +1055,12 @@ export interface LeaderEntity extends BaseEntity {
   textRotation?: number;
   arrowSize?: number;
   blockName?: string;
+  styleName?: string;
+  fontFamily?: 'sans' | 'mono' | 'serif';
+  widthFactor?: number;
+  obliqueDeg?: number;
+  bold?: boolean;
+  italic?: boolean;
 }
 
 export interface InsertEntity extends BaseEntity {
@@ -1005,6 +1155,8 @@ export interface WipeoutEntity extends BaseEntity {
 
 export interface TableEntity extends BaseEntity {
   type: 'table';
+  /** Made by CUTLIST, in this UI language: its CSV opens in Excel in that language (BOM, separator, decimal mark). */
+  cutList?: { language: string };
   position: Point2D; // top-left corner
   rows: number;
   cols: number;
@@ -1017,6 +1169,15 @@ export interface TableEntity extends BaseEntity {
   mergedCells?: Array<{ row: number; col: number; rowSpan: number; colSpan: number }>;
   /** Optional raw formula expressions matching cells[r][c] */
   formulas?: Record<string, string>;
+  /** Source of a grouped parts list. Omitted on ordinary tables and static per-object reports. */
+  bomBinding?: {
+    ids?: string[];
+    blockNames?: string[];
+    includeHidden: boolean;
+    blocksOnly: boolean;
+    nested: boolean;
+    columns: string[];
+  };
   /** Optional bidirectional live worksheet binding (FR-022) */
   worksheetBinding?: {
     filterTypes?: EntityType[];
@@ -1073,6 +1234,8 @@ export interface ImageEntity extends BaseEntity {
   name: string;
   /** Optional world-space clip polygon (IMAGECLIP) */
   clipPolygon?: Point2D[];
+  /** Kept clip boundary when XCLIP/IMAGECLIP is turned Off (so On restores it). */
+  clipOffPolygon?: Point2D[];
   /**
    * billede-i-dxf-01: the picture file a DXF/DWG IMAGE links to, as the file gave it relative to the drawing
    * (`images/scan.png`), or only its name: never a folder on the user's pc. `dataUrl` is empty while it is not found.
@@ -1129,6 +1292,8 @@ export interface XrefEntity extends BaseEntity {
   entities: CadEntity[];
   /** Optional world-space clipping boundary (XCLIP) */
   clipPolygon?: Point2D[];
+  /** Kept clip boundary when XCLIP is turned Off (so On restores it). */
+  clipOffPolygon?: Point2D[];
 }
 
 export interface PdfUnderlayEntity extends BaseEntity {
@@ -1236,6 +1401,11 @@ export interface BlockConnectionPin {
   name: string;
   position: Point2D; // relative to block basePoint
   direction?: 'left' | 'right' | 'up' | 'down';
+  /**
+   * Tag of the block field that shows this pin's terminal number on the drawing (e.g. 13, changed to 23). The wire
+   * list names the pin by that value, so drawing and list always agree. Without it the pin id is used.
+   */
+  labelTag?: string;
 }
 
 export interface BlockDefinition {
@@ -1263,6 +1433,13 @@ export interface BlockDefinition {
   designatorPrefix?: string;
   /** Local Y of the wall centreline for door/window blocks (WALLOPENING centres this line in the wall). Default 0. */
   wallCenterY?: number;
+  /**
+   * The unit the definition's numbers are in, when Desk2D knows it is not simply the drawing's: standard parts and
+   * library symbols are drawn in mm in every drawing and inserted with a unit scale (indsaet-tommer-rest-01). INSERT
+   * proposes that scale, and Paste and UNITSWITCH keep the numbers and change the scale of the copies instead.
+   * Missing: the drawing's own unit, as before.
+   */
+  units?: CadUnit;
 }
 
 export type GeometricConstraintKind =
@@ -1303,6 +1480,8 @@ export interface ParametricConstraint {
   parameterName?: string;
   expression?: string;
   targetValue?: number;
+  /** Distance normal to two parallel straight edges, indexed by segment start. */
+  parallelDistance?: boolean;
   /** Maps an angle measured at a joined corner back to the stored edge directions. */
   angleReference?: { direction: 1 | -1; offset: 0 | 180 };
   /**
@@ -1336,6 +1515,16 @@ export interface PaperViewport {
   clipPolygon?: Point2D[];
   /** Per-viewport layer symbology overrides (MicroStation-style, FR-029) */
   layerOverrides?: Record<string, LayerSymbologyOverride>;
+  /**
+   * The layer of the viewport object (DXF group 8, the DWG viewport's layer). A frame on DEFPOINTS or on a layer set
+   * not to print is left out of PDF and print; what the viewport shows always prints. Missing = layer 0.
+   */
+  layer?: string;
+  /**
+   * Print border: draw the viewport frame in PDF and print. New Desk2D viewports start with false; missing (older
+   * sheets, received DXF/DWG) keeps the frame unless its layer does not print (`viewportPrintsBorder`).
+   */
+  plotBorder?: boolean;
 }
 
 export interface PlotStyleEntry {
@@ -1376,18 +1565,36 @@ export type PlotAreaChoice =
   | { kind: 'window'; box: { minX: number; minY: number; maxX: number; maxY: number } };
 
 export interface LayoutConfig {
+  /** False protects a typed name even when it resembles a generated sheet name. */
+  autoName?: boolean;
   id: string;
   name: string;
   paperSize: PaperSizeName;
   orientation: 'landscape' | 'portrait';
   scale: number; // 0 = Fit to paper, otherwise 1:N (e.g. 50 means 1:50)
+  /**
+   * The scale a drawing template gave its own sheet (Parts and workshop: 1). While the sheet is otherwise untouched and
+   * still has this scale, the PDF dialog may suggest a sheet like it does for an untouched sheet at Fit.
+   */
+  templateScale?: number;
   monochrome: boolean;
   showTitleBlock: boolean;
+  /** Outer sheet frame only. Omitted on older sheets, which follow the automatic title-area rule. */
+  showSheetBorder?: boolean;
+  /** Show the sheet position as n/N in the title block label, above the paper format. */
+  sheetFraction?: boolean;
+  /**
+   * papirrum-skriv: objects the user drew on the sheet lie in the strip of Desk2D's title block. They are notes, not a
+   * title block of the sheet's own, so Desk2D's title block stays while `showTitleBlock` is on.
+   */
+  keepTitleBlock?: boolean;
   title: string;
   author: string;
   drawingNumber: string;
   revision: string;
-  /** The title a reader or dialog filled in by itself (the file or drawing name). A title equal to it is not one the user typed. */
+  /** The material of a workshop drawing ("S235JR, 3 mm"), shown in the title block. Only on the sheet: never in Model. */
+  material?: string;
+  /** The title a reader or dialog filled in by itself (the file or drawing name). A match is automatic. An empty marker means the user typed a legacy placeholder. */
   autoTitle?: string;
   /** Multiple custom Paper Space viewports (MVIEW) */
   viewports?: PaperViewport[];
@@ -1426,9 +1633,22 @@ export interface CameraState {
   zoom: number;
 }
 
+export interface LayerIsolationSnapshot {
+  /** Layer visibility/freeze/lock flags captured before the first LAYISO in this isolation session. */
+  layers: Layer[];
+  /** Active layer before the first LAYISO in this isolation session. */
+  previousCurrentLayer: string;
+  /** A newly created layer with the same name must not take the deleted layer's place. */
+  previousLayerDeleted?: boolean;
+  /** Active layer set by the latest LAYISO (used to detect manual layer switches during isolation). */
+  isolatedCurrentLayer: string;
+}
+
 export interface CadDocument {
   id: string;
   name: string;
+  /** File origin, independent of title or extension. Older exchange files can lack placement metadata. */
+  importedCadFormat?: 'dxf' | 'dwg';
   version: string;
   entities: CadEntity[];
   layers: Layer[];
@@ -1445,6 +1665,7 @@ export interface CadDocument {
   layerStates?: LayerState[];
   /** Transient snapshot before LAYISO; follows layer renames/deletes/binds and is restored by LAYUNISO and Undo. Not saved. */
   preIsolateLayers?: Layer[];
+  layerIsolation?: LayerIsolationSnapshot;
   groups?: Record<string, GroupInfo>;
   constraints?: ParametricConstraint[];
   parameters?: UserParameter[];
@@ -1473,6 +1694,8 @@ export interface CadDocument {
   customHatchPatterns?: CustomPatDefinition[];
   /** Electrical wire netlist connections (FR-044) */
   wireNets?: WireNet[];
+  /** Linked iso views (ISOLINK, Preview) */
+  isoLinks?: IsoLinkDef[];
   /** User-synced custom symbol palette folders (FR-028) */
   paletteFolders?: Array<{ id: string; name: string; blocks: Record<string, BlockDefinition> }>;
   /** Free-form drawing custom properties (DWGPROPS / DXF $CUSTOMPROPERTY / Split Parts metadata) */

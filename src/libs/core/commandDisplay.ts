@@ -14,6 +14,7 @@ import { appHistoryLine } from './appHistoryText';
 import { commandFileHistoryLine, writtenHistoryLine } from './historyMessage';
 import { previewGateHistoryLine } from './previewGate';
 import { placementPromptText } from './placementPromptText';
+import { isoLinkDisplayText } from './isoLinkText';
 
 /** First line of every LIST report in the command history. */
 export const LIST_REPORT_HEADER = '--- LIST REPORT ---';
@@ -217,7 +218,27 @@ const PLINE_STEP = /^PLINE (Specify next point|Specify arc endpoint) \[[^\]]*\](
 
 // The English [Arc/Close/Undo] list shows each key as the first letter. A translated word does not, e.g. Danish
 // "Luk" closes with C, and L is the Line toggle (#322). So translated prompts name each key: "Luk (C)".
+// The steps after a PLINE Width, Halfwidth or arc choice (tegn-pline-ellipse-01); the value stays as written.
+const PLINE_ASKS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/^PLINE Specify starting width <(.*)>:$/, 'PLINE Specify starting width <{value}>:'],
+  [/^PLINE Specify ending width <(.*)>:$/, 'PLINE Specify ending width <{value}>:'],
+  [/^PLINE Specify starting half-width <(.*)>:$/, 'PLINE Specify starting half-width <{value}>:'],
+  [/^PLINE Specify ending half-width <(.*)>:$/, 'PLINE Specify ending half-width <{value}>:'],
+  [/^PLINE Specify endpoint of arc \(R=(.*)\):$/, 'PLINE Specify endpoint of arc (R={value}):'],
+  [/^PLINE Specify endpoint of arc \(angle=(.*)°\):$/, 'PLINE Specify endpoint of arc (angle={value}°):'],
+  [/^PLINE Specify radius of arc:$/, 'PLINE Specify radius of arc:'],
+  [/^PLINE Specify center point of arc:$/, 'PLINE Specify center point of arc:'],
+  [/^PLINE Specify endpoint of arc, or type the included angle:$/, 'PLINE Specify endpoint of arc, or type the included angle:'],
+  [/^PLINE Specify included angle:$/, 'PLINE Specify included angle:'],
+  [/^PLINE Specify second point on arc:$/, 'PLINE Specify second point on arc:'],
+  [/^PLINE Specify end point of arc:$/, 'PLINE Specify end point of arc:'],
+];
+
 function polylinePrompt(prompt: string, options: readonly CommandChoice[] | undefined, lang: AppLanguage): string | null {
+  for (const [re, key] of PLINE_ASKS) {
+    const m = re.exec(prompt);
+    if (m) return trFmt(key, { value: m[1] ?? '' }, lang);
+  }
   const step = PLINE_STEP.exec(prompt);
   if (!step || !options?.length) return null;
   const choices = options.map((opt) => `${commandChoiceLabel(opt, 'PLINE', lang)} (${opt.keyword})`).join(', ');
@@ -282,14 +303,22 @@ function pickStepHistoryLine(line: string, lang: AppLanguage): string | null {
   return null;
 }
 
-type PromptState = { prompt: string; promptDa?: string; name?: string; options?: readonly CommandChoice[] };
+type PromptState = { mode?: string; prompt: string; promptDa?: string; name?: string; options?: readonly CommandChoice[] };
 
 /**
  * The prompt of the active command step in the UI language. The texts written for Danish, Turkish and Chinese
  * come first; a prompt they leave in English uses its `prompt.*` catalog key, which every language has (F9).
  */
 export function commandPrompt(state: PromptState, lang: AppLanguage): string {
+  if (state.name === 'PLACEBLOCK') {
+    if (state.mode === 'NORTH_BASE' || state.mode === 'NORTH_DIRECTION') {
+      return trUi('Click the base, then the north direction.', lang, 'site');
+    }
+    const bar = /^PLACEBLOCK "SCALEBAR 1:([^"]+)" .*rot ([^°]+)°/.exec(state.prompt);
+    if (bar) return trUi('Scale bar', lang) + ' 1:' + bar[1] + ' · ' + bar[2] + '° · R +90° · Esc / Enter';
+  }
   const command = state.name ?? state.prompt.split(/[ :]/)[0];
+  if (command === 'DIMLUNIT') return state.prompt.replace(/Decimal|Engineering|Architectural|Fractional/g, word => trUi(word, lang));
   const buttons = (list: string) => promptOptionList(list, state.options, command, lang);
   const shown = builtInPrompt(state, lang);
   if (shown === state.prompt) return catalogPrompt(state.prompt, lang, buttons) ?? shown;
@@ -328,8 +357,8 @@ export function promptOptionList(list: string, options: readonly CommandChoice[]
 
 function builtInPrompt({ prompt, promptDa, name, options }: PromptState, lang: AppLanguage): string {
   if (lang === 'en') return prompt;
-  // LAYMRG writes its prompts with historyLine, so they come from the cmd.history catalog (laymrg-retning-01).
-  if (prompt.startsWith('LAYMRG: ')) {
+  // Clipping, DOGBONE and layer commands write their prompts with historyLine (cmd.history catalog).
+  if (/^(?:DOGBONE|LAYMRG|LAYDEL|LAYMCUR|LAYFRZ|LAYOFF|LAYLCK|LAYULK|LAYISO): /.test(prompt) || prompt.startsWith('XCLIP') || prompt.startsWith('IMAGECLIP')) {
     const merge = commandFileHistoryLine(prompt, lang);
     if (merge !== null) return merge;
   }
@@ -347,6 +376,8 @@ function builtInPrompt({ prompt, promptDa, name, options }: PromptState, lang: A
     const smart = smartDimPrompt(prompt, lang);
     if (smart !== null) return smart;
   }
+  const isoLink = isoLinkDisplayText(prompt, lang);
+  if (isoLink) return isoLink;
   if (lang === 'da' && prompt === 'BOUNDARY Pick internal point inside any enclosed region of lines/arcs/polylines:') {
     return 'BOUNDARY Klik inde i et lukket område af linjer, buer eller polylinjer:';
   }
@@ -403,6 +434,7 @@ function builtInPrompt({ prompt, promptDa, name, options }: PromptState, lang: A
   return prompt
     .replace(/^OFFSET Specify distance <([^>]+)> or click object/, 'OFFSET Angiv afstand <$1> eller klik på objektet')
     .replace(/^OFFSET \(Dist=([^)]+)\) (Select object or enter distance|Select object to offset|Select next object to offset or type new distance) ·/, 'OFFSET ($1) Vælg objekt eller angiv afstand ·')
+    .replace(/^OFFSET Specify distance <([^>]+)> ·/, 'OFFSET Angiv afstand <$1> ·')
     .replace('Layer: Current', 'Lag: Aktivt lag')
     .replace('Layer: Source', 'Lag: Kildelag')
     .replace(/^OFFSET Specify offset distance <([^>]+)> or click object to offset:$/, 'OFFSET Angiv afstand <$1> eller klik på objektet:')
@@ -423,7 +455,7 @@ const messages = new Map([
   ['MVIEW: All viewports are locked — unlock one in Sheets › Viewports to arrange it.', 'MVIEW: Alle visningsvinduer er låst. Lås et op under Ark og visningsvinduer for at arrangere det.'],
   ['MVIEW: All viewports on this sheet are locked — unlock one to arrange it.', 'MVIEW: Alle visningsvinduer på arket er låst. Lås et op for at arrangere det.'],
   ['MVIEW: No room to arrange around the locked viewports — unlock or move them first.', 'MVIEW: Der er ikke plads omkring de låste visningsvinduer. Lås dem op eller flyt dem først.'],
-  ['MVIEW: Click on the sheet, type x,y in sheet mm, a scale (FIT / 50 / 1:100), ARRANGE or DONE.', 'MVIEW: Klik på arket, eller skriv x,y i mm på arket, en målestok (FIT / 50 / 1:100), ARRANGE eller DONE.'],
+  ['MVIEW: Click on the sheet, type x,y in sheet mm, a scale (FIT, 50 = 1:50, or 5:1 to enlarge), ARRANGE or DONE.', 'MVIEW: Klik på arket, eller skriv x,y i mm på arket, en målestok (FIT, 50 = 1:50 eller 5:1 for at forstørre), ARRANGE eller DONE.'],
   ['MVIEW cancelled — no viewport placed, back to Model Space.', 'MVIEW afbrudt. Intet visningsvindue placeret. Tilbage i modelrum.'],
   ['MVIEW cancelled — no viewport placed, back to the previous sheet.', 'MVIEW afbrudt. Intet visningsvindue placeret. Tilbage på det forrige ark.'],
   ['ETRANSMIT: Opened Package & Export (eTransmit ZIP).', 'ETRANSMIT · Pak og eksportér åbnet (eTransmit ZIP).'],
@@ -502,6 +534,13 @@ const COMPILE_ENABLE_AI = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FRE
 // History lines every language takes from the UI catalog (#217 B2/B3). Only exact application messages match;
 // user input, layer names and file names are copied unchanged into the {placeholders}.
 const CATALOG_HISTORY_LINES: ReadonlySet<string> = new Set([
+  // Quick Bar (hurtigbaand-03): View → Quick Bar, its ⋯ menu and Clear history.
+  'Quick Bar shown below the Ribbon. Hide it with the arrow at its right end or in View → Quick Bar.',
+  'Quick Bar hidden. Show it again in View → Quick Bar.',
+  'QUICKBAR: The Quick Bar is a Preview feature. Turn on Settings → Show Preview / Experimental Features first.',
+  'Quick Bar: Suggested next is shown.',
+  'Quick Bar: Suggested next is off. Turn it on again in the Quick Bar’s ⋯ menu or in Settings.',
+  'Quick Bar: history cleared on this computer.',
   'COPYCLIP: No objects selected.',
   'STRETCH: Crossing window — specify first corner.',
   'STRETCH: Specify base point (click or type x,y · Esc to cancel).',
@@ -545,7 +584,13 @@ const CATALOG_HISTORY_LINES: ReadonlySet<string> = new Set([
   'JOIN: No touching endpoints found among selected objects.',
   'No touching endpoints found among selected objects.',
   'EXPLODE: Selected object(s) cannot be exploded further.',
+  'EXPLODE: Arc text cannot be exploded. Use Text to Lines (TXTEXP) to turn it into lines.',
   'UNGROUP: Selected objects are not in a group.',
+  // GROUP names (gruppe-navn-01).
+  'GROUP: To give it a name, type it in Properties, or type GROUP and the name.',
+  'GROUP: The selected objects are already a group. To name it, type GROUP and the name, or use Properties.',
+  'GROUP: A group name can have at most 255 characters. Nothing was changed.',
+  'GROUP: Type a name for the group. Nothing was changed.',
   'UNISOLATEOBJECTS: All hidden objects restored.',
   'DRAWORDER: Select objects first.',
   'DRAWORDER: Brought selected object(s) to front.',
@@ -575,6 +620,14 @@ const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: R
   [/^(Desk2D v\S+) (— Strictly 2D CAD Studio: .+)$/, (m) => `{version} ${m[2]}`, ['version']],
   [/^NEW: Opened blank (\w+) drawing (".+" \([^)]+\))\.$/, 'NEW: Opened blank {format} drawing {file}.', ['format', 'file']],
   [/^Already open: (".+")\. Switched to its tab\.$/s, 'Already open: {file}. Switched to its tab.', ['file']],
+  // fortryd-graense (skabelon-indgange-01): the oldest Undo steps of a drawing are dropped.
+  [/^UNDO: Desk2D keeps the last (\d+) steps of this drawing\. Older steps are removed as you work; the drawing itself does not change\.$/,
+    'UNDO: Desk2D keeps the last {count} steps of this drawing. Older steps are removed as you work; the drawing itself does not change.', ['count']],
+  [/^Nothing more to undo: only the last (\d+) steps of this drawing are kept\. Older steps were removed\.$/,
+    'Nothing more to undo: only the last {count} steps of this drawing are kept. Older steps were removed.', ['count']],
+  // gem-alle (skabelon-indgange-01): Save All names its files and the ones copied unchanged.
+  [/^SAVEALL: Files: (.+)\.$/s, 'SAVEALL: Files: {files}.', ['files']],
+  [/^SAVEALL: Unchanged, copied as opened: (.+)\.$/s, 'SAVEALL: Unchanged, copied as opened: {files}.', ['files']],
   [/^ARRAY \(Rectangular\): Created (\d+) associative copies \((\d+)×(\d+)\)\. Edit live with ARRAYEDIT \(AE\)\.$/,
     'ARRAY (Rectangular): Created {count} associative copies ({rows}×{cols}). Edit live with ARRAYEDIT (AE).', ['count', 'rows', 'cols']],
   [/^ARRAY \(Polar\): Created (\d+) associative copies \((\d+) total items over (-?\d+(?:\.\d+)?)°\)\. Edit live with ARRAYEDIT \(AE\)\.$/,
@@ -621,12 +674,39 @@ const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: R
       return `Merged {count} objects into ${m[2] === '1' ? `1 ${kind}` : `{out} ${kind}s`}${m[4] ? ' ({gaps} had a gap)' : ''}.`;
     },
     ['count', 'out', '', 'gaps']],
+  // friktion-smartdim-join-01: JOIN nearest gap measurement and one-shot tolerance repair (with honest unjoined counts).
+  [/^(JOIN: )?No touching endpoints found \(nearest gap: ([0-9.]+) (\S+)\)\.$/,
+    (m) => `${m[1] ? 'JOIN: ' : ''}No touching endpoints found (nearest gap: {gap} {unit}).`,
+    ['', 'gap', 'unit']],
+  [/^JOIN: Joined (\d+) objects into (\d+) polylines? using ([0-9.]+) (\S+) gap tolerance\.$/,
+    (m) => `JOIN: Joined {count} objects into ${m[2] === '1' ? '1 polyline' : '{polylines} polylines'} using {tol} {unit} gap tolerance.`,
+    ['count', 'polylines', 'tol', 'unit']],
+  [/^JOIN: Joined (\d+) objects into (\d+) polylines? using ([0-9.]+) (\S+) gap tolerance \((\d+) not joined\)\.$/,
+    (m) => `JOIN: Joined {count} objects into ${m[2] === '1' ? '1 polyline' : '{polylines} polylines'} using {tol} {unit} gap tolerance ({unjoined} not joined).`,
+    ['count', 'polylines', 'tol', 'unit', 'unjoined']],
+  [/^JOIN: Joined (\d+) objects into (\d+) polylines? using ([0-9.]+) (\S+) gap tolerance \((\d+) not joined; next gap: ([0-9.]+) (\S+)\)\.$/,
+    (m) => `JOIN: Joined {count} objects into ${m[2] === '1' ? '1 polyline' : '{polylines} polylines'} using {tol} {unit} gap tolerance ({unjoined} not joined; next gap: {nextGap} {unit}).`,
+    ['count', 'polylines', 'tol', 'unit', 'unjoined', 'nextGap']],
   [/^EXPLODE: Exploded (\d+) object\(s\) into (\d+) entities\.$/,
     (m) => (m[1] === '1' ? 'EXPLODE: Exploded 1 object into {entities} entities.' : 'EXPLODE: Exploded {count} objects into {entities} entities.'),
     ['count', 'entities']],
   [/^ERASE: Deleted (\d+) object(?:s|\(s\))?\. \(Type OOPS to restore\.\)$/,
     (m) => (m[1] === '1' ? 'ERASE: Deleted 1 object. (Type OOPS to restore.)' : 'ERASE: Deleted {count} objects. (Type OOPS to restore.)'), ['count']],
+  [/^ERASE: Deleted (\d+) objects? from the sheet\. \(Ctrl\+Z to undo\.\)$/,
+    (m) => (m[1] === '1' ? 'ERASE: Deleted 1 object from the sheet. (Ctrl+Z to undo.)' : 'ERASE: Deleted {count} objects from the sheet. (Ctrl+Z to undo.)'), ['count']],
   [/^GROUP: Grouped (\d+) objects\.$/, 'GROUP: Grouped {count} objects.', ['count']],
+  // The group name stays as written (gruppe-navn-01).
+  [/^GROUP: Grouped (\d+) objects as (".+")\.$/s, 'GROUP: Grouped {count} objects as {name}.', ['count', 'name']],
+  [/^GROUP: The selected objects are already the group (".+")\. To rename it, type GROUP and the new name, or use Properties\.$/s,
+    'GROUP: The selected objects are already the group {name}. To rename it, type GROUP and the new name, or use Properties.', ['name']],
+  [/^GROUP: The group is already named (".+")\.$/s, 'GROUP: The group is already named {name}.', ['name']],
+  [/^GROUP: Renamed the group (".+") to (".+")\.$/s, 'GROUP: Renamed the group {old} to {name}.', ['old', 'name']],
+  [/^GROUP: Named the group (".+")\.$/s, 'GROUP: Named the group {name}.', ['name']],
+  [/^GROUP: The new group will be named (".+")\.$/s, 'GROUP: The new group will be named {name}.', ['name']],
+  [/^GROUP: There is already a group named (".+")\. Nothing was changed\. Type another name\.$/s,
+    'GROUP: There is already a group named {name}. Nothing was changed. Type another name.', ['name']],
+  [/^GROUP: A group name cannot start with \* or contain these characters: (.+)\. Nothing was changed\.$/s,
+    'GROUP: A group name cannot start with * or contain these characters: {chars}. Nothing was changed.', ['chars']],
   [/^UNGROUP: Ungrouped (\d+) group\(s\)\.$/,
     (m) => (m[1] === '1' ? 'UNGROUP: Ungrouped 1 group.' : 'UNGROUP: Ungrouped {count} groups.'), ['count']],
   [/^ISOLATEOBJECTS: Isolated (\d+) object\(s\)\. Run UNISOLATEOBJECTS to restore all\.$/,
@@ -808,6 +888,8 @@ const UNDO_LABEL_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: RegExp
   [/^Rectangular Array \((\d+)×(\d+)\)$/, 'Rectangular Array ({rows}×{cols})', ['rows', 'cols']],
   [/^Path Array \(1 copy\)$/, 'Path Array (1 copy)', []],
   [/^Path Array \((\d+) copies\)$/, 'Path Array ({count} copies)', ['count']],
+  [/^Copy \((\d+) copies\)$/, 'Copy ({count} copies)', ['count']],
+  [/^Grip edit$/, 'Grip edit', []],
   [/^Sheet (".*") \(([^()]+)\)$/s, 'Sheet {name} ({paper})', ['name', 'paper']],
   [/^(Create|Delete) Block (".*")$/s, (m) => `${m[1]} Block {name}`, ['', 'name']],
   [/^(Save|Restore|Delete) Layer State (.+)$/s, (m) => `${m[1]} Layer State {name}`, ['', 'name']],
@@ -816,18 +898,30 @@ const UNDO_LABEL_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: RegExp
   [/^Clean & prepare$/, 'Clean & prepare', []],
   [/^Point style$/, 'Point style', []],
   [/^Point size$/, 'Point size', []],
+  // Linked Iso View (ISOLINK): placing a view, Break link and Switch projection.
+  [/^(Linked iso view|Break iso link|Switch iso projection|Add iso originals|Remove iso originals)$/, (m) => m[1], ['']],
+  // skitsemaal-eksport-01: sketch dimensions made into drawing dimensions (Save question, Parameters).
+  [/^Show sketch dimensions as dimensions$/, 'Show sketch dimensions as dimensions', []],
   // maal-paa-valgt-lag-01: the layer for new dimensions (Dim Styles) and the one-click move in the result banner.
-  [/^(Layer for new dimensions|Move to current layer)$/, (m) => m[1], ['']],
+  [/^(Layer for new dimensions|Move to current layer|Link dimensions|Include next room)$/, (m) => m[1], ['']],
+  // stregtype-indgang-01: Home › Linetype on the selected objects.
+  [/^Linetype$/, 'Linetype', []],
   [/^(Section Style|Text Style|Apply Text Style|Dim Style|Active Dim Style|Apply Dim Style): (.*)$/s, (m) => `${m[1]}: {name}`, ['', 'name']],
   [/^Spell: (".*") → (".*")$/s, 'Spell: {from} → {to}', ['from', 'to']],
   [/^Overkill \((\d+)\)$/, 'Overkill ({count})', ['count']],
   [/^Purge \((\d+) unused\)$/, 'Purge ({count} unused)', ['count']],
   [/^Join \((\d+) → (\d+)\)$/, 'Join ({from} → {to})', ['from', 'to']],
+  [/^Join \(tol\. (\S+) (\S+)\)$/, 'Join (tol. {tol} {unit})', ['tol', 'unit']],
+  [/^Close gap \((\S+) (\S+)\)$/, 'Close gap ({gap} {unit})', ['gap', 'unit']],
+  [/^Smart Dimension$/, 'Smart Dimension', []],
   [/^Flatten \((\d+)\)$/, 'Flatten ({count})', ['count']],
+  // mine-blokke-valg-01: INSERT › Fetch blocks from a file.
+  [/^Fetch blocks from a file$/, 'Fetch blocks from a file', []],
   [/^Burst \((\d+) blocks?\)$/, (m) => (m[1] === '1' ? 'Burst (1 block)' : 'Burst ({count} blocks)'), ['count']],
   [/^Find Blocks "(.*)" \((\d+)\)$/s, 'Find Blocks "{name}" ({count})', ['name', 'count']],
   [/^Find & Replace \((".*") → (".*")\)$/s, 'Find & Replace ({from} → {to})', ['from', 'to']],
   [/^Replace All \((\d+) × (".*")\)$/s, 'Replace All ({count} × {text})', ['count', 'text']],
+  [/^Add Ø([^ ]+) hole dimension$/, 'Add Ø{dia} hole dimension', ['dia']],
 ];
 
 function fillCatalogTemplate(
@@ -874,9 +968,160 @@ function languageSwitchedHistoryLine(line: string, lang: AppLanguage): string | 
     { language: trUi(m[1], lang, 'tekstfejl') }, lang, 'tekstfejl');
 }
 
+function translateJoinDetailPart(part: string, lang: AppLanguage): string | null {
+  let m: RegExpExecArray | null;
+  if ((m = /^nearest gap: ([0-9.]+) (\S+)$/.exec(part))) {
+    return trFmt('nearest gap: {gap} {unit}', { gap: m[1], unit: m[2] }, lang);
+  }
+  if ((m = /^next gap: ([0-9.]+) (\S+)$/.exec(part))) {
+    return trFmt('next gap: {gap} {unit}', { gap: m[1], unit: m[2] }, lang);
+  }
+  if ((m = /^([0-9.]+) (\S+) gap prevents closing$/.exec(part))) {
+    return trFmt('{gap} {unit} gap prevents closing', { gap: m[1], unit: m[2] }, lang);
+  }
+  if ((m = /^(\d+) not joined \(([0-9.]+) (\S+) gap\)$/.exec(part))) {
+    return trFmt(
+      m[1] === '1' ? '1 not joined ({gap} {unit} gap)' : '{unjoined} not joined ({gap} {unit} gap)',
+      { unjoined: m[1], gap: m[2], unit: m[3] },
+      lang,
+    );
+  }
+  if ((m = /^(\d+) not joined$/.exec(part))) {
+    return trFmt(m[1] === '1' ? '1 not joined' : '{unjoined} not joined', { unjoined: m[1] }, lang);
+  }
+  if ((m = /^(\d+) circles? cannot be joined$/.exec(part))) {
+    return trFmt(
+      m[1] === '1' ? '1 circle cannot be joined' : '{count} circles cannot be joined',
+      { count: m[1] },
+      lang,
+    );
+  }
+  if ((m = /^(\d+) objects? cannot be joined$/.exec(part))) {
+    return trFmt(
+      m[1] === '1' ? '1 object cannot be joined' : '{count} objects cannot be joined',
+      { count: m[1] },
+      lang,
+    );
+  }
+  return null;
+}
+
+function translateJoinMainClause(main: string, lang: AppLanguage): string | null {
+  let m: RegExpExecArray | null;
+  if ((m = /^Merged (\d+) objects into (\d+) (closed|open) polylines?$/.exec(main))) {
+    const plural = m[2] === '1' ? `1 ${m[3]} polyline` : `{polylines} ${m[3]} polylines`;
+    return trFmt(`Merged {count} objects into ${plural}`, { count: m[1], polylines: m[2] }, lang);
+  }
+  if ((m = /^Merged (\d+) objects into (\d+) polylines \((\d+) closed, (\d+) open\)$/.exec(main))) {
+    return trFmt(
+      'Merged {count} objects into {polylines} polylines ({closed} closed, {open} open)',
+      { count: m[1], polylines: m[2], closed: m[3], open: m[4] },
+      lang,
+    );
+  }
+  if ((m = /^Merged (\d+) objects into (\d+) (lines?|arcs?|objects?)$/.exec(main))) {
+    const kind = m[3].replace(/s$/, '');
+    const key = `Merged {count} objects into ${m[2] === '1' ? `1 ${kind}` : `{out} ${kind}s`}.`;
+    const tr = trFmt(key, { count: m[1], out: m[2] }, lang);
+    return tr.endsWith('.') ? tr.slice(0, -1) : tr;
+  }
+  if ((m = /^Joined (\d+) objects into (\d+) (closed|open) polylines? using ([0-9.]+) (\S+) gap tolerance$/.exec(main))) {
+    const plural = m[2] === '1' ? `1 ${m[3]} polyline` : `{polylines} ${m[3]} polylines`;
+    return trFmt(
+      `Joined {count} objects into ${plural} using {tol} {unit} gap tolerance`,
+      { count: m[1], polylines: m[2], tol: m[4], unit: m[5] },
+      lang,
+    );
+  }
+  if ((m = /^Joined (\d+) objects into (\d+) polylines \((\d+) closed, (\d+) open\) using ([0-9.]+) (\S+) gap tolerance$/.exec(main))) {
+    return trFmt(
+      'Joined {count} objects into {polylines} polylines ({closed} closed, {open} open) using {tol} {unit} gap tolerance',
+      { count: m[1], polylines: m[2], closed: m[3], open: m[4], tol: m[5], unit: m[6] },
+      lang,
+    );
+  }
+  if ((m = /^Closed 1 polyline \(([0-9.]+) (\S+) gap\)$/.exec(main))) {
+    return trFmt('Closed 1 polyline ({gap} {unit} gap)', { gap: m[1], unit: m[2] }, lang);
+  }
+  if ((m = /^Open contour has a ([0-9.]+) (\S+) gap$/.exec(main))) {
+    return trFmt('Open contour has a {gap} {unit} gap', { gap: m[1], unit: m[2] }, lang);
+  }
+  if (main === 'No touching endpoints found') {
+    return trUi('No touching endpoints found', lang);
+  }
+  if (main === 'No touching endpoints found among selected objects') {
+    const tr = trUi('No touching endpoints found among selected objects.', lang);
+    return tr.endsWith('.') ? tr.slice(0, -1) : tr;
+  }
+  if (
+    main === 'Circles cannot be joined — select open lines, arcs, or open polylines' ||
+    main === 'Selected objects cannot be joined — select open lines, arcs, or open polylines' ||
+    main === 'Only 1 open object selected — select at least 2 open objects'
+  ) {
+    return trUi(main, lang);
+  }
+  if ((m = /^Only 1 open object selected \((.+)\) — select at least 2 open objects$/.exec(main))) {
+    const parts = m[1].split('; ').map((p) => translateJoinDetailPart(p, lang));
+    if (parts.some((p) => p === null)) return null;
+    return trFmt('Only 1 open object selected ({details}) — select at least 2 open objects', { details: parts.join('; ') }, lang);
+  }
+  return null;
+}
+
+/** Find the index of the `" ("` that opens the balanced trailing `(...)` group at the end of `text`. */
+function findTrailingParenOpen(text: string): number {
+  if (!text.endsWith(')')) return -1;
+  let depth = 0;
+  for (let i = text.length - 1; i >= 0; i--) {
+    const ch = text[i];
+    if (ch === ')') depth++;
+    else if (ch === '(') {
+      depth--;
+      if (depth === 0) return i > 0 && text[i - 1] === ' ' ? i - 1 : -1;
+    }
+  }
+  return -1;
+}
+
+/** Modular JOIN result-line translator (handles open/closed status, real gaps, and separate non-joinable counts). */
+function translateJoinHistoryLine(line: string, lang: AppLanguage): string | null {
+  const hasPrefix = line.startsWith('JOIN: ');
+  const body = hasPrefix ? line.slice('JOIN: '.length) : line;
+  if (!body.endsWith('.')) return null;
+  const withoutDot = body.slice(0, -1);
+
+  // Try full main clause directly first (covers lines whose own clause ends with "(1 closed, 1 open)" or "(0.4 mm gap)").
+  const directMain = translateJoinMainClause(withoutDot, lang);
+  if (directMain !== null) {
+    return `${hasPrefix ? 'JOIN: ' : ''}${directMain}.`;
+  }
+
+  // Otherwise split trailing " (<details>)" (handling nested parens like "1 not joined (0.4 mm gap)").
+  const openIdx = findTrailingParenOpen(withoutDot);
+  if (openIdx > 0) {
+    const mainCandidate = withoutDot.slice(0, openIdx);
+    const detailRaw = withoutDot.slice(openIdx + 2, -1);
+    const mainTr = translateJoinMainClause(mainCandidate, lang);
+    if (mainTr !== null) {
+      const parts = detailRaw.split('; ').map((p) => translateJoinDetailPart(p, lang));
+      if (parts.every((p) => p !== null)) {
+        return `${hasPrefix ? 'JOIN: ' : ''}${mainTr} (${parts.join('; ')}).`;
+      }
+    }
+  }
+  return null;
+}
+
 // Translate only known application messages. Never substitute words in user commands or filenames.
 export function commandHistoryLine(line: string, lang: AppLanguage): string {
   if (lang === 'en') return line;
+  if (line.startsWith('Try again · ')) return trUi('Try again', lang) + line.slice('Try again'.length);
+  if (line.startsWith('ISOPROJECT ') || line.startsWith('PURE2D: ')) {
+    const prompt = catalogPrompt(line, lang);
+    if (prompt) return prompt;
+  }
+  const isoLink = isoLinkDisplayText(line, lang);
+  if (isoLink) return isoLink;
   const previewGate = previewGateHistoryLine(line, lang);
   if (previewGate) return previewGate;
   // oversaet-rest-kommandoer-01: a line written with its catalog key and values is shown from that key first.
@@ -906,6 +1151,8 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
   if (placement) return placement;
   const catalog = catalogHistoryLine(line, lang);
   if (catalog !== null) return catalog;
+  const joinLine = translateJoinHistoryLine(line, lang);
+  if (joinLine !== null) return joinLine;
   const purge = purgeHistoryLine(line, lang);
   if (purge) return purge;
   const smartDim = smartDimHistoryLine(line, lang);
@@ -920,7 +1167,10 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
   if (rectangle) return trFmt('RECTANG created ({size}).', { size: rectangle[1] }, lang);
   const layer = /^Created layer "(.+)"\.$/.exec(line);
   if (layer) return trFmt('Created layer "{name}".', { name: layer[1] }, lang);
-  if (line === '*Cancel*' || line === 'Settings: Preview / Experimental Features ENABLED.' ||
+  if (line === 'Select one unlocked horizontal or vertical line in model space.' ||
+      line === 'Click a pin or a rail. Enter or Esc finishes.' || line === 'Click a symbol pin. Esc cancels.' ||
+      line === 'No clear route. Pick another point on the rail or press Esc.' ||
+      line === '*Cancel*' || line === 'Settings: Preview / Experimental Features ENABLED.' ||
       line === 'Settings: Preview / Experimental Features DISABLED (showing verified Core 2D Drafting UI only).') {
     return trUi(line, lang);
   }
@@ -952,7 +1202,7 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
 // Lines translated since #327 (tekstfejl-samlekort). They come after the older translations, so a line the history
 // already showed in the UI language keeps its wording (#284, #290, #308, bank-f-033-02); these cover the rest.
 function tekstfejlHistoryLine(line: string, lang: AppLanguage): string | null {
-  const picked = pickStepHistoryLine(line, lang);
+  const picked = pickStepHistoryLine(line, lang) ?? pickStepPrompt(line, lang);
   if (picked) return picked;
   const pline = /^PLINE (created|closed) \((\d+) vertices\)\.$/.exec(line);
   if (pline) {
@@ -989,17 +1239,26 @@ export function commandOutcomeDetail(cmd: string, detail: string, lang: AppLangu
     : trFmt('Block: {v0}', { v0: m[2] }, lang, 'purge');
 }
 
-// Undo/Redo history lines (#284): "UNDO", "REDO" and "UNDO: <label>". The prefix is translated, and so is a
-// fixed label from UNDO_LABEL_TEMPLATES. Names in the label and unknown labels are copied unchanged.
+// Undo/Redo history lines (#284, fortryd-navne-01): "UNDO", "REDO", "UNDO: <label>", and "REDO: <label>".
+// The prefix is translated, and so is any label from UNDO_LABEL_TEMPLATES, cmdLabel::<label>, or UI catalog.
+// Names in the label and unknown labels are copied unchanged.
+function translateUndoStepLabel(label: string, lang: AppLanguage): string {
+  const preExport = /^Pre-Export: (.*)$/s.exec(label);
+  if (preExport) return trFmt('Pre-Export: {title}', { title: trUi(preExport[1], lang) }, lang);
+  const templated = fillCatalogTemplate(label, UNDO_LABEL_TEMPLATES, lang);
+  if (templated !== null) return templated;
+  if (hasUiKey(`cmdLabel::${label}`, lang)) return trUi(label, lang, 'cmdLabel');
+  if (hasUiKey(label, lang)) return trUi(label, lang);
+  return label;
+}
+
 function undoRedoHistoryLine(line: string, lang: AppLanguage): string | null {
   if (line === 'UNDO' || line === 'REDO') return trUi(line, lang, 'history');
-  if (!line.startsWith('UNDO: ')) return null;
-  const label = line.slice('UNDO: '.length);
-  const preExport = /^Pre-Export: (.*)$/s.exec(label);
-  // The Pre-Export category title is application text, so it is translated when the catalog has it.
-  const text = preExport ? trFmt('Pre-Export: {title}', { title: trUi(preExport[1], lang) }, lang)
-    : fillCatalogTemplate(label, UNDO_LABEL_TEMPLATES, lang) ?? label;
-  return trFmt('UNDO: {label}', { label: text }, lang, 'log');
+  const kind = line.startsWith('UNDO: ') ? 'UNDO' : line.startsWith('REDO: ') ? 'REDO' : null;
+  if (!kind) return null;
+  const label = line.slice(kind.length + 2);
+  const text = translateUndoStepLabel(label, lang);
+  return trFmt(`${kind}: {label}`, { label: text }, lang, 'log');
 }
 
 function danishMviewLine(line: string): string {

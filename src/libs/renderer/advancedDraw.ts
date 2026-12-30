@@ -9,6 +9,7 @@
  * fading set by the caller keep working.
  */
 import { cadFontPx } from './cadText';
+import { regionFillPaint, type PlotFillPaint } from '@core/plotFillStyle';
 import { resolveParameters } from '../parametric/expressions';
 import {
   arcSweepCCW,
@@ -47,7 +48,9 @@ import {
   GeometricConstraintKind,
   getToleranceDisplayRows,
   GradientEntity,
+  InsertEntity,
   isEntityVisible,
+  joggedDimensionSegments,
   layoutToleranceCell,
   parseToleranceCellTokens,
   xrefChildDoc,
@@ -290,18 +293,21 @@ export function drawRegionEntity(
   color: string,
   selected: boolean,
   hovered: boolean,
+  fill: PlotFillPaint | null = regionFillPaint(entity, color),
 ): void {
   const loops = screenLoops(entity.loops, toScreen);
   if (loops.length === 0) return;
 
   ctx.save();
-  ctx.save();
-  ctx.shadowBlur = 0;
-  ctx.fillStyle = color;
-  ctx.globalAlpha *= clamp01(entity.fillOpacity ?? 0.16);
-  traceLoops(ctx, loops);
-  ctx.fill('evenodd');
-  ctx.restore();
+  if (fill) {
+    ctx.save();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = fill.color;
+    ctx.globalAlpha *= fill.alpha;
+    traceLoops(ctx, loops);
+    ctx.fill('evenodd');
+    ctx.restore();
+  }
 
   ctx.strokeStyle = selected ? SELECT_COLOR : color;
   ctx.lineWidth = Math.max(ctx.lineWidth || 1, selected ? 2.3 : hovered ? 2.25 : 1);
@@ -757,6 +763,60 @@ export function drawXrefFrame(
   ctx.restore();
 }
 
+/**
+ * Dashed clip boundary + ✂ badge for a clipped ordinary block (`InsertEntity`), matching `drawXrefFrame` so clipped
+ * blocks have the same on-screen visual cue as clipped XREFs. Never called in PDF / Plot preview.
+ */
+export function drawInsertClipFrame(
+  ctx: CanvasRenderingContext2D,
+  entity: InsertEntity,
+  toScreen: ToScreen,
+  color: string,
+  selected: boolean,
+  hovered: boolean,
+): void {
+  if (!entity.clipPolygon || entity.clipPolygon.length < 3) return;
+  const pts = entity.clipPolygon.map(toScreen).filter(isFinitePoint);
+  if (pts.length < 3) return;
+  const active = selected || hovered;
+  const frameColor = selected ? SELECT_COLOR : hovered ? HOVER_COLOR : color;
+
+  ctx.save();
+  setSolidCrisp(ctx);
+  ctx.strokeStyle = frameColor;
+  ctx.lineWidth = selected ? 1.8 : hovered ? 1.5 : 1;
+
+  const sb = bboxFromPoints(pts);
+  const badgeX = sb.minX;
+  const badgeY = sb.minY;
+  const widthPx = sb.maxX - sb.minX;
+
+  ctx.save();
+  if (!active) ctx.globalAlpha *= 0.5;
+  ctx.setLineDash([10, 3, 2, 3]);
+  ctx.beginPath();
+  traceScreen(ctx, pts, true);
+  ctx.stroke();
+  ctx.restore();
+
+  if (active || widthPx >= 60) {
+    const label = `${entity.blockName} ✂`;
+    ctx.font = `600 10px ${FONT_SANS}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const w = ctx.measureText(label).width + 10;
+    if (!active) ctx.globalAlpha *= 0.8;
+    roundRectPath(ctx, badgeX, badgeY - 17, w, 15, 3);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillText(label, badgeX + 5, badgeY - 9);
+  }
+  ctx.restore();
+}
+
 // ---------- 6. SPLINE CONTROL POLYGON ----------
 
 export function drawSplineControlPolygon(
@@ -846,15 +906,21 @@ export function drawDimensionExtras(
   if (entity.dimType === 'jogged' && entity.jogPoint) {
     // Broken paths and their arrowhead were drawn by the base renderer from shared geometry.
     if (breaks.length === 0 && g.jogPath && g.jogPath.length >= 2 && dist(entity.p1, entity.p2) > 1e-9) {
-      strokePath(g.jogPath);
-      // Arrowhead on the arc, pointing outward along the radial leg (the shared tick, as in PDF/SVG/DXF).
+      for (const [a, b] of joggedDimensionSegments(entity, g, doc)) {
+        strokePath([a, b]);
+      }
+      // Arrowhead / tick on the arc rim, pointing along the radial leg (the shared tick, as in PDF/SVG/DXF).
       for (const tk of computeDimensionTicks(entity, g, doc)) {
-        if (tk.kind !== 'arrow') continue;
-        const tri = tk.triangle.map(toScreen);
-        if (!tri.every(isFinitePoint)) continue;
-        ctx.beginPath();
-        traceScreen(ctx, tri, true);
-        ctx.fill();
+        if (tk.kind === 'archtick') {
+          strokePath([tk.p1, tk.p2]);
+          if (tk.ext) strokePath(tk.ext);
+        } else {
+          const poly = (tk.kind === 'dot' ? tk.loop : tk.triangle).map(toScreen);
+          if (!poly.every(isFinitePoint)) continue;
+          ctx.beginPath();
+          traceScreen(ctx, poly, true);
+          ctx.fill();
+        }
       }
     }
   } else if (wantsJog) {
@@ -1640,6 +1706,8 @@ export function drawQuickMeasureOverlay(
   qm: QuickMeasureOverlay,
   toScreen: ToScreen,
   precision: number,
+  units?: string,
+  areaLabel = 'Area',
 ): void {
   const cur = toScreen(qm.cursor);
   if (!isFinitePoint(cur)) return;
@@ -1651,12 +1719,17 @@ export function drawQuickMeasureOverlay(
     text: '#ffedd5',
   };
   const orange = '#f97316';
+  const padGap = 3;
 
   ctx.save();
   setSolidCrisp(ctx);
-  const badges: { text: string; x: number; y: number }[] = [];
+  ctx.font = pill.font;
+  const candidates: Array<{ text: string; x: number; y: number; len: number; order: number }> = [];
+  const unitSuffix = units ? ` ${units}` : '';
 
-  for (const ray of [qm.left, qm.right, qm.up, qm.down]) {
+  const rays = [qm.left, qm.right, qm.up, qm.down];
+  for (let i = 0; i < rays.length; i++) {
+    const ray = rays[i];
     if (!ray || !Number.isFinite(ray.dist)) continue;
     const end = toScreen(ray.point);
     const len = dist(cur, end);
@@ -1690,14 +1763,57 @@ export function drawQuickMeasureOverlay(
     ctx.fill();
 
     const mid = midpoint(cur, end);
-    badges.push({ text: formatNumber(ray.dist, precision), x: mid.x, y: mid.y });
+    candidates.push({ text: `${formatNumber(ray.dist, precision)}${unitSuffix}`, x: mid.x, y: mid.y, len, order: i });
   }
 
-  if (qm.enclosedArea !== undefined && Number.isFinite(qm.enclosedArea) && qm.enclosedArea > 0) {
-    badges.push({ text: `Area ${formatNumber(qm.enclosedArea, precision)}`, x: cur.x, y: cur.y + 22 });
+  // Place non-overlapping pills: keep longer/clearer rays first, drop any pill that would collide.
+  const placed: Array<{ text: string; x: number; y: number; minX: number; maxX: number; minY: number; maxY: number; order: number }> = [];
+  const pillBox = (text: string, cx: number, cy: number) => {
+    const w = Math.max(pill.height, ctx.measureText(text).width + pill.height * 0.7);
+    const h = pill.height;
+    return { minX: cx - w / 2, maxX: cx + w / 2, minY: cy - h / 2, maxY: cy + h / 2, w, h };
+  };
+  const collides = (box: { minX: number; maxX: number; minY: number; maxY: number }) =>
+    placed.some(
+      (p) =>
+        box.minX - padGap < p.maxX &&
+        box.maxX + padGap > p.minX &&
+        box.minY - padGap < p.maxY &&
+        box.maxY + padGap > p.minY,
+    );
+
+  // Preserve ray order when spacing permits; prefer longer rays when tight.
+  const sorted = [...candidates].sort((a, b) => (Math.abs(b.len - a.len) > 12 ? b.len - a.len : a.order - b.order));
+  for (const c of sorted) {
+    const box = pillBox(c.text, c.x, c.y);
+    if (!collides(box)) {
+      placed.push({ text: c.text, x: c.x, y: c.y, ...box, order: c.order });
+    }
   }
+  placed.sort((a, b) => a.order - b.order);
+
+  if (qm.enclosedArea !== undefined && Number.isFinite(qm.enclosedArea) && qm.enclosedArea > 0) {
+    const areaText = `${areaLabel} ${formatNumber(qm.enclosedArea, precision)}${units ? ` ${units}²` : ''}`;
+    const sample = pillBox(areaText, 0, 0);
+    const halfW = sample.w / 2;
+    const spots: Point2D[] = [
+      { x: cur.x + halfW + 24, y: cur.y + 24 },
+      { x: cur.x - halfW - 24, y: cur.y + 24 },
+      { x: cur.x + halfW + 24, y: cur.y - 24 },
+      { x: cur.x - halfW - 24, y: cur.y - 24 },
+      { x: cur.x, y: cur.y + 42 },
+    ];
+    for (const spot of spots) {
+      const box = pillBox(areaText, spot.x, spot.y);
+      if (!collides(box)) {
+        placed.push({ text: areaText, x: spot.x, y: spot.y, ...box, order: 99 });
+        break;
+      }
+    }
+  }
+
   // Badges last, so no ray crosses their text.
-  for (const b of badges) drawPill(ctx, b.text, b.x, b.y, pill);
+  for (const b of placed) drawPill(ctx, b.text, b.x, b.y, pill);
   ctx.restore();
 }
 

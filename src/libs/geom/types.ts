@@ -68,6 +68,12 @@ export interface PolylineVertex {
   y: number;
   /** DXF bulge: tan(includedAngle / 4). 0 = straight line, >0 = CCW arc, <0 = CW arc */
   bulge?: number;
+  /**
+   * Width at the start and end of the segment that starts here (DXF 40/41). Only set when the widths differ
+   * between segments; a polyline with one width everywhere keeps it in the entity's `width` (DXF 43).
+   */
+  startWidth?: number;
+  endWidth?: number;
 }
 
 export type CurvePrimitive =

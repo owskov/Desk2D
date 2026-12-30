@@ -6,6 +6,9 @@ import { INTRO_LANGUAGES, languageLinks } from './intro-languages.mjs';
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
+// Every "Open in browser" button links to demo.startUrl (/start/), a counted redirect to the app (F-073), and
+// falls back to the app's own address when no start link is configured. Change the address only here.
+export const startHref = (config) => (config.demo?.url ? config.demo.startUrl || config.demo.url : '');
 const getPath = (obj, key) => key.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj);
 
 export function interpolate(str, vars) {
@@ -170,6 +173,29 @@ const DL_ICON = `<svg class="btn__icon" viewBox="0 0 20 20" aria-hidden="true"><
 const STORE_ICON = `<svg class="btn__icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3" width="6" height="6" rx="0.8" fill="currentColor"/><rect x="11" y="3" width="6" height="6" rx="0.8" fill="currentColor"/><rect x="3" y="11" width="6" height="6" rx="0.8" fill="currentColor"/><rect x="11" y="11" width="6" height="6" rx="0.8" fill="currentColor"/></svg>`;
 const PLATFORM_DL_ICON = `<svg class="platform-link__icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9m0 0-3.5-3.5M10 12l3.5-3.5M4 15.5h12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const APP_ICON = `<svg class="btn__icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8.5 6.8v4.4L12.3 9z" fill="currentColor"/><path d="M6.5 17h7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`;
+const SHARE_ICON = `<svg class="btn__icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 12.5V3m0 0L6.5 6.5M10 3l3.5 3.5M5.5 9.5h-1v7h11v-7h-1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+// Phone visitors: Desk2D is drawn on a computer. The box gives them a way on: send or copy this page's
+// address to themselves, watch a short film, see the downloads. CSS shows it only on phone-sized screens;
+// main.js wires the buttons (the phone's own share sheet when there is one, copy always). No form, no
+// e-mail, no outside service and no tracking. `p` holds reviewed text from the repository (may contain HTML).
+function renderPhonePath(p, { url, filmHref, downloadHref, downloadHreflang = '' }) {
+  const shown = url.replace(/^https?:\/\//, '');
+  return `<section class="phone-path" aria-labelledby="phone-path-title" data-phone-path>
+              <h2 class="phone-path__title" id="phone-path-title">${p.heading}</h2>
+              <p class="phone-path__body">${p.body}</p>
+              <div class="phone-path__actions">
+                <button class="btn btn--primary" type="button" data-phone-share hidden>${SHARE_ICON} ${esc(p.share)}</button>
+                <button class="btn btn--primary" type="button" data-phone-copy data-msg-copied="${esc(p.copied)}" data-msg-failed="${esc(p.copyFailed)}">${esc(p.copy)}</button>
+              </div>
+              <p class="phone-path__url">${esc(p.linkLabel)} <a class="mono" href="${esc(url)}" data-phone-link>${esc(shown)}</a></p>
+              <p class="phone-path__status" role="status" data-phone-status></p>
+              <ul class="phone-path__links">
+                <li><a href="${esc(filmHref)}">${p.film}</a></li>
+                <li><a href="${esc(downloadHref)}"${downloadHreflang ? ` hreflang="${esc(downloadHreflang)}"` : ''}>${p.downloads}</a></li>
+              </ul>
+            </section>`;
+}
 const MENU_ICON = `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5.5h14M3 10h14M3 14.5h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`;
 const GLOBE_ICON = `<svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="7.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M2.75 10h14.5M10 2.75c2 2 3 4.4 3 7.25s-1 5.25-3 7.25c-2-2-3-4.4-3-7.25s1-5.25 3-7.25z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>`;
 
@@ -284,11 +310,11 @@ function renderHeader({ t, lang, slug, config, otherSlug = slug }) {
   let mobileCtaLink = '';
   if (hasDemo && hasDl) {
     ctaHtml = `<a class="btn btn--sm btn--quiet topbar__download" href="${esc(anc('download'))}">${DL_ICON} ${esc(t.nav.download)}</a>
-      <a class="btn btn--sm btn--primary topbar__launch" href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="topbar">${esc(t.nav.tryOnline)}</a>`;
-    mobileCtaLink = `<a href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="mobile-menu">${esc(t.nav.tryOnline)}</a>`;
+      <a class="btn btn--sm btn--primary topbar__launch" href="${esc(startHref(config))}" data-track-event="cta_launch_app" data-track-label="topbar">${esc(t.nav.tryOnline)}</a>`;
+    mobileCtaLink = `<a href="${esc(startHref(config))}" data-track-event="cta_launch_app" data-track-label="mobile-menu">${esc(t.nav.tryOnline)}</a>`;
   } else if (hasDemo) {
-    ctaHtml = `<a class="btn btn--sm btn--primary topbar__launch" href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="topbar">${esc(t.nav.tryOnline)}</a>`;
-    mobileCtaLink = `<a href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="mobile-menu">${esc(t.nav.tryOnline)}</a>`;
+    ctaHtml = `<a class="btn btn--sm btn--primary topbar__launch" href="${esc(startHref(config))}" data-track-event="cta_launch_app" data-track-label="topbar">${esc(t.nav.tryOnline)}</a>`;
+    mobileCtaLink = `<a href="${esc(startHref(config))}" data-track-event="cta_launch_app" data-track-label="mobile-menu">${esc(t.nav.tryOnline)}</a>`;
   } else if (hasDl) {
     ctaHtml = `<a class="btn btn--sm btn--primary topbar__launch" href="${esc(anc('download'))}">${DL_ICON} ${esc(t.nav.download)}</a>`;
   } else {
@@ -351,10 +377,10 @@ function renderFooter({ t, lang, slug, config, vars, includeLightbox, extraScrip
   const hasDemo = Boolean(config.demo?.url);
   let startLinks = '';
   if (hasDemo && hasDl) {
-    startLinks = `<li><a href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="footer">${esc(t.nav.tryOnline)}</a></li>
+    startLinks = `<li><a href="${esc(startHref(config))}" data-track-event="cta_launch_app" data-track-label="footer">${esc(t.nav.tryOnline)}</a></li>
         <li><a href="${esc(home)}#download">${esc(t.nav.download)}</a></li>`;
   } else if (hasDemo) {
-    startLinks = `<li><a href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="footer">${esc(t.nav.tryOnline)}</a></li>`;
+    startLinks = `<li><a href="${esc(startHref(config))}" data-track-event="cta_launch_app" data-track-label="footer">${esc(t.nav.tryOnline)}</a></li>`;
   } else if (hasDl) {
     startLinks = `<li><a href="${esc(home)}#download">${esc(t.nav.download)}</a></li>`;
   } else {
@@ -478,10 +504,10 @@ function renderSubpageCta({ t, lang, config, vars }) {
 
   let actions = '';
   if (hasDemo && hasDl) {
-    actions = `<a class="btn btn--primary" href="${esc(config.demo.url)}">${APP_ICON} ${I(t.hero.ctaTry)}</a>
+    actions = `<a class="btn btn--primary" href="${esc(startHref(config))}">${APP_ICON} ${I(t.hero.ctaTry)}</a>
       <a class="btn btn--quiet" href="${esc(home)}#download">${DL_ICON} ${I(t.hero.ctaDownload)}</a>`;
   } else if (hasDemo) {
-    actions = `<a class="btn btn--primary" href="${esc(config.demo.url)}">${APP_ICON} ${I(t.hero.ctaTry)}</a>`;
+    actions = `<a class="btn btn--primary" href="${esc(startHref(config))}">${APP_ICON} ${I(t.hero.ctaTry)}</a>`;
   } else if (hasDl) {
     actions = `<a class="btn btn--primary" href="${esc(home)}#download">${DL_ICON} ${I(t.hero.ctaDownload)}</a>`;
   } else {
@@ -625,11 +651,11 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
       secondaryHeroCta = `<a class="btn btn--quiet btn--lg" href="${esc(defHref)}" data-os-hero-cta data-track-event="cta_download" data-track-label="${esc(defTrack)}" data-win-href="${esc(winHrefAttr)}" data-win-label="${winLabelAttr}" data-win-track="${esc(winTrackAttr)}"${winModeAttr} data-mac-href="#download" data-mac-label="${I(t.hero.ctaMacDmg)}" data-mac-track="hero-macos-dmg" data-mac-icon="dl" data-linux-href="#download" data-linux-label="${I(t.hero.ctaLinuxAppImage)}" data-linux-track="hero-linux-appimage" data-linux-icon="dl" data-fallback-href="#download" data-fallback-label="${I(t.hero.ctaDesktopFallback)}" data-fallback-track="hero-download" data-fallback-icon="dl">${iconHtml} <span data-os-cta-label>${defLabel}</span></a>`;
     }
     heroActions = `
-          <a class="btn btn--primary btn--lg" href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="hero">${APP_ICON} ${I(t.hero.ctaTry)}</a>
+          <a class="btn btn--primary btn--lg" href="${esc(startHref(config))}" data-track-event="cta_launch_app" data-track-label="hero">${APP_ICON} ${I(t.hero.ctaTry)}</a>
           ${secondaryHeroCta}`;
   } else if (hasDemo) {
     heroActions = `
-          <a class="btn btn--primary btn--lg" href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="hero">${APP_ICON} ${I(t.hero.ctaTry)}</a>
+          <a class="btn btn--primary btn--lg" href="${esc(startHref(config))}" data-track-event="cta_launch_app" data-track-label="hero">${APP_ICON} ${I(t.hero.ctaTry)}</a>
           <a class="btn btn--quiet btn--lg" href="${esc(featuresHref)}">${I(t.hero.ctaFeatures)}</a>`;
   } else if (hasDl) {
     heroActions = `
@@ -762,7 +788,7 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
 
   const woodBody = (config.media?.woodCaptureReady || isLive) ? t.s2.woodBodyLive : t.s2.woodBodyPre;
   const occasionalBody = hasDemo ? t.s2.occasionalBodyDemo : t.s2.occasionalBodyNoDemo;
-  const occasionalHref = hasDemo ? config.demo.url : '#download';
+  const occasionalHref = hasDemo ? startHref(config) : '#download';
   const occasionalCta = hasDemo ? t.s2.occasionalCtaDemo : (hasDl ? t.s2.occasionalCtaDl : t.s2.occasionalCtaPre);
 
   const soloLinks = [];
@@ -856,7 +882,7 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
               <p class="download-card__meta mono">${esc(lang === 'da' ? config.release.browserPlatformDa : config.release.browserPlatform)}</p>
               <p>${esc(t.s7.browserBody)}</p>
             </div>
-            <div><a class="btn btn--primary btn--lg" href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="download-section">${APP_ICON} ${esc(t.s7.browserBtn)}</a></div>
+            <div><a class="btn btn--primary btn--lg" href="${esc(startHref(config))}" data-track-event="cta_launch_app" data-track-label="download-section">${APP_ICON} ${esc(t.s7.browserBtn)}</a></div>
           </div>
           <div class="download-card download-card--spec">
             <div class="spec-grid">${demoOnlyCells.join('')}</div>
@@ -887,7 +913,7 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
                 ${downloadNotice}
                 <div class="download-rec__fallback-actions">
                   ${installerLink}
-                  ${hasDemo ? `<a href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="win-store-fallback-browser">${esc(t.s7.recWinStoreFallbackBrowserBtn)}</a>` : ''}
+                  ${hasDemo ? `<a href="${esc(startHref(config))}" data-track-event="cta_launch_app" data-track-label="win-store-fallback-browser">${esc(t.s7.recWinStoreFallbackBrowserBtn)}</a>` : ''}
                 </div>
                 ${safetyHelp}
                 <a href="${esc(feedbackHref)}">${esc(t.s7.recWinStoreReport)}</a>
@@ -906,7 +932,7 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
             </div>
             <div class="download-rec__action">
               <a class="btn btn--primary btn--lg" href="${esc(storeAppHref || storeHref)}"${storeAppHref ? '' : ' target="_blank" rel="noopener"'} data-store-cta data-track-event="cta_download" data-track-label="win-store">${STORE_ICON} ${esc(t.s7.recWinStoreBtn)}</a>
-              ${hasDemo ? `<a href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="win-store-alt-browser">${esc(t.s7.recWinStoreAltBrowser)}</a>` : ''}
+              ${hasDemo ? `<a href="${esc(startHref(config))}" data-track-event="cta_launch_app" data-track-label="win-store-alt-browser">${esc(t.s7.recWinStoreAltBrowser)}</a>` : ''}
             </div>
             ${winStoreFallbackHtml}
           </div>`
@@ -923,7 +949,7 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
             <div class="download-rec__action">
               ${downloadNotice}
               <a class="btn btn--primary btn--lg" href="${esc(primaryHref)}" download data-track-event="cta_download" data-track-label="win-setup">${DL_ICON} ${I(t.s7.recWinExeBtn)}</a>
-              ${hasDemo ? `<p class="download-rec__alt">${esc(t.s7.recWinExeAltPrefix)} <a href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="download-rec-alt">${esc(t.s7.recWinExeAltLink)}</a></p>` : ''}
+              ${hasDemo ? `<p class="download-rec__alt">${esc(t.s7.recWinExeAltPrefix)} <a href="${esc(startHref(config))}" data-track-event="cta_launch_app" data-track-label="download-rec-alt">${esc(t.s7.recWinExeAltLink)}</a></p>` : ''}
             </div>
           </div>`;
 
@@ -939,7 +965,7 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
             </div>
             <div class="download-rec__action">
               <a class="btn btn--primary btn--lg" href="/dl/macos-dmg" download data-track-event="cta_download" data-track-label="macos-dmg-rec">${DL_ICON} ${esc(t.s7.recMacBtn)}</a>
-              ${hasDemo ? `<p class="download-rec__alt">${esc(t.s7.recAltBrowserPrefix)} <a href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="download-rec-mac-alt">${esc(t.s7.recAltBrowserLink)}</a></p>` : ''}
+              ${hasDemo ? `<p class="download-rec__alt">${esc(t.s7.recAltBrowserPrefix)} <a href="${esc(startHref(config))}" data-track-event="cta_launch_app" data-track-label="download-rec-mac-alt">${esc(t.s7.recAltBrowserLink)}</a></p>` : ''}
             </div>
           </div>`
       : '';
@@ -967,7 +993,7 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
             ${linuxRecPanel}
             ${hasDemo ? `<div class="download-rec__panel" data-os-panel="browser" hidden>
               <div class="download-rec__copy"><h3>${esc(t.s7.installBrowser)}</h3><p class="download-rec__trust">${esc(t.s7.installBrowserHint)}</p></div>
-              <a class="btn btn--primary btn--lg" href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="download-guide">${APP_ICON} ${esc(t.s7.guideBrowserPick)}</a>
+              <a class="btn btn--primary btn--lg" href="${esc(startHref(config))}" data-track-event="cta_launch_app" data-track-label="download-guide">${APP_ICON} ${esc(t.s7.guideBrowserPick)}</a>
             </div>` : ''}
           </section>`;
 
@@ -978,7 +1004,7 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
               <span class="download-guide__num mono">01</span>
               <div class="download-guide__item">
                 <p class="download-guide__when">${esc(t.s7.guideBrowserWhen)}</p>
-                <p class="download-guide__pick"><a href="${esc(config.demo.url)}" data-track-event="cta_launch_app" data-track-label="download-guide">${esc(t.s7.guideBrowserPick)}</a></p>
+                <p class="download-guide__pick"><a href="${esc(startHref(config))}" data-track-event="cta_launch_app" data-track-label="download-guide">${esc(t.s7.guideBrowserPick)}</a></p>
                 <p class="download-guide__note">${esc(t.s7.guideBrowserNote)}</p>
               </div>
             </li>`);
@@ -1245,6 +1271,7 @@ ${renderHeader({ t, lang, slug: '', config })}
             <p class="hero-copy__eyebrow mono"><span class="hero-copy__dot" aria-hidden="true"></span> <span>${I(isLive ? t.hero.eyebrowLive : t.hero.eyebrowPre)}</span></p>
             <h1 id="hero-title" class="hero-copy__title">${I(t.hero.titleLead)}<br><span class="hero-copy__accent">${I(t.hero.titleAccent)}</span></h1>
             <p class="hero-copy__lede">${I(heroLede)}</p>
+            ${renderPhonePath(t.phone, { url: `${config.siteUrl}${pageUrl(lang, '')}`, filmHref: ytVideos.length ? '#videos' : videosHref, downloadHref: '#download' })}
             <div class="hero-copy__actions">${heroActions}</div>
             <ul class="hero-copy__facts mono" aria-label="${esc(t.a11y.releaseFacts)}">
               ${heroMeta.map((m) => `<li>${I(m)}</li>`).join('')}
@@ -1478,7 +1505,7 @@ ${renderHeader({ t, lang, slug: '', config })}
             <div class="privacy-panel__cols">
               <div>
                 <h4 class="label mono">${esc(t.s6.privacySiteTitle)}</h4>
-                <ul class="tick-list tick-list--tight">${t.s6.privacySite.map((li) => `<li>${esc(li)}</li>`).join('')}</ul>
+                <ul class="tick-list tick-list--tight">${t.s6.privacySite.map((li) => `<li>${esc(li)}</li>`).join('')}${t.s6.privacySiteCount ? `<li data-site-count>${esc(t.s6.privacySiteCount)}</li>` : ''}</ul>
               </div>
               <div>
                 <h4 class="label mono">${esc(t.s6.privacyAppTitle)}</h4>
@@ -1669,7 +1696,7 @@ export function renderTradesPage({ t, lang, config, vars, jsonLdTag, tabLinks = 
 
   const woodBody = (config.media?.woodCaptureReady || isLive) ? t.s2.woodBodyLive : t.s2.woodBodyPre;
   const occasionalBody = hasDemo ? t.s2.occasionalBodyDemo : t.s2.occasionalBodyNoDemo;
-  const occasionalHref = hasDemo ? config.demo.url : `${home}#download`;
+  const occasionalHref = hasDemo ? startHref(config) : `${home}#download`;
   const occasionalCta = hasDemo ? t.s2.occasionalCtaDemo : (hasDl ? t.s2.occasionalCtaDl : t.s2.occasionalCtaPre);
 
   return `${renderHead({
@@ -2186,7 +2213,14 @@ ${renderHeader({ t, lang, slug: 'cookies', config })}
             </ul>
           </article>
 
-          <article class="editorial-card">
+          ${cp.siteCountItems ? `<article class="editorial-card" data-site-count>
+            <h2>${esc(cp.siteCountHeading)}</h2>
+            <ul class="tick-list tick-list--tight">
+              ${cp.siteCountItems.map((it) => `<li>${esc(it)}</li>`).join('\n              ')}
+            </ul>
+          </article>
+
+` : ''}          <article class="editorial-card">
             <h2>${esc(cp.neverHeading)}</h2>
             <ul class="tick-list tick-list--tight">
               ${cp.neverItems.map((it) => `<li>${esc(it)}</li>`).join('\n              ')}
@@ -2287,7 +2321,7 @@ export function renderNestingPage({ t, config, vars, youtubeData = { videos: [] 
   const home = pageUrl(lang, '');
   const tradesHref = pageUrl(lang, 'trades');
   const videosHref = pageUrl(lang, 'videos');
-  const demoUrl = config.demo?.url || '';
+  const demoUrl = startHref(config);
   const videos = page.videoIds
     .map((id) => (youtubeData.videos || []).find((v) => v.id === id && v.status === 'live' && v.youtubeId))
     .filter(Boolean);
@@ -2375,4 +2409,4 @@ ${renderHeader({ t, lang, slug, config, otherSlug: '' })}
 ${renderFooter({ t, lang, slug, config, vars, includeLightbox: false, otherSlug: '' })}`;
 }
 
-export { esc, BRAND_SVG, APP_ICON, DL_ICON, renderHead, renderLanguageMenu };
+export { esc, BRAND_SVG, APP_ICON, DL_ICON, renderHead, renderLanguageMenu, renderPhonePath };

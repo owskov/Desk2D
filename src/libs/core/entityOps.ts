@@ -1,3 +1,5 @@
+import { referencedDimStyle, mergeDimStyle } from './dimensionStyleRef';
+import { isSurfaceFinish, roughnessText } from './surfaceFinish';
 import { finishWallSegments, jointOutlines } from './wallJoints';
 import { remapFilletMemoryIds } from './filletMemory';
 import {
@@ -102,6 +104,8 @@ import {
   type TracedFace,
   TWO_PI,
   unitDir,
+  transferPolylineWidths,
+  polylineMaxWidth,
 } from '@geom/index';
 import {
   ArcEntity,
@@ -113,13 +117,16 @@ import {
   CadEntity,
   DimensionEntity,
   DimStyle,
+  DrawingSettings,
   EllipseEntity,
   GradientEntity,
   HatchEntity,
+  ImageEntity,
   InsertEntity,
   Layer,
   LeaderEntity,
   LineEntity,
+  LinetypeName,
   MLineEntity,
   MTextEntity,
   PdfUnderlayEntity,
@@ -135,14 +142,19 @@ import {
   XrefEntity,
 } from './types';
 import { withDimDecimalSeparator, type DimDecimalSeparator } from './dimDecimalSeparator';
-import { getLayer, getLayerExactMap, isEntityLocked, isEntityVisible, layerColorAci, LINEWEIGHT_BYBLOCK, resolveEntityLinetype, resolveEntityLineweight } from './colors';
+import { isPartialArcExtent, transformArcExtent } from './radialArcExtent';
+import { getLayer, getLayerExactMap, isEntityLocked, isEntityVisible, layerColorAci, LINETYPE_DASHES, LINEWEIGHT_BYBLOCK, resolveEntityLinetype, resolveEntityLineweight, setInlineBlockColor } from './colors';
 import { layoutToleranceCell, parseToleranceCellTokens } from './gdtFrameText';
 import { xrefChildDoc } from './xrefLayers';
 import { blockInsertionScale, setBlockLinetypeScale } from './linetypeScale';
+import { peekCachedStraightDimensionNeighborLayout, resolveStraightDimensionNeighborLayout, type NeighborResolverHelpers } from './dimensionNeighbors';
 import { entityLinetypeName } from './linetypePatterns';
 import { parseRichMText } from './richMtext';
+import { distanceToOutline, outlineGripCorners, visibleUnderlayOutline } from './underlayOutline';
 import {
+  CJK_TEXT_RE,
   estimateTextWidth,
+  leaderPointsLeft,
   leaderTextOrigin,
   MTEXT_STACK_CAP,
   mtextLinePitch,
@@ -157,17 +169,20 @@ import {
   TEXT_DISPLAY_FONT_SCALE,
   textEmSize,
 } from './textMetrics';
+import { polylineSegmentBulge, polylineSegmentEnd } from '../parametric/bulgeSegment';
 import {
   CompiledInsert,
   DocumentSceneIndex,
   FlatBvh2D,
   getCachedPolylinePieces,
+  getEntityById,
   computeLayerVisSignature,
   getOrCreateDocumentSceneIndex,
 } from './spatialIndex';
 import {
   cloneRegionCurves,
   expandOperandEdgeCurves,
+  getCachedPolylineTessellatedCurves,
   getCachedRegionSnapData,
   mirrorRegionCurves,
   reconstructRegionCurves,
@@ -228,6 +243,7 @@ function fastDeepCloneEntity<T extends CadEntity>(entity: T): T {
         ...entity,
         position: { x: entity.position.x, y: entity.position.y },
         ...(entity.clipPolygon ? { clipPolygon: entity.clipPolygon.map((p) => ({ x: p.x, y: p.y })) } : {}),
+        ...(entity.clipOffPolygon ? { clipOffPolygon: entity.clipOffPolygon.map((p) => ({ x: p.x, y: p.y })) } : {}),
       };
     case 'pdfunderlay':
       return {
@@ -323,6 +339,7 @@ function fastDeepCloneEntity<T extends CadEntity>(entity: T): T {
         ...(entity.assocRef1 ? { assocRef1: { ...entity.assocRef1 } } : {}),
         ...(entity.assocRef2 ? { assocRef2: { ...entity.assocRef2 } } : {}),
         ...(entity.assocRef3 ? { assocRef3: { ...entity.assocRef3 } } : {}),
+        ...(entity.arcExtent ? { arcExtent: { ...entity.arcExtent } } : {}),
       };
     case 'arctext':
       return { ...entity, center: { x: entity.center.x, y: entity.center.y } };
@@ -356,12 +373,18 @@ export function cloneEntity<T extends CadEntity>(entity: T, newId = false): T {
   return copy;
 }
 
+/** The linetype new objects get: the one chosen on the Ribbon, else ByLayer (stregtype-indgang-01). */
+export function currentLinetypeOf(settings: Pick<DrawingSettings, 'currentLinetype'>): LinetypeName {
+  const lt = settings.currentLinetype;
+  return lt !== undefined && Object.prototype.hasOwnProperty.call(LINETYPE_DASHES, lt) ? lt : 'BYLAYER';
+}
+
 export function makeBaseProps(doc: CadDocument): Omit<CadEntity, 'type'> {
   return {
     id: createId(),
     layer: doc.currentLayer || '0',
     color: 'BYLAYER',
-    linetype: 'BYLAYER',
+    linetype: currentLinetypeOf(doc.settings),
     lineweight: -1,
     ltscale: 1,
     visible: true,
@@ -387,6 +410,112 @@ export function effectiveTextHeight(
     ? anno
     : (doc.dimStyle?.scale !== undefined && Number.isFinite(doc.dimStyle.scale) && doc.dimStyle.scale > 0 ? doc.dimStyle.scale : 1);
   return Number.isFinite(factor) && factor > 0 ? entity.height * factor : entity.height;
+}
+
+/**
+ * Effective callout text height of a `leader` entity in drawing units: multiplied by `doc.settings.annotativeScale`
+ * when `entity.annotative` is true in model space, and kept raw (`entity.textHeight`) in paper space.
+ */
+export function effectiveLeaderTextHeight(
+  doc: Pick<CadDocument, 'settings'> | undefined,
+  entity: Pick<LeaderEntity, 'textHeight' | 'annotative'>,
+  inPaperSpace = false,
+): number {
+  if (inPaperSpace || !entity.annotative) return entity.textHeight;
+  const factor = doc?.settings?.annotativeScale ?? 1;
+  return Number.isFinite(factor) && factor > 0 ? entity.textHeight * factor : entity.textHeight;
+}
+
+export interface ResolvedLeaderTextStyle {
+  tStyle?: TextStyle;
+  fontFamily: 'sans' | 'mono' | 'serif';
+  widthFactor: number;
+  obliqueDeg: number;
+  bold: boolean;
+  italic: boolean;
+  strokeFont?: Exclude<TextStyle['strokeFont'], 'none' | undefined>;
+}
+
+/**
+ * Resolve effective text style properties for a `leader` entity. Legacy leaders without style fields
+ * resolve to plain `'sans'`, widthFactor `1`, obliqueDeg `0`, non-bold, non-italic.
+ */
+export function resolveLeaderTextStyle(
+  doc: Pick<CadDocument, 'textStyles'> | undefined,
+  entity: Pick<LeaderEntity, 'styleName' | 'fontFamily' | 'widthFactor' | 'obliqueDeg' | 'bold' | 'italic'>,
+): ResolvedLeaderTextStyle {
+  const tStyle = entity.styleName
+    ? doc?.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
+    : undefined;
+  const rawWf = entity.widthFactor ?? tStyle?.widthFactor ?? 1;
+  const widthFactor = Number.isFinite(rawWf) && rawWf > 0 ? rawWf : 1;
+  const rawObl = entity.obliqueDeg ?? tStyle?.obliqueDeg ?? 0;
+  const obliqueDeg = Number.isFinite(rawObl) ? rawObl : 0;
+  const strokeFont = tStyle?.strokeFont && tStyle.strokeFont !== 'none' ? tStyle.strokeFont : undefined;
+  return {
+    tStyle,
+    fontFamily: entity.fontFamily ?? tStyle?.fontFamily ?? 'sans',
+    widthFactor,
+    obliqueDeg,
+    bold: Boolean(entity.bold ?? tStyle?.bold),
+    italic: Boolean(entity.italic ?? tStyle?.italic),
+    strokeFont,
+  };
+}
+
+function estimateStyledTextWidth(
+  norm: string,
+  th: number,
+  widthFactor: number,
+  style: Pick<ResolvedLeaderTextStyle, 'fontFamily' | 'bold'>,
+): number {
+  let units = 0;
+  if (style.fontFamily === 'mono') {
+    const perChar = style.bold ? 0.95 : 0.9;
+    for (const ch of norm) units += CJK_TEXT_RE.test(ch) ? 1.04 : perChar;
+  } else {
+    const faceScale =
+      style.fontFamily === 'serif'
+        ? (style.bold ? 1.18 : 1.08)
+        : (style.bold ? 1.1 : 1.02);
+    for (const ch of norm) {
+      if (CJK_TEXT_RE.test(ch)) {
+        units += 1.04;
+      } else if (/[ilIjtf1.,:;'|! ]/.test(ch)) {
+        units += 0.52 * faceScale;
+      } else if (/[MW]/.test(ch)) {
+        units += 1.28 * faceScale;
+      } else if (/[0-9—–]/.test(ch) || (ch !== ch.toLowerCase() && ch === ch.toUpperCase())) {
+        units += 0.98 * faceScale;
+      } else {
+        units += 0.78 * faceScale;
+      }
+    }
+  }
+  return units * th * widthFactor;
+}
+
+/**
+ * Estimate horizontal span of styled leader callout text, accounting for font family (serif/mono/sans),
+ * bold weight, uppercase/wide glyphs, widthFactor, italic overhang, and oblique shear.
+ */
+function estimateLeaderTextSpan(
+  text: string,
+  th: number,
+  rs: ResolvedLeaderTextStyle,
+  left: boolean,
+): { leftPad: number; rightSpan: number } {
+  const norm = text.normalize('NFC');
+  const baseW = Math.max(th, estimateStyledTextWidth(norm, th, rs.widthFactor, rs));
+  const shear = Math.abs(rs.obliqueDeg) > 1e-4
+    ? Math.tan((Math.max(-85, Math.min(85, rs.obliqueDeg)) * Math.PI) / 180)
+    : 0;
+  const italicPad = rs.italic ? 0.18 * th : 0;
+  const topShear = shear * th * TEXT_ASCENT;
+  const botShear = -shear * th * TEXT_DESCENT;
+  const rightOverhang = Math.max(0, topShear, botShear) + italicPad;
+  const leftOverhang = Math.max(0, -topShear, -botShear);
+  return left ? { leftPad: baseW + leftOverhang, rightSpan: rightOverhang } : { leftPad: leftOverhang, rightSpan: baseW + rightOverhang };
 }
 
 /**
@@ -489,19 +618,29 @@ export function textShownCorners(
   e: Pick<TextEntity, 'position' | 'text' | 'height' | 'rotation' | 'align'>,
   widthFactor: number | undefined,
   obliqueDeg: number | undefined,
+  style?: Pick<ResolvedLeaderTextStyle, 'fontFamily' | 'bold' | 'italic'>,
 ): Point2D[] {
   const wf = widthFactor !== undefined && Number.isFinite(widthFactor) && widthFactor > 0 ? widthFactor : 1;
-  const w = Math.max(e.height * TEXT_CHAR_WIDTH * wf, estimateTextWidth(e.text.normalize('NFC'), e.height, wf));
+  const norm = e.text.normalize('NFC');
+  const useStyledWidth = Boolean(
+    style &&
+      (style.fontFamily === 'serif' ||
+        (style.fontFamily === 'mono' && wf >= 1) ||
+        (style.bold && wf > 1)),
+  );
+  const styledW = useStyledWidth ? estimateStyledTextWidth(norm, e.height, wf, style!) : 0;
+  const w = Math.max(e.height * TEXT_CHAR_WIDTH * wf, estimateTextWidth(norm, e.height, wf), styledW);
   const bottom = -e.height * TEXT_DESCENT;
   const top = e.height * TEXT_ASCENT;
   const obl = obliqueDeg ?? 0;
   const shear = Math.abs(obl) > 1e-4 ? Math.tan((Math.max(-85, Math.min(85, obl)) * Math.PI) / 180) : 0;
+  const italicTopPad = style?.italic ? 0.18 * e.height : 0;
   const x0 = e.position.x + (e.align === 'center' ? -w * 0.5 : e.align === 'right' ? -w : 0);
   const y0 = e.position.y;
   return [
     { x: x0 + shear * bottom, y: y0 + bottom },
     { x: x0 + w + shear * bottom, y: y0 + bottom },
-    { x: x0 + w + shear * top, y: y0 + top },
+    { x: x0 + w + shear * top + italicTopPad, y: y0 + top },
     { x: x0 + shear * top, y: y0 + top },
   ].map((p) => rotatePoint(p, e.position, e.rotation));
 }
@@ -581,6 +720,53 @@ export function getPdfUnderlayFrameCorners(entity: PdfUnderlayEntity): Point2D[]
     matApply(m, { x: width, y: height }),
     matApply(m, { x: 0, y: height }),
   ];
+}
+
+/** Corners of a picture's frame: lower-left (its position), lower-right, upper-right, upper-left in its own axes. */
+export function imageFrameCorners(e: ImageEntity): Point2D[] {
+  const c = Math.cos(e.rotation);
+  const s = Math.sin(e.rotation);
+  const p = e.position;
+  return [
+    p,
+    { x: p.x + e.width * c, y: p.y + e.width * s },
+    { x: p.x + e.width * c - e.height * s, y: p.y + e.width * s + e.height * c },
+    { x: p.x - e.height * s, y: p.y + e.height * c },
+  ];
+}
+
+type UnderlayLike = ImageEntity | PdfUnderlayEntity;
+const outlineCache = new WeakMap<UnderlayLike, { key: string; clip: Point2D[] | undefined; outline: Point2D[] }>();
+
+const isClipped = (e: UnderlayLike) => Boolean(e.clipPolygon && e.clipPolygon.length >= 3);
+
+/**
+ * billede-placering-01: the visible part of a picture or PDF underlay (its frame cut by IMAGECLIP / PDFCLIP). Grips,
+ * the selection frame, clicks, OSNAP and Zoom Extents use it. Cached per object; the key catches in-place changes.
+ */
+export function underlayVisibleOutline(e: UnderlayLike): Point2D[] {
+  const key = e.type === 'image'
+    ? `${e.position.x},${e.position.y},${e.width},${e.height},${e.rotation}`
+    : `${e.position.x},${e.position.y},${e.scale},${e.rotation},${e.mirrored ? 1 : 0},${e.pageNumber},${e.width},${e.height}`;
+  const hit = outlineCache.get(e);
+  if (hit && hit.key === key && hit.clip === e.clipPolygon) return hit.outline;
+  const frame = e.type === 'image' ? imageFrameCorners(e) : getPdfUnderlayFrameCorners(e);
+  const outline = visibleUnderlayOutline(frame, isClipped(e) ? e.clipPolygon : undefined);
+  outlineCache.set(e, { key, clip: e.clipPolygon, outline });
+  return outline;
+}
+
+/** Where the move grip (`anchor`) and the size grip (`far`) of a picture or PDF underlay sit: on its visible edge. */
+export function underlayGripCorners(e: UnderlayLike): { anchor: Point2D; far: Point2D; u: Point2D; v: Point2D } {
+  const frame = e.type === 'image' ? imageFrameCorners(e) : getPdfUnderlayFrameCorners(e);
+  const unit = (a: Point2D, b: Point2D) => {
+    const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    return { x: (b.x - a.x) / l, y: (b.y - a.y) / l };
+  };
+  const u = unit(frame[0], frame[1]);
+  const v = unit(frame[0], frame[3]);
+  if (!isClipped(e)) return { anchor: frame[0], far: frame[2], u, v };
+  return { ...outlineGripCorners(underlayVisibleOutline(e), frame[0], u, v), u, v };
 }
 
 const PDF_UNDERLAY_FALLBACK_DOC = {
@@ -1148,6 +1334,7 @@ export function clipEntitiesToPolygon(
             const extraInside = (g.extraLines ?? []).every(([a, b]) => isSegmentFullyInsidePolygons(a, b, polys));
             const ext1Inside = !(g.ext1Start && g.ext1End) || isSegmentFullyInsidePolygons(g.ext1Start, g.ext1End, polys);
             const ext2Inside = !(g.ext2Start && g.ext2End) || isSegmentFullyInsidePolygons(g.ext2Start, g.ext2End, polys);
+            const arcExtInside = (g.arcExtensions ?? []).every((arc) => isArcFullyInsidePolygons({ ...arc, clockwise: false }, polys));
             const ticks = computeDimensionTicks(e, g, doc);
             const ticksInside = ticks.every((tk) =>
               tk.kind === 'archtick'
@@ -1160,7 +1347,7 @@ export function clipEntitiesToPolygon(
             const tpos = computeDimensionTextPos(g, th);
             const txtClip = clipTextToPolygons(tpos, g.label, th, g.textAngle, polys, 'center');
             const txtInside = Boolean(txtClip && !txtClip.trimmed);
-            if (mainInside && extraInside && ext1Inside && ext2Inside && ticksInside && txtInside) {
+            if (mainInside && extraInside && ext1Inside && ext2Inside && arcExtInside && ticksInside && txtInside) {
               out.push(e);
             } else {
               out.push(...clipEntitiesToPolygon(parts, clipPoly, doc));
@@ -1195,9 +1382,11 @@ export function clipEntitiesToPolygon(
             }
           }
         }
-        const leaderText = e.text ? leaderTextPlacement(e) : null;
-        if (leaderText) {
-          const clipped = clipTextToPolygons(leaderText.position, e.text, e.textHeight, leaderText.rotation, polys, 'left');
+        if (e.text && e.points.length > 0) {
+          const rs = resolveLeaderTextStyle(doc, e);
+          const effH = effectiveLeaderTextHeight(doc, e);
+          const { position, rotation, align } = leaderTextPlacement(e, effH)!;
+          const clipped = clipTextToPolygons(position, e.text, effH, rotation, polys, align, rs.widthFactor, rs.obliqueDeg);
           if (clipped) {
             out.push({
               ...baseStyle,
@@ -1206,8 +1395,15 @@ export function clipEntitiesToPolygon(
               position: clipped.pos,
               text: clipped.text,
               height: e.textHeight,
-              rotation: leaderText.rotation,
-              align: 'left',
+              rotation,
+              align: clipped.trimmed ? 'left' : align,
+              ...(e.styleName ? { styleName: e.styleName } : {}),
+              ...(e.fontFamily ? { fontFamily: e.fontFamily } : {}),
+              ...(e.widthFactor !== undefined ? { widthFactor: e.widthFactor } : {}),
+              ...(e.obliqueDeg !== undefined ? { obliqueDeg: e.obliqueDeg } : {}),
+              ...(e.bold !== undefined ? { bold: e.bold } : {}),
+              ...(e.italic !== undefined ? { italic: e.italic } : {}),
+              ...(e.annotative ? { annotative: true } : {}),
             });
           }
         }
@@ -1577,7 +1773,7 @@ export function resolveBlockAttributeTexts(
   insert: InsertEntity,
   blockDef: BlockDefinition,
   parentMatrix?: Matrix2D,
-  options?: { includeExtraAttributes?: boolean },
+  options?: { includeExtraAttributes?: boolean; decimalSeparator?: DimDecimalSeparator },
 ): TextEntity[] {
   const slots = insertAttributeSlots(insert, blockDef).filter(s => s.shown || options?.includeExtraAttributes);
   if (slots.length === 0) return [];
@@ -1594,15 +1790,18 @@ export function resolveBlockAttributeTexts(
   const mConformal = isConformalLinear(m.a, m.b, m.c, m.d);
   const parentConformal = !parentMatrix || isConformalLinear(parentMatrix.a, parentMatrix.b, parentMatrix.c, parentMatrix.d);
 
+  const surface = isSurfaceFinish(blockDef);
   const out: TextEntity[] = [];
   for (const { key, def, value: rawVal, constant } of slots) {
+    // Writers also need empty ATTRIB slots. A blank drawing field has no glyphs or pick box.
+    if (surface && !options?.includeExtraAttributes && !rawVal.trim()) continue;
     const ov =
       !constant && insert.attributeOverrides && Object.prototype.hasOwnProperty.call(insert.attributeOverrides, key)
         ? insert.attributeOverrides[key]
         : undefined;
 
     const isInvisible = ov?.invisible ?? def.invisible ?? false;
-    const worldPos = ov?.position ? (parentMatrix ? matApply(parentMatrix, ov.position) : ov.position) : matApply(m, def.position);
+    let worldPos = ov?.position ? (parentMatrix ? matApply(parentMatrix, ov.position) : ov.position) : matApply(m, def.position);
     const localRot = ov?.rotation ?? def.rotation ?? 0;
     // ATTRIB overrides are already in the containing block's coordinates, unlike ATTDEF.
     const rotationMatrix = ov?.rotation === undefined ? m : parentMatrix;
@@ -1637,6 +1836,17 @@ export function resolveBlockAttributeTexts(
       effObl = textFrame.obliqueDeg;
     }
     const finalHeight = Math.max(1e-4, effHeight);
+    if (surface) {
+      // Read from below or the right. Keep the text on its side of the shelf, including on an underside
+      // or a flipped stamp. File ATTRIB positions are already baselines in the containing frame.
+      if (textRot > Math.PI / 2 + 1e-9 && textRot <= 3 * Math.PI / 2 + 1e-9) {
+        textRot = normalizeAngle(textRot + Math.PI);
+        align = align === 'left' ? 'right' : align === 'right' ? 'left' : 'center';
+      }
+      if (!ov?.position && m.d * Math.cos(textRot) - m.c * Math.sin(textRot) < 0) {
+        worldPos = polarPoint(worldPos, finalHeight, textRot - Math.PI / 2);
+      }
+    }
 
     const lines = def.multiline || rawVal.includes('\n') ? rawVal.split(/\r?\n/) : [rawVal];
     const downAngle = textRot - Math.PI * 0.5;
@@ -1655,7 +1865,8 @@ export function resolveBlockAttributeTexts(
         ltscale: insert.ltscale,
         visible: !isInvisible && (insert.visible ?? true),
         position: linePos,
-        text: lines[li],
+        text: surface && key === 'ROUGHNESS' && !options?.includeExtraAttributes
+          ? roughnessText(lines[li], options?.decimalSeparator) : lines[li],
         height: finalHeight,
         rotation: textRot,
         align,
@@ -1923,6 +2134,7 @@ function stretchLocalBlockEntity(
     case 'pdfunderlay':
       e.position = shiftPt(e.position);
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(shiftPt);
+      if ((e.type === 'xref' || e.type === 'image') && e.clipOffPolygon) e.clipOffPolygon = e.clipOffPolygon.map(shiftPt);
       break;
   }
   return e;
@@ -2018,9 +2230,23 @@ function stripAncestorBlockRefs(entities: readonly CadEntity[], ancestors: Reado
 
 export const MAX_BLOCK_RECURSION_DEPTH = 32;
 
+/** True for an MTEXT with a `\C0;` (ByBlock) run (mtext-lagfarve-01). */
+function hasByBlockRun(e: CadEntity): boolean {
+  if (e.type !== 'mtext') return false;
+  const raw = e.fieldExpr || e.text;
+  return raw.includes('\\C') && parseRichMText(raw).some((l) => l.spans.some((s) => s.colorBy === 'block'));
+}
+
 function inheritInsertStyle<E extends CadEntity>(child: E, insert: InsertEntity, layer: string, doc: CadDocument): E {
-  if (child.color !== 'BYBLOCK' && (child.linetype as string) !== 'BYBLOCK' && child.lineweight !== LINEWEIGHT_BYBLOCK) return child;
+  const byBlockRuns = hasByBlockRun(child);
+  if (!byBlockRuns && child.color !== 'BYBLOCK' && (child.linetype as string) !== 'BYBLOCK' && child.lineweight !== LINEWEIGHT_BYBLOCK) return child;
   const styled = { ...child };
+  // The `\C0;` runs of an MTEXT take this copy's colour, as a ByBlock object in it does.
+  if (byBlockRuns) {
+    setInlineBlockColor(styled, insert.color === 'BYLAYER' || insert.color === 'BYBLOCK'
+      ? { color: 'BYLAYER', colorAci: undefined, colorTrueColor: undefined, layer }
+      : { color: insert.color, colorAci: insert.colorAci, colorTrueColor: insert.colorTrueColor });
+  }
   if (child.color === 'BYBLOCK') {
     if (insert.color === 'BYLAYER' || insert.color === 'BYBLOCK') {
       const sourceLayer = getLayer(doc, layer);
@@ -2221,7 +2447,7 @@ function resolveInsertLevel(
   }
 
   // 5. Resolved BlockAttributeDef TextEntity objects (composed with parentMatrix when nested!)
-  const attTexts = resolveBlockAttributeTexts(ins, block, parentMatrix);
+  const attTexts = resolveBlockAttributeTexts(ins, block, parentMatrix, { decimalSeparator: doc.dimStyle.decimalSeparator });
   for (const at of attTexts) {
     if (at.layer === '0') {
       at.layer = effParentLayer;
@@ -2258,6 +2484,52 @@ export interface ComputedDimension {
   arrowsOutside?: boolean;
   /** No dimension line between the extension lines: the arrows are outside and the style draws none (DIMTOFL off). */
   dimLineHidden?: boolean;
+  /**
+   * Radius and diameter: thin extension arcs (counter-clockwise, on the measured circle) from the nearer end of the
+   * measured arc to an arrow that lies beyond it, as an extension line (maal-hjaelpebue-01).
+   */
+  arcExtensions?: Array<{ center: Point2D; radius: number; startAngle: number; endAngle: number }>;
+}
+
+/**
+ * The extension arc to each arrow of a radius or diameter that lies outside the arc it measures: on the same circle,
+ * from the arc's nearer end (DIMEXO away from it) the short way to the arrow and DIMEXE past it. None for a whole
+ * circle, an arrow on the arc, or an extension line the style turns off (DIMSE1 first arrow, DIMSE2 second).
+ */
+function radialArcExtensions(
+  dim: DimensionEntity,
+  ds: DimStyle,
+  sc: number,
+  radius: number,
+  arrows: Array<{ angle: number; off: boolean | undefined }>,
+): ComputedDimension['arcExtensions'] {
+  const ext = dim.arcExtent;
+  if (!isPartialArcExtent(ext) || !(radius > 1e-12) || !Number.isFinite(radius)) return undefined;
+  const sweep = arcSweepCCW(ext.start, ext.end);
+  const outside = Math.PI * 2 - sweep;
+  const gap = Math.max(0, ds.extOffset * sc) / radius;
+  const over = Math.max(0, ds.extExtend * sc) / radius;
+  // An arrow within this angle of the arc counts as on it.
+  const onTol = Math.max(1e-9, 1e-7 / radius);
+  const out: NonNullable<ComputedDimension['arcExtensions']> = [];
+  for (const { angle, off } of arrows) {
+    if (off) continue;
+    const rel = normalizeAngle(angle - ext.start);
+    const pastEnd = rel - sweep;
+    if (pastEnd <= onTol) continue;
+    const beforeStart = outside - pastEnd;
+    if (beforeStart <= onTol) continue;
+    const fromEnd = pastEnd <= beforeStart;
+    const reach = fromEnd ? pastEnd : beforeStart;
+    // An arrow closer to the arc than DIMEXO still gets its arc: the gap is at most half the way.
+    const gapHere = Math.min(gap, reach / 2);
+    // Never run onto the arc's other end.
+    const tail = Math.max(0, Math.min(over, outside - reach - gapHere));
+    out.push(fromEnd
+      ? { center: dim.p1, radius, startAngle: normalizeAngle(ext.end + gapHere), endAngle: normalizeAngle(ext.end + reach + tail) }
+      : { center: dim.p1, radius, startAngle: normalizeAngle(ext.start - reach - tail), endAngle: normalizeAngle(ext.start - gapHere) });
+  }
+  return out.length ? out : undefined;
 }
 
 /** Height of a dimension value's middle above the point it stands on, in text heights (baseline 0.35 + half its letters). */
@@ -2295,7 +2567,9 @@ export function resetDimensionTextPosition<T extends CadEntity>(entity: T): T {
   return rest as T;
 }
 
-type StraightLayout = Pick<ComputedDimension, 'textPoint' | 'extraLines' | 'arrowsOutside' | 'dimLineHidden'>;
+type StraightLayout = Pick<ComputedDimension, 'textPoint' | 'extraLines' | 'arrowsOutside' | 'dimLineHidden'> & {
+  textOutside?: boolean;
+};
 
 /**
  * Where the value, the arrows and any further strokes of a linear or aligned dimension go (maal-tekst-udenfor-01),
@@ -2380,30 +2654,26 @@ function straightDimensionLayout(dim: DimensionEntity, ds: DimStyle, sc: number,
     ...(extra.length ? { extraLines: extra } : {}),
     ...(arrowsOut ? { arrowsOutside: true } : {}),
     ...(arrowsOut && ds.lineInside === false ? { dimLineHidden: true } : {}),
+    ...(textOut ? { textOutside: true } : {}),
   };
 }
 
 /** Resolve the effective DimStyle for a dimension entity (honoring named `dim.styleName` when present). */
 export function resolveDimStyle(dim: DimensionEntity, doc: CadDocument): DimStyle {
-  const base = (dim.styleName ? doc.dimStyles?.find((s) => s.name === dim.styleName) : undefined) || doc.dimStyle;
+  const base = referencedDimStyle(doc, dim.styleName) ?? doc.dimStyle;
   const overrides = dim.styleOverrides;
   if (!overrides) return base;
   // Called from render loops: build the merged style once per dimension object and base style.
   const cached = overriddenDimStyles.get(dim);
   if (cached && cached.base === base && cached.overrides === overrides) return cached.style;
-  const style: DimStyle = { ...base, ...overrides };
-  // In DXF/DWG a dimension can override DIMTP or DIMTM alone on a toleranced style (changing symmetrical <-> deviation),
-  // or turn DIMTOL on while inheriting DIMTP/DIMTM from the style. Reconcile symmetrical vs deviation when both bounds exist.
-  if (
-    (style.toleranceMode === 'symmetrical' || (style.toleranceMode === 'deviation' && overrides.toleranceMode === undefined)) &&
-    (overrides.toleranceUpper !== undefined || overrides.toleranceLower !== undefined || overrides.toleranceMode !== undefined)
-  ) {
-    const hasBoth = style.toleranceUpper !== undefined && style.toleranceLower !== undefined;
-    if (hasBoth) {
-      const equal = Math.abs(style.toleranceUpper! - style.toleranceLower!) < 1e-9;
-      if (style.toleranceMode === 'symmetrical' && !equal) style.toleranceMode = 'deviation';
-      else if (style.toleranceMode === 'deviation' && overrides.toleranceMode === undefined && equal) style.toleranceMode = 'symmetrical';
-    }
+  const style = mergeDimStyle(base, overrides);
+  // Native angular dimensions use DIMADEC for both the angle and its deviations.
+  // Keep the user's precision local to this dimension, including when a tolerance needs extra digits.
+  if (dim.dimType === 'angular' && style.angularPrecision === undefined && style.toleranceMode && style.toleranceMode !== 'none' &&
+      (overrides.toleranceMode !== undefined || overrides.toleranceUpper !== undefined || overrides.toleranceLower !== undefined)) {
+    style.angularPrecision = Math.min(8, dimensionTolerancePrecision(
+      Math.min(style.precision, 2), [style.toleranceUpper ?? 0, style.toleranceLower ?? 0],
+    ));
   }
   overriddenDimStyles.set(dim, { base, overrides, style });
   return style;
@@ -2431,22 +2701,112 @@ export function computeJoggedRadiusPath(dim: DimensionEntity, arrowWorld: number
   const tj = along(jog);
   const vj = (jog.x - p1.x) * n.x + (jog.y - p1.y) * n.y;
   const span = r - tj;
+  const absSpan = Math.abs(span);
+  if (!(absSpan > 1e-9)) return undefined;
   const dir = span < 0 ? -1 : 1;
   const inline = Math.abs(vj) < arrowWorld * 0.5;
-  const half = Math.min(inline ? arrowWorld * 0.5 : Math.abs(vj) / 2, Math.abs(span) / 2);
-  const lo = Math.min(tj, r) + half;
-  const hi = Math.max(tj, r) - half;
-  const tm = Math.max(lo, Math.min(hi, along(textPos)));
+  // Always keep a non-zero radial stub at both rim and override-center ends so the arrowhead leg never collapses.
+  const minStub = Math.min(absSpan * 0.2, Math.max(arrowWorld * 1.5, 1e-3));
+  const maxHalf = Math.max(0, absSpan * 0.5 - minStub);
+  const half = Math.min(inline ? arrowWorld * 0.5 : Math.abs(vj) / 2, maxHalf);
+  const lo = Math.min(tj, r) + half + minStub;
+  const hi = Math.max(tj, r) - half - minStub;
+  const tm = lo <= hi ? Math.max(lo, Math.min(hi, along(textPos))) : (tj + r) * 0.5;
 
   const path = [at(r, 0), at(tm + dir * half, 0)];
-  if (inline) {
+  if (inline && half > 1e-6) {
     path.push(at(tm + dir * half * 0.35, half * 1.5), at(tm - dir * half * 0.35, -half * 1.5));
   }
   path.push(at(tm - dir * half, vj), { x: jog.x, y: jog.y });
   return path;
 }
 
-function formatNumberWithDimStyle(val: number, ds: CadDocument['dimStyle'], prec: number): string {
+/**
+ * The room a radius, diameter or jogged value keeps free (maal-hjaelpebue-02 F1): its horizontal letters, from the
+ * baseline up to the capitals of its top row, with the style's text gap (DIMGAP) all round. A line that would run
+ * through the value stops at this box, also after the drawing moved under a value that stayed where it was.
+ */
+function valueClearanceBox(
+  label: string,
+  textPos: Point2D,
+  ds: DimStyle,
+  sc: number,
+): { minX: number; minY: number; maxX: number; maxY: number; poly: Point2D[]; center: Point2D } {
+  const th = Math.max(1e-6, ds.textHeight * sc);
+  const wrapW = ds.multilineWrapWidth && ds.multilineWrapWidth > 0 ? ds.multilineWrapWidth * sc : undefined;
+  const rows = wrapDimLabel(label, wrapW, th);
+  const maxW = Math.max(th, ...rows.map((row) => estimateTextWidth(row, th)));
+  const halfW = maxW * 0.5;
+  const pad = th * DIM_TEXT_GAP;
+  const baseY = textPos.y + th * 0.35;
+  const minX = textPos.x - halfW - pad;
+  const maxX = textPos.x + halfW + pad;
+  const minY = baseY - pad;
+  const maxY = baseY + (Math.max(1, rows.length) - 1) * th * TEXT_LINE_PITCH + th * TEXT_ASCENT + pad;
+  return {
+    minX,
+    minY,
+    maxX,
+    maxY,
+    poly: [
+      { x: minX, y: minY },
+      { x: maxX, y: minY },
+      { x: maxX, y: maxY },
+      { x: minX, y: maxY },
+    ],
+    center: { x: (minX + maxX) * 0.5, y: (minY + maxY) * 0.5 },
+  };
+}
+
+/** The parts of a–b outside a value's clearance box, or null when it does not run into it (maal-hjaelpebue-02 F1). */
+function piecesOutsideValue(a: Point2D, b: Point2D, poly: Point2D[]): Array<[Point2D, Point2D]> | null {
+  if (dist(a, b) <= 1e-9) return null;
+  const [inside] = clipSegmentToPolygons(a, b, [poly]);
+  if (!inside || dist(inside.p1, inside.p2) <= 1e-9) return null;
+  const out: Array<[Point2D, Point2D]> = [];
+  if (dist(a, inside.p1) > 1e-9) out.push([a, inside.p1]);
+  if (dist(inside.p2, b) > 1e-9) out.push([inside.p2, b]);
+  return out;
+}
+
+/**
+ * Visible segments of a DIMJOGGED path, clipped cleanly outside the label clearance box so
+ * the jogged line never draws through the radius text (shared by Canvas, PDF, SVG, DXF, DWG).
+ */
+export function joggedDimensionSegments(
+  dim: DimensionEntity,
+  g: ComputedDimension,
+  doc: CadDocument,
+): Array<[Point2D, Point2D]> {
+  if (!g.jogPath || g.jogPath.length < 2) return [];
+  const ds = resolveDimStyle(dim, doc);
+  const sc = dim.dimScale ?? ds.scale ?? 1;
+  const box = valueClearanceBox(g.label, g.textPoint, ds, sc);
+  const out: Array<[Point2D, Point2D]> = [];
+  for (let i = 1; i < g.jogPath.length; i++) {
+    const a = g.jogPath[i - 1];
+    const b = g.jogPath[i];
+    if (dist(a, b) <= 1e-9) continue;
+    const [inside] = clipSegmentToPolygons(a, b, [box.poly]);
+    if (!inside) {
+      out.push([a, b]);
+    } else {
+      if (dist(a, inside.p1) > 1e-6) out.push([a, inside.p1]);
+      if (dist(inside.p2, b) > 1e-6) out.push([inside.p2, b]);
+    }
+  }
+  return out;
+}
+
+// Scaling feet back to inches can put a mathematical half-step just below
+// the tie. Allow only floating point noise at the display boundary.
+function roundInchSteps(steps: number): number {
+  const lower = Math.floor(steps);
+  const gap = 0.5 - (steps - lower);
+  return gap > 0 && gap <= Math.min(1e-7, 2 * Number.EPSILON * steps) ? lower + 1 : Math.round(steps);
+}
+
+export function formatNumberWithDimStyle(val: number, ds: CadDocument['dimStyle'], prec: number): string {
   const unitFmt = ds.unitFormat ?? 2;
   const zin = ds.zeroSuppression ?? 0;
   // Scientific (1): AutoCAD-style padded 2-digit exponent (e.g., 1.25E+03)
@@ -2461,13 +2821,11 @@ function formatNumberWithDimStyle(val: number, ds: CadDocument['dimStyle'], prec
     const neg = val < 0;
     const absV = Math.abs(val);
     const sign = neg ? '-' : '';
-    const denom = prec === 0 ? 1 : Math.max(2, Math.min(64, 1 << Math.max(1, Math.min(6, prec))));
-    let whole = Math.floor(absV);
-    let num = Math.round((absV - whole) * denom);
-    if (num >= denom) {
-      whole += 1;
-      num = 0;
-    }
+    const denom = 2 ** Math.max(0, Math.min(8, prec));
+    const steps = roundInchSteps(absV * denom);
+    const whole = Math.floor(steps / denom);
+    const num = steps % denom;
+    if (!steps) return '0';
     if (num === 0) return `${sign}${whole}`;
     let g = num;
     let d = denom;
@@ -2481,14 +2839,15 @@ function formatNumberWithDimStyle(val: number, ds: CadDocument['dimStyle'], prec
   if (unitFmt === 3 || unitFmt === 4) {
     const neg = val < 0;
     const absIn = Math.abs(val);
-    const sign = neg ? '-' : '';
+    let sign = neg ? '-' : '';
     const fiMode = zin & 3; // 0=suppress 0ft&0in, 1=keep both, 2=keep 0ft suppress 0in, 3=suppress 0ft keep 0in
     const suppressZeroFeet = fiMode === 0 || fiMode === 3;
     const suppressZeroInches = fiMode === 0 || fiMode === 2;
     if (unitFmt === 3) {
       const p = Math.max(0, Math.min(8, prec));
       const scale = Math.pow(10, p);
-      const totalScaled = Math.round(absIn * scale);
+      const totalScaled = roundInchSteps(absIn * scale);
+      if (!totalScaled) sign = '';
       const perFoot = 12 * scale;
       const outFeet = Math.floor(totalScaled / perFoot);
       const remScaled = totalScaled - outFeet * perFoot;
@@ -2505,8 +2864,9 @@ function formatNumberWithDimStyle(val: number, ds: CadDocument['dimStyle'], prec
       return `${sign}${outFeet}'-${inStr}"`;
     }
     // Architectural (4): nearest 1/2^k fraction with inch-to-foot carry
-    const denom = prec === 0 ? 1 : Math.max(2, Math.min(64, 1 << Math.max(1, Math.min(6, prec))));
-    const totalSteps = Math.round(absIn * denom);
+    const denom = 2 ** Math.max(0, Math.min(8, prec));
+    const totalSteps = roundInchSteps(absIn * denom);
+    if (!totalSteps) sign = '';
     const stepsPerFoot = 12 * denom;
     const outFeet = Math.floor(totalSteps / stepsPerFoot);
     const remSteps = totalSteps - outFeet * stepsPerFoot;
@@ -2549,7 +2909,7 @@ function preservesTolerance(value: number, precision: number): boolean {
 }
 
 /** Match the dimension precision unless rounding would change an entered tolerance. */
-function dimensionTolerancePrecision(precision: number, values: readonly number[]): number {
+export function dimensionTolerancePrecision(precision: number, values: readonly number[]): number {
   for (const value of values) {
     if (preservesTolerance(value, precision) || !preservesTolerance(value, 15)) continue;
     while (!preservesTolerance(value, precision)) precision++;
@@ -2622,7 +2982,7 @@ export function normalizeLegacyAltPostOverride(decodedRaw: string): string {
   return decodedRaw;
 }
 
-function splitDimPost(dimPost: string): { prefix: string; suffix: string } {
+export function splitDimPost(dimPost: string): { prefix: string; suffix: string } {
   if (!dimPost) return { prefix: '', suffix: '' };
   const idx = dimPost.indexOf('<>');
   if (idx >= 0) return { prefix: dimPost.slice(0, idx), suffix: dimPost.slice(idx + 2) };
@@ -2756,6 +3116,16 @@ function formatDimMeasurement(val: number, ds: DimStyle, dim: DimensionEntity, p
       const digits = preservesTolerance(nominal, toleranceDigits) ? toleranceDigits : nominalDigits;
       hi = withDimDecimalSeparator((nominal + rawUp).toFixed(digits), sep);
       lo = withDimDecimalSeparator((nominal - rawLo).toFixed(digits), sep);
+    }
+    // Engineering and architectural limits are decimal inches at DIMTDEC
+    // precision. Formatting as feet and fractions could collapse the two limits.
+    if (ds.unitFormat === 3 || ds.unitFormat === 4) {
+      // The lower limit already gets any explicit unit from the suffix below.
+      // Repeat only that unit on the upper limit, leaving notes and prefixes alone.
+      const after = post?.suffix || suffix || dim.textOverride?.split('<>')[1] || '';
+      const unit = /^\s*(?:["″]|in(?:ch(?:es)?)?\b\.?)/i.exec(after)?.[0];
+      hi += unit ?? '"';
+      if (!unit) lo += '"';
     }
     main = `${prefix}${hi}/${lo}${suffix}`;
   }
@@ -3002,6 +3372,15 @@ function movedArcDimensionText(dim: DimensionEntity, ds: DimStyle, sc: number, l
   return { textPoint: baseline, extraLines: [[arcMid, start], [start, end]] };
 }
 
+let solvingDimensionNeighbors = false;
+const neighborResolverHelpers: NeighborResolverHelpers = {
+  resolveDimStyle,
+  computeBase: (d, doc) => computeDimensionGeometry(d, doc, false),
+  computeTextPos: (g, textHeight) => computeDimensionTextPos(g as ComputedDimension, textHeight),
+  wrapLabel: wrapDimLabel,
+  labelWidth: dimensionLabelWidth,
+};
+
 export function computeDimensionGeometry(
   dim: DimensionEntity,
   doc: CadDocument,
@@ -3044,6 +3423,19 @@ export function computeDimensionGeometry(
       ang = rot;
     }
 
+    // Intersect each extension ray with the original dimension line. Each end has its
+    // own perpendicular offset (the measured points need not have the same height).
+    if (dim.extensionAngle !== undefined && Math.abs(Math.sin(dim.extensionAngle)) > 1e-8) {
+      const ux = Math.cos(ang), uy = Math.sin(ang);
+      const slope = 1 / Math.tan(dim.extensionAngle);
+      const skew = (anchor: Point2D, foot: Point2D): Point2D => {
+        const shift = ((foot.y - anchor.y) * ux - (foot.x - anchor.x) * uy) * slope;
+        return { x: foot.x + shift * ux, y: foot.y + shift * uy };
+      };
+      dStart = skew(dim.p1, dStart);
+      dEnd = skew(dim.p2, dEnd);
+    }
+
     // Keep text upright
     let textAngle = normalizeAngle(ang);
     if (textAngle > Math.PI * 0.5 + 0.01 && textAngle <= Math.PI * 1.5 + 0.01) {
@@ -3061,7 +3453,22 @@ export function computeDimensionGeometry(
     const ext2End = { x: dEnd.x + dirExt2.x * extExt, y: dEnd.y + dirExt2.y * extExt };
 
     const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, dim, '', isPaper));
-    const layout = straightDimensionLayout(dim, ds, sc, dStart, dEnd, textAngle, label);
+    const cachedLayout = !solvingDimensionNeighbors ? peekCachedStraightDimensionNeighborLayout(dim, doc) : undefined;
+    let layout: Pick<ComputedDimension, 'textPoint' | 'extraLines' | 'arrowsOutside' | 'dimLineHidden'>;
+    if (cachedLayout) {
+      layout = cachedLayout;
+    } else {
+      const { textOutside, ...baseLayout } = straightDimensionLayout(dim, ds, sc, dStart, dEnd, textAngle, label);
+      layout = baseLayout;
+      if (cachedLayout === undefined && !solvingDimensionNeighbors && textOutside && !dim.userTextPos) {
+        solvingDimensionNeighbors = true;
+        try {
+          layout = resolveStraightDimensionNeighborLayout(dim, doc, neighborResolverHelpers) ?? baseLayout;
+        } finally {
+          solvingDimensionNeighbors = false;
+        }
+      }
+    }
 
     return {
       value: val,
@@ -3090,12 +3497,13 @@ export function computeDimensionGeometry(
     const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, dim, prefix, isPaper));
     const dStart = dim.dimType === 'diameter' ? rim2 : dim.dimType === 'jogged' && dim.jogPoint ? dim.jogPoint : dim.p1;
     const dEnd = rim1;
+    const textOutside = dim.dimType !== 'jogged' && dist(dim.p1, dim.textPos) > r;
     // The label sits above textPos. A downward leader must stop above the
     // lettering, otherwise it runs through its own diameter value.
     let leaderEnd: Point2D | undefined;
     // Manual radial and diametric annotations also need a visible path from
     // the arrow to an external label. No change to measured points or file flags.
-    if ((showRadialLeader || dim.diameterLeader) && dim.dimType !== 'jogged' && dist(dim.p1, dim.textPos) > r) {
+    if ((showRadialLeader || dim.diameterLeader) && textOutside) {
       const h = ds.textHeight * sc;
       const rows = wrapDimLabel(label, (ds.multilineWrapWidth || 0) * sc, h);
       // Capitals reach 0.35 + 1.0 h above textPos; rows stack upward at the multiline pitch.
@@ -3105,6 +3513,70 @@ export function computeDimensionGeometry(
       if (dist(dEnd, dim.textPos) > gap) leaderEnd = polarPoint(dim.textPos, gap, ang + Math.PI);
     }
     const jogPath = dim.dimType === 'jogged' && dim.jogPoint ? computeJoggedRadiusPath(dim, ds.arrowSize * sc) : undefined;
+    const arcExtensions = dim.dimType === 'jogged' ? undefined : radialArcExtensions(dim, ds, sc, r, [
+      { angle: ang, off: ds.suppressExt1 },
+      ...(dim.dimType === 'diameter' ? [{ angle: ang + Math.PI, off: ds.suppressExt2 }] : []),
+    ]);
+    // When DIMJOGGED text is placed outside the rim, beyond the override center, or off to the side,
+    // connect it cleanly to the jogged path and stop at the outer edge of the label clearance box.
+    let jogLeaderStart: Point2D | undefined;
+    let jogLeaderEnd: Point2D | undefined;
+    if (showRadialLeader && dim.dimType === 'jogged' && jogPath && jogPath.length >= 2 && dim.jogPoint && r > 1e-6) {
+      const box = valueClearanceBox(label, dim.textPos, ds, sc);
+      const th = ds.textHeight * sc;
+      let intersectsBox = false;
+      let nearestPt = jogPath[0];
+      let nearestDist = Infinity;
+      for (let i = 1; i < jogPath.length; i++) {
+        if (segmentIntersectsRect(jogPath[i - 1], jogPath[i], box.minX, box.minY, box.maxX, box.maxY)) {
+          intersectsBox = true;
+          break;
+        }
+        const proj = closestPointOnSegment(box.center, jogPath[i - 1], jogPath[i]);
+        if (proj.dist < nearestDist) {
+          nearestDist = proj.dist;
+          nearestPt = proj.point;
+        }
+      }
+      if (!intersectsBox) {
+        const u = unitDir(dim.p1, dim.p2);
+        const alongText = (dim.textPos.x - dim.p1.x) * u.x + (dim.textPos.y - dim.p1.y) * u.y;
+        const alongJog = (dim.jogPoint.x - dim.p1.x) * u.x + (dim.jogPoint.y - dim.p1.y) * u.y;
+        const loAlong = Math.min(r, alongJog);
+        const hiAlong = Math.max(r, alongJog);
+        const anchor =
+          alongText > hiAlong
+            ? (r >= alongJog ? jogPath[0] : jogPath[jogPath.length - 1])
+            : alongText < loAlong
+              ? (r <= alongJog ? jogPath[0] : jogPath[jogPath.length - 1])
+              : nearestPt;
+        const [inside] = clipSegmentToPolygons(anchor, box.center, [box.poly]);
+        const endPt = inside ? inside.p1 : undefined;
+        // Connect whenever detached outside the clearance box by at least 0.35 × textHeight (or beyond either end).
+        const farEnough = endPt && (dist(anchor, endPt) > th * 0.35 || alongText > hiAlong || alongText < loAlong);
+        if (farEnough && dist(anchor, endPt) > 1e-4) {
+          jogLeaderStart = anchor;
+          jogLeaderEnd = endPt;
+        }
+      }
+    }
+    // A line that would run through the value, for instance after STRETCH moved the arc under a value that stayed
+    // where it was, breaks around it with DIMGAP (maal-hjaelpebue-02 F1). The arrows, the value and its place stay;
+    // a value clear of its lines gets exactly the strokes it always had. A jogged path breaks in joggedDimensionSegments.
+    let lineBreak: Pick<ComputedDimension, 'dimLineHidden' | 'extraLines'> = {};
+    let leader = leaderEnd ? { ext1Start: dEnd, ext1End: leaderEnd } : undefined;
+    if (!jogPath && r > 1e-9) {
+      const { poly } = valueClearanceBox(label, dim.textPos, ds, sc);
+      const linePieces = piecesOutsideValue(dStart, dEnd, poly);
+      const leaderPieces = leaderEnd ? piecesOutsideValue(dEnd, leaderEnd, poly) : null;
+      const extra: Array<[Point2D, Point2D]> = [...(linePieces ?? [])];
+      if (leaderPieces) {
+        const fromArrow = leaderPieces[0] && dist(leaderPieces[0][0], dEnd) <= 1e-9 ? leaderPieces[0] : undefined;
+        leader = fromArrow ? { ext1Start: fromArrow[0], ext1End: fromArrow[1] } : undefined;
+        extra.push(...leaderPieces.filter((piece) => piece !== fromArrow));
+      }
+      if (linePieces || extra.length) lineBreak = { ...(linePieces ? { dimLineHidden: true } : {}), ...(extra.length ? { extraLines: extra } : {}) };
+    }
     return {
       value: val,
       label,
@@ -3112,8 +3584,12 @@ export function computeDimensionGeometry(
       dimLineEnd: dEnd,
       textPoint: dim.textPos,
       textAngle: 0,
-      ...(leaderEnd ? { ext1Start: dEnd, ext1End: leaderEnd } : {}),
+      ...lineBreak,
+      ...(jogLeaderStart && jogLeaderEnd
+        ? { ext1Start: jogLeaderStart, ext1End: jogLeaderEnd }
+        : leader ?? {}),
       ...(jogPath ? { jogPath } : {}),
+      ...(arcExtensions ? { arcExtensions } : {}),
     };
   }
 
@@ -3178,6 +3654,19 @@ export function computeDimensionGeometry(
     const dimR = Math.max(r + extOff, dist(dim.p1, dim.textPos));
     const midA = a1 + sweep * 0.5;
     const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(len, ds, dim, '⌒', isPaper));
+    const th = ds.textHeight * sc;
+    const wrapW = ds.multilineWrapWidth && ds.multilineWrapWidth > 0 ? ds.multilineWrapWidth * sc : undefined;
+    const rows = wrapDimLabel(label, wrapW, th);
+    const halfW = Math.max(th * 0.5, ...rows.map((row) => estimateTextWidth(row, th) * 0.5));
+    const asc = (Math.max(1, rows.length) - 1) * th * TEXT_LINE_PITCH + th * TEXT_ASCENT;
+    const desc = th * TEXT_DESCENT;
+    const pad = th * 0.35;
+    // Convex support offset of the horizontal label box along outward radial unit vector at midA:
+    // equals 0.65 * th on top arcs (midA = 90°) and pushes side/bottom labels strictly clear of dimR.
+    const radialOffset = Math.max(
+      th * 0.65,
+      halfW * 1.15 * Math.abs(Math.cos(midA)) + (Math.sin(midA) >= 0 ? desc : asc) * Math.abs(Math.sin(midA)) + pad,
+    );
     const moved = movedArcDimensionText(dim, ds, sc, label, polarPoint(dim.p1, dimR, midA), 0.65);
     return {
       value: len,
@@ -3188,7 +3677,7 @@ export function computeDimensionGeometry(
       ext1End: polarPoint(dim.p1, dimR + extExt, a1),
       ext2Start: dim.p3,
       ext2End: polarPoint(dim.p1, dimR + extExt, a2),
-      textPoint: moved?.textPoint ?? polarPoint(dim.p1, dimR + ds.textHeight * sc * 0.65, midA),
+      textPoint: moved?.textPoint ?? polarPoint(dim.p1, dimR + radialOffset, midA),
       textAngle: 0,
       arc: { center: dim.p1, radius: dimR, startAngle: a1, endAngle: a2 },
       ...(moved?.extraLines ? { extraLines: moved.extraLines } : {}),
@@ -3237,9 +3726,16 @@ export function computeDimensionArrowheads(
   if (dim.dimType === 'radius' || dim.dimType === 'jogged') {
     // Radius & jogged dimensions place ONE arrowhead on the circle rim (never at the circle center!)
     if (g.jogPath && g.jogPath.length >= 2) {
-      const span = Math.abs(dist(dim.p1, dim.p2) - ((dim.jogPoint ? (dim.jogPoint.x - dim.p1.x) * unitDir(dim.p1, dim.p2).x + (dim.jogPoint.y - dim.p1.y) * unitDir(dim.p1, dim.p2).y : 0)));
-      const sz = Math.min(arrSize, Math.max(1e-3, span * 0.4));
-      return [make(g.jogPath[0], angleBetweenPoints(g.jogPath[0], g.jogPath[1]), sz)];
+      const r = dist(dim.p1, dim.p2);
+      if (r <= 1e-9) return [];
+      const u = unitDir(dim.p1, dim.p2);
+      const tj = dim.jogPoint ? (dim.jogPoint.x - dim.p1.x) * u.x + (dim.jogPoint.y - dim.p1.y) * u.y : 0;
+      const span = r - tj;
+      const rimAng = angleBetweenPoints(dim.p1, dim.p2);
+      // Always align arrowhead along the true radial axis (never degenerate when jogPath[0]≈jogPath[1]).
+      const dir = span >= 0 ? rimAng + Math.PI : rimAng;
+      const sz = Math.min(arrSize, Math.max(1e-3, Math.abs(span) * 0.45));
+      return [make(g.jogPath[0], dir, sz)];
     }
     if (dist(g.dimLineStart, g.dimLineEnd) <= 1e-4) return [];
     return [make(g.dimLineEnd, angleBetweenPoints(g.dimLineEnd, g.dimLineStart))];
@@ -3335,41 +3831,173 @@ export function computeDimensionTicks(
  * Compute world-space dimension text baseline offset perpendicular to the dimension line (`th * 0.35`),
  * so exported & exploded dimension text sits cleanly above the line without being struck through.
  */
+export interface InspectionFrameLayout {
+  strokes: Point2D[][];
+  texts: Array<{ text: string; pos: Point2D }>;
+  fontHeight: number;
+  angle: number;
+}
+
+/**
+ * Conservative proportional width in drawing units (in multiples of cap height) matching Helvetica/Arial/Segoe UI
+ * so DIMINSPECT compartments stay identical across screen, PDF, SVG, and BBox while keeping dividers clear of
+ * wide glyphs like `%`, `M`, `W`, `Ø`, and uppercase labels.
+ */
+function inspectionLetteringWidth(text: string, fontHeight: number): number {
+  let w = 0;
+  for (const ch of text) {
+    if (ch === '%' || ch === 'W' || ch === 'M' || ch === '@' || ch === 'Ø' || ch === '⌀') w += 1.32;
+    // The arc-length symbol is drawn 0.84 em wide (arcSymbolGlyph.ts), about 1.17 capital heights.
+    else if (ch === '⌒') w += 1.2;
+    else if (ch >= 'A' && ch <= 'Z') w += 0.96;
+    else if (ch >= '0' && ch <= '9') w += 0.8;
+    else if (ch === '.' || ch === ',' || ch === ':' || ch === ';' || ch === '!' || ch === 'i' || ch === 'l' || ch === 'I' || ch === ' ') w += 0.44;
+    else w += 0.85;
+  }
+  return Math.max(estimateTextWidth(text, fontHeight), w * fontHeight);
+}
+
+/**
+ * Shared DIMINSPECT frame geometry `[ label | value | rate ]` in the dimension text's own frame.
+ * Used by both `dimensionInspectionFrame` (screen/PDF/SVG) and `entityBBox` so extents match drawn strokes.
+ */
+export function buildInspectionFrameLayout(
+  inspection: NonNullable<DimensionEntity['inspection']>,
+  valueLabel: string,
+  textPoint: Point2D,
+  textAngle: number,
+  fontHeight: number,
+  measureWidth: (text: string, height: number) => number = inspectionLetteringWidth,
+): InspectionFrameLayout | null {
+  const f = fontHeight;
+  if (!(f > 1e-9) || !Number.isFinite(textPoint.x) || !Number.isFinite(textPoint.y)) return null;
+  const { shape, label, rate } = inspection;
+  const pad = f * 0.4;
+  const valueHalf = measureWidth(valueLabel, f) / 2 + pad;
+  const labelW = label ? measureWidth(label, f) + pad * 2 : 0;
+  const rateW = rate ? measureWidth(rate, f) + pad * 2 : 0;
+  const bottom = f * 0.03;
+  const textBottom = f * 0.35;
+  const top = textBottom + f + (textBottom - bottom);
+  const h = top - bottom;
+  const cy = (top + bottom) / 2;
+  const left = -valueHalf - labelW;
+  const right = valueHalf + rateW;
+  const c = Math.cos(textAngle);
+  const s = Math.sin(textAngle);
+  const W = (x: number, y: number): Point2D => ({
+    x: textPoint.x + x * c - y * s,
+    y: textPoint.y + x * s + y * c,
+  });
+  const outline: Point2D[] = [W(left, top), W(right, top)];
+  if (shape === 'round') {
+    const steps = 12;
+    for (let i = 1; i <= steps; i++) {
+      const a = Math.PI / 2 - (Math.PI * i) / steps;
+      outline.push(W(right + (h / 2) * Math.cos(a), cy + (h / 2) * Math.sin(a)));
+    }
+    outline.push(W(left, bottom));
+    for (let i = 1; i <= steps; i++) {
+      const a = -Math.PI / 2 - (Math.PI * i) / steps;
+      outline.push(W(left + (h / 2) * Math.cos(a), cy + (h / 2) * Math.sin(a)));
+    }
+  } else {
+    outline.push(W(right + h / 2, cy), W(right, bottom), W(left, bottom), W(left - h / 2, cy), W(left, top));
+  }
+  const strokes: Point2D[][] = [outline];
+  const texts: InspectionFrameLayout['texts'] = [];
+  const baseline = textBottom;
+  if (label) {
+    strokes.push([W(-valueHalf, top), W(-valueHalf, bottom)]);
+    texts.push({ text: label, pos: W(-valueHalf - labelW / 2, baseline) });
+  }
+  if (rate) {
+    strokes.push([W(valueHalf, top), W(valueHalf, bottom)]);
+    texts.push({ text: rate, pos: W(valueHalf + rateW / 2, baseline) });
+  }
+  return { strokes, texts, fontHeight: f, angle: textAngle };
+}
+
+/**
+ * The point an inspection frame is built around: 0.35 text heights under the value's baseline, as for a straight
+ * dimension. An arc or angle value has its baseline on its text point, so its frame starts lower and the value
+ * stands in the middle of it (maal-hjaelpebue-02 F4).
+ */
+export function inspectionFrameOrigin(g: ComputedDimension, textHeight: number): Point2D {
+  return g.arc ? polarPoint(g.textPoint, -textHeight * 0.35, g.textAngle + Math.PI * 0.5) : g.textPoint;
+}
+
+/** A dimension's inspection frame [ label | value | rate ] for every output, or null without one. */
+export function dimensionInspectionLayout(
+  dim: DimensionEntity,
+  g: ComputedDimension,
+  textHeight: number,
+  measureWidth?: (text: string, height: number) => number,
+): InspectionFrameLayout | null {
+  if (!dim.inspection) return null;
+  return buildInspectionFrameLayout(dim.inspection, g.label, inspectionFrameOrigin(g, textHeight), g.textAngle, textHeight, measureWidth);
+}
+
 export function computeDimensionTextPos(g: ComputedDimension, textHeight: number): Point2D {
   if (g.arc) return g.textPoint;
   return polarPoint(g.textPoint, textHeight * 0.35, g.textAngle + Math.PI * 0.5);
 }
 
+/** Model-screen reading aid for long spans. The picker and the canvas must agree
+ * on where this larger label appears, without changing snap or plot geometry. */
+export function enlargedSpanLabel(
+  dim: DimensionEntity, g: ComputedDimension, ds: DimStyle, doc: CadDocument, height: number, zoom: number,
+): boolean {
+  return height * zoom < 10 && (doc.settings.units === 'in' || doc.settings.units === 'ft') &&
+    (dim.dimType === 'linear' || dim.dimType === 'aligned') &&
+    !dim.inspection && !dim.userTextPos && !dim.paperHeightMm &&
+    !ds.multilineWrapWidth && !g.label.includes('\n') &&
+    Math.hypot(g.dimLineEnd.x - g.dimLineStart.x, g.dimLineEnd.y - g.dimLineStart.y) * zoom >=
+      Math.max(96, 12 * g.label.length + 24);
+}
+
 /**
- * Where a leader's text starts and how it is turned (tekst-i-drejet-ucs-01): a little after the last point, along
- * the text direction. A leader without a text direction gives exactly the horizontal placement used before.
+ * Where a leader's text starts, how it is turned (tekst-i-drejet-ucs-01) and to which side it is aligned: a little
+ * after the last point along the text direction, or right-aligned a little before it when the leader points left
+ * (radiusmaal-fri-luft-02 C). A leader without a text direction gives exactly the horizontal placement used before.
  */
-export function leaderTextPlacement(e: Pick<LeaderEntity, 'points' | 'textHeight' | 'textRotation'>): { position: Point2D; rotation: number } | null {
+export function leaderTextPlacement(
+  e: Pick<LeaderEntity, 'points' | 'textHeight' | 'textRotation'>,
+  height = e.textHeight,
+): { position: Point2D; rotation: number; align: 'left' | 'right' } | null {
   const last = e.points[e.points.length - 1];
   if (!last) return null;
   const rot = typeof e.textRotation === 'number' && Number.isFinite(e.textRotation) ? e.textRotation : 0;
+  const left = leaderPointsLeft(e.points, rot);
+  const align = left ? 'right' : 'left';
   // The text origin of every output (leaderTextOrigin); in a rotated UCS it turns about the last point.
-  const origin = leaderTextOrigin(last, e.textHeight);
-  if (rot === 0) return { position: origin, rotation: 0 };
-  return { position: rotatePoint(origin, last, rot), rotation: rot };
+  const origin = leaderTextOrigin(last, height, left);
+  if (rot === 0) return { position: origin, rotation: 0, align };
+  return { position: rotatePoint(origin, last, rot), rotation: rot, align };
 }
 
 /**
  * The four corners of a leader's text box (tekst-i-drejet-ucs-01), turned with its text: from the last point to the
  * end of the text, descenders to capitals. Null without text. Unturned, the box of leaderTextOrigin.
  */
-export function leaderTextCorners(e: Pick<LeaderEntity, 'points' | 'text' | 'textHeight' | 'textRotation'>, th: number): Point2D[] | null {
+export function leaderTextCorners(e: Pick<LeaderEntity, 'points' | 'text' | 'textHeight' | 'textRotation'>, th: number, style?: ResolvedLeaderTextStyle): Point2D[] | null {
   const last = e.points[e.points.length - 1];
   if (!e.text || !last) return null;
-  const at = leaderTextOrigin(last, th);
-  const w = Math.max(th, estimateTextWidth(e.text, th));
-  const box = [
-    { x: last.x, y: at.y - th * TEXT_DESCENT },
-    { x: at.x + w, y: at.y - th * TEXT_DESCENT },
-    { x: at.x + w, y: at.y + th * TEXT_ASCENT },
-    { x: last.x, y: at.y + th * TEXT_ASCENT },
-  ];
+
   const rot = typeof e.textRotation === 'number' && Number.isFinite(e.textRotation) ? e.textRotation : 0;
+  const left = leaderPointsLeft(e.points, rot);
+  const at = leaderTextOrigin(last, th, left);
+  const { leftPad, rightSpan } = style
+    ? estimateLeaderTextSpan(e.text, th, style, left)
+    : { leftPad: left ? Math.max(th, estimateTextWidth(e.text, th)) : 0, rightSpan: left ? 0 : Math.max(th, estimateTextWidth(e.text, th)) };
+  const x0 = Math.min(last.x, at.x - leftPad);
+  const x1 = Math.max(last.x, at.x + rightSpan);
+  const box = [
+    { x: x0, y: at.y - th * TEXT_DESCENT },
+    { x: x1, y: at.y - th * TEXT_DESCENT },
+    { x: x1, y: at.y + th * TEXT_ASCENT },
+    { x: x0, y: at.y + th * TEXT_ASCENT },
+  ];
   return rot === 0 ? box : box.map((p) => rotatePoint(p, last, rot));
 }
 
@@ -4130,7 +4758,13 @@ function* buildSceneIndex(d: CadDocument, layerVisSig: string): Generator<void, 
               centerCoords.push(pc.arc.center.x, pc.arc.center.y, pc.arc.center.x, pc.arc.center.y);
             }
           }
-        } else if (lf.type === 'region' && lf.curves && lf.curves.length > 0) {
+          const tess = getCachedPolylineTessellatedCurves(lf);
+          for (let ti = 0; ti < tess.length; ti++) {
+            const c = tess[ti].center;
+            centerOwnerIds.push(i);
+            centerCoords.push(c.x, c.y, c.x, c.y);
+          }
+        } else if (lf.type === 'region') {
           const rCurves = getCachedRegionSnapData(lf).curves;
           for (let ri = 0; ri < rCurves.length; ri++) {
             const c = rCurves[ri].center;
@@ -4158,7 +4792,13 @@ function* buildSceneIndex(d: CadDocument, layerVisSig: string): Generator<void, 
             centerCoords.push(pc.arc.center.x, pc.arc.center.y, pc.arc.center.x, pc.arc.center.y);
           }
         }
-      } else if (e.type === 'region' && e.curves && e.curves.length > 0) {
+        const tess = getCachedPolylineTessellatedCurves(e);
+        for (let ti = 0; ti < tess.length; ti++) {
+          const c = tess[ti].center;
+          centerOwnerIds.push(i);
+          centerCoords.push(c.x, c.y, c.x, c.y);
+        }
+      } else if (e.type === 'region') {
         const rCurves = getCachedRegionSnapData(e).curves;
         for (let ri = 0; ri < rCurves.length; ri++) {
           const c = rCurves[ri].center;
@@ -4190,7 +4830,13 @@ function* buildSceneIndex(d: CadDocument, layerVisSig: string): Generator<void, 
                     centerCoords.push(c.x, c.y, c.x, c.y);
                   }
                 }
-              } else if (ch.type === 'region' && ch.curves && ch.curves.length > 0) {
+                const tess = getCachedPolylineTessellatedCurves(ch);
+                for (let ti = 0; ti < tess.length; ti++) {
+                  const c = matApply(xm, tess[ti].center);
+                  centerOwnerIds.push(i);
+                  centerCoords.push(c.x, c.y, c.x, c.y);
+                }
+              } else if (ch.type === 'region') {
                 const rCurves = getCachedRegionSnapData(ch).curves;
                 for (let ri = 0; ri < rCurves.length; ri++) {
                   const c = matApply(xm, rCurves[ri].center);
@@ -4296,8 +4942,9 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
           );
         }
       }
-      if (isBBoxValid(box) && entity.width && entity.width > 1e-6) {
-        const hw = entity.width * 0.5;
+      const maxWidth = polylineMaxWidth(entity);
+      if (isBBoxValid(box) && maxWidth > 1e-6) {
+        const hw = maxWidth * 0.5;
         return { minX: box.minX - hw, minY: box.minY - hw, maxX: box.maxX + hw, maxY: box.maxY + hw };
       }
       return box;
@@ -4341,14 +4988,13 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
     case 'point':
       return bboxFromPoints([entity.position]);
     case 'text': {
-      const tStyle = entity.styleName
-        ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
-        : undefined;
+      const rs = resolveLeaderTextStyle(doc, entity);
       const effH = effectiveTextHeight(doc, entity, inPaperSpace);
       const corners = textShownCorners(
         effH === entity.height ? entity : { ...entity, height: effH },
-        entity.widthFactor ?? tStyle?.widthFactor,
-        entity.obliqueDeg ?? tStyle?.obliqueDeg,
+        rs.widthFactor,
+        rs.obliqueDeg,
+        rs,
       );
       return bboxFromPoints(corners);
     }
@@ -4447,30 +5093,37 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       const ds = resolveDimStyle(entity, doc);
       const sc = entity.dimScale ?? ds.scale ?? 1;
       const th = Math.max(0.1, ds.textHeight * sc);
-      const g = computeDimensionGeometry(entity, doc);
+      const g = computeDimensionGeometry(entity, doc, true);
       const tpos = computeDimensionTextPos(g, th);
       const tw = Math.max(th, estimateTextWidth(g.label, th));
       const textCorners = orientedBoxCorners(tpos, g.textAngle, -tw * 0.5, tw * 0.5, -th * 0.12, th * TEXT_ASCENT);
-      const pts: Point2D[] = [
-        entity.p1,
-        entity.p2,
-        entity.textPos,
-        g.dimLineStart,
-        g.dimLineEnd,
-        g.textPoint,
-        ...textCorners,
-      ];
-      if (entity.p3) pts.push(entity.p3);
-      if (g.jogPath) pts.push(...g.jogPath);
+      // Follow only drawn geometry — never raw construction centers (p1 on DIMJOGGED/DIMARC) or undrawn ray tips (p2/p3 on angular).
+      const pts: Point2D[] = [g.textPoint, ...textCorners];
+      if (g.jogPath && g.jogPath.length >= 2) {
+        pts.push(...g.jogPath);
+      } else if (g.arc) {
+        const ab = bboxFromArc({ ...g.arc, clockwise: false });
+        if (isBBoxValid(ab)) {
+          pts.push({ x: ab.minX, y: ab.minY }, { x: ab.maxX, y: ab.maxY });
+        }
+      } else {
+        pts.push(g.dimLineStart, g.dimLineEnd);
+      }
       for (const [a, b] of g.extraLines ?? []) pts.push(a, b);
       if (g.ext1Start) pts.push(g.ext1Start);
       if (g.ext1End) pts.push(g.ext1End);
       if (g.ext2Start) pts.push(g.ext2Start);
       if (g.ext2End) pts.push(g.ext2End);
-      if (g.arc) {
-        const ab = bboxFromArc({ ...g.arc, clockwise: false });
+      for (const arc of g.arcExtensions ?? []) {
+        const ab = bboxFromArc({ ...arc, clockwise: false });
         if (isBBoxValid(ab)) {
           pts.push({ x: ab.minX, y: ab.minY }, { x: ab.maxX, y: ab.maxY });
+        }
+      }
+      if (entity.inspection) {
+        const insp = dimensionInspectionLayout(entity, g, th);
+        if (insp) {
+          for (const stroke of insp.strokes) pts.push(...stroke);
         }
       }
       for (const tk of computeDimensionTicks(entity, g, doc)) {
@@ -4493,17 +5146,10 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
         }
       }
       if (entity.text && entity.points.length > 0) {
-        const last = entity.points[entity.points.length - 1];
-        const th = Math.max(0.1, entity.textHeight || 2.5);
-        const at = leaderTextOrigin(last, th);
-        const w = Math.max(th, estimateTextWidth(entity.text, th));
-        const turned = entity.textRotation ? leaderTextCorners(entity, th) : null;
-        // Text along a rotated UCS (tekst-i-drejet-ucs-01): the same box, turned about the last point.
-        if (turned) pts.push(...turned);
-        else pts.push(
-          { x: at.x + w, y: at.y + th * TEXT_ASCENT },
-          { x: last.x, y: at.y - th * TEXT_DESCENT },
-        );
+        const rs = resolveLeaderTextStyle(doc, entity);
+        const th = Math.max(0.1, effectiveLeaderTextHeight(doc, entity, inPaperSpace) || 2.5);
+        // The text box as it is drawn (leaderTextCorners): beside the last point, turned with a rotated UCS.
+        pts.push(...(leaderTextCorners(entity, th, rs) ?? []));
       }
       return bboxFromPoints(pts);
     }
@@ -4526,21 +5172,10 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       const { left, right } = computeMLineOutlines(entity.points, entity.width, entity.justification, entity.closed);
       return bboxFromPoints([...entity.points, ...left, ...right]);
     }
-    case 'image': {
-      const corners = [
-        entity.position,
-        { x: entity.position.x + entity.width, y: entity.position.y },
-        { x: entity.position.x + entity.width, y: entity.position.y + entity.height },
-        { x: entity.position.x, y: entity.position.y + entity.height },
-      ].map((p) => rotatePoint(p, entity.position, entity.rotation));
-      return bboxFromPoints(corners);
-    }
-    case 'pdfunderlay': {
-      if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
-        return bboxFromPoints(entity.clipPolygon);
-      }
-      return bboxFromPoints(getPdfUnderlayFrameCorners(entity));
-    }
+    case 'image':
+    case 'pdfunderlay':
+      // The visible part only: a clipped picture or PDF zooms and window-selects by what is shown (billede-placering-01).
+      return bboxFromPoints(underlayVisibleOutline(entity));
     case 'insert': {
       // Its XLINE/RAY objects never count; one with nothing else is framed by their start points (top level only).
       if (!skipSceneIndex && !inPaperSpace && depth === 0 && isLargeDocumentForIndex(doc)) {
@@ -4717,7 +5352,7 @@ function closestDistToEllipse(p: Point2D, entity: EllipseEntity): number {
  * Split dimension hit-test distance into `main` (dimension line / arc / jog path / arrows / text / external leader)
  * and `ext` (extension lines only, for linear/aligned/angular/arcLength dimensions).
  */
-function dimensionDistanceParts(entity: DimensionEntity, p: Point2D, doc: CadDocument): { main: number; ext: number } {
+function dimensionDistanceParts(entity: DimensionEntity, p: Point2D, doc: CadDocument, screenZoom?: number): { main: number; ext: number } {
   const g = computeDimensionGeometry(entity, doc);
   // Only what is drawn can be clicked (vinkel-broek-og-valg-01): an angular or arc length dimension draws its
   // arc, never the straight chord between the arc's ends, and a jogged radius with a jog point draws its path.
@@ -4744,7 +5379,14 @@ function dimensionDistanceParts(entity: DimensionEntity, p: Point2D, doc: CadDoc
     const ly = dx * sn + dy * c;
     // Inside the label box the dimension wins (as text drawn on top does). A fixed positive distance would
     // fall outside the pick tolerance when zoomed in and bring back RAPPORT 2.4 (Ø label not clickable).
-    if (Math.abs(lx) <= halfW && Math.abs(ly) <= th) main = 0;
+    // Straight lettering starts 0.35 heights above the line (computeDimensionTextPos).
+    const top = th * (TEXT_ASCENT + (g.arc ? 0 : 0.35));
+    if (Math.abs(lx) <= halfW && ly >= -th && ly <= top) main = 0;
+    else if (screenZoom && enlargedSpanLabel(entity, g, ds, doc, th, screenZoom)) {
+      // The 15px font has a 10px cap height. Its baseline sits 0.35 cap heights above the line.
+      const cap = 10 / screenZoom;
+      if (ly >= 0 && ly <= 1.5 * cap && Math.abs(lx) <= estimateTextWidth(g.label, cap) / 2) main = 0;
+    }
   }
   const hasExtensionLines =
     entity.dimType === 'linear' ||
@@ -4762,6 +5404,8 @@ function dimensionDistanceParts(entity: DimensionEntity, p: Point2D, doc: CadDoc
     if (hasExtensionLines) ext = Math.min(ext, d2);
     else main = Math.min(main, d2);
   }
+  // The extension arc of a radius or diameter is an extension line: geometry right under it keeps the click.
+  for (const arc of g.arcExtensions ?? []) ext = Math.min(ext, closestPointOnArc(p, arc).dist);
   return { main, ext };
 }
 
@@ -4845,6 +5489,15 @@ export function entityDistanceToPoint(entity: CadEntity, p: Point2D, doc: CadDoc
           best = Math.min(best, distPointToSegment(p, branch[i], branch[i + 1]));
         }
       }
+      if (entity.text && entity.points.length > 0) {
+        const th = Math.max(0.1, entity.textHeight || 2.5);
+        // The text box as it is drawn, on its side of the last point and turned with a rotated UCS.
+        const corners = leaderTextCorners(entity, th);
+        if (corners) {
+          if (pointInPolygon(p, corners)) best = 0;
+          for (let i = 0; i < 4; i++) best = Math.min(best, distPointToSegment(p, corners[i], corners[(i + 1) % 4]));
+        }
+      }
       return best;
     }
     case 'donut': {
@@ -4860,11 +5513,13 @@ export function entityDistanceToPoint(entity: CadEntity, p: Point2D, doc: CadDoc
       }
       return best;
     }
-    case 'table':
     case 'image':
-    case 'pdfunderlay': {
+    case 'pdfunderlay':
+      // A click on the cut-away part of a clipped picture misses it (billede-placering-01).
+      return distanceToOutline(underlayVisibleOutline(entity), p);
+    case 'table': {
       const bb = entityBBox(entity, doc);
-      if (bboxContainsPoint(bb, p)) return 0.5;
+      if (bboxContainsPoint(bb, p)) return 0;
       const cx = Math.max(bb.minX, Math.min(p.x, bb.maxX));
       const cy = Math.max(bb.minY, Math.min(p.y, bb.maxY));
       return Math.hypot(p.x - cx, p.y - cy);
@@ -4924,13 +5579,30 @@ export function entityDistanceToPoint(entity: CadEntity, p: Point2D, doc: CadDoc
       return dist(p, entity.position);
     }
     case 'arctext': {
-      return closestPointOnArc(p, {
+      const onArc = closestPointOnArc(p, {
         center: entity.center,
         radius: entity.radius,
         startAngle: entity.startAngle,
         endAngle: entity.endAngle,
         clockwise: false,
       }).dist;
+      // The letters themselves pick the arc text too (svg-folie-uden-ark-01), in the boxes its extents use.
+      let best = onArc;
+      const hw = Math.max(entity.height * TEXT_CHAR_WIDTH * 0.5, 1e-4);
+      const down = -entity.height * TEXT_DESCENT;
+      const up = entity.height * TEXT_ASCENT;
+      for (const g of arctextGlyphs(entity)) {
+        const ux = Math.cos(g.rotation);
+        const uy = Math.sin(g.rotation);
+        const dx = p.x - g.pos.x;
+        const dy = p.y - g.pos.y;
+        const along = dx * ux + dy * uy;
+        const across = -dx * uy + dy * ux;
+        const ox = Math.max(0, Math.abs(along) - hw);
+        const oy = Math.max(0, down - across, across - up);
+        best = Math.min(best, Math.hypot(ox, oy));
+      }
+      return best;
     }
     case 'xref': {
       if (entity.loaded && entity.entities.length > 0) {
@@ -5505,14 +6177,13 @@ export function entityMatchesBox(
       return false;
     }
     case 'text': {
-      const tStyle = entity.styleName
-        ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
-        : undefined;
+      const rs = resolveLeaderTextStyle(doc, entity);
       const effH = effectiveTextHeight(doc, entity);
       const corners = textShownCorners(
         effH === entity.height ? entity : { ...entity, height: effH },
-        entity.widthFactor ?? tStyle?.widthFactor,
-        entity.obliqueDeg ?? tStyle?.obliqueDeg,
+        rs.widthFactor,
+        rs.obliqueDeg,
+        rs,
       );
       return loopsIntersectRect([corners], box);
     }
@@ -5644,14 +6315,10 @@ export function entityMatchesBox(
         }
       }
       if (entity.text && entity.points.length > 0) {
-        const tip = entity.points[entity.points.length - 1];
-        const th = Math.max(0.1, entity.textHeight || 2.5);
-        const at = leaderTextOrigin(tip, th);
-        const tw = Math.max(th, estimateTextWidth(entity.text, th));
-        const tb: BBox = { minX: tip.x, minY: at.y - th * TEXT_DESCENT, maxX: at.x + tw, maxY: at.y + th * TEXT_ASCENT };
-        const turned = entity.textRotation ? leaderTextCorners(entity, th) : null;
-        // Text along a rotated UCS (tekst-i-drejet-ucs-01): the turned box, as it is drawn.
-        if (turned ? loopsIntersectRect([turned], box) : bboxIntersects(box, tb)) return true;
+        const rs = resolveLeaderTextStyle(doc, entity);
+        const th = Math.max(0.1, effectiveLeaderTextHeight(doc, entity) || 2.5);
+        const corners = leaderTextCorners(entity, th, rs);
+        if (corners && loopsIntersectRect([corners], box)) return true;
       }
       return false;
     }
@@ -5688,6 +6355,9 @@ export function entityMatchesBox(
       }
       if (g.ext2Start && g.ext2End && segmentIntersectsRect(g.ext2Start, g.ext2End, box.minX, box.minY, box.maxX, box.maxY)) {
         return true;
+      }
+      for (const arc of g.arcExtensions ?? []) {
+        if (arcIntersectsRect(arc.center, arc.radius, arc.startAngle, arc.endAngle, false, box.minX, box.minY, box.maxX, box.maxY)) return true;
       }
       for (const tk of computeDimensionTicks(entity, g, doc)) {
         if (tk.kind === 'arrow') {
@@ -5890,6 +6560,17 @@ function transformEntityV4Meta(
       ...(e.slotMeta.arcCenter ? { arcCenter: mapPoint(e.slotMeta.arcCenter) } : {}),
     };
   }
+  // A fixed wood grain turns and mirrors with its part (a line: kept as 0–180°), so the cut list and nesting still
+  // read the direction the grain really has in the drawing.
+  const grain = e.cutListMeta?.grainAngleDeg;
+  if (typeof grain === 'number' && Number.isFinite(grain)) {
+    const rad = (grain * Math.PI) / 180;
+    const o = mapPoint({ x: 0, y: 0 });
+    const q = mapPoint({ x: Math.cos(rad), y: Math.sin(rad) });
+    const deg = (Math.atan2(q.y - o.y, q.x - o.x) * 180) / Math.PI;
+    const folded = Math.round((((deg % 180) + 180) % 180) * 1e6) / 1e6 % 180;
+    if (Number.isFinite(folded) && Math.abs(q.x - o.x) + Math.abs(q.y - o.y) > 0) e.cutListMeta = { ...e.cutListMeta, grainAngleDeg: folded };
+  }
   if (e.type === 'mline' && e.openings && scaleFactor !== 1) {
     e.openings = e.openings.map((op) => ({
       ...op,
@@ -6042,6 +6723,7 @@ export function translateEntity<T extends CadEntity>(entity: T, dx: number, dy: 
     case 'xref':
       e.position = mv(e.position);
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(mv);
+      if (e.clipOffPolygon) e.clipOffPolygon = e.clipOffPolygon.map(mv);
       break;
     case 'dimension':
       e.p1 = mv(e.p1);
@@ -6068,6 +6750,7 @@ export function translateEntity<T extends CadEntity>(entity: T, dx: number, dy: 
     case 'pdfunderlay':
       e.position = mv(e.position);
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(mv);
+      if (e.type === 'image' && e.clipOffPolygon) e.clipOffPolygon = e.clipOffPolygon.map(mv);
       break;
   }
   transformEntityV4Meta(e, mv, 1);
@@ -6087,8 +6770,11 @@ export function pickBestEntity(
   worldPt: Point2D,
   pickTol: number,
   filter?: (e: CadEntity) => boolean,
-  pickBlockInterior = false,
+  pickInterior = false,
+  pickCircleCenter = false,
+  screenZoom?: number,
 ): CadEntity | null {
+  const modelZoom = doc.activeSpace === 'model' ? screenZoom : undefined;
   let interior: CadEntity | null = null;
   let bestCurve: CadEntity | null = null;
   let bestCurveD = pickTol;
@@ -6139,15 +6825,22 @@ export function pickBestEntity(
         }
       }
     } else if (e.type === 'dimension') {
-      const parts = dimensionDistanceParts(e, worldPt, doc);
+      const parts = dimensionDistanceParts(e, worldPt, doc, modelZoom);
       rawD = Math.min(parts.main, parts.ext);
       dimExtOnly = parts.ext < parts.main - 1e-6;
     } else {
       rawD = entityDistanceToPoint(e, worldPt, doc);
+      // Radial dimensions can target a centre. Keep the same tolerance, spatial index and tie-breaking as the rim.
+      if (pickCircleCenter && e.type === 'circle') rawD = Math.min(rawD, dist(e.center, worldPt));
     }
 
     // Selection only. Keep command hit tests on the geometry and let any direct hit win.
-    if (pickBlockInterior && !bestCurve && !bestFill && !interior && e.type === 'insert' && rawD > pickTol
+    if (pickInterior && !bestCurve && !bestFill && !interior && e.nestCopy?.role === 'part' && !e.nestCopy.mark &&
+      ((e.type === 'polyline' && e.closed && pointInBulgePolyline(worldPt, e.vertices)) ||
+       (e.type === 'circle' && dist(worldPt, e.center) < e.radius))) {
+      interior = e;
+    }
+    if (pickInterior && !bestCurve && !bestFill && !interior && e.type === 'insert' && rawD > pickTol
       && (!e.clipPolygon?.length || pointInPolygon(worldPt, e.clipPolygon))) {
       const children = compiledIns?.leaves ?? resolveInsertEntities(e, doc);
       for (const child of children) {
@@ -6183,7 +6876,8 @@ export function pickBestEntity(
 
   if (isLargeDocumentForIndex(doc)) {
     const idx = getDocumentSceneIndex(doc);
-    const pad = Math.max(pickTol, 0.5) + 1e-6;
+    const labelPad = modelZoom && (doc.settings.units === 'in' || doc.settings.units === 'ft') ? 15 / modelZoom : 0;
+    const pad = Math.max(pickTol, labelPad, 0.5) + 1e-6;
     const hitIndices = idx.topBvh.query(worldPt.x - pad, worldPt.y - pad, worldPt.x + pad, worldPt.y + pad);
     for (let k = 0; k < idx.infiniteIndices.length; k++) {
       const entIdx = idx.infiniteIndices[k];
@@ -6306,6 +7000,7 @@ export function rotateEntity<T extends CadEntity>(
       e.position = rt(e.position);
       e.rotation = normalizeAngle(e.rotation + angleRad);
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(rt);
+      if (e.clipOffPolygon) e.clipOffPolygon = e.clipOffPolygon.map(rt);
       break;
     case 'dimension': {
       const prevRot = e.dimType === 'linear' ? effectiveLinearRotation(e) : undefined;
@@ -6329,6 +7024,7 @@ export function rotateEntity<T extends CadEntity>(
       }
       // The origin and the UCS axes turn with the dimension, so the axis letter and the value stay.
       transformOrdinateFrame(e, rt, (a) => a + angleRad);
+      transformArcExtent(e, rt);
       if (e.assocRef2?.pointRole === 'rim') {
         e.assocRef2 = { ...e.assocRef2, angle: angleBetweenPoints(e.p1, e.p2) };
       }
@@ -6354,6 +7050,7 @@ export function rotateEntity<T extends CadEntity>(
       e.position = rt(e.position);
       e.rotation = normalizeAngle(e.rotation + angleRad);
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(rt);
+      if (e.type === 'image' && e.clipOffPolygon) e.clipOffPolygon = e.clipOffPolygon.map(rt);
       break;
   }
   transformEntityV4Meta(e, rt, 1);
@@ -6449,6 +7146,7 @@ export function scaleEntity<T extends CadEntity>(
       e.scaleX *= f;
       e.scaleY *= f;
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(sc);
+      if (e.clipOffPolygon) e.clipOffPolygon = e.clipOffPolygon.map(sc);
       break;
     case 'dimension':
       e.p1 = sc(e.p1);
@@ -6459,6 +7157,8 @@ export function scaleEntity<T extends CadEntity>(
       if (e.jogPoint) e.jogPoint = sc(e.jogPoint);
       if (e.breaks) e.breaks = e.breaks.map(sc);
       transformOrdinateFrame(e, sc);
+      // A negative factor turns the dimension half a turn; a positive one keeps the measured arc's angles.
+      if (f < 0) transformArcExtent(e, sc);
       break;
     case 'leader':
       e.points = e.points.map(sc);
@@ -6484,6 +7184,7 @@ export function scaleEntity<T extends CadEntity>(
       e.width *= absF;
       e.height *= absF;
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(sc);
+      if (e.clipOffPolygon) e.clipOffPolygon = e.clipOffPolygon.map(sc);
       break;
     case 'pdfunderlay':
       e.position = sc(e.position);
@@ -6701,6 +7402,7 @@ export function mirrorEntity<T extends CadEntity>(
       e.scaleY = -e.scaleY;
       e.rotation = mirrorAngle(e.rotation);
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(mr);
+      if (e.clipOffPolygon) e.clipOffPolygon = e.clipOffPolygon.map(mr);
       break;
     case 'pdfunderlay':
       e.position = mr(e.position);
@@ -6710,6 +7412,7 @@ export function mirrorEntity<T extends CadEntity>(
       break;
     case 'dimension': {
       const prevRot = e.dimType === 'linear' ? effectiveLinearRotation(e) : undefined;
+      if (e.extensionAngle !== undefined) e.extensionAngle = Math.PI - e.extensionAngle;
       e.p1 = mr(e.p1);
       e.p2 = mr(e.p2);
       if (e.p3) e.p3 = mr(e.p3);
@@ -6736,6 +7439,7 @@ export function mirrorEntity<T extends CadEntity>(
       }
       // The origin and the UCS X axis are mirrored too; the value has no sign, so it stays.
       transformOrdinateFrame(e, mr, mirrorAngle);
+      transformArcExtent(e, mr);
       if (e.assocRef2?.pointRole === 'rim') {
         e.assocRef2 = { ...e.assocRef2, angle: angleBetweenPoints(e.p1, e.p2) };
       }
@@ -6777,6 +7481,7 @@ export function mirrorEntity<T extends CadEntity>(
       e.height = re.height;
       e.rotation = re.rotation;
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(mr);
+      if (e.clipOffPolygon) e.clipOffPolygon = e.clipOffPolygon.map(mr);
       break;
     }
   }
@@ -7260,6 +7965,7 @@ function transformOwnEntityByMatrix(e: CadEntity, m: Matrix2D, doc?: Pick<CadDoc
         e.p3 = tmp;
       }
       transformOrdinateFrame(e, tx, (a) => Math.atan2(m.b * Math.cos(a) + m.d * Math.sin(a), m.a * Math.cos(a) + m.c * Math.sin(a)));
+      transformArcExtent(e, tx);
       if (e.assocRef2?.pointRole === 'rim') {
         e.assocRef2 = { ...e.assocRef2, angle: angleBetweenPoints(e.p1, e.p2) };
       }
@@ -7466,6 +8172,10 @@ export function entityHasStretchPointInBoxes(entity: CadEntity, boxes: readonly 
   switch (entity.type) {
     case 'line':
       return pointInAnyBox(entity.p1, boxes) || pointInAnyBox(entity.p2, boxes);
+    case 'arc': {
+      const { start, end } = arcEndpoints(entity);
+      return pointInAnyBox(start, boxes) || pointInAnyBox(end, boxes) || pointInAnyBox(entity.center, boxes);
+    }
     case 'polyline':
       return entity.vertices.some((v) => pointInAnyBox(v, boxes));
     case 'spline':
@@ -7524,6 +8234,13 @@ export function collectStretchPointsInBoxes(
       pushIf(entity.p1);
       pushIf(entity.p2);
       break;
+    case 'arc': {
+      const { start, end } = arcEndpoints(entity);
+      pushIf(start);
+      pushIf(end);
+      pushIf(entity.center);
+      break;
+    }
     case 'polyline':
       for (const v of entity.vertices) {
         if (out.length >= cap) break;
@@ -7582,12 +8299,33 @@ export function collectStretchPointsInBoxes(
   }
 }
 
+// When STRETCH translates a whole fillet, its linked value and arrows move as one, even if the
+// window misses the text or includes only one dimension anchor. A one-end reshape is handled
+// separately by repairDimensionVertexRefs, which preserves the position along the reshaped arc.
+function radialSourceMoves(entity: CadEntity, boxes: readonly BBox[], doc: CadDocument): boolean | undefined {
+  if (entity.type !== 'dimension' || (entity.dimType !== 'radius' && entity.dimType !== 'diameter')) return undefined;
+  const ref = entity.assocRef1;
+  if (ref?.pointRole !== 'center') return undefined;
+  const source = getEntityById(doc, ref.entityId);
+  if (!source) return undefined;
+  if (isEntityLocked(source, doc) || !isEntityVisible(source, doc)) return false;
+  if (source.type === 'polyline') {
+    const i = ref.vertexIndex;
+    if (i === undefined || !polylineSegmentBulge(source, i)) return undefined;
+    return pointInAnyBox(source.vertices[i], boxes) && pointInAnyBox(source.vertices[polylineSegmentEnd(source, i)], boxes);
+  }
+  if (source.type === 'circle') return pointInAnyBox(source.center, boxes);
+  if (source.type !== 'arc') return undefined;
+  const { start, end } = arcEndpoints(source);
+  return pointInAnyBox(source.center, boxes) || (pointInAnyBox(start, boxes) && pointInAnyBox(end, boxes));
+}
+
 /** Return IDs of all visible, unlocked entities in `doc` that will be affected by stretching `boxes`. */
 export function findStretchAffectedIds(doc: CadDocument, boxes: readonly BBox[]): string[] {
   if (boxes.length === 0) return [];
   const ids: string[] = [];
   for (const e of doc.entities) {
-    if (isEntityVisible(e, doc) && !isEntityLocked(e, doc) && entityHasStretchPointInBoxes(e, boxes)) {
+    if (isEntityVisible(e, doc) && !isEntityLocked(e, doc) && (entityHasStretchPointInBoxes(e, boxes) || radialSourceMoves(e, boxes, doc))) {
       ids.push(e.id);
     }
   }
@@ -7599,7 +8337,10 @@ export function stretchEntityMulti<T extends CadEntity>(
   entity: T,
   boxes: readonly BBox[],
   delta: Point2D,
+  doc?: CadDocument,
 ): T {
+  const radialMove = doc && radialSourceMoves(entity, boxes, doc);
+  if (radialMove) return translateEntity(entity, delta.x, delta.y);
   if (!entityHasStretchPointInBoxes(entity, boxes)) return entity;
   const e = cloneEntity(entity);
   const mvIf = (p: Point2D): Point2D =>
@@ -7610,6 +8351,34 @@ export function stretchEntityMulti<T extends CadEntity>(
       e.p1 = mvIf(e.p1);
       e.p2 = mvIf(e.p2);
       break;
+    case 'arc': {
+      const { start, end } = arcEndpoints(e);
+      const startIn = pointInAnyBox(start, boxes);
+      const endIn = pointInAnyBox(end, boxes);
+      const centerIn = pointInAnyBox(e.center, boxes);
+      if ((startIn && endIn) || centerIn) {
+        return translateEntity(e, delta.x, delta.y);
+      }
+      if (startIn || endIn) {
+        const oldChord = dist(start, end);
+        const newStart = startIn ? { x: start.x + delta.x, y: start.y + delta.y } : start;
+        const newEnd = endIn ? { x: end.x + delta.x, y: end.y + delta.y } : end;
+        const newChord = dist(newStart, newEnd);
+        if (oldChord > EPS && newChord > EPS) {
+          const oldBulge = arcToBulge(e.startAngle, e.endAngle, !!e.clockwise);
+          const signedSagitta = oldBulge * (oldChord * 0.5);
+          const nextArc = bulgeToArc(newStart, newEnd, (2 * signedSagitta) / newChord);
+          if (nextArc && Number.isFinite(nextArc.radius) && nextArc.radius > EPS) {
+            e.center = nextArc.center;
+            e.radius = nextArc.radius;
+            e.startAngle = nextArc.startAngle;
+            e.endAngle = nextArc.endAngle;
+            e.clockwise = nextArc.clockwise;
+          }
+        }
+      }
+      break;
+    }
     case 'polyline':
       e.vertices = e.vertices.map((v) => {
         const np = mvIf(v);
@@ -7633,8 +8402,21 @@ export function stretchEntityMulti<T extends CadEntity>(
       if (e.dimType === 'ordinate' && !e.ordinateAxis) {
         e.ordinateAxis = ordinateMeasurement(e).isY ? 'y' : 'x';
       }
-      e.p1 = mvIf(e.p1);
-      e.p2 = mvIf(e.p2);
+      // vaeg-doer-maal-01: every measured point is in the window, so the whole dimension moves: its line and value
+      // keep their distance to the geometry. An ordinate keeps its datum, so it is stretched point by point below.
+      // A linked radial dimension follows its source above. An unlinked one moves only its selected points.
+      if (e.dimType !== 'radius' && e.dimType !== 'diameter' && e.dimType !== 'ordinate' &&
+          pointInAnyBox(e.p1, boxes) && pointInAnyBox(e.p2, boxes) && (!e.p3 || pointInAnyBox(e.p3, boxes))) {
+        return translateEntity(entity, delta.x, delta.y);
+      }
+      const autoAxis = e.dimType === 'linear' && e.rotation === undefined && (e.linearDir ?? 'auto') === 'auto'
+        ? effectiveLinearRotation(e) : undefined;
+      // A linked centre or rim inside the window is not a vertex of the plate. Moving just
+      // that anchor would make associative sync shift the text back by half the displacement.
+      if (radialMove === undefined) {
+        e.p1 = mvIf(e.p1);
+        e.p2 = mvIf(e.p2);
+      }
       if (e.p3) e.p3 = mvIf(e.p3);
       e.textPos = mvIf(e.textPos);
       if (e.userTextPos) e.userTextPos = mvIf(e.userTextPos);
@@ -7642,6 +8424,8 @@ export function stretchEntityMulti<T extends CadEntity>(
       if (e.jogPoint) e.jogPoint = mvIf(e.jogPoint);
       if (e.breaks) e.breaks = e.breaks.map(mvIf);
       transformOrdinateFrame(e, mvIf);
+      // Stretched at one end only: a linear dimension keeps measuring along the axis it had.
+      if (autoAxis !== undefined && effectiveLinearRotation(e) !== autoAxis) e.linearDir = autoAxis === 0 ? 'horizontal' : 'vertical';
       break;
     case 'leader':
       e.points = e.points.map(mvIf);
@@ -7668,8 +8452,9 @@ export function stretchEntity<T extends CadEntity>(
   entity: T,
   box: BBox,
   delta: Point2D,
+  doc?: CadDocument,
 ): T {
-  return stretchEntityMulti(entity, [box], delta);
+  return stretchEntityMulti(entity, [box], delta, doc);
 }
 
 // ---------- EXPLODE & JOIN ----------
@@ -7773,6 +8558,16 @@ function hoistNestedInsert(
   return out;
 }
 
+// Record exact input identities across a single edit. No drawing fields, copies
+// or exports inherit the mapping; it expires with the replacement object.
+const replacementSources = new WeakMap<CadEntity, readonly string[]>();
+export function recordReplacementSources(piece: CadEntity, ids: readonly string[]): void {
+  replacementSources.set(piece, ids);
+}
+export function sourcesOfReplacement(piece: CadEntity): readonly string[] | undefined {
+  return replacementSources.get(piece);
+}
+
 /**
  * EXPLODE of one block: breaks it up one level. Its own objects become loose objects exactly as `explodeEntity` makes
  * them (layer 0 and ByBlock taken from the block, attribute values as text), and each nested block becomes an INSERT
@@ -7843,10 +8638,44 @@ export function explodeInsertOneLevel(ins: InsertEntity, doc: CadDocument): Expl
     return next;
   });
   entities = entities.map((e) => (kept.has(e) ? e : remapFilletMemoryIds(e, idMap, ambiguous)));
+  for (const dup of ambiguous) idMap.delete(dup);
+  if (idMap.size > 0) {
+    entities = entities.map((e) => {
+      if (e.type !== 'dimension') return e;
+      const remapRef = (ref: typeof e.assocRef1) => {
+        if (!ref) return undefined;
+        const mapped = idMap.get(ref.entityId);
+        return mapped ? { ...ref, entityId: mapped } : undefined;
+      };
+      const remapIds = (ids: readonly string[] | undefined) => {
+        if (!ids?.length) return undefined;
+        const mapped = ids.map((id) => idMap.get(id)).filter((id): id is string => Boolean(id));
+        return mapped.length ? mapped : undefined;
+      };
+      if (!e.assocRef1 && !e.assocRef2 && !e.assocRef3 && !e.holeCountRefs?.length && !e.holePartIds?.length) return e;
+      const holeCountRefs = remapIds(e.holeCountRefs);
+      const holePartIds = holeCountRefs ? remapIds(e.holePartIds) : undefined;
+      return {
+        ...e,
+        assocRef1: remapRef(e.assocRef1),
+        assocRef2: remapRef(e.assocRef2),
+        assocRef3: remapRef(e.assocRef3),
+        holeCountRefs,
+        holePartIds,
+      };
+    });
+  }
+  if (doc.isoLinks?.length) for (const piece of entities) recordReplacementSources(piece, [ins.id]);
   return { entities, keptBlocks: kept.size, skewedBlocks, clippedBlocks };
 }
 
 export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: ResolveInsertOptions): CadEntity[] | null {
+  const pieces = explodeGeometry(entity, doc, options);
+  if (pieces && doc.isoLinks?.length) for (const piece of pieces) recordReplacementSources(piece, [entity.id]);
+  return pieces;
+}
+
+function explodeGeometry(entity: CadEntity, doc: CadDocument, options?: ResolveInsertOptions): CadEntity[] | null {
   const style = {
     layer: entity.layer,
     color: entity.color,
@@ -7892,11 +8721,39 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
       if ('dxfHandle' in next) delete (next as { dxfHandle?: string }).dxfHandle;
       return { orig: c, next };
     });
-    return mapped.map(({ orig, next }) => {
+    const out = mapped.map(({ orig, next }) => {
       const finalEnt = remapFilletMemoryIds(next, idMap, ambiguous);
       const path = paths?.get(orig);
       if (path) paths!.set(finalEnt, path);
       return finalEnt;
+    });
+    for (const dup of ambiguous) idMap.delete(dup);
+    return out.map((e) => {
+      if (e.type !== 'dimension') return e;
+      if (!e.assocRef1 && !e.assocRef2 && !e.assocRef3 && !e.holeCountRefs?.length && !e.holePartIds?.length) return e;
+      const remapRef = (ref: typeof e.assocRef1) => {
+        if (!ref) return undefined;
+        const mapped = idMap.get(ref.entityId);
+        return mapped ? { ...ref, entityId: mapped } : undefined;
+      };
+      const remapIds = (ids: readonly string[] | undefined) => {
+        if (!ids?.length) return undefined;
+        const mapped = ids.map((id) => idMap.get(id)).filter((id): id is string => Boolean(id));
+        return mapped.length ? mapped : undefined;
+      };
+      const holeCountRefs = remapIds(e.holeCountRefs);
+      const holePartIds = holeCountRefs ? remapIds(e.holePartIds) : undefined;
+      const nextDim = {
+        ...e,
+        assocRef1: remapRef(e.assocRef1),
+        assocRef2: remapRef(e.assocRef2),
+        assocRef3: remapRef(e.assocRef3),
+        holeCountRefs,
+        holePartIds,
+      };
+      const path = paths?.get(e);
+      if (path) paths!.set(nextDim, path);
+      return nextDim;
     });
   }
 
@@ -7925,18 +8782,14 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
 
   if (entity.type === 'dimension') {
     const ds = resolveDimStyle(entity, doc);
-    const g = computeDimensionGeometry(entity, doc);
+    const g = computeDimensionGeometry(entity, doc, true);
     const sc = entity.dimScale ?? ds.scale ?? 1;
     const th = ds.textHeight * sc;
     const out: CadEntity[] = [];
     if (g.jogPath && g.jogPath.length >= 2) {
-      out.push({
-        ...style,
-        id: createId(),
-        type: 'polyline',
-        vertices: g.jogPath.map((p) => ({ x: p.x, y: p.y })),
-        closed: false,
-      } as PolylineEntity);
+      for (const [a, b] of joggedDimensionSegments(entity, g, doc)) {
+        out.push({ ...style, id: createId(), type: 'line', p1: a, p2: b });
+      }
     } else if (g.arc) {
       out.push({
         ...style,
@@ -7974,6 +8827,10 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
     if (g.ext2Start && g.ext2End) {
       out.push({ ...style, id: createId(), type: 'line', p1: g.ext2Start, p2: g.ext2End });
     }
+    // The extension arc of a radius or diameter (maal-hjaelpebue-01): an arc, as in other CAD programs.
+    for (const arc of g.arcExtensions ?? []) {
+      out.push({ ...style, id: createId(), type: 'arc', center: { ...arc.center }, radius: arc.radius, startAngle: arc.startAngle, endAngle: arc.endAngle, clockwise: false });
+    }
     out.push({
       ...style,
       id: createId(),
@@ -7984,6 +8841,14 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
       rotation: g.textAngle,
       align: 'center',
     });
+    // DIMINSPECT: the frame and its label and rate, so EXPLODE and DWG keep what the screen shows (maal-hjaelpebue-02 F3).
+    const insp = dimensionInspectionLayout(entity, g, th);
+    for (const stroke of insp?.strokes ?? []) {
+      out.push({ ...style, id: createId(), type: 'polyline', vertices: stroke.map((p) => ({ x: p.x, y: p.y })), closed: false });
+    }
+    for (const t of insp?.texts ?? []) {
+      out.push({ ...style, id: createId(), type: 'text', position: t.pos, text: t.text, height: insp!.fontHeight, rotation: insp!.angle, align: 'center' });
+    }
     return out;
   }
 
@@ -8023,7 +8888,7 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
         } as HatchEntity);
       }
     }
-    const leaderText = entity.text ? leaderTextPlacement(entity) : null;
+    const leaderText = entity.text ? leaderTextPlacement(entity, effectiveLeaderTextHeight(doc, entity)) : null;
     if (leaderText) {
       out.push({
         ...style,
@@ -8033,7 +8898,14 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
         text: entity.text,
         height: entity.textHeight,
         rotation: leaderText.rotation,
-        align: 'left',
+        align: leaderText.align,
+        ...(entity.styleName ? { styleName: entity.styleName } : {}),
+        ...(entity.fontFamily ? { fontFamily: entity.fontFamily } : {}),
+        ...(entity.widthFactor !== undefined ? { widthFactor: entity.widthFactor } : {}),
+        ...(entity.obliqueDeg !== undefined ? { obliqueDeg: entity.obliqueDeg } : {}),
+        ...(entity.bold !== undefined ? { bold: entity.bold } : {}),
+        ...(entity.italic !== undefined ? { italic: entity.italic } : {}),
+        ...(entity.annotative ? { annotative: true } : {}),
       });
     }
     return out;
@@ -8115,11 +8987,17 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
   return null;
 }
 
+// Record traversal while assembling the chain. Endpoint searches after the fact
+// cannot distinguish reversed spans or several edges meeting at the same vertex.
+export interface JoinSpan { id: string; first: number; forward: boolean }
+export type JoinPaths = Map<string, JoinSpan[]>;
+
 /** AutoCAD JOIN: connect touching lines, arcs, and open polylines into continuous LWPolylines in O(N)! */
 export function joinEntities(
   entities: readonly CadEntity[],
   tol = 1e-3,
   closedOnly = false,
+  paths?: JoinPaths,
 ): { joined: PolylineEntity[]; consumedIds: Set<string>; consumedIdsByChain: Set<string>[] } {
   if (closedOnly) {
     interface ChainSeg {
@@ -8690,6 +9568,7 @@ export function joinEntities(
 
   interface ChainUnit {
     sourceId: string;
+    reversed?: boolean;
     verts: PolylineVertex[];
     start: Point2D;
     end: Point2D;
@@ -8823,6 +9702,7 @@ export function joinEntities(
     const revVerts = reverseOpenVerts(u.verts);
     return {
       ...u,
+      reversed: true,
       verts: revVerts,
       start: revVerts[0],
       end: revVerts[revVerts.length - 1],
@@ -8867,7 +9747,9 @@ export function joinEntities(
 
       const closed = eqPt(ordered[0].start, ordered[ordered.length - 1].end, tol);
       const vertices: PolylineVertex[] = [];
+      const spans: JoinSpan[] = [];
       for (let k = 0; k < ordered.length; k++) {
+        if (paths) spans.push({ id: ordered[k].sourceId, first: vertices.length, forward: !ordered[k].reversed });
         const uv = ordered[k].verts;
         for (let v = 0; v < uv.length - 1; v++) {
           vertices.push(uv[v].bulge ? { x: uv[v].x, y: uv[v].y, bulge: uv[v].bulge } : { x: uv[v].x, y: uv[v].y });
@@ -8890,6 +9772,7 @@ export function joinEntities(
         vertices,
         closed,
       });
+      paths?.set(joined[joined.length - 1].id, spans);
       for (const u of ordered) for (const extra of u.alsoConsumes ?? []) sourceIds.add(extra);
       for (const sid of sourceIds) consumedIds.add(sid);
       consumedIdsByChain.push(sourceIds);
@@ -8897,6 +9780,201 @@ export function joinEntities(
   }
 
   return { joined, consumedIds, consumedIdsByChain };
+}
+
+/** Maximum physical gap in millimetres that JOIN offers to bridge in one click (all drawing units). */
+export const JOIN_GAP_AUTO_MAX_MM = 5;
+
+export interface NearestOpenGap {
+  minGap: number;
+  points: [Point2D, Point2D];
+  entityIds: [string, string];
+}
+
+export interface SelfCloseGap {
+  entityId: string;
+  minGap: number;
+  points: [Point2D, Point2D];
+}
+
+/** True for open curve types that JOIN can connect (lines, arcs, open polylines with >= 2 vertices). */
+export function isJoinableEntity(e: CadEntity): boolean {
+  if (e.type === 'line' || e.type === 'arc') return true;
+  if (e.type === 'polyline' && !e.closed && e.vertices.length >= 2) return true;
+  return false;
+}
+
+/**
+ * Find the smallest self-closing gap (> `baseTol`) on an open polyline that already forms a near-closed contour
+ * (>= 3 segments, or >= 2 segments with at least one arc bulge) where the end-to-end opening is small relative
+ * to its perimeter (<= 25%). Keeps open L-shapes and straight segments from being misreported as gaps.
+ */
+export function measureSelfCloseGap(
+  entities: readonly CadEntity[],
+  baseTol = 1e-3,
+): SelfCloseGap | null {
+  let best: SelfCloseGap | null = null;
+  for (const e of entities) {
+    if (e.type !== 'polyline' || e.closed) continue;
+    const verts = e.vertices;
+    const hasArc = verts.length >= 3 && verts.slice(0, -1).some((v) => Math.abs(v.bulge ?? 0) > 1e-6);
+    if (verts.length < 4 && !hasArc) continue;
+    const start = verts[0];
+    const end = verts[verts.length - 1];
+    const gap = dist(start, end);
+    if (!(gap > baseTol)) continue;
+    let perimeter = 0;
+    for (let i = 0; i < verts.length - 1; i++) {
+      perimeter += dist(verts[i], verts[i + 1]);
+    }
+    if (!(perimeter > baseTol) || gap > perimeter * 0.25) continue;
+    if (!best || gap < best.minGap) {
+      best = {
+        entityId: e.id,
+        minGap: gap,
+        points: [
+          { x: start.x, y: start.y },
+          { x: end.x, y: end.y },
+        ],
+      };
+    }
+  }
+  return best;
+}
+
+/**
+ * Close an open polyline whose start and end points lie within `tol`. Drops the duplicate closing vertex
+ * when the remaining vertices still form a valid closed contour (matching `joinEntities` closure semantics).
+ */
+export function closePolylineGap(poly: PolylineEntity, tol: number): PolylineEntity | null {
+  if (poly.closed || poly.vertices.length < 3) return null;
+  const start = poly.vertices[0];
+  const end = poly.vertices[poly.vertices.length - 1];
+  const gap = dist(start, end);
+  if (gap > tol * (1 + 1e-6)) return null;
+  const trimmed = poly.vertices.slice(0, -1);
+  const canDropLast =
+    trimmed.length >= 3 ||
+    (trimmed.length === 2 && trimmed.some((v) => Math.abs(v.bulge ?? 0) > 1e-6));
+  const vertices = (canDropLast ? trimmed : poly.vertices).map((v) =>
+    v.bulge ? { x: v.x, y: v.y, bulge: v.bulge } : { x: v.x, y: v.y },
+  );
+  return {
+    ...poly,
+    vertices,
+    closed: true,
+  };
+}
+
+function unitMmFactor(units: CadDocument['settings']['units'] | undefined): number {
+  switch (units) {
+    case 'in':
+      return 25.4;
+    case 'ft':
+      return 304.8;
+    case 'cm':
+      return 10;
+    case 'm':
+      return 1000;
+    default:
+      return 1;
+  }
+}
+
+/**
+ * Find the smallest open-endpoint gap > `baseTol` between two DIFFERENT joinable entities
+ * (lines, arcs, open polylines). Capped at 200 endpoints so large selections stay O(1) instant.
+ */
+export function measureNearestOpenGap(
+  entities: readonly CadEntity[],
+  baseTol = 1e-3,
+): NearestOpenGap | null {
+  const MAX_ENDPOINTS = 200;
+  const ends: Array<{ entityId: string; point: Point2D }> = [];
+  for (const e of entities) {
+    if (ends.length >= MAX_ENDPOINTS) break;
+    if (e.type === 'line') {
+      ends.push({ entityId: e.id, point: e.p1 }, { entityId: e.id, point: e.p2 });
+    } else if (e.type === 'arc') {
+      const { start, end } = arcEndpoints(e);
+      ends.push({ entityId: e.id, point: start }, { entityId: e.id, point: end });
+    } else if (e.type === 'polyline' && !e.closed && e.vertices.length >= 2) {
+      ends.push(
+        { entityId: e.id, point: e.vertices[0] },
+        { entityId: e.id, point: e.vertices[e.vertices.length - 1] },
+      );
+    }
+  }
+  if (ends.length < 2) return null;
+
+  const baseTolSq = baseTol * baseTol;
+  let bestDistSq = Infinity;
+  let bestPair: [number, number] | null = null;
+  for (let i = 0; i < ends.length; i++) {
+    const a = ends[i];
+    for (let j = i + 1; j < ends.length; j++) {
+      const b = ends[j];
+      if (a.entityId === b.entityId) continue;
+      const dx = a.point.x - b.point.x;
+      const dy = a.point.y - b.point.y;
+      const dSq = dx * dx + dy * dy;
+      if (dSq <= baseTolSq) continue;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestPair = [i, j];
+      }
+    }
+  }
+  if (!bestPair) return null;
+  const first = ends[bestPair[0]];
+  const second = ends[bestPair[1]];
+  return {
+    minGap: Math.sqrt(bestDistSq),
+    points: [
+      { x: first.point.x, y: first.point.y },
+      { x: second.point.x, y: second.point.y },
+    ],
+    entityIds: [first.entityId, second.entityId],
+  };
+}
+
+/**
+ * Clean one-shot join tolerance in drawing units for `measuredGap`, enforcing the 5 mm physical
+ * maximum across mm, cm, m, in, and ft. Returns `null` when the gap exceeds 5 mm.
+ */
+export function suggestJoinGapTolerance(
+  measuredGap: number,
+  units: CadDocument['settings']['units'] | undefined,
+): number | null {
+  if (!(measuredGap > 0) || !Number.isFinite(measuredGap)) return null;
+  const mmPer = unitMmFactor(units);
+  if (measuredGap * mmPer > JOIN_GAP_AUTO_MAX_MM + 1e-9) return null;
+  const maxUnits = JOIN_GAP_AUTO_MAX_MM / mmPer;
+  const ladders: Record<CadDocument['settings']['units'], readonly number[]> = {
+    mm: [0.05, 0.1, 0.2, 0.5, 1, 2, 5],
+    cm: [0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5],
+    m: [0.00005, 0.0001, 0.0002, 0.0005, 0.001, 0.002, 0.005],
+    in: [0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.15, 0.1968],
+    ft: [0.0005, 0.001, 0.002, 0.005, 0.01, 0.0164],
+  };
+  const steps = ladders[units ?? 'mm'] ?? ladders.mm;
+  for (const step of steps) {
+    if (step + 1e-12 >= measuredGap && step * mmPer <= JOIN_GAP_AUTO_MAX_MM + 1e-9) {
+      return step;
+    }
+  }
+  return maxUnits;
+}
+
+/** Format a gap or tolerance measurement cleanly in the drawing's unit without trailing zeros. */
+export function formatJoinGapValue(
+  value: number,
+  units: CadDocument['settings']['units'] | undefined,
+): string {
+  if (!Number.isFinite(value)) return '0';
+  const decimals = units === 'm' || units === 'in' || units === 'ft' ? 4 : units === 'cm' ? 3 : value < 0.05 ? 3 : 2;
+  const rounded = Number(value.toFixed(decimals));
+  return String(rounded);
 }
 
 export const joinedEntityStyle = (tmpl: CadEntity) => ({
@@ -8952,13 +10030,25 @@ function joinPolygonAreaAbs(pts: readonly Point2D[]): number {
 export function joinEntitiesForCommand(
   entities: readonly CadEntity[],
   tol = 1e-3,
-): { joined: (PolylineEntity | LineEntity | ArcEntity)[]; consumedIds: Set<string> } {
-  const { joined: rawJoined, consumedIds: rawConsumed, consumedIdsByChain } = joinEntities(entities, tol, false);
+  paths?: JoinPaths,
+  retainVertices?: ReadonlySet<string>,
+): {
+  joined: (PolylineEntity | LineEntity | ArcEntity)[];
+  consumedIds: Set<string>;
+  consumedIdsByChain: Set<string>[];
+} {
+  const { joined: rawJoined0, consumedIds: rawConsumed, consumedIdsByChain } = joinEntities(entities, tol, false, paths);
   const byId = new Map<string, CadEntity>();
   for (const e of entities) byId.set(e.id, e);
+  // Joined wide or tapered polylines keep the width each piece had (polylineWidth.ts).
+  const rawJoined = rawJoined0.map((poly, i) => {
+    const wide = [...(consumedIdsByChain[i] ?? [])].map((id) => byId.get(id)).filter((e): e is PolylineEntity => e?.type === 'polyline');
+    return wide.length ? transferPolylineWidths(wide, poly) : poly;
+  });
 
   const consumedIds = new Set<string>(rawConsumed);
   const out: (PolylineEntity | LineEntity | ArcEntity)[] = [];
+  const outConsumedByChain: Set<string>[] = [];
 
   for (let i = 0; i < rawJoined.length; i++) {
     const poly = rawJoined[i];
@@ -8972,6 +10062,12 @@ export function joinEntitiesForCommand(
     }
     const tmpl = sources[0] ?? poly;
     const style = joinedEntityStyle(tmpl);
+
+    if (retainVertices && sources.some(s => retainVertices.has(s.id))) {
+      out.push({ ...poly, ...style });
+      outConsumedByChain.push(chainIds);
+      continue;
+    }
 
     // 1. Open chain made solely of collinear LineEntity pieces -> single LineEntity
     if (!poly.closed && sources.length >= 2 && sources.every((s) => s.type === 'line') && poly.vertices.length >= 2) {
@@ -9007,6 +10103,7 @@ export function joinEntitiesForCommand(
               p1: { x: pStart.x, y: pStart.y },
               p2: { x: pEnd.x, y: pEnd.y },
             });
+            outConsumedByChain.push(chainIds ?? new Set<string>());
             continue;
           }
         }
@@ -9058,6 +10155,7 @@ export function joinEntitiesForCommand(
               endAngle: outEnd,
               clockwise: false,
             });
+            outConsumedByChain.push(chainIds ?? new Set<string>());
             continue;
           }
         }
@@ -9071,7 +10169,9 @@ export function joinEntitiesForCommand(
       type: 'polyline',
       vertices: poly.vertices,
       closed: poly.closed,
+      ...(poly.width ? { width: poly.width } : {}),
     });
+    outConsumedByChain.push(chainIds ?? new Set<string>());
   }
 
   // 4. Standalone overlapping collinear line groups not chained to any third object
@@ -9090,9 +10190,10 @@ export function joinEntitiesForCommand(
       p1: { x: merged.p1.x, y: merged.p1.y },
       p2: { x: merged.p2.x, y: merged.p2.y },
     });
+    outConsumedByChain.push(new Set<string>([keepId, ...merged.alsoConsumes]));
   }
 
-  return { joined: out, consumedIds };
+  return { joined: out, consumedIds, consumedIdsByChain: outConsumedByChain };
 }
 
 /**
@@ -9351,22 +10452,31 @@ export function getEntityGrips(entity: CadEntity, doc?: CadDocument): EntityGrip
       if (!pts || pts.length === 0) return [];
       return [{ entityId: entity.id, gripId: 'centroid', point: polygonCentroid(pts), kind: 'center' }];
     }
+    case 'pdfunderlay':
+      return [{ entityId: entity.id, gripId: 'pos', point: underlayGripCorners(entity).anchor, kind: 'center' }];
     case 'tolerance':
     case 'xref':
-    case 'pdfunderlay':
       return [{ entityId: entity.id, gripId: 'pos', point: entity.position, kind: 'center' }];
     case 'arctext':
       return [{ entityId: entity.id, gripId: 'center', point: entity.center, kind: 'center' }];
     case 'wipeout':
     case 'mline':
       return entity.points.map((p, idx) => ({ entityId: entity.id, gripId: `p${idx}`, point: p, kind: 'vertex' as const }));
-    case 'table':
-      return [{ entityId: entity.id, gripId: 'pos', point: entity.position, kind: 'center' }];
-    case 'image':
+    case 'table': {
+      const { w, h } = tableSize(entity);
       return [
         { entityId: entity.id, gripId: 'pos', point: entity.position, kind: 'center' },
-        { entityId: entity.id, gripId: 'corner', point: rotatePoint({ x: entity.position.x + entity.width, y: entity.position.y + entity.height }, entity.position, entity.rotation), kind: 'vertex' },
+        { entityId: entity.id, gripId: 'scale', point: { x: entity.position.x + w, y: entity.position.y - h }, kind: 'vertex' },
       ];
+    }
+    case 'image': {
+      // On the visible edge: after IMAGECLIP the grips no longer hang at the corners of the whole picture.
+      const g = underlayGripCorners(entity);
+      return [
+        { entityId: entity.id, gripId: 'pos', point: g.anchor, kind: 'center' },
+        { entityId: entity.id, gripId: 'corner', point: g.far, kind: 'vertex' },
+      ];
+    }
   }
 }
 
@@ -9471,9 +10581,11 @@ export function applyEntityGripMove(entity: CadEntity, gripId: string, newPos: P
       break;
     case 'xref':
     case 'pdfunderlay': {
-      const dx = newPos.x - e.position.x;
-      const dy = newPos.y - e.position.y;
-      e.position = { ...newPos };
+      // A clipped PDF underlay's grip is on its visible corner (billede-placering-01): move by the drag.
+      const from = e.type === 'pdfunderlay' ? underlayGripCorners(entity as PdfUnderlayEntity).anchor : e.position;
+      const dx = newPos.x - from.x;
+      const dy = newPos.y - from.y;
+      e.position = { x: e.position.x + dx, y: e.position.y + dy };
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map((p) => ({ x: p.x + dx, y: p.y + dy }));
       break;
     }
@@ -9487,14 +10599,49 @@ export function applyEntityGripMove(entity: CadEntity, gripId: string, newPos: P
       break;
     }
     case 'table':
-      e.position = { ...newPos };
+      if (gripId === 'scale') {
+        const { w, h } = tableSize(e);
+        const denom = w * w + h * h;
+        if (denom > 1e-12) {
+          const dx = newPos.x - e.position.x;
+          const dy = e.position.y - newPos.y;
+          const f = Math.max(0.05, (dx * w + dy * h) / denom);
+          e.colWidths = e.colWidths.map((cw) => cw * f);
+          e.rowHeights = e.rowHeights.map((rh) => rh * f);
+          e.textHeight = Math.max(0.001, e.textHeight * f);
+        }
+      } else {
+        e.position = { ...newPos };
+      }
       break;
     case 'image':
       if (gripId === 'pos') {
-        const dx = newPos.x - e.position.x;
-        const dy = newPos.y - e.position.y;
-        e.position = { ...newPos };
+        // The grip sits on the visible corner: move picture and clip by the drag.
+        const from = underlayGripCorners(entity as ImageEntity).anchor;
+        const dx = newPos.x - from.x;
+        const dy = newPos.y - from.y;
+        e.position = { x: e.position.x + dx, y: e.position.y + dy };
         if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map((p) => ({ x: p.x + dx, y: p.y + dy }));
+      } else if (gripId === 'corner' && e.clipPolygon && e.clipPolygon.length >= 3) {
+        // Clipped: the visible part is stretched so its far corner lands on the cursor; its anchor corner stays.
+        const { anchor, far, u, v } = underlayGripCorners(entity as ImageEntity);
+        const loc = (p: Point2D) => {
+          const dx = p.x - anchor.x;
+          const dy = p.y - anchor.y;
+          return { a: dx * u.x + dy * u.y, b: dx * v.x + dy * v.y };
+        };
+        const was = loc(far);
+        const want = loc(newPos);
+        const sx = was.a > 1e-9 ? Math.max(1e-3, want.a / was.a) : 1;
+        const sy = was.b > 1e-9 ? Math.max(1e-3, want.b / was.b) : 1;
+        const map = (p: Point2D) => {
+          const l = loc(p);
+          return { x: anchor.x + u.x * l.a * sx + v.x * l.b * sy, y: anchor.y + u.y * l.a * sx + v.y * l.b * sy };
+        };
+        e.position = map(e.position);
+        e.width *= sx;
+        e.height *= sy;
+        e.clipPolygon = e.clipPolygon.map(map);
       } else if (gripId === 'corner') {
         const local = rotatePoint(newPos, e.position, -e.rotation);
         const nw = Math.max(5, local.x - e.position.x);
@@ -10316,16 +11463,26 @@ export function getEntityMetrics(entity: CadEntity, doc: CadDocument): EntityMet
   }
 }
 
+export function architecturalReading(inches: number, style: DimStyle): string {
+  const approx = Math.abs(inches * 64 - Math.round(inches * 64)) > 1e-8;
+  return (approx ? '≈ ' : '') + formatNumberWithDimStyle(inches, { ...style, unitFormat: 4, zeroSuppression: 1 }, 6);
+}
+
 export function formatEntityListReport(entity: CadEntity, doc: CadDocument): string[] {
   const m = getEntityMetrics(entity, doc);
   const p = doc.settings.precision;
+  const units = doc.settings.units;
+  const physical = doc.activeSpace === 'model' && (units === 'in' || units === 'ft') &&
+    !(entity.type === 'dimension' && entity.dimType === 'angular');
+  const length = m.length === undefined ? undefined : physical && Number(m.length.toFixed(p)) !== m.length
+    ? String(Number(m.length.toPrecision(12))) : m.length.toFixed(p);
   const lines = [
     `  ${entity.type.toUpperCase()}  id=${entity.id}  Layer="${entity.layer}"  Color=${entity.color}  Linetype=${entity.linetype}`,
   ];
   if (entity.type === 'line') {
     lines.push(
       `    From (${entity.p1.x.toFixed(p)}, ${entity.p1.y.toFixed(p)}) to (${entity.p2.x.toFixed(p)}, ${entity.p2.y.toFixed(p)})`,
-      `    Length=${m.length?.toFixed(p)}  Angle=${m.angleDeg?.toFixed(2)}°  dX=${m.deltaX?.toFixed(p)}  dY=${m.deltaY?.toFixed(p)}`,
+      `    Length=${length}  Angle=${m.angleDeg?.toFixed(2)}°  dX=${m.deltaX?.toFixed(p)}  dY=${m.deltaY?.toFixed(p)}`,
     );
   } else if (entity.type === 'circle') {
     lines.push(
@@ -10334,34 +11491,41 @@ export function formatEntityListReport(entity: CadEntity, doc: CadDocument): str
     );
   } else if (entity.type === 'arc') {
     lines.push(
-      `    Center (${entity.center.x.toFixed(p)}, ${entity.center.y.toFixed(p)})  R=${entity.radius.toFixed(p)}  ArcLen=${m.length?.toFixed(p)}  Sweep=${m.angleDeg?.toFixed(2)}°`,
+      `    Center (${entity.center.x.toFixed(p)}, ${entity.center.y.toFixed(p)})  R=${entity.radius.toFixed(p)}  ArcLen=${length}  Sweep=${m.angleDeg?.toFixed(2)}°`,
     );
   } else if (entity.type === 'polyline') {
     lines.push(
-      `    Vertices=${entity.vertices.length}  Closed=${entity.closed}  Length=${m.length?.toFixed(p)}${m.area !== undefined ? `  Area=${m.area.toFixed(p)}` : ''}`,
+      `    Vertices=${entity.vertices.length}  Closed=${entity.closed}  Length=${length}${m.area !== undefined ? `  Area=${m.area.toFixed(p)}` : ''}`,
     );
   } else if (entity.type === 'spline') {
     // Same exact length as Properties (gns-maal-tekst-02 d).
     lines.push(
-      `    Points=${entity.points.length}  Closed=${entity.closed}  Length=${m.length?.toFixed(p)}${m.area !== undefined ? `  Area=${m.area.toFixed(p)}` : ''}`,
+      `    Points=${entity.points.length}  Closed=${entity.closed}  Length=${length}${m.area !== undefined ? `  Area=${m.area.toFixed(p)}` : ''}`,
     );
   } else if (entity.type === 'ellipse') {
     lines.push(
       `    Center (${entity.center.x.toFixed(p)}, ${entity.center.y.toFixed(p)})  ` +
         (m.perimeter !== undefined
           ? `Circumference=${m.perimeter.toFixed(p)}  Area=${m.area?.toFixed(p)}`
-          : `ArcLen=${m.length?.toFixed(p)}`),
+          : `ArcLen=${length}`),
     );
+  } else if (entity.type === 'point') {
+    // billede-placering-01 (User Test): an imported survey point says where it is.
+    lines.push(`    At (${entity.position.x.toFixed(p)}, ${entity.position.y.toFixed(p)})`);
   } else if (entity.type === 'text' || entity.type === 'mtext') {
     lines.push(`    At (${entity.position.x.toFixed(p)}, ${entity.position.y.toFixed(p)})  Height=${entity.height.toFixed(p)}  "${entity.text}"`);
   } else if (entity.type === 'insert') {
     lines.push(`    Block="${entity.blockName}"  At (${entity.position.x.toFixed(p)}, ${entity.position.y.toFixed(p)})  Scale=(${entity.scaleX}, ${entity.scaleY})  Rot=${(entity.rotation * RAD2DEG).toFixed(1)}°`);
   } else if (entity.type === 'dimension') {
     lines.push(
-      `    DimType=${entity.dimType}  Measured=${m.length?.toFixed(p)}  Text="${computeDimensionGeometry(entity, doc).label}"${entity.textOverride ? `  Override="${entity.textOverride}"` : ''}`,
+      `    DimType=${entity.dimType}  Measured=${length}  Text="${computeDimensionGeometry(entity, doc).label}"${entity.textOverride ? `  Override="${entity.textOverride}"` : ''}`,
     );
   } else if (m.area !== undefined) {
     lines.push(`    Area=${m.area.toFixed(p)}`);
+  }
+  if (physical && m.length !== undefined) {
+    const inches = m.length * (units === 'ft' ? 12 : 1);
+    lines.push(`    ${length} ${units} · ${architecturalReading(inches, doc.dimStyle)}`);
   }
   return lines;
 }
@@ -10436,6 +11600,9 @@ export function routeAndProtectActiveTrace(
     nextBaseEntities.length !== prevDoc.entities.length ||
     !layersStructurallyEqual(prevDoc.layers, nextDoc.layers) ||
     blocksMutated ||
+    (nextDoc.isoLinks !== prevDoc.isoLinks &&
+      JSON.stringify(nextDoc.isoLinks ?? []) !== JSON.stringify(prevDoc.isoLinks ?? [])) ||
+    added.some(e => e.isoLinkId) ||
     (added.length === 0 && constraintsMutated) ||
     parametersMutated ||
     paletteFoldersMutated;

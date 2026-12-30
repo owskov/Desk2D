@@ -797,6 +797,26 @@ export function isWholeEntityFix(c: ParametricConstraint): boolean {
   return c.kind === 'fix' && !isPointFix(c);
 }
 
+/** Preserve non-geometric edits (layer/color/visibility) while restoring geometry of a `fix`-constrained entity. */
+export function restoreFixedEntityGeometry(prev: CadEntity, next: CadEntity): CadEntity {
+  if (prev.type !== next.type) return prev;
+  return {
+    ...prev,
+    layer: next.layer,
+    color: next.color,
+    linetype: next.linetype,
+    linetypeName: next.linetypeName,
+    lineweight: next.lineweight,
+    ltscale: next.ltscale,
+    visible: next.visible,
+    transparency: next.transparency,
+    annotative: next.annotative,
+    url: next.url,
+    groupId: next.groupId,
+    arrayMeta: next.arrayMeta,
+  };
+}
+
 /** True when an edit moved a point that a point-level Fix pins (the edit must then be rejected). */
 export function movesPinnedPoint(
   constraints: readonly ParametricConstraint[],
@@ -1141,6 +1161,15 @@ function compile(c: ParametricConstraint, entities: Map<string, CadEntity>, fixe
     switch (c.kind) {
       case 'horizontal': case 'vertical':
       case 'horizontalDist': case 'verticalDist': case 'distance': case 'coincident': {
+        if (c.kind === 'distance' && c.parallelDistance) {
+          if (!s || !t || !b || !(s.length > 1e-9 && t.length > 1e-9 && n > 0)) return Infinity;
+          const normal = pt((s.p.y - s.q.y) / s.length, (s.q.x - s.p.x) / s.length);
+          const hp = dot(sub(t.p, s.p), normal), hq = dot(sub(t.q, s.p), normal);
+          const goal = hp + hq < 0 ? -n : n;
+          const dp = goal - hp, dq = goal - hq;
+          if (put !== measure) put(withEdge(b, t, add(t.p, scale(normal, dp)), add(t.q, scale(normal, dq))));
+          return Math.max(Math.abs(dp), Math.abs(dq));
+        }
         const singlePair = b ? undefined : resolveSingleConstraintPointPair(a, ia, ib, s ?? null);
         const i = b ? ia ?? (centered(a) ? 2 : 0) : singlePair?.[0];
         const j = b ? ib ?? (centered(b) ? 2 : 0) : singlePair?.[1];
@@ -1591,7 +1620,7 @@ export function remapConstraintsAfterReverse(
       }
     }
     const isPointIndexed =
-      POINT_INDEXED_KINDS.has(c.kind) ||
+      (!c.parallelDistance && POINT_INDEXED_KINDS.has(c.kind)) ||
       ((c.kind === 'horizontal' || c.kind === 'vertical') && c.entityIds.length >= 2);
     let nextIdx = c.pointIndices ? [...c.pointIndices] : [];
     let localChanged = false;

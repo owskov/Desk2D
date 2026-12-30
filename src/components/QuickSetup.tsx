@@ -1,5 +1,6 @@
 import { ProgressSettings } from './ProgressSettings';
 import React, { useEffect, useRef } from 'react';
+import { getTauriInvoke } from '@core/appPreferences';
 import {
   BLANK_DRAWING_TEMPLATES,
   SAMPLE_DRAWING_TEMPLATES,
@@ -94,7 +95,15 @@ export function StartupFields({
   compact,
   languageChoice,
   onQuickPickTemplate,
-}: Props & { compact?: boolean; onQuickPickTemplate?: (p: StartupPreferences) => void }) {
+  myTemplates,
+  templatesOnly,
+}: Props & {
+  compact?: boolean; onQuickPickTemplate?: (p: StartupPreferences) => void;
+  /** The user's own templates (browser edition), shown as one more group under Start with. */
+  myTemplates?: React.ReactNode;
+  /** Day 2 and later: only the drawings to start with, not the settings asked on the first start. */
+  templatesOnly?: boolean;
+}) {
   // Texts stay in the loaded language; every change carries the language picked in the list.
   const lang = shown.language;
   const value = languageChoice ? { ...shown, language: languageChoice } : shown;
@@ -196,6 +205,7 @@ export function StartupFields({
             })}
           </div>
         </div>
+        {myTemplates}
       </div>
     ) : (
       <label>{tr('Start with')}
@@ -224,7 +234,7 @@ export function StartupFields({
         </select>
       </label>
     )}
-    {compact ? <div className="startup-compact-row">{optionControls}</div> : optionControls}
+    {templatesOnly ? null : compact ? <div className="startup-compact-row">{optionControls}</div> : optionControls}
     <label className="startup-visibility">
       <input type="checkbox" checked={value.hideWelcome} onChange={e => onChange({ ...value, hideWelcome: e.target.checked })} />
       {tr("Don't show the welcome screen at startup")}
@@ -251,17 +261,39 @@ function getQuickSetupFocusables(container: HTMLElement | null): HTMLElement[] {
   );
 }
 
-export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSkip, usageCounterEnabled, onDisableUsage, recovery, languageChoice }: Props & {
+export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSkip, usageCounterEnabled, onDisableUsage, recovery, languageChoice,
+  returning, recent, myTemplates, onShowSetup }: Props & {
   usageCounterEnabled: boolean;
   /** gendan-besked-01: unsaved work found at start, shown first. */
   recovery?: React.ReactNode;
+  /** seneste-filer-web: a later start (Quick setup was answered before) shows Welcome back, not the settings again. */
+  returning?: boolean;
+  /** Recent Drawings (browser edition), after unsaved work. */
+  recent?: React.ReactNode;
+  myTemplates?: React.ReactNode;
+  /** Opens the full Quick setup from Welcome back. */
+  onShowSetup?: () => void;
   onDisableUsage: () => void;
   manual: boolean; onSkip: () => void; onAccept: (draft?: StartupPreferences) => void; onDismiss: (reason: 'outside' | 'cancel') => void }) {
   const box = useRef<HTMLDivElement>(null);
   const lang = value.language;
   const tr = (text: string, ctx?: string) => trUi(text, lang, ctx);
+  const restoreFocusAfterClose = () => {
+    requestAnimationFrame(() => {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      if (manual) {
+        const trigger = document.querySelector<HTMLElement>('[aria-controls="quick-setup"]');
+        if (trigger && trigger.getClientRects().length > 0) {
+          trigger.focus({ preventScroll: true });
+          return;
+        }
+      }
+      document.querySelector<HTMLElement>('[data-testid="cli-input"]')?.focus({ preventScroll: true });
+    });
+  };
   useEffect(() => {
-    if (manual) box.current?.querySelector<HTMLElement>('button.quick-template-chip, select')?.focus();
+    const first = getQuickSetupFocusables(box.current)[0];
+    (first ?? box.current)?.focus({ preventScroll: true });
   }, [manual]);
   useEffect(() => {
     const outside = (e: Event) => !box.current?.contains(e.target as Node);
@@ -273,9 +305,10 @@ export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSki
       if (e.key === 'Escape' && box.current?.querySelector('.recovery-row.confirming')) return;
       if (e.key === 'Escape') {
         // One Esc closes Quick setup and nothing else (it must not also close the Academy panel behind it).
+        e.preventDefault();
         e.stopImmediatePropagation();
-        if (!outside(e) && manual) document.querySelector<HTMLElement>('[aria-controls="quick-setup"]')?.focus({ preventScroll: true });
         onDismiss('cancel');
+        restoreFocusAfterClose();
         return;
       }
       if (e.key === 'Tab') {
@@ -301,31 +334,43 @@ export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSki
       window.removeEventListener('keydown', key, true);
     };
   }, [manual, onDismiss]);
-  return <div id="quick-setup" className="quick-setup" role="dialog" aria-labelledby="quick-title" ref={box} onKeyDown={e => e.stopPropagation()}>
+  return <div id="quick-setup" className="quick-setup" role="dialog" aria-modal="true" aria-labelledby="quick-title" tabIndex={-1} ref={box} onKeyDown={e => e.stopPropagation()}>
     <div className="quick-setup-body">
       {recovery}
-      <div className="quick-setup-header">
-        <h3 id="quick-title">{tr('Quick setup')}</h3>
-        <p>{manual
-          ? tr('Your open drawings will stay unchanged.')
-          : tr('Use Welcome on the Home tab to reopen these settings anytime.')}</p>
-      </div>
-      {__DESK2D_ENABLE_MCP__ && <p className="quick-ai-hint">{tr('To use AI Chat, go to Settings → Show Preview / Experimental Features.')}</p>}
-      {/* Recent drawings will slot cleanly above StartupFields in a follow-up task. */}
+      {returning && !manual ? (
+        <div className="quick-setup-header">
+          <h3 id="quick-title">{tr('Welcome back')}</h3>
+          <p>{tr('Continue where you left off, or start a new drawing.')}</p>
+        </div>
+      ) : (
+        <div className="quick-setup-header">
+          <h3 id="quick-title">{tr('Quick setup')}</h3>
+          <p>{manual
+            ? tr('Your open drawings will stay unchanged.')
+            : tr('Use Welcome on the Home tab to reopen these settings anytime.')}</p>
+        </div>
+      )}
+      {recent}
+      {(__FREE2DCAD_ENABLE_AI__ || (__DESK2D_ENABLE_MCP__ && Boolean(getTauriInvoke()))) && !(returning && !manual) && <p className="quick-ai-hint">{tr('To use AI Chat, go to Settings → Show Preview / Experimental Features.')}</p>}
       <StartupFields
         compact
         value={value}
         onChange={onChange}
         languageChoice={languageChoice}
         onQuickPickTemplate={manual ? undefined : (next) => onAccept(next)}
+        myTemplates={myTemplates}
+        templatesOnly={returning && !manual}
       />
-      {usageCounterEnabled
+      {returning && !manual ? null : usageCounterEnabled
         ? <ProgressSettings lang={lang} onDisableUsage={onDisableUsage} />
         : <p className="progress-status" role="status">{trUi('Usage statistics are off. You can turn them on in Settings.', lang, 'usage')}</p>}
     </div>
     <div className="quick-actions">
-      <button className="btn-secondary" onClick={manual ? () => onDismiss('cancel') : onSkip}>{manual ? tr('Cancel') : tr('Skip')}</button>
-      <button className="btn-primary" onClick={() => onAccept()}>{manual ? tr('Save settings') : tr('Start drawing')}</button>
+      {returning && !manual && onShowSetup && (
+        <button type="button" className="quick-setup-link" data-testid="welcome-show-setup" onClick={onShowSetup}>{tr('Quick setup…')}</button>
+      )}
+      <button type="button" className="btn-secondary" onClick={() => { if (manual) onDismiss('cancel'); else onSkip(); restoreFocusAfterClose(); }}>{manual ? tr('Cancel') : returning ? tr('Close') : tr('Skip')}</button>
+      <button type="button" className="btn-primary" onClick={() => { onAccept(); restoreFocusAfterClose(); }}>{manual ? tr('Save settings') : tr('Start drawing')}</button>
     </div>
   </div>;
 }

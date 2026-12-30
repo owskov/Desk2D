@@ -9,13 +9,21 @@ import {
   CadEntity,
   createId,
   createLiveWorksheet,
+  entityBBox,
   EntityType,
   explodeStrokeTextToPolylines,
+  firstVisibleBlockAttribute,
+  isEntityLocked,
   missingStrokeFontGlyphs,
   Layer,
+  parseNumberExpr,
   resolveDimensionCollisions,
   StrokeFontFamily,
+  tcountDefaultMode,
+  tcountTargetDisplayText,
+  type TcountPlacementMode,
 } from '@core/index';
+import { historyLine, historyLineCount } from '@core/historyMessage';
 import { evaluateFieldText } from '@scripting/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
 import { annotationLayerFor, createVerbFirstPickState, tableLayerFor, unusableLayerMessage } from './annotatePlacement';
@@ -25,6 +33,61 @@ import { annotationLayerFor, createVerbFirstPickState, tableLayerFor, unusableLa
 // ---------------------------------------------------------------------------------------------
 
 const TCOUNT_TYPES = new Set(['text', 'mtext', 'leader', 'insert']);
+const TCOUNT_MODE_WORD: Record<TcountPlacementMode, string> = {
+  prefix: 'Before',
+  suffix: 'After',
+  overwrite: 'Replace',
+};
+
+function resolveTcountField(expr: string, doc: CadDocument, entity: CadEntity): string {
+  return evaluateFieldText(expr, doc, entity, { space: 'model' });
+}
+
+function tcountSamplePreview(firstText: string, mode: TcountPlacementMode): string {
+  const flat = firstText.replace(/\s+/g, ' ').trim();
+  const short = flat.length > 18 ? `${flat.slice(0, 17).trimEnd()}…` : flat;
+  if (!short) return '"" → "1"';
+  if (mode === 'prefix') return `"${short}" → "1 ${short}"`;
+  if (mode === 'suffix') return `"${short}" → "${short} 1"`;
+  return `"${short}" → "1"`;
+}
+
+export function buildTcountOptionsState(
+  doc: CadDocument,
+  entityIds: readonly string[],
+  mode: TcountPlacementMode,
+): ActiveCommandState {
+  const idSet = new Set(entityIds);
+  const eligible = doc.entities.filter(
+    (e) => idSet.has(e.id) && tcountTargetDisplayText(e, doc, resolveTcountField) !== null,
+  );
+  const sorted = [...eligible].sort((a, b) => {
+    const ba = entityBBox(a, doc);
+    const bb = entityBBox(b, doc);
+    return ba.minX - bb.minX || bb.maxY - ba.maxY;
+  });
+  const firstText = sorted[0] ? (tcountTargetDisplayText(sorted[0], doc, resolveTcountField) ?? '') : '';
+  const example = tcountSamplePreview(firstText, mode);
+  const count = eligible.length;
+  const countLabel = count === 1 ? '1 object' : `${count} objects`;
+  return {
+    name: 'TCOUNT',
+    step: 0,
+    mode,
+    prompt: `TCOUNT (${countLabel}) · ${TCOUNT_MODE_WORD[mode]} (${example}): Pick a numbering below, or type prefix,start,step (optional: digits,suffix,x|y):`,
+    options: [
+      { label: 'Before', keyword: 'BEFORE', pressed: mode === 'prefix' },
+      { label: 'After', keyword: 'AFTER', pressed: mode === 'suffix' },
+      { label: 'Replace', keyword: 'REPLACE', pressed: mode === 'overwrite' },
+      { label: '1, 2, 3 … left → right', keyword: ',1,1' },
+      { label: 'D-01, D-02 … left → right', keyword: 'D-,1,1,2' },
+      { label: 'P-1, P-2 … top → bottom', keyword: 'P-,1,1,0,,y' },
+      { label: '1, 2, 3 … in pick order', keyword: ',1,1,0,,select' },
+    ],
+    points: [],
+    entityIds: [...entityIds],
+  };
+}
 
 export function startTcount(doc: CadDocument, selectedIds: ReadonlySet<string>): CommandActionResult {
   const targets = [...selectedIds].filter((id) => {
@@ -38,20 +101,54 @@ export function startTcount(doc: CadDocument, selectedIds: ReadonlySet<string>):
       selectedIds.size > 0 ? 'TCOUNT: The selection has no text, leader or block — pick the ones to number.' : undefined,
     );
   }
+  let eligibleCount = 0;
+  let lockedCount = 0;
+  let noAttrCount = 0;
+  for (const id of targets) {
+    const e = doc.entities.find((x) => x.id === id);
+    if (!e) continue;
+    if (isEntityLocked(e, doc)) {
+      lockedCount++;
+      continue;
+    }
+    if (e.type === 'insert' && !firstVisibleBlockAttribute(e, doc)) {
+      noAttrCount++;
+      continue;
+    }
+    eligibleCount++;
+  }
+  if (eligibleCount === 0) {
+    if (lockedCount > 0 && noAttrCount === 0) {
+      return {
+        nextState: null,
+        logs: [historyLineCount(
+          lockedCount,
+          'TCOUNT: Skipped 1 object on a locked layer — nothing numbered.',
+          'TCOUNT: Skipped {count} objects on locked layers — nothing numbered.',
+        )],
+      };
+    }
+    if (noAttrCount > 0 && lockedCount === 0) {
+      return {
+        nextState: null,
+        logs: [historyLineCount(
+          noAttrCount,
+          'TCOUNT: The selected block has no visible attribute to number — nothing changed.',
+          'TCOUNT: None of the {count} selected blocks have a visible attribute to number — nothing changed.',
+        )],
+      };
+    }
+    return {
+      nextState: null,
+      logs: [historyLine(
+        'TCOUNT: Nothing to number ({locked} on locked layers, {noAttr} without a visible attribute).',
+        { locked: lockedCount, noAttr: noAttrCount },
+      )],
+    };
+  }
+  const defaultMode = tcountDefaultMode(doc, targets, resolveTcountField);
   return {
-    nextState: {
-      name: 'TCOUNT',
-      step: 0,
-      prompt: `TCOUNT (${targets.length} objects): Pick a numbering below, or type prefix,start,step[,digits,suffix,x|y] (x = left→right, y = top→bottom):`,
-      options: [
-        { label: '1, 2, 3 … left → right', keyword: ',1,1' },
-        { label: 'D-01, D-02 … left → right', keyword: 'D-,1,1,2' },
-        { label: 'P-1, P-2 … top → bottom', keyword: 'P-,1,1,0,,y' },
-        { label: '1, 2, 3 … in pick order', keyword: ',1,1,0,,select' },
-      ],
-      points: [],
-      entityIds: targets,
-    },
+    nextState: buildTcountOptionsState(doc, targets, defaultMode),
     expectText: true,
   };
 }
@@ -222,9 +319,15 @@ const GEOMETRY_TYPES: EntityType[] = ['line', 'polyline', 'circle', 'arc', 'elli
 
 type WorksheetFilter = 'geometry' | 'all' | 'layer';
 
+function worksheetTextHeight(state: ActiveCommandState, doc: CadDocument): number {
+  const n = state.numbers?.[0];
+  return n !== undefined && Number.isFinite(n) && n > 0 ? n : (doc.settings.textHeight || 10);
+}
+
 function worksheetOptions(state: ActiveCommandState, doc: CadDocument) {
   const filter = (state.mode as WorksheetFilter) || 'geometry';
-  const columns = { columns: WORKSHEET_COLUMNS, omitEmptyLabel: true };
+  const textHeight = worksheetTextHeight(state, doc);
+  const columns = { columns: WORKSHEET_COLUMNS, omitEmptyLabel: true, textHeight };
   if (filter === 'all') return { ...columns, title: 'LIVE WORKSHEET' };
   if (filter === 'layer') return { ...columns, title: `LIVE WORKSHEET — ${doc.currentLayer}`, filterLayer: doc.currentLayer };
   return { ...columns, title: 'LIVE WORKSHEET — GEOMETRY', filterTypes: GEOMETRY_TYPES };
@@ -245,6 +348,7 @@ export function startWorksheet(doc: CadDocument, selectedIds: ReadonlySet<string
     const e = doc.entities.find((x) => x.id === id);
     return e?.type === 'table' && Boolean(e.worksheetBinding);
   });
+  const initH = doc.settings.textHeight || 10;
   const base: ActiveCommandState = {
     name: 'WORKSHEET',
     step: 0,
@@ -252,6 +356,7 @@ export function startWorksheet(doc: CadDocument, selectedIds: ReadonlySet<string
     prompt: '',
     options: worksheetChips('geometry', Boolean(selWs)),
     points: [],
+    numbers: [initH],
     entityIds: selWs ? [selWs] : undefined,
   };
   const rows = buildWorksheetAt(base, doc, { x: 0, y: 0 }).rows - 1;
@@ -263,15 +368,47 @@ function worksheetChips(filter: WorksheetFilter, hasSel: boolean) {
     { label: `${filter === 'geometry' ? '● ' : ''}Geometry only`, keyword: 'GEOMETRY' },
     { label: `${filter === 'all' ? '● ' : ''}All objects`, keyword: 'ALLOBJECTS' },
     { label: `${filter === 'layer' ? '● ' : ''}Current layer`, keyword: 'LAYERONLY' },
+    { label: 'Text Height', keyword: 'HEIGHT' },
     { label: 'Refresh all worksheets', keyword: 'REFRESH' },
     ...(hasSel ? [{ label: 'Edit cell (row,col,value)', keyword: 'EDIT' }] : []),
   ];
 }
 
-/** Filter chips for WORKSHEET step 0; returns null for other input (handled by the existing v4 handler). */
+/** Filter and text-height input for WORKSHEET; returns null for other input (handled by the existing v4 handler). */
 export function handleWorksheetFilterInput(state: ActiveCommandState, rawInput: string, doc: CadDocument): CommandActionResult | null {
-  if (state.name !== 'WORKSHEET' || state.step !== 0 || (state.mode && !['geometry', 'all', 'layer'].includes(state.mode))) return null;
+  if (state.name !== 'WORKSHEET') return null;
+  if (state.step === 1) {
+    const trimmed = rawInput.trim();
+    const curH = worksheetTextHeight(state, doc);
+    const hasSel = Boolean(state.entityIds?.[0]);
+    const filter = (state.mode as WorksheetFilter) || 'geometry';
+    if (!trimmed) {
+      const next: ActiveCommandState = { ...state, step: 0, options: worksheetChips(filter, hasSel) };
+      const rows = buildWorksheetAt(next, doc, { x: 0, y: 0 }).rows - 1;
+      return { nextState: { ...next, prompt: worksheetPrompt(filter, rows, hasSel) } };
+    }
+    const parsed = parseNumberExpr(trimmed);
+    if (parsed === null || !Number.isFinite(parsed) || parsed <= 0) {
+      return { nextState: state, logs: ['WORKSHEET: Text height must be greater than 0.'] };
+    }
+    const nextH = Math.max(0.001, parsed);
+    const next: ActiveCommandState = { ...state, step: 0, numbers: [nextH], options: worksheetChips(filter, hasSel) };
+    const rows = buildWorksheetAt(next, doc, { x: 0, y: 0 }).rows - 1;
+    return { nextState: { ...next, prompt: worksheetPrompt(filter, rows, hasSel) } };
+  }
+  if (state.step !== 0 || (state.mode && !['geometry', 'all', 'layer'].includes(state.mode))) return null;
   const up = rawInput.trim().toUpperCase();
+  if (up === 'HEIGHT' || up === 'H') {
+    const curH = Number(worksheetTextHeight(state, doc).toFixed(4));
+    return {
+      nextState: {
+        ...state,
+        step: 1,
+        options: [],
+        prompt: `WORKSHEET: Specify text height <${curH}>:`,
+      },
+    };
+  }
   const map: Record<string, WorksheetFilter> = { GEOMETRY: 'geometry', ALLOBJECTS: 'all', LAYERONLY: 'layer' };
   const filter = map[up];
   if (!filter) return null;
@@ -282,6 +419,7 @@ export function handleWorksheetFilterInput(state: ActiveCommandState, rawInput: 
 }
 
 export function handleWorksheetPoint(state: ActiveCommandState, worldPt: Point2D, doc: CadDocument): CommandActionResult {
+  if (state.step !== 0 || state.mode === 'EDIT_CELL') return { nextState: state };
   const tbl = buildWorksheetAt(state, doc, worldPt);
   const blocked = unusableLayerMessage(doc, [tbl.layer], 'WORKSHEET');
   if (blocked) return { nextState: state, logs: [blocked] };

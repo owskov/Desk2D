@@ -129,6 +129,7 @@ describe('Help videos stay in sync with youtube.json and the /v/ redirects', () 
       ['cctv', 'cctv-plan-count-bom'],
       ['overvågning', 'cctv-plan-count-bom'],
       ['layer state', 'layerstate'],
+      ['LAYERSTATE', 'cmd-layerstate'],
       ['vent cover', 'sheet-vent-cover-offset-array'],
       ['ventilationsrist', 'sheet-vent-cover-offset-array'],
       ['dn100', 'gasket-bolt-circle'],

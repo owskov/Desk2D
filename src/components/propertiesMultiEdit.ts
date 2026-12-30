@@ -5,14 +5,14 @@
  * One selected object uses the same fields, so a value behaves the same whether one or many objects are selected.
  */
 import { mapSpaceEntities } from '@core/spaceEntities';
-import type { CadDocument, CadEntity, ParametricConstraint } from '@core/index';
+import type { CadDocument, CadEntity, LineEntity, ParametricConstraint } from '@core/index';
 
 /** Shown when the selected objects hold different values. */
 export const VARIES = '*VARIES*' as const;
 export type Shared<T> = T | typeof VARIES;
 
 /** The group of objects that share editable size fields, or null when the selection mixes unrelated types. */
-export type SharedKind = 'round' | 'text' | 'dimension' | 'insert' | 'polyline' | 'hatch';
+export type SharedKind = 'round' | 'text' | 'dimension' | 'insert' | 'polyline' | 'hatch' | 'leader';
 
 const KIND_OF: Record<string, SharedKind> = {
   circle: 'round',
@@ -23,6 +23,7 @@ const KIND_OF: Record<string, SharedKind> = {
   insert: 'insert',
   polyline: 'polyline',
   hatch: 'hatch',
+  leader: 'leader',
 };
 
 export function sharedKindOf(types: Iterable<string>): SharedKind | null {
@@ -175,4 +176,16 @@ export function countReverted(finalDoc: CadDocument, changedIds: ReadonlySet<str
   const space = finalDoc.activeSpace === 'model' ? finalDoc.entities : (finalDoc.layouts?.find((l) => l.id === finalDoc.activeSpace)?.paperEntities ?? []);
   for (const e of space) if (changedIds.has(e.id) && patch(e) !== e) reverted++;
   return reverted;
+}
+
+/** Resize from the first point, preserving direction even for a vertical or reversed line. */
+export function lineEndAtLength({ p1, p2 }: Pick<LineEntity, 'p1' | 'p2'>, length: number) {
+  const dx = p2.x - p1.x;
+  const dy = p2.y - p1.y;
+  const current = Math.hypot(dx, dy);
+  if (!(current > 0 && length > 0 && Number.isFinite(length))) return null;
+  if (length === current) return p2;
+  const x = p1.x + (dx / current) * length;
+  const y = p1.y + (dy / current) * length;
+  return Number.isFinite(x) && Number.isFinite(y) && (x !== p1.x || y !== p1.y) ? { x, y } : null;
 }

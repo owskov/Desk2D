@@ -1,3 +1,4 @@
+import { dimToleranceMinus } from '@core/dimensionUnits';
 import { leaderTextOrigin, TABLE_TITLE_ROW, TABLE_TITLE_SCALE, tableTextBaseline, TEXT_CHAR_WIDTH } from '@core/textMetrics';
 import { arcLengthPrimitives } from '@export/arcLengthDimension';
 import {
@@ -31,10 +32,12 @@ import {
   CadDocument,
   CadEntity,
   computeDimensionGeometry,
+  joggedDimensionSegments,
   computeDimensionTextPos,
   dimensionLinePieces,
   getToleranceDisplayRows,
   computeDimensionTicks,
+  dimensionInspectionLayout,
   wallSegments,
   DimensionEntity,
   effectiveLinearRotation,
@@ -52,6 +55,7 @@ import {
   resolveDynamicInsertEntities,
   sampleSplineEntity,
   tableCellInset,
+  tableTextWidthFactor,
   testWidePolylineInsidePolygons,
   TextStyle,
   transformEntityByMatrix,
@@ -489,18 +493,20 @@ export function writeDwg(doc: CadDocument): Uint8Array {
 
   const writeRawPolyline = (
     layerIdx: number,
-    verts: readonly { x: number; y: number; bulge?: number }[],
+    verts: readonly { x: number; y: number; bulge?: number; startWidth?: number; endWidth?: number }[],
     closed: boolean,
     width?: number,
   ) => {
     if (verts.length < 2) return;
-    const hasWidth = typeof width === 'number' && width > 1e-6;
+    // Tapered segments (PLINE Width) keep their own start and end width on each VERTEX.
+    const vertexWidths = verts.some((v) => v.startWidth !== undefined || v.endWidth !== undefined);
+    const hasWidth = vertexWidths || (typeof width === 'number' && width > 1e-6);
     // AC1004 POLYLINE opts: 0x01=flag(u8), 0x02=start_width(f64), 0x04=end_width(f64)
     const plStart = writeEntHeader(19, layerIdx, (closed ? 0x01 : 0x00) | (hasWidth ? 0x06 : 0x00), true);
     if (closed) w.u8(1);
     if (hasWidth) {
-      w.f64(width!);
-      w.f64(width!);
+      w.f64(vertexWidths ? (verts[0].startWidth ?? width ?? 0) : width!);
+      w.f64(vertexWidths ? (verts[0].endWidth ?? width ?? 0) : width!);
     }
     w.patchU16(plStart + 2, w.pos - plStart);
 
@@ -511,8 +517,8 @@ export function writeDwg(doc: CadDocument): Uint8Array {
       w.f64(v.x);
       w.f64(v.y);
       if (hasWidth) {
-        w.f64(width!);
-        w.f64(width!);
+        w.f64(v.startWidth ?? width ?? 0);
+        w.f64(v.endWidth ?? width ?? 0);
       }
       if (hasBulge) w.f64(v.bulge!);
       w.patchU16(vStart + 2, w.pos - vStart);
@@ -526,7 +532,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
 
   const writePolyline = (
     layerIdx: number,
-    verts: readonly { x: number; y: number; bulge?: number }[],
+    verts: readonly { x: number; y: number; bulge?: number; startWidth?: number; endWidth?: number }[],
     closed: boolean,
     width?: number,
   ) => {
@@ -650,10 +656,16 @@ export function writeDwg(doc: CadDocument): Uint8Array {
     const sc = e.dimScale ?? ds.scale ?? 1;
     const th = ds.textHeight * sc;
     const dimArc = e.dimType === 'arcLength' && g.arc ? arcLengthPrimitives(e, g, doc, 'AC1004') : undefined;
+    // DIMINSPECT: the frame, its label and its rate, as on screen (maal-hjaelpebue-02 r2 N1).
+    const writeInspection = () => {
+      const insp = dimensionInspectionLayout(e, g, th);
+      for (const stroke of insp?.strokes ?? []) for (let i = 1; i < stroke.length; i++) writeLine(layerIdx, stroke[i - 1], stroke[i]);
+      for (const t of insp?.texts ?? []) writeText(layerIdx, t.pos, insp!.fontHeight, t.text, insp!.angle, 'center');
+    };
     if (dimArc) {
       for (const arc of dimArc.arcs) writeArc(layerIdx, arc.center, arc.radius, arc.startAngle, arc.endAngle);
     } else if (g.jogPath && g.jogPath.length >= 2) {
-      writePolyline(layerIdx, g.jogPath, false);
+      for (const [a, z] of joggedDimensionSegments(e, g, doc)) writeLine(layerIdx, a, z);
     } else if (g.arc) {
       writeArc(layerIdx, g.arc.center, g.arc.radius, g.arc.startAngle, g.arc.endAngle);
       for (const [a, b] of g.extraLines ?? []) writeLine(layerIdx, a, b);
@@ -671,11 +683,14 @@ export function writeDwg(doc: CadDocument): Uint8Array {
     if (dimArc) {
       for (const [a, b] of dimArc.lines) writeLine(layerIdx, a, b);
       for (const { position, text } of dimArc.labels) writeText(layerIdx, position, th, text, g.textAngle, 'center');
+      writeInspection();
       return;
     }
     if (g.ext1Start && g.ext1End) writeLine(layerIdx, g.ext1Start, g.ext1End);
     if (g.ext2Start && g.ext2End) writeLine(layerIdx, g.ext2Start, g.ext2End);
+    for (const arc of g.arcExtensions ?? []) writeArc(layerIdx, arc.center, arc.radius, arc.startAngle, arc.endAngle);
     writeText(layerIdx, computeDimensionTextPos(g, th), th, g.label, g.textAngle, 'center');
+    writeInspection();
   };
 
   /**
@@ -918,7 +933,8 @@ export function writeDwg(doc: CadDocument): Uint8Array {
         }
         if (e.text && e.points.length > 0) {
           const leaderText = leaderTextPlacement(e);
-          if (leaderText) writeText(li, leaderText.position, e.textHeight, evaluateFieldText(e.text, doc, e, { space: currentFieldSpace }), leaderText.rotation);
+          if (leaderText) writeText(li, leaderText.position, e.textHeight, evaluateFieldText(e.text, doc, e, { space: currentFieldSpace }), leaderText.rotation, leaderText.align);
+
         }
         break;
       }
@@ -994,7 +1010,10 @@ export function writeDwg(doc: CadDocument): Uint8Array {
         let cy = e.position.y;
         writeLine(li, { x: e.position.x, y: cy }, { x: e.position.x + totalW, y: cy });
         if (e.title) {
-          writeText(li, { x: e.position.x + tableCellInset(e.textHeight, totalW), y: tableTextBaseline(cy, titleH, e.textHeight * TABLE_TITLE_SCALE) }, e.textHeight * TABLE_TITLE_SCALE, evaluateFieldText(e.title, doc, e, { space: currentFieldSpace }), 0);
+          const titleText = evaluateFieldText(e.title, doc, e, { space: currentFieldSpace });
+          const titleCap = e.textHeight * TABLE_TITLE_SCALE;
+          const titleWf = tableTextWidthFactor(titleText, titleCap, totalW, true);
+          writeText(li, { x: e.position.x + totalW * 0.5, y: tableTextBaseline(cy, titleH, titleCap) }, titleCap, titleText, 0, 'center', titleWf);
           cy -= titleH;
           writeLine(li, { x: e.position.x, y: cy }, { x: e.position.x + totalW, y: cy });
         }
@@ -1004,7 +1023,11 @@ export function writeDwg(doc: CadDocument): Uint8Array {
           for (let c = 0; c < e.cols; c++) {
             const cw = e.colWidths[c] ?? 60;
             const val = e.cells[r]?.[c] ?? '';
-            if (val) writeText(li, { x: cx + tableCellInset(e.textHeight, cw), y: tableTextBaseline(cy, rh, e.textHeight) }, e.textHeight, evaluateFieldText(val, doc, e, { space: currentFieldSpace }), 0);
+            if (val) {
+              const cellText = evaluateFieldText(val, doc, e, { space: currentFieldSpace });
+              const cellWf = tableTextWidthFactor(cellText, e.textHeight, cw, r === 0);
+              writeText(li, { x: cx + tableCellInset(e.textHeight, cw), y: tableTextBaseline(cy, rh, e.textHeight) }, e.textHeight, cellText, 0, 'left', cellWf);
+            }
             cx += cw;
           }
           cy -= rh;
@@ -1247,7 +1270,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
     curColorAci = ad.colorAci;
     curLtypeIdx = ad.ltypeIdx;
     try {
-      emitExplodedDimension(ad.layerIdx, ad.dim, computeDimensionGeometry(ad.dim, doc));
+      emitExplodedDimension(ad.layerIdx, ad.dim, computeDimensionGeometry(ad.dim, doc, true));
     } finally {
       curColorAci = savedColor;
       curLtypeIdx = savedLtype;
@@ -1326,7 +1349,7 @@ export function writeDwg(doc: CadDocument): Uint8Array {
   w.patchF64(0x1bb, doc.dimStyle.lineIncrement !== undefined && doc.dimStyle.lineIncrement >= 0 ? doc.dimStyle.lineIncrement : effectiveDimLineIncrement(doc.dimStyle));
   w.patchF64(0x1c3, doc.dimStyle.extExtend >= 0 ? doc.dimStyle.extExtend : 4);
   w.patchF64(0x1cb, doc.dimStyle.toleranceUpper ?? 0);
-  w.patchF64(0x1d3, doc.dimStyle.toleranceLower ?? doc.dimStyle.toleranceUpper ?? 0);
+  w.patchF64(0x1d3, dimToleranceMinus(doc.dimStyle));
   w.patchF64(0x1db, doc.dimStyle.textHeight > 0 ? doc.dimStyle.textHeight : 10);
   w.patchF64(0x1eb, doc.dimStyle.tickStyle === 'archtick' ? doc.dimStyle.arrowSize * 0.5 : 0);
   w.patchU8(0x1f3, hasTol ? 1 : 0); // $DIMTOL

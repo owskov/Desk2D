@@ -73,6 +73,109 @@ export default {
   title: 'Paper viewport preview and committed frame in screen coordinates',
   commands: ['MVIEW'],
   async run(ctx) {
+    await ctx.recordStep('Sheet navigation', 'Long sheet names', 'Keep both pinned controls usable', async () => {
+      const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1000, height: 700 } });
+      try {
+        await ctx.startBlankViaRibbon(page);
+        const layouts = [1, 2, 3].map(n => ({
+          id: 'floor' + n, name: `Floor ${n} - mechanical services and ventilation - issue for construction`,
+          paperEntities: [], viewports: [],
+        }));
+        const document = { name: 'Floors', entities: [], constraints: [], layouts, settings: { units: 'mm' } };
+        await page.getByTestId('file-open-input').setInputFiles({
+          name: 'Floors.f2d', mimeType: 'application/json',
+          buffer: Buffer.from(JSON.stringify({ format: 'Free2dCad', schemaVersion: 4, document })),
+        });
+        const tab = page.getByTestId('space-tab-' + layouts[1].name);
+        await tab.waitFor();
+        const model = page.getByTestId('space-tab-model');
+        const add = page.getByTestId('sheet-add');
+        await model.focus();
+        await page.keyboard.press('Tab');
+        await page.keyboard.press('Tab');
+        await ctx.waitRaf(page);
+        assert(await tab.evaluate(el => el.matches(':focus-visible')));
+        for (const button of [model, tab, add]) {
+          assert(await button.evaluate(el => {
+            const r = el.getBoundingClientRect();
+            return [r.left + 1, r.right - 1].every(x => el.contains(document.elementFromPoint(x, r.top + r.height / 2)));
+          }), 'A sheet control is covered');
+        }
+        await page.keyboard.press('Enter');
+        await ctx.waitRaf(page);
+        assert(await tab.evaluate(el => el.classList.contains('active')));
+        await model.click();
+        await ctx.waitRaf(page);
+        assert(await model.evaluate(el => el.classList.contains('active')));
+        await add.click();
+        await ctx.waitRaf(page);
+        assert.equal((await ctx.getActiveDoc(page)).layouts.length, layouts.length + 1);
+        assert.deepEqual(guards.telemetry.pageErrors, []);
+        assert.deepEqual(guards.telemetry.consoleErrors, []);
+        return 'Focused sheet, Model and Add sheet all respond';
+      } finally {
+        await context.close();
+      }
+    });
+    const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 720 } });
+    try {
+      await ctx.recordStep('Sheet scale and navigation', 'Model → + → viewport', 'Paper placement', async () => {
+        await ctx.startBlankViaRibbon(page);
+        await page.getByTestId('sheet-add').click();
+        await ctx.waitRaf(page);
+        const box = await page.getByTestId('cad-scene-canvas').boundingBox();
+        const [x, y] = paperPoint(box, 1, 210, 145);
+        const sheet = async () => {
+          const doc = await ctx.getActiveDoc(page);
+          return doc.layouts.find(l => l.id === doc.activeSpace);
+        };
+        await page.mouse.click(x, y);
+        const card = page.getByTestId('sheet-view');
+        const scale = card.getByTestId('view-scale');
+        assert.match(await page.getByTestId('sheet-banner').innerText(), /Double-click to pan/);
+        await scale.selectOption({ label: '5:1' });
+        await ctx.waitRaf(page);
+        assert.equal(await scale.inputValue(), '0.2');
+        assert.equal((await sheet()).viewports[0].scale, 0.2);
+        await scale.selectOption('50');
+        await ctx.waitRaf(page);
+        assert.equal(await scale.inputValue(), '50');
+        const before = await sheet();
+        assert.equal(before.viewports[0].scale, 50);
+        await page.mouse.dblclick(x, y);
+        await page.locator('.view-outline.inside').waitFor();
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x + 32, y + 20, { steps: 4 });
+        await page.mouse.up();
+        await ctx.waitRaf(page);
+        const after = await sheet();
+        assert.equal(after.id, before.id);
+        assert.equal(after.viewports[0].scale, 50);
+        assert.notDeepEqual(after.viewports[0].camera, before.viewports[0].camera);
+        await page.keyboard.press('Control+z');
+        await ctx.waitRaf(page);
+        assert.deepEqual((await sheet()).viewports[0].camera, before.viewports[0].camera);
+        // Release over the controls: mouseup must still commit exactly once.
+        const panel = await card.boundingBox();
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(panel.x + 12, panel.y + 12, { steps: 4 });
+        await page.mouse.up();
+        await page.keyboard.press('Escape');
+        await ctx.waitRaf(page);
+        assert.notDeepEqual((await sheet()).viewports[0].camera, before.viewports[0].camera);
+        await ctx.submitCli(page, 'MSPACE');
+        await page.locator('.view-outline.inside').waitFor();
+        await ctx.submitCli(page, 'PSPACE');
+        await page.locator('.view-outline.inside').waitFor({ state: 'detached' });
+        assert.equal((await sheet()).id, before.id);
+        assert.deepEqual(guards.telemetry.pageErrors, []);
+        return 'Fixed 1:50, drag, single undo, MSPACE and PSPACE on the same sheet';
+      });
+    } finally {
+      await context.close();
+    }
     for (const [width, x, zoomOut] of [
       [1920, 34, false], [1920, 236, false], [1920, 34, true], [1920, 236, true], [2172, 236, false],
     ]) {

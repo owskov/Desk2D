@@ -3,7 +3,7 @@ import path from 'node:path';
 import { selectLanguage } from '../select-language.mjs';
 
 /**
- * Side panels (Core): QuickCalc has one name everywhere, every side panel's ✕ says the same thing, the ✕, Esc in
+ * Side panels (Core): QuickCalc has one name everywhere, every ✕ explains how to close its panel, the ✕, Esc in
  * the panel and the Ribbon button close Layers and Properties the same way, and a panel the user closed does not
  * come back by itself at 1280 px or when the window width changes (User Test suggestions after quickcalc-luk-01).
  * Set SIDE_PANEL_REVIEW_DIR to keep screenshots.
@@ -119,11 +119,11 @@ export default {
         const lt = await closeBtn(layers).getAttribute('title');
         const pt = await closeBtn(props).getAttribute('title');
         assert(lt === 'Close Layers (Esc in the panel)', `Layers ✕ must say "Close Layers (Esc in the panel)", got "${lt}"`);
-        assert(pt === 'Close Properties (Esc in the panel · Ctrl+1)', `Properties ✕ must say "Close Properties (Esc in the panel · Ctrl+1)", got "${pt}"`);
+        assert(pt === 'Close Properties (Ctrl+1 after editing a field)', `Unexpected Properties ✕: "${pt}"`);
         await selectLanguage(page, 'da');
         const ltDa = await closeBtn(layers).getAttribute('title');
         const ptDa = await closeBtn(props).getAttribute('title');
-        assert(ltDa === 'Luk Lag (Esc i panelet)' && ptDa === 'Luk Egenskaber (Esc i panelet · Ctrl+1)', `Danish ✕: "${ltDa}" / "${ptDa}"`);
+        assert(ltDa === 'Luk Lag (Esc i panelet)' && ptDa === 'Luk Egenskaber (Ctrl+1 efter feltredigering)', `Danish ✕: "${ltDa}" / "${ptDa}"`);
         // User Test R1 bug 5: the Layers row buttons are Danish too.
         const rowTitles = await layers.locator('button[title]').evaluateAll((els) => els.map((e) => e.getAttribute('title')));
         for (const t of ['Skjul lag (tændt)', 'Frys lag', 'Lås lag']) assert(rowTitles.includes(t), `Danish Layers row must have "${t}": ${rowTitles.join(' | ')}`);
@@ -158,6 +158,22 @@ export default {
           // ✕
           if (!(await panel.count())) await dockToggle(id).click();
           await panel.waitFor({ state: 'visible', timeout: 4000 });
+          if (id === 'props') {
+            const pin = panel.getByTestId('dock-pin-props');
+            const pinned = await pin.getAttribute('aria-pressed');
+            const scale = panel.locator('input[aria-label="LT Scale"]');
+            const hint = await scale.evaluate(el => el.closest('[title]')?.title);
+            assert(hint === 'Tab applies the value and moves to the next field. Enter applies it and moves to the command line. Esc cancels the edit.', `LT Scale: ${hint}`);
+            await scale.click();
+            await scale.press('Enter');
+            await waitRaf(page);
+            await page.keyboard.press('Control+1');
+            await closedLook('Ctrl+1 after Enter');
+            assert((await state()).selectionIds.length === 1, 'Closing Properties after editing must keep the selection');
+            await page.keyboard.press('Control+1');
+            await panel.waitFor({ state: 'visible', timeout: 4000 });
+            assert((await pin.getAttribute('aria-pressed')) === pinned, 'Reopening Properties must keep the pin state');
+          }
           await closeBtn(panel).click();
           await closedLook('✕');
           // Esc in the panel (no command running): closes it, keeps the selection

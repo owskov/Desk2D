@@ -1,9 +1,8 @@
 // Suite 08 · 8.G[fraction_input] — broek-indtastning-01. A user who types 6-3/4 in an inch drawing means 6.75, but
 // Desk2D drew 5.25 (6 minus 3/4) without a word, and 6 3/4 typed with a space became two inputs. With the keyboard,
 // as a user types: in an inch drawing 6-3/4, 3/4 and 6 3/4 are lengths on the command line, at the cursor and in
-// Properties, also relative, polar and negative; the history says which number was used. A space after a whole
-// number ends the input, so the fraction typed next is refused with the right way to write it, never used as a
-// second point. In a millimetre drawing 100-3/4 stays 100 minus 3/4 and is reported; a Properties field does not
+// Properties, also relative, polar and negative; the history says which number was used. A space inside an imperial
+// length stays in the field until Enter. In a millimetre drawing 100-3/4 stays 100 minus 3/4 and is reported; a Properties field does not
 // change the value. Clear arithmetic is unchanged.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -43,8 +42,14 @@ export default {
       const newDrawing = async (unit) => {
         await key('Escape');
         await key('Escape');
-        await page.locator('select.sample-select').selectOption(unit === 'in' ? 'blank-in' : 'blank-mm');
+        await page.locator('select.sample-select').selectOption(unit === 'mm' ? 'blank-mm' : 'blank-in');
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 0, null, { timeout: 8000 });
+        if (unit === 'ft') {
+          await submitCli(page, 'UNITS');
+          await page.locator('select[data-autofocus="true"]').selectOption('ft');
+          await page.getByRole('button', { name: 'Save Settings' }).click();
+          await waitRaf(page);
+        }
         assert((await getActiveDoc(page)).settings.units === unit, `The new drawing must use ${unit}`);
         for (const c of ['ZOOM', 'W', '80,80', '130,120']) await submitCli(page, c);
         await waitRaf(page);
@@ -114,37 +119,176 @@ export default {
           assert(close(await radius(), 7), `Clear arithmetic 10-3 must stay 7, got ${await radius()}`);
         });
 
-        await recordStep('Inch: space', 'PLINE 100,100 > @6 Space 3/4<0 Enter; LINE 100,100 > 6 Space 3/4 Enter', 'The fraction after the space is refused with the right form, never a second point', async () => {
+        await recordStep('Inch: space', '14 + one Space draws immediately in LINE, PLINE, CIRCLE; proper fraction next is caught with U / Ctrl+Z hint and kept on the line; Enter again uses it; invalid 14 5/4 & 14 20 refused', 'Single Space commits immediately; split fraction caught cleanly with text kept', async () => {
           await newDrawing('in');
+          // 1) LINE: 14 + one Space draws a 14" line immediately; 1/2,-1 next is caught with U hint and kept on the line.
+          await submitCli(page, 'LINE');
+          await typeCli('100,110', 'Space');
+          await moveTo(120, 110);
+          await typeCli('14', 'Space');
+          let ls = await lines();
+          assert(ls.length === 1 && close(len(ls[0]), 14), `LINE 14 + one Space must draw 14 immediately, got ${ls.length} lines`);
+          await typeCli('1/2,-1');
+          assert((await lines()).length === 1, '1/2,-1 right after 14 Space must not draw an extra segment');
+          assert((await cli.inputValue()) === '1/2,-1', `1/2,-1 must stay on the line, got "${await cli.inputValue()}"`);
+          assert(await logsHave('Did you mean 14 1/2? Press U, and type 14-1/2,-1.'), `Expected U hint, got ${(await summary()).lastLogs.slice(-4).join(' | ')}`);
+          await capture('inch-space-refused');
+          // Pressing Enter again uses the kept fraction as typed!
+          await page.keyboard.press('Enter');
+          await waitRaf(page);
+          ls = await lines();
+          assert(ls.length === 2 && close(ls[1].p2.x, 0.5) && close(ls[1].p2.y, -1), `Second Enter must use 1/2,-1 as typed, got ${JSON.stringify(ls[1]?.p2)}`);
+          await key('Escape');
+
+          // 2) PLINE: 14 + one Space commits the 14" segment immediately; 3/4 next is caught with U hint.
           await submitCli(page, 'PLINE');
           await typeCli('100,100');
-          await typeCli('@6', 'Space');
-          await typeCli('3/4<0');
-          assert(await logsHave('3/4<0 was not used: a space ends the input like Enter, so @6 was entered on its own. Type @6-3/4<0 without a space.'),
-            `Expected the refusal with @6-3/4<0, got ${(await summary()).lastLogs.slice(-4).join(' | ')}`);
-          await capture('inch-space-refused');
-          await typeCli('@6-3/4<0');
-          await typeCli('');
-          const pl = (await entities()).find((e) => e.type === 'polyline' || e.type === 'lwpolyline');
-          assert(pl && pl.vertices?.length === 2, `PLINE must have 2 vertices, got ${JSON.stringify(pl?.vertices)}`);
-          assert(close(pl.vertices[1].x, 106.75) && close(pl.vertices[1].y, 100), `PLINE end ${JSON.stringify(pl.vertices[1])}`);
+          await moveTo(120, 100);
+          await typeCli('14', 'Space');
+          assert((await cli.inputValue()) === '', `PLINE 14 + one Space must commit immediately, got "${await cli.inputValue()}"`);
+          await typeCli('3/4');
+          assert((await cli.inputValue()) === '3/4', `PLINE must keep 3/4 on the line, got "${await cli.inputValue()}"`);
+          assert(await logsHave('Did you mean 14 3/4? Press U, and type 14-3/4.'), 'PLINE must show U hint');
+          await cli.fill('');
+          await page.keyboard.press('Enter');
+          await waitRaf(page);
+          const pl = (await entities()).find((e) => e.type === 'polyline');
+          assert(pl && pl.vertices?.length === 2 && close(Math.hypot(pl.vertices[1].x - 100, pl.vertices[1].y - 100), 14),
+            `PLINE 14 + one Space must draw a 14" segment (without 3/4), got ${JSON.stringify(pl?.vertices)}`);
 
+          // 3) CIRCLE: 14 + one Space draws radius 14 and ends CIRCLE; 1/2 next gives Ctrl+Z hint (not Unknown command).
+          await submitCli(page, 'CIRCLE');
+          await typeCli('100,100');
+          await typeCli('14', 'Space');
+          assert(close(await radius(), 14), `CIRCLE 14 + one Space must draw radius 14 immediately, got ${await radius()}`);
+          assert(!(await summary()).activeCommand, 'CIRCLE must be finished after 14 Space');
+          await typeCli('1/2');
+          assert((await cli.inputValue()) === '1/2', `After CIRCLE 14 Space, 1/2 must stay on the line, got "${await cli.inputValue()}"`);
+          assert(await logsHave('Did you mean 14 1/2? Press Ctrl+Z, and type 14-1/2.'), 'After CIRCLE, 1/2 must show Ctrl+Z hint');
+          assert(!(await logsHave('Unknown command "1/2"')), 'After CIRCLE, 1/2 must not show Unknown command');
+          await cli.fill('');
+
+          // 4) OFFSET: 14 + one Space sets distance 14; 1/2 next is caught with Ctrl+Z hint and kept on the line.
+          await submitCli(page, 'OFFSET');
+          await typeCli('14', 'Space');
+          await typeCli('1/2');
+          assert((await cli.inputValue()) === '1/2', `OFFSET 1/2 after 14 Space must stay on the line, got "${await cli.inputValue()}"`);
+          assert(await logsHave('Did you mean 14 1/2? Press Ctrl+Z, and type 14-1/2.'), 'OFFSET must show Ctrl+Z hint');
+          await cli.fill('');
+          await key('Escape');
+
+          // 5) Invalid spaced inputs (pasted/filled as one line) draw nothing, show hyphenated hint, and stay on the line.
           await submitCli(page, 'LINE');
           await typeCli('100,110');
-          await moveTo(120, 110);
-          await typeCli('6', 'Space');
-          await typeCli('3/4');
-          const ls = await lines();
-          assert(ls.length === 1, `6 Space 3/4 must not draw a second segment, got ${ls.length} lines`);
-          assert(close(len(ls[0]), 6), `The first segment is the 6 that was entered, got ${len(ls[0])}`);
-          assert(await logsHave('Type 6-3/4 without a space.'), 'The refusal must show 6-3/4');
-          assert((await summary()).activeCommand, 'LINE keeps running after the refusal');
+          await cli.fill('14 5/4');
+          await page.keyboard.press('Enter');
+          await waitRaf(page);
+          assert((await lines()).length === 2, '14 5/4 must not draw a line');
+          assert((await cli.inputValue()) === '14 5/4', `14 5/4 must stay on the line, got "${await cli.inputValue()}"`);
+          assert(await logsHave('Type 14+5/4 for a sum.'), '14 5/4 must suggest 14+5/4');
+          await cli.fill('14 20');
+          await page.keyboard.press('Enter');
+          await waitRaf(page);
+          assert((await lines()).length === 2, '14 20 must not draw a line');
+          assert((await cli.inputValue()) === '14 20', `14 20 must stay on the line, got "${await cli.inputValue()}"`);
+          assert(await logsHave('for a fraction type 14-1/2 with a hyphen'), '14 20 must show the hyphenated 14-1/2 hint');
+          await cli.fill('');
           await key('Escape');
         });
 
-        await recordStep('Inch: cursor', 'LINE, click 100,100, type 6-3/4 (and 6 3/4) at the cursor, Enter', 'Same length as the command line', async () => {
+        await recordStep('Inch: mixed measures', 'Use spaces inside a polar expression or a marked length', 'Only the complete segment is drawn', async () => {
           await newDrawing('in');
-          for (const [typed, n] of [['6-3/4', 0], ['6 3/4', 1]]) {
+          await submitCli(page, 'PLINE');
+          await typeCli('100,100');
+          await typeCli('@6 3/4<0');
+          await typeCli('');
+          const pl = (await entities()).find((e) => e.type === 'polyline' || e.type === 'lwpolyline');
+          assert(pl && pl.vertices?.length === 2 && close(pl.vertices[1].x, 106.75), 'Mixed polar distance');
+          await submitCli(page, 'LINE');
+          await typeCli('100,110');
+          await moveTo(120, 110);
+          await typeCli("1'-4 5/16\"");
+          const ls = await lines();
+          assert(ls.length === 1 && close(len(ls[0]), 16.3125), 'A space must not finish the segment');
+          await typeCli('1/0"');
+          assert((await lines()).length === 1, 'Invalid inches created a segment');
+          await capture('inch-marked-space');
+          await key('Escape');
+
+          await submitCli(page, 'LINE');
+          await typeCli('100,110');
+          const prefix = "@0,−1'-4";
+          await cli.fill(prefix);
+          await key('Space');
+          assert((await cli.inputValue()) === prefix + ' ' && (await lines()).length === 1,
+            'Space after a pasted Unicode minus must not commit a partial line');
+          await page.keyboard.type('5/16"');
+          await key('Enter');
+          const completed = await lines();
+          assert(completed.length === 2 && close(completed[1].p2.x, 100) && close(completed[1].p2.y, 93.6875),
+            'The complete negative mixed length must create exactly one downward segment');
+          await key('Escape');
+        });
+
+        await recordStep('Feet & inch marks', 'Valid and malformed lengths in inches and feet', 'Keep valid geometry and retain only invalid input for correction', async () => {
+          for (const unit of ['in', 'ft']) {
+            await newDrawing(unit);
+            await submitCli(page, 'CIRCLE');
+            await typeCli('0,0');
+            await typeCli(unit === 'in' ? '16"' : "1'");
+            const circle = (await entities()).find((e) => e.type === 'circle');
+            assert(circle && close(circle.radius, unit === 'in' ? 16 : 1), 'Wrong ' + unit + ' radius');
+            await submitCli(page, 'LINE');
+            await typeCli('0,0');
+            await typeCli(unit === 'in' ? "@6'2\",3'4\"" : '14-1/2,-1');
+            const [line] = await lines();
+            assert(line && close(line.p2.x, unit === 'in' ? 74 : 14.5) && close(line.p2.y, unit === 'in' ? 40 : -1), 'Wrong ' + unit + ' point');
+            for (const bad of ['16""', "1''", '1/0"']) {
+              await cli.fill('');
+              await typeCli(bad);
+              assert((await lines()).length === 1, bad + ' must not draw a line');
+              assert((await cli.inputValue()) === bad, bad + ' must stay on the line');
+              assert(await logsHave('Check the length'), 'Missing imperial format help');
+            }
+            await cli.fill('');
+            await key('Escape');
+          }
+        });
+
+        await recordStep('Inch: decimal comma + fraction with minus', 'Decimal mark active: LINE 14-1/2,-1 and filled 14 1/2,-1; OFFSET 14 1/2,-1', 'Point steps draw (14.5, -1); OFFSET refuses with semicolon hint', async () => {
+          await newDrawing('in');
+          await page.evaluate(() => localStorage.setItem('desk2d_command_comma_v1', 'decimal'));
+          await page.evaluate(() => window.dispatchEvent(new StorageEvent('storage', { key: 'desk2d_command_comma_v1', newValue: 'decimal' })));
+          await waitRaf(page);
+          try {
+            await submitCli(page, 'LINE');
+            await typeCli('0;0');
+            await cli.fill('14 1/2,-1');
+            await page.keyboard.press('Enter');
+            await waitRaf(page);
+            await key('Escape');
+            const [l] = await lines();
+            assert(l && close(l.p2.x, 14.5) && close(l.p2.y, -1), `Decimal mode 14 1/2,-1 gave ${JSON.stringify(l?.p2)}`);
+            assert((await lines()).length === 1, 'Decimal mode 14 1/2,-1 must create only 1 line');
+
+            await submitCli(page, 'OFFSET');
+            await cli.fill('14 1/2,-1');
+            await page.keyboard.press('Enter');
+            await waitRaf(page);
+            assert((await cli.inputValue()) === '14 1/2,-1', `OFFSET must keep refused 14 1/2,-1, got "${await cli.inputValue()}"`);
+            assert(await logsHave('14 1/2;-1'), 'OFFSET refusal must suggest 14 1/2;-1');
+            await cli.fill('');
+            await key('Escape');
+          } finally {
+            await page.evaluate(() => localStorage.removeItem('desk2d_command_comma_v1'));
+            await page.evaluate(() => window.dispatchEvent(new StorageEvent('storage', { key: 'desk2d_command_comma_v1', newValue: null })));
+            await waitRaf(page);
+          }
+        });
+
+        await recordStep('Inch: cursor', 'LINE, click 100,100, type 6-3/4, 6 3/4, 14 1/2,-1 and 1\'-4" at the cursor, Enter', 'Same length and refusal as the command line', async () => {
+          await newDrawing('in');
+          for (const [typed, n] of [['6-3/4', 0], ['6 3/4', 1], ['6 3/4"', 2]]) {
             await submitCli(page, 'LINE');
             await moveTo(100, 100 + n * 5, true);
             await moveTo(120, 100 + n * 5);
@@ -156,6 +300,36 @@ export default {
             const l = (await lines())[n];
             assert(l && close(len(l), 6.75, 1e-6), `${typed} at the cursor gave ${l ? len(l) : 'none'}`);
           }
+          // Keep the five starts separate and clear of the command bar at the top of the canvas.
+          const beforePoint = (await lines()).length;
+          // 14 1/2,-1 and 1'-4" at the cursor
+          await submitCli(page, 'LINE');
+          await moveTo(100, 95, true);
+          await moveTo(120, 95);
+          await page.keyboard.type('14 1/2,-1');
+          await key('Enter');
+          await key('Escape');
+          const afterPoint = await lines();
+          assert(afterPoint.length === beforePoint + 1, 'The mixed coordinate must add exactly one line');
+          const curPt = afterPoint.at(-1);
+          assert(curPt && close(curPt.p2.x, 14.5, 1e-6) && close(curPt.p2.y, -1, 1e-6), `14 1/2,-1 at cursor gave ${JSON.stringify(curPt?.p2)}`);
+
+          await submitCli(page, 'LINE');
+          await moveTo(100, 115, true);
+          await moveTo(120, 115);
+          await page.keyboard.type("1'-4\"");
+          await key('Enter');
+          const afterFeet = await lines();
+          assert(afterFeet.length === afterPoint.length + 1, 'The marked length must add exactly one line');
+          const marked = afterFeet.at(-1);
+          assert(marked && close(len(marked), 16), 'Expected 16 inches at the cursor');
+          await moveTo(125, 115);
+          await page.keyboard.type('16""');
+          await key('Enter');
+          assert((await lines()).length === afterFeet.length, 'Invalid inches must not add geometry');
+          assert((await cli.inputValue()) === '16""', 'Invalid inches must stay on the line');
+          await cli.fill('');
+          await key('Escape');
         });
 
         await recordStep('Inch: Properties', 'CIRCLE r=1, Properties radius: type 6-3/4, then 3/4', 'The radius becomes 6.75 and 0.75', async () => {
@@ -169,6 +343,13 @@ export default {
           field = await radiusField(100, 100, 6.75);
           await typeInField(field, '3/4');
           assert(close(await radius(), 0.75), `Properties 3/4 gave ${await radius()}`);
+          field = await radiusField(100, 100, 0.75);
+          await typeInField(field, "1'-4 5/16\"");
+          assert(close(await radius(), 16.3125), 'Properties must read the entire length');
+          field = await radiusField(100, 100, 16.3125);
+          await typeInField(field, '1/0"');
+          assert(close(await radius(), 16.3125), 'Invalid inches committed a prefix');
+          assert(await props.locator('[role="alert"], [data-testid="props-shared-notice"]').first().isVisible(), 'Expected an explanation for the rejected length');
           await capture('inch-properties');
           await key('Escape');
         });
@@ -190,6 +371,18 @@ export default {
           const field = await radiusField(150, 150, 20);
           await typeInField(field, '100-3/4');
           assert(close(await radius(), 20), `A mm Properties field must not change the radius from 100-3/4, got ${await radius()}`);
+          await key('Escape');
+
+          // In mm drawings, Space after a whole number still ends the input immediately like Enter.
+          await submitCli(page, 'LINE');
+          await typeCli('100,150');
+          await moveTo(120, 150);
+          await typeCli('6', 'Space');
+          const mmLines = await lines();
+          assert(mmLines.length === 2 && close(len(mmLines[1]), 6), `mm 6 Space must draw 6 immediately, got ${mmLines.length} lines`);
+          await typeCli('3/4');
+          assert((await lines()).length === 2, 'mm 3/4 after 6 Space must be refused');
+          assert(await logsHave('Type 6+3/4 without a space.'), 'mm refusal must show 6+3/4');
           await key('Escape');
         });
 

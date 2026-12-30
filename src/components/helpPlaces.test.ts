@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { APP_LANGUAGES, type AppLanguage, loadAppLanguage, trUi } from '@core/i18n';
 import { HELP_PLACES, type HelpPlace, type HelpPlaceField, type HelpPlacesData, placeText } from '@core/helpButtons';
+import agentOnDisk from '@core/helpAgentPlace.json';
 import placesOnDisk from '@core/helpPlaces.json';
 import { collectButtons, contextMenuFromSource, type SeenButton } from './ribbonInventory';
 import canvasSource from './CadCanvas.tsx?raw';
@@ -129,6 +130,32 @@ describe('F1 Help button places match the real Ribbon, menus and status bar', ()
     expect(HELP_PLACES.length, 'helpPlaces.json is empty').toBeGreaterThan(200);
     if (env.UPDATE_HELP_PLACES) return;
     expect(JSON.parse(JSON.stringify(placesOnDisk))).toEqual(JSON.parse(JSON.stringify(built)));
+  });
+
+  // Keep the installed app's Preview button in a separate module so browser builds can omit it.
+  it('uses the installed Ribbon for the agent tutorials', async () => {
+    const button = (lang: AppLanguage) => withNarrow(
+      collectButtons(lang, true, false, true), collectButtons(lang, true, true, true),
+    ).find(p => p.at === 'ribbon' && p.cmd === 'AICONNECT')!;
+    const place: HelpPlace = { ...button('en'), mode: 'preview', order: [-1, 0] };
+    for (const lang of LANGS) {
+      const shown = button(lang);
+      for (const field of FIELDS) expect(placeText(place, field, lang)).toBe(shown[field] ?? '');
+    }
+    if (env.UPDATE_HELP_PLACES) {
+      const fs = (await import(/* @vite-ignore */ nodeFs)) as { writeFileSync: (p: string, d: string) => void };
+      fs.writeFileSync('src/libs/core/helpAgentPlace.json', JSON.stringify(place, null, 1) + '\n');
+    } else {
+      expect(agentOnDisk).toEqual(place);
+    }
+  }, 30_000);
+
+  // core-find-scripts-01 (user test): F1 said "Only as a command" for tools that are on the Ribbon in Core mode.
+  it('Find Blocks and Scripts & Macros have a Ribbon place with Preview off', () => {
+    for (const cmd of ['FINDBLOCKS', 'SCRIPT', 'APPLOAD', 'JSRUN', 'ALIASEDIT']) {
+      const p = HELP_PLACES.find((x) => x.cmd === cmd && x.at === 'ribbon');
+      expect(p?.mode, cmd).toBe('both');
+    }
   });
 
   it('every place resolves to the text on the button in all 13 languages', () => {

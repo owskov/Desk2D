@@ -1,3 +1,4 @@
+import { exchangeLosses } from '@core/cadExchangeGeometry';
 import { annotativeLossNote, exactPaletteNote, hasLoweredObjects, layerStatesNote, loweredNote, paletteNote, parametricLossNote, standardPaletteNote, wireLossNote, xrefBlocksNote, xrefLinksLostNote } from './saveNotice';
 import { annotativeObjectCount, inspectDxfExport } from '@dxf/writer';
 import { aciToHex, createDefaultLayers, hasMultilineAttributeValue, hexToClosestAci, type CadDocument, type CadEntity, type Layer } from '@core/index';
@@ -7,7 +8,8 @@ import { describeTitleFieldIssue } from '@core/titleBlockFile';
 import { describeBlockMetaDropped, describeLayoutViewportReport, writeDwgR2000WithReport } from '@dwg/r2000Writer';
 import { exportDocumentToDwgModern } from '@dwg/v4Writer';
 import { wireConnectionsLostOnSave } from '@core/wireNetExchange';
-import { arrayLossNote, arraysKeptNote, blockClipLossNote, dimensionLinkLossNote, imageLossNote, pdfUnderlayLossNote } from './saveNotice';
+import { productionLossNote, arrayLossNote, arraysKeptNote, blockClipLossNote, complexLinetypeLossNote, dimensionLinkLossNote, imageLossNote, pdfUnderlayLossNote } from './saveNotice';
+import { complexLinetypesInUse } from '@core/linetypePatterns';
 import { unreadableClipBlocks } from '@core/blockClip';
 import { pdfUnderlaysInDrawing } from '@core/pdfUnderlayExchange';
 import { imagesInDrawing } from '@core/imageExchange';
@@ -36,7 +38,7 @@ function hasMultilineAttributes(doc: CadDocument): boolean {
 export function serializeDrawingDwg(doc: CadDocument): { bytes: Uint8Array; notices: string[]; info: string[] } {
   // Hidden objects are written hidden (DXF 60), so nothing is left out.
   const report = writeDwgR2000WithReport(doc);
-  const notices: string[] = [];
+  const notices: string[] = exchangeLosses(doc);
   // PDF underlays are left out, never written as loose lines (underlag-i-dxf-01): named first, with the way to get lines.
   const underlays = pdfUnderlaysInDrawing(doc);
   if (underlays.count) notices.push(pdfUnderlayLossNote(underlays.names, underlays.count));
@@ -60,6 +62,9 @@ export function serializeDrawingDwg(doc: CadDocument): { bytes: Uint8Array; noti
   const xrefLinks = Object.values(doc.blocks).filter(b => b.xref?.path && !b.name.startsWith('*'))
     .map(b => b.xref!.path.split(/[\\/]/).pop() || b.xref!.path);
   if (xrefLinks.length) notices.push(xrefLinksLostNote(xrefLinks));
+  // Linetypes with text or shapes the drawing keeps from a DXF (linjetyper-bevares-01): DWG writes them as before.
+  const complexLinetypes = complexLinetypesInUse(doc);
+  if (complexLinetypes.length) notices.push(complexLinetypeLossNote(complexLinetypes));
   // Constraints and variables are named with their count (dwg-xref-tab-01): the DWG has only the solved geometry.
   if (doc.constraints?.length || doc.parameters?.length) notices.push(parametricLossNote(doc.constraints?.length ?? 0, doc.parameters?.length ?? 0));
   if (Object.keys(doc.customProperties ?? {}).length) notices.push('Custom properties omitted');
@@ -78,6 +83,7 @@ export function serializeDrawingDwg(doc: CadDocument): { bytes: Uint8Array; noti
   if (report.dimensionLinksLost) notices.push(dimensionLinkLossNote(report.dimensionLinksLost));
   // Associative arrays (dwg-moenster-advarsel-01): the file keeps them as Desk2D data on their objects. Only those it
   // cannot keep are a loss; the kept ones are said in the command history (other programs show the objects one by one).
+  if (report.productionLost) notices.push(productionLossNote);
   if (report.arrays.lost) notices.push(arrayLossNote(report.arrays.lost));
   // Name the actual cause: the layers, and the objects with their own color (counted per color), with their colors before
   // and after, whose color has no exact DWG palette match. The user's own empty layers are named too. Empty standard layers that keep their default

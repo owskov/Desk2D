@@ -15,6 +15,7 @@
  * not cut, nor is marking that 2D Nesting carries with a part. Non-printing layers count: DXF export writes them and a
  * laser cuts them. Everything is O(n) with grids.
  */
+import { withoutSurfaceMarks } from '@core/cutAnnotations';
 import type { Point2D, CurvePrimitive } from '@geom/index';
 import type { CadDocument, CadEntity } from '@core/types';
 import { clipEntitiesToPolygon, entityToPrimitives, resolveInsertEntities } from '@core/entityOps';
@@ -164,7 +165,7 @@ function collectPaths(doc: CadDocument, scopeIds?: ReadonlySet<string> | null): 
     out.push({ ownerId, prims, closed, start, end, length, exactPieces: e.type !== 'ellipse' && e.type !== 'spline', entity: e });
   };
   for (const e of doc.entities) {
-    if (scopeIds && !scopeIds.has(e.id)) continue;
+    if (e.isoLinkId || (scopeIds && !scopeIds.has(e.id))) continue;
     if (!isEntityVisible(e, doc)) continue;
     if (e.type === 'insert') {
       // A clipped copy is cut where its clip leaves it visible (blok-beskaering-01).
@@ -286,7 +287,7 @@ export function checkCutPaths(doc: CadDocument, scopeIds?: ReadonlySet<string> |
   const exact = CUT_EXACT_MM / u;
   const ovl = CUT_OVERLAP_TOL_MM / u;
   const gapMax = CUT_CLOSE_GAP_MM / u;
-  const all = collectPaths(doc, scopeIds);
+  const all = collectPaths(withoutSurfaceMarks(doc), scopeIds);
 
   // 1. Exact copies of a whole object: the later copy is the double one, and the rest of the check ignores it.
   const dropped = new Uint8Array(all.length);
@@ -548,7 +549,7 @@ export function sheetThicknessMm(doc: CadDocument, scopeIds?: ReadonlySet<string
   let best: number | null = null;
   const u = mmPerUnit(doc.settings.units);
   for (const e of doc.entities) {
-    if (scopeIds && !scopeIds.has(e.id)) continue;
+    if (e.isoLinkId || (scopeIds && !scopeIds.has(e.id))) continue;
     const t = e.cutListMeta?.thickness;
     if (typeof t === 'number' && t > 0 && Number.isFinite(t)) best = Math.max(best ?? 0, t * u);
   }

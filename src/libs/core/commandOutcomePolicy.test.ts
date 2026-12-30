@@ -4,7 +4,9 @@ import {
   hasOutcomeDetailsTextSelection,
   isRefusedCommandOutcome,
   outcomeAfterActiveCommandChange,
+  outcomeAfterCanvasClick,
   outcomeAfterCommandStart,
+  outcomeAfterCommandStep,
   outcomeAfterCommandSuccess,
   outcomeAfterEscape,
   outcomeAutoDismissDelayMs,
@@ -25,6 +27,14 @@ describe('commandOutcomePolicy — refused command dismissal vs important-button
   const dimLayerWarnMove: OutcomeLifecycleInfo = { cmd: 'DIMLINEAR', tone: 'warn', undoDepth: 3 };
   const laserLeftovers: OutcomeLifecycleInfo = { cmd: 'LASERCLEAN', tone: 'warn', undoDepth: 5 };
   const dimMovedSuccess: OutcomeLifecycleInfo = { cmd: 'DIMLINEAR', tone: 'success' };
+
+  it('keeps the DIST reading after the second point until dismissed or work resumes', () => {
+    const reading = { cmd: 'DIST', tone: 'info' } as const;
+    expect(outcomeAfterActiveCommandChange(reading, 'DIST', undefined)).toBe(reading);
+    expect(outcomeAfterEscape(reading)).toBeNull();
+    expect(outcomeAfterCommandStart(reading)).toBeNull();
+    expect(outcomeAfterCanvasClick(reading)).toBeNull();
+  });
 
   it('classifies refused/no-op outcomes separately from committed results with Undo or Move buttons', () => {
     for (const refused of [hatchRefusal, gradientRefusal, roomTagRefusal, lockedRefusal, paperRefusal, previewGate, gripHeld]) {
@@ -80,6 +90,15 @@ describe('commandOutcomePolicy — refused command dismissal vs important-button
     expect(outcomeAfterCommandSuccess(hatchRefusal, 'HATCH')).toBeNull();
     expect(outcomeAfterCommandSuccess(hatchRefusal, 'DIMLINEAR')).toBe(hatchRefusal);
     expect(outcomeAfterCommandSuccess(overkillUndo, 'OVERKILL')).toBe(overkillUndo);
+
+    // TRIM/EXTEND notices clear on next command step or next canvas click, while OVERKILL Undo stays
+    const trimWarn: OutcomeLifecycleInfo = { cmd: 'TRIM', tone: 'warn', zero: true };
+    const extendSuccess: OutcomeLifecycleInfo = { cmd: 'EXTEND', tone: 'success', undoDepth: 2 };
+    expect(outcomeAfterCommandStep(trimWarn, 'TRIM')).toBeNull();
+    expect(outcomeAfterCommandStep(trimWarn, 'EXTEND')).toBe(trimWarn);
+    expect(outcomeAfterCanvasClick(trimWarn)).toBeNull();
+    expect(outcomeAfterCanvasClick(extendSuccess)).toBeNull();
+    expect(outcomeAfterCanvasClick(overkillUndo)).toBe(overkillUndo);
   });
 });
 

@@ -443,7 +443,18 @@ describe('commandHints — CLI to Ribbon resolution & visibility gating', () => 
       }),
     ).toBeNull();
 
-    // Unambiguous prefix
+    // Unambiguous prefix. 'lin' is both LINE and LINETYPE (stregtype-indgang-01), so it no longer jumps.
+    expect(
+      resolveCliRibbonTarget({
+        rawText: 'circ',
+        suggestions: searchCommands('circ', 7),
+        userPickedAuto: false,
+        selectedAuto: 0,
+        showPreviewFeatures: false,
+        aiEnabled: false,
+        visibleTabs: coreTabs,
+      }),
+    ).toBe('CIRCLE');
     expect(
       resolveCliRibbonTarget({
         rawText: 'lin',
@@ -454,9 +465,9 @@ describe('commandHints — CLI to Ribbon resolution & visibility gating', () => 
         aiEnabled: false,
         visibleTabs: coreTabs,
       }),
-    ).toBe('LINE');
+    ).toBeNull();
 
-    // Remapped customAlias { LINE: 'CIRCLE' }: both arrow-picking LINE and typing 'lin' highlight CIRCLE!
+    // Remapped customAliases: arrow-picking LINE with { LINE: 'CIRCLE' } and typing 'circ' with { CIRCLE: 'LINE' } follow the remap!
     const lineMeta = COMMAND_CATALOG.find((c) => c.name === 'LINE')!;
     expect(
       resolveCliRibbonTarget({
@@ -472,16 +483,16 @@ describe('commandHints — CLI to Ribbon resolution & visibility gating', () => 
     ).toBe('CIRCLE');
     expect(
       resolveCliRibbonTarget({
-        rawText: 'lin',
-        suggestions: searchCommands('lin', 7, { LINE: 'CIRCLE' }),
+        rawText: 'circ',
+        suggestions: searchCommands('circ', 7, { CIRCLE: 'LINE' }),
         userPickedAuto: false,
         selectedAuto: 0,
-        customAliases: { LINE: 'CIRCLE' },
+        customAliases: { CIRCLE: 'LINE' },
         showPreviewFeatures: false,
         aiEnabled: false,
         visibleTabs: coreTabs,
       }),
-    ).toBe('CIRCLE');
+    ).toBe('LINE');
 
     // Ambiguous prefix returns null (no jumping across Ribbon)
     expect(
@@ -653,6 +664,11 @@ describe('commandHints — CLI to Ribbon resolution & visibility gating', () => 
           if (!actualByCmd.has(tool.cmd)) actualByCmd.set(tool.cmd, new Set());
           actualByCmd.get(tool.cmd)!.add(sec.location);
         }
+      }
+      // The Linetype choice is its own component with one LINETYPE button (stregtype-indgang-01).
+      if (sec.body.includes('<LinetypePicker')) {
+        if (!actualByCmd.has('LINETYPE')) actualByCmd.set('LINETYPE', new Set());
+        actualByCmd.get('LINETYPE')!.add(sec.location);
       }
       for (const attrs of extractJsxTagAttrs(sec.body, 'RibbonHintButton')) {
         const cmdMatch = /\bhintCmd="([^"]+)"/.exec(attrs);

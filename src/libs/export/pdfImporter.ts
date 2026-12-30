@@ -1,3 +1,6 @@
+import { pdfCircleSteps } from './pdfSampling';
+import { checkVectorImportSize, VECTOR_COUNT_ERROR, VECTOR_IMPORT_ENTITIES, VECTOR_TOKENS_PER_ENTITY } from './vectorImportLimits';
+import { fillCounts, sampledCircle, solid, type FillCounts } from './solidImport';
 import { CJK_PDF_FACE_EM, CJK_TEXT_RE, HELVETICA_CAP_EM, SYMBOL_CAP_EM } from '@core/textMetrics';
 import {
   bboxCenter,
@@ -10,6 +13,7 @@ import {
   matInvert,
   matMultiply,
   Point2D,
+  pointInsideOrOnPolygon,
   pointInPolygon,
   polygonSignedArea,
   PolylineVertex,
@@ -17,15 +21,18 @@ import {
 import {
   CadDocument,
   CadEntity,
+  CadUnit,
   createBlankDocument,
   createId,
   documentBBox,
   hexToRgb,
   Layer,
   LinetypeName,
+  PAPER_SIZES_MM,
 } from '@core/index';
 import { decomposeAccentedGreek, decomposeLatinDiacritic, helveticaAdvanceEm, PDF_SYMBOL_MAP, standardPdfFontMetrics } from './pdfUnicodeAndImages';
 import { joinPdfTextRuns, type PdfDividerSegment, type PdfTextRun } from './pdfTextJoin';
+import { scaleEntityForUnits } from '@core/pasteUnits';
 
 /**
  * Pure TypeScript PDFIMPORT — ZERO external dependencies!
@@ -43,7 +50,6 @@ const MAX_PATH_VERTICES = 10_000;
 const MAX_FORM_DEPTH = 8;
 const MAX_TOTAL_DECODED_STREAM_BYTES = 64 * 1024 * 1024;
 const MAX_TOTAL_CONTENT_OPS = 2_000_000;
-const MAX_TOTAL_IMPORT_ENTITIES = 100_000;
 const MAX_FONT_MAP_ENTRIES = 262_144;
 const MAX_FONT_MAP_CHARS = 1_000_000;
 const MAX_CMAP_DEST_BYTES = 512;
@@ -56,6 +62,10 @@ const GEOMETRY_LAYER = 'PDF_Geometry';
 const TEXT_LAYER = 'PDF_Text';
 
 export interface PdfImportOptions {
+  /** Cutting and underlay consumers need the original vector contours. */
+  outlinesOnly?: boolean;
+  /** Editable Illustrator artwork retains hidden layers for later selection. */
+  retainHiddenLayers?: boolean;
   /** Max chordal error in mm when adaptively flattening non-circular curves inside mixed paths (default 0.05 mm). */
   curveToleranceMm?: number;
   /** Detect circular Bezier curves and emit native CAD Circle / Arc / bulged Polyline entities (default true). */
@@ -66,9 +76,21 @@ export interface PdfImportOptions {
   defaultTextLayer?: string;
   /** Strip this extension when naming the created CAD document (default '.pdf'). */
   stripExtensionRe?: RegExp;
+  /**
+   * Pages to import, numbered from 1, laid out left to right from x = 0 (default: every page). pdf-import-side-01.
+   */
+  pages?: number[];
+  /**
+   * Drawing scale 1:N: N times paper size (default 1). Applied last, to the finished objects, so text joining and
+   * curve recognition work on paper millimetres exactly as without a scale. Dash patterns scale with the objects.
+   */
+  scaleFactor?: number;
+  /** Units of the created drawing (default 'mm'); the geometry is converted so that real sizes stay true. */
+  targetUnits?: CadUnit;
 }
 
 export interface PdfImportResult {
+  fills: FillCounts;
   doc: CadDocument;
   pageCount: number;
   vectorCount: number;
@@ -77,6 +99,10 @@ export interface PdfImportResult {
   joinedTexts: { pieces: number; texts: number };
   layers: string[];
   rawTexts: string[];
+  /** The pages that were imported, numbered from 1. */
+  pagesImported: number[];
+  /** The drawing scale 1:N that was applied. */
+  scaleFactor: number;
 }
 
 export type PathSegment =
@@ -272,10 +298,16 @@ class PdfLexer {
 
 // ---------- STREAM FILTERS ----------
 
-function bytesToLatin1(bytes: Uint8Array): string {
+// PDF offsets and PostScript literals require exactly one code unit per byte.
+// Browser "latin1" decoders can map 0x80..0x9f to Windows-1252 characters.
+// Fall back for those chunks only, without spreading the whole input at once.
+const latin1 = new TextDecoder('latin1');
+export function bytesToLatin1(bytes: Uint8Array): string {
   const parts: string[] = [];
   for (let i = 0; i < bytes.length; i += 0x8000) {
-    parts.push(String.fromCharCode(...bytes.subarray(i, i + 0x8000)));
+    const chunk = bytes.subarray(i, i + 0x8000);
+    const text = latin1.decode(chunk);
+    parts.push(/[^\x00-\xff]/.test(text) ? String.fromCharCode(...chunk) : text);
   }
   return parts.join('');
 }
@@ -291,7 +323,7 @@ function concatBytes(chunks: Uint8Array[]): Uint8Array {
 }
 
 const MAX_PDF_STREAM_BYTES = 16 * 1024 * 1024;
-const MAX_PDF_INPUT_BYTES = 50 * 1024 * 1024;
+const MAX_UNDERLAY_INPUT_BYTES = 50 * 1024 * 1024;
 const MAX_UNDERLAY_PAGES = 200;
 const MAX_UNDERLAY_TOTAL_STREAM_BYTES = 64 * 1024 * 1024;
 const MAX_UNDERLAY_TOTAL_ENTITIES = 100_000;
@@ -338,14 +370,40 @@ async function inflate(data: Uint8Array, maxBytes = MAX_PDF_STREAM_BYTES): Promi
   return out;
 }
 
+function decodeAsciiHex(data: Uint8Array): Uint8Array {
+  const out = new Uint8Array(Math.min(Math.ceil(data.length / 2), MAX_TOTAL_DECODED_STREAM_BYTES));
+  let written = 0;
+  let high = -1;
+  for (const byte of data) {
+    if (byte === 0x3e) break;
+    const lower = byte | 0x20;
+    const digit = byte >= 0x30 && byte <= 0x39 ? byte - 0x30
+      : lower >= 0x61 && lower <= 0x66 ? lower - 0x61 + 10 : -1;
+    if (digit < 0) continue;
+    if (written === out.length) throw new Error('PDF decoded stream exceeds safety limit. Split the drawing.');
+    if (high < 0) high = digit;
+    else {
+      out[written++] = (high << 4) | digit;
+      high = -1;
+    }
+  }
+  if (high >= 0) out[written++] = high << 4;
+  return out.slice(0, written);
+}
+
 function decodeAscii85(data: Uint8Array): Uint8Array {
-  const out: number[] = [];
+  // A single "z" can expand to four bytes. Bound the allocation before decoding.
+  const out = new Uint8Array(Math.min(data.length * 4, MAX_TOTAL_DECODED_STREAM_BYTES));
+  let written = 0;
+  const reserve = (count: number) => {
+    if (written + count > out.length) throw new Error('PDF decoded stream exceeds safety limit. Split the drawing.');
+  };
   let group: number[] = [];
   const flush = (count: number) => {
+    reserve(count);
     let v = 0;
     for (let i = 0; i < 5; i++) v = v * 85 + (group[i] ?? 84);
-    const bytes = [(v / 0x1000000) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255];
-    out.push(...bytes.slice(0, count));
+    for (let i = 0; i < count; i++) out[written++] = v >>> (24 - 8 * i);
     group = [];
   };
   let start = 0;
@@ -354,14 +412,15 @@ function decodeAscii85(data: Uint8Array): Uint8Array {
     const c = data[i];
     if (c === 0x7e) break; // "~>"
     if (c === 0x7a && group.length === 0) {
-      out.push(0, 0, 0, 0);
+      reserve(4);
+      written += 4;
     } else if (c >= 33 && c <= 117) {
       group.push(c - 33);
       if (group.length === 5) flush(4);
     }
   }
   if (group.length > 1) flush(group.length - 1);
-  return Uint8Array.from(out);
+  return out.slice(0, written);
 }
 
 function undoPngPredictor(data: Uint8Array, columns: number, bytesPerPixel: number): Uint8Array {
@@ -399,7 +458,7 @@ class PdfFile {
   encrypted = false;
   remainingStreamBytes = MAX_TOTAL_DECODED_STREAM_BYTES;
   remainingOps = MAX_TOTAL_CONTENT_OPS;
-  remainingEntities = MAX_TOTAL_IMPORT_ENTITIES;
+  remainingEntities = VECTOR_IMPORT_ENTITIES;
   remainingFontMapEntries = MAX_FONT_MAP_ENTRIES;
   remainingFontMapChars = MAX_FONT_MAP_CHARS;
   remainingTextChars = MAX_TOTAL_DECODED_TEXT_CHARS;
@@ -428,12 +487,14 @@ class PdfFile {
     }
   }
 
-  private constructor() {}
+  private constructor(readonly underlay: boolean) {
+    if (underlay) this.remainingEntities = MAX_UNDERLAY_TOTAL_ENTITIES;
+  }
 
-  static async load(bytes: Uint8Array): Promise<PdfFile> {
-    const file = new PdfFile();
+  static async load(bytes: Uint8Array, underlay = false): Promise<PdfFile> {
+    const file = new PdfFile(underlay);
     const src = bytesToLatin1(bytes);
-    const header = /(\d+)[\0\t\n\f\r ]+(\d+)[\0\t\n\f\r ]+obj(?![A-Za-z])/g;
+    const header = /(?<!\d)(\d+)[\0\t\n\f\r ]+(\d+)[\0\t\n\f\r ]+obj(?![A-Za-z])/g;
     let match: RegExpExecArray | null;
 
     while ((match = header.exec(src))) {
@@ -565,14 +626,14 @@ class PdfFile {
         } else if (filter === 'ASCII85Decode' || filter === 'A85') {
           data = decodeAscii85(data);
         } else if (filter === 'ASCIIHexDecode' || filter === 'AHx') {
-          const hex = bytesToLatin1(data).split('>')[0];
-          const str = new PdfLexer(`<${hex}>`).next() as PdfString;
-          data = Uint8Array.from(str.value, (c) => c.charCodeAt(0));
+          data = decodeAsciiHex(data);
         } else {
           data = null;
         }
       }
-    } catch {
+    } catch (error) {
+      // A safety refusal must not turn a drawing with several streams into a partial import.
+      if (error instanceof Error && error.message.includes('safety limit')) throw error;
       data = null;
     }
     if (data) {
@@ -602,22 +663,90 @@ class PdfFile {
   ocgCatalog(): {
     byDict: Map<PdfDict, DiscoveredLayerInfo>;
     ordered: DiscoveredLayerInfo[];
+    isHidden: (value: PdfValue | undefined) => boolean;
   } {
     const byDict = new Map<PdfDict, DiscoveredLayerInfo>();
     const ordered: DiscoveredLayerInfo[] = [];
     const cat = this.catalog();
     const ocProps = this.dictOf(cat?.get('OCProperties'));
-    if (!ocProps) return { byDict, ordered };
+    if (!ocProps) return { byDict, ordered, isHidden: () => false };
 
-    const offSet = new Set<PdfDict>();
     const defaultCfg = this.dictOf(ocProps.get('D'));
-    const offArr = this.arrayOf(defaultCfg?.get('OFF'));
-    if (offArr) {
-      for (const item of offArr) {
+    const baseOn = this.nameOf(defaultCfg?.get('BaseState')) !== 'OFF';
+    const overrides = new Map<PdfDict, boolean>();
+    for (const key of ['ON', 'OFF']) {
+      for (const item of this.arrayOf(defaultCfg?.get(key)) ?? []) {
         const d = this.dictOf(item);
-        if (d) offSet.add(d);
+        if (d) overrides.set(d, key === 'ON');
       }
     }
+    const visible = (d: PdfDict) => overrides.get(d) ?? baseOn;
+    // PDF 1.6, 4.10.1: /VE takes precedence over the approximate /OCGs + /P policy.
+    // Charge indirect expression trees to the file budget and bound cycles independently.
+    const expressions = new WeakMap<PdfValue[], boolean>();
+    const evaluate = (args: PdfValue[], depth = 0): boolean => {
+      const known = expressions.get(args);
+      if (known !== undefined) return known;
+      const op = this.nameOf(args[0]);
+      if (depth >= 64 || args.length < 2 || (op === 'Not' ? args.length !== 2 : op !== 'And' && op !== 'Or')) {
+        throw new Error('Invalid or excessively nested PDF layer visibility expression.');
+      }
+      let result = op === 'And';
+      for (let i = 1; i < args.length; i++) {
+        if (--this.remainingOps < 0) throw new Error('PDF layer visibility expression exceeds the operator budget.');
+        const item = this.resolve(args[i]);
+        if (!Array.isArray(item) && (!(item instanceof Map) || this.nameOf(item.get('Type')) !== 'OCG')) {
+          throw new Error('Invalid group in PDF layer visibility expression.');
+        }
+        const on = Array.isArray(item) ? evaluate(item, depth + 1) : visible(item);
+        result = op === 'Not' ? !on : op === 'And' ? result && on : result || on;
+      }
+      expressions.set(args, result);
+      return result;
+    };
+    // An OCMD controls painting, not layer ownership. Evaluate its policy once
+    // against the same group identities and default configuration as direct OCGs.
+    const membership = new WeakMap<PdfDict, boolean>();
+    const membershipVisible = (dict: PdfDict) => {
+      const cached = membership.get(dict);
+      if (cached !== undefined) return cached;
+      const expression = this.resolve(dict.get('VE'));
+      if (expression != null) {
+        if (!Array.isArray(expression)) throw new Error('Invalid PDF layer visibility expression.');
+        const show = evaluate(expression);
+        membership.set(dict, show);
+        return show;
+      }
+      const members = this.resolve(dict.get('OCGs'));
+      let anyOn = false;
+      let anyOff = false;
+      for (const entry of Array.isArray(members) ? members : [members]) {
+        const group = this.dictOf(entry);
+        if (!group || (!byDict.has(group) && this.nameOf(group.get('Type')) !== 'OCG')) continue;
+        if (visible(group)) anyOn = true;
+        else anyOff = true;
+        if (anyOn && anyOff) break;
+      }
+      // Empty or deleted groups impose no restriction. /P defaults to /AnyOn.
+      let show = true;
+      if (anyOn || anyOff) {
+        switch (this.nameOf(dict.get('P'))) {
+          case 'AllOn': show = !anyOff; break;
+          case 'AnyOff': show = anyOff; break;
+          case 'AllOff': show = !anyOn; break;
+          default: show = anyOn;
+        }
+      }
+      membership.set(dict, show);
+      return show;
+    };
+    const isHidden = (value: PdfValue | undefined) => {
+      const d = this.dictOf(value);
+      if (!d) return false;
+      const type = this.nameOf(d.get('Type'));
+      if (type === 'OCMD') return !membershipVisible(d);
+      return (byDict.has(d) || type === 'OCG') && !visible(d);
+    };
 
     const ocgs = this.arrayOf(ocProps.get('OCGs'));
     if (ocgs) {
@@ -634,15 +763,15 @@ class PdfFile {
               : '';
         const name = sanitizeCadLayerName(decoded);
         if (!name) continue;
-        const info: DiscoveredLayerInfo = { name, visible: !offSet.has(d) };
+        const info: DiscoveredLayerInfo = { name, visible: visible(d) };
         byDict.set(d, info);
         ordered.push(info);
       }
     }
-    return { byDict, ordered };
+    return { byDict, ordered, isHidden };
   }
 
-  /** Resolve a /Properties entry or inline /OC dictionary (OCG or OCMD) to a layer info */
+  /** Only a direct group supplies a layer. Membership inherits the enclosing layer. */
   resolveOcg(
     value: PdfValue | undefined,
     catalogMap: Map<PdfDict, DiscoveredLayerInfo>,
@@ -652,26 +781,16 @@ class PdfFile {
     const known = catalogMap.get(dict);
     if (known) return known;
 
-    const typeName = this.nameOf(dict.get('Type'));
-    if (typeName === 'OCMD') {
-      const ocgsVal = this.resolve(dict.get('OCGs'));
-      if (Array.isArray(ocgsVal)) {
-        for (const entry of ocgsVal) {
-          const hit = this.resolveOcg(entry, catalogMap);
-          if (hit) return hit;
-        }
-        return null;
-      }
-      return this.resolveOcg(ocgsVal, catalogMap);
-    }
+    if (this.nameOf(dict.get('Type')) === 'OCMD') return null;
 
     const rawName = this.resolve(dict.get('Name'));
     if (rawName instanceof PdfString || rawName instanceof PdfName) {
       const decoded = rawName instanceof PdfString ? decodePdfTextString(rawName.value) : rawName.name;
       const name = sanitizeCadLayerName(decoded);
       if (!name) return null;
+      if (catalogMap.size >= MAX_PDF_OCGS) return null;
       const info: DiscoveredLayerInfo = { name, visible: true };
-      if (catalogMap.size < MAX_PDF_OCGS) catalogMap.set(dict, info);
+      catalogMap.set(dict, info);
       return info;
     }
     return null;
@@ -1234,7 +1353,15 @@ export function tryFitCircleFromCubics(
 
   // Validate dense samples: standard 4-cubic kappa circle has max radial error ~0.000273*r,
   // while even a 1% eccentric ellipse has peak radial error ~0.005*r.
-  const radialTol = Math.max(0.005, r * 0.0012);
+  // Four quarter cubics of a true circle also have identical opposite
+  // diameters. Their approximation error between the ends must not give
+  // a slightly eccentric ellipse the same allowance at the ends.
+  if (cubics.length === 4) {
+    const d0 = dist2D(cubics[0].p0, cubics[2].p0);
+    const d1 = dist2D(cubics[1].p0, cubics[3].p0);
+    if (Math.abs(d0 - d1) > 0.001) return null;
+  }
+  const radialTol = Math.max(0.0004, r * 0.00035);
   let prevAngle: number | null = null;
   let sign = 0;
   let totalSweep = 0;
@@ -1434,6 +1561,17 @@ export function convertSubPathToCadEntity(
       isClosed = true;
     }
     if (pts.length < 2) return null;
+    if (recognize && isClosed && pts.length >= 64 && pts.length <= 512 && pts.length % 4 === 0) {
+      // Older PDFs always used 64 vertices. For denser rings require the writer's
+      // count at the printed radius, allowing for rounding to 0.001 pt at a step boundary.
+      const roundingMm = 0.0004;
+      const fitted = sampledCircle(pts, roundingMm);
+      if (fitted && (pts.length === 64 ||
+        (pts.length >= pdfCircleSteps(fitted.radius - roundingMm, 1 / PT_TO_MM) &&
+         pts.length <= pdfCircleSteps(fitted.radius + roundingMm, 1 / PT_TO_MM)))) {
+        return { ...base, type: 'circle', ...fitted };
+      }
+    }
     if (pts.length === 2 && !isClosed) {
       return { ...base, type: 'line', p1: pts[0], p2: pts[1] };
     }
@@ -1736,19 +1874,36 @@ function pointInLoopsEvenOdd(p: Point2D, loops: readonly Point2D[][]): boolean {
   return inside;
 }
 
-function subPathToSampledPoints(path: VectorSubPath, toleranceMm: number): Point2D[] {
+// Match the stroke recognizer before adaptive tessellation loses the circle's phase.
+// Use the opposite endpoints for the radius: a cubic quarter bows slightly outward.
+function fillBoundary(path: VectorSubPath, tolerance: number): Point2D[] {
+  const segs = path.segments;
+  if (segs.length === 4 && segs.every(s => s.kind === 'cubic') && tryFitCircleFromCubics(segs)) {
+    const [a, b, c] = segs.map(s => s.p0);
+    const x = (a.x + c.x) / 2, y = (a.y + c.y) / 2;
+    const dx = a.x - x, dy = a.y - y;
+    const step = Math.sign(dx * (b.y - y) - dy * (b.x - x)) * Math.PI / 96;
+    return Array.from({ length: 192 }, (_, i) => ({
+      x: x + dx * Math.cos(i * step) - dy * Math.sin(i * step),
+      y: y + dy * Math.cos(i * step) + dx * Math.sin(i * step),
+    }));
+  }
+  return subPathToSampledPoints(path, tolerance);
+}
+
+function subPathToSampledPoints(path: VectorSubPath, toleranceMm: number, limit = MAX_CLIP_VERTICES): Point2D[] {
   const pts: Point2D[] = [];
   for (const s of path.segments) {
-    if (pts.length >= MAX_CLIP_VERTICES) break;
+    if (pts.length >= limit) break;
     if (pts.length === 0 || !samePoint(pts[pts.length - 1], s.p0, 1e-6)) {
       pts.push(s.p0);
     }
     if (s.kind === 'line') {
       if (!samePoint(pts[pts.length - 1], s.p1, 1e-6)) pts.push(s.p1);
     } else {
-      const sub = subdivideCubicAdaptive(s.p0, s.p1, s.p2, s.p3, toleranceMm, Math.max(4, MAX_CLIP_VERTICES - pts.length));
+      const sub = subdivideCubicAdaptive(s.p0, s.p1, s.p2, s.p3, toleranceMm, Math.max(4, limit - pts.length));
       for (const q of sub) {
-        if (pts.length >= MAX_CLIP_VERTICES) break;
+        if (pts.length >= limit) break;
         if (!samePoint(pts[pts.length - 1], q, 1e-6)) pts.push(q);
       }
     }
@@ -1769,6 +1924,18 @@ function isAxisAlignedRectLoop(loops: readonly Point2D[][]): boolean {
     const onX = Math.abs(p.x - bb.minX) <= 0.1 || Math.abs(p.x - bb.maxX) <= 0.1;
     const onY = Math.abs(p.y - bb.minY) <= 0.1 || Math.abs(p.y - bb.maxY) <= 0.1;
     if (!onX || !onY) return false;
+  }
+  return true;
+}
+
+// A Bézier stays in the convex hull of its controls. A whole paint operation
+// inside the initial page rectangle needs no sampling or polygon intersection.
+function pathsInsidePage(paths: readonly VectorSubPath[], page: SimpleBBox): boolean {
+  const inside = (p: Point2D) => p.x >= page.minX && p.x <= page.maxX && p.y >= page.minY && p.y <= page.maxY;
+  for (const path of paths) {
+    for (const s of path.segments) {
+      if (!inside(s.p0) || !inside(s.p1) || (s.kind === 'cubic' && (!inside(s.p2) || !inside(s.p3)))) return false;
+    }
   }
   return true;
 }
@@ -2374,8 +2541,13 @@ function totalLoopVertices(loops: readonly Point2D[][]): number {
   return n;
 }
 
-/** Clip an open polyline against even-odd clip loops, returning surviving open chains strictly inside. */
-function clipOpenPolylineToLoops(pts: readonly Point2D[], clipLoops: readonly Point2D[][]): Point2D[][] {
+/** Keep strokes on either edge of a rectangular mask, independent of winding. */
+function strokeInside(p: Point2D, loops: readonly Point2D[][]): boolean {
+  return loops.length === 1 ? pointInsideOrOnPolygon(p, loops[0], 1e-9) : pointInLoopsEvenOdd(p, loops);
+}
+
+/** Clip an open polyline against even-odd clip loops, returning surviving open chains. */
+export function clipOpenPolylineToLoops(pts: readonly Point2D[], clipLoops: readonly Point2D[][]): Point2D[][] {
   const chains: Point2D[][] = [];
   let activeChain: Point2D[] | null = null;
   const loopBoxes = clipLoops.map((l) => ptsBBox(l));
@@ -2406,17 +2578,18 @@ function clipOpenPolylineToLoops(pts: readonly Point2D[], clipLoops: readonly Po
         if (Math.abs(denom) < 1e-12) continue;
         const t = ((c.x - a.x) * ey - (c.y - a.y) * ex) / denom;
         const u = ((c.x - a.x) * dy - (c.y - a.y) * dx) / denom;
-        if (t > 1e-6 && t < 1 - 1e-6 && u >= -1e-6 && u <= 1 + 1e-6) ts.push(t);
+        if (t > 0 && t < 1 && u >= -1e-9 && u <= 1 + 1e-9) ts.push(t);
       }
     }
     ts.sort((p, q) => p - q);
     for (let s = 0; s < ts.length - 1; s++) {
       const t0 = ts[s];
       const t1 = ts[s + 1];
-      if (t1 - t0 < 1e-6) continue;
+      // Measure in drawing units. A tiny fraction of a long line can span the whole page.
+      if ((t1 - t0) * Math.max(Math.abs(dx), Math.abs(dy)) < 1e-9) continue;
       const tm = (t0 + t1) * 0.5;
       const mid = { x: a.x + dx * tm, y: a.y + dy * tm };
-      if (pointInLoopsEvenOdd(mid, clipLoops)) {
+      if (strokeInside(mid, clipLoops)) {
         const p0 = { x: a.x + dx * t0, y: a.y + dy * t0 };
         const p1 = { x: a.x + dx * t1, y: a.y + dy * t1 };
         if (activeChain && samePoint(activeChain[activeChain.length - 1], p0, 1e-4)) {
@@ -2437,7 +2610,18 @@ function clipOpenPolylineToLoops(pts: readonly Point2D[], clipLoops: readonly Po
 
 // ---------- CONTENT STREAM INTERPRETER ----------
 
+/** Convert painted contours to the even-odd loops used by CAD hatches. */
+export function paintedLoops(raw: Point2D[][], rule: 'nonzero' | 'evenodd', clip?: Point2D[][] | null): Point2D[][] | null {
+  // Bound quadratic intersections. Never close an incomplete contour.
+  if (raw.length > 256 || totalLoopVertices(raw) > MAX_CLIP_VERTICES) return null;
+  raw = raw.filter(loop => loop.length >= 3);
+  const loops = raw.length === 1 && raw[0].length <= 4 && Math.abs(polygonSignedArea(raw[0])) > 1e-9 &&
+    (raw[0].length === 3 || isAxisAlignedRectLoop(raw)) ? raw : normalizeClipLoops(raw, rule);
+  return clip && loops.length ? booleanLoops2D(loops, clip, 'intersect') : loops;
+}
+
 interface GraphicsState {
+  patternFill?: boolean;
   ctm: Matrix2D;
   strokeColor: string;
   fillColor: string;
@@ -2458,6 +2642,26 @@ interface GraphicsState {
   activeLayer: string | null;
   clipPolygons: Point2D[][] | null;
   clipBBox: SimpleBBox | null;
+  hasFormClip?: boolean;
+}
+
+// A Bézier whose controls lie inside every edge's half-plane cannot leave
+// the frame. For a concave inherited mask this is a conservative test.
+function insideFormClip(path: VectorSubPath, loops: readonly Point2D[][]): boolean {
+  if (loops.length !== 1) return false;
+  const loop = loops[0];
+  const sign = Math.sign(polygonSignedArea(loop));
+  if (!sign) return false;
+  for (let i = 0; i < loop.length; i++) {
+    const a = loop[i], b = loop[(i + 1) % loop.length];
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const tolerance = 1e-9 * Math.hypot(dx, dy);
+    const outside = (p: Point2D) => sign * (dx * (p.y - a.y) - dy * (p.x - a.x)) < -tolerance;
+    for (const s of path.segments) {
+      if (outside(s.p0) || outside(s.p1) || (s.kind === 'cubic' && (outside(s.p2) || outside(s.p3)))) return false;
+    }
+  }
+  return true;
 }
 
 function skipInlineImage(lexer: PdfLexer): void {
@@ -2536,6 +2740,9 @@ function isWriterAccentOverlay(paths: VectorSubPath[], ctm: Matrix2D, overlay: W
 }
 
 class ContentInterpreter {
+  readonly fills = fillCounts();
+  private readonly outlinesOnly: boolean;
+  artboard: SimpleBBox | null = null;
   readonly entities: CadEntity[] = [];
   readonly rawTexts: string[] = [];
   /** Plain text pieces whose glyph widths are known, to be joined into words and lines after the import. */
@@ -2547,8 +2754,12 @@ class ContentInterpreter {
   readonly discoveredLayers = new Map<string, DiscoveredLayerInfo>();
   private fonts = new Map<PdfDict, PdfFont>();
   private ocgByDict: Map<PdfDict, DiscoveredLayerInfo>;
-  private defaultGeometryLayer: string;
-  private defaultTextLayer: string;
+  private readonly hiddenGroup: (value: PdfValue | undefined) => boolean;
+  private readonly retainHiddenLayers: boolean;
+  private hiddenMembershipLayer?: string;
+  private readonly usedLayerNames = new Set<string>();
+  readonly defaultGeometryLayer: string;
+  readonly defaultTextLayer: string;
   private curveToleranceMm: number;
   private recognizeArcsAndCircles: boolean;
   private lineTail: WriterTextTail | null = null;
@@ -2556,25 +2767,75 @@ class ContentInterpreter {
   constructor(
     private file: PdfFile,
     options?: PdfImportOptions,
+    existingLayers: Layer[] = [],
   ) {
+    this.outlinesOnly = options?.outlinesOnly ?? false;
     const cat = file.ocgCatalog();
     this.ocgByDict = cat.byDict;
-    for (const info of cat.ordered) {
-      if (!this.discoveredLayers.has(info.name)) {
-        this.discoveredLayers.set(info.name, { ...info });
+    this.hiddenGroup = cat.isHidden;
+    this.retainHiddenLayers = options?.retainHiddenLayers ?? false;
+    // DXF layer names are case-insensitive. Assign names once by PDF object
+    // identity, before painting, so a hidden layer cannot own visible fallback art.
+    for (const layer of existingLayers) this.usedLayerNames.add(layer.name.toUpperCase());
+    const originals = new Set(cat.ordered.map(info => info.name.toUpperCase()));
+    // Preserve the unsuffixed visible name when a hidden group has the same name.
+    for (const visible of [true, false]) {
+      for (const info of cat.ordered) {
+        if (info.visible === visible) info.name = this.claimLayerName(info.name, originals);
       }
     }
-    this.defaultGeometryLayer = options?.defaultGeometryLayer ?? GEOMETRY_LAYER;
-    this.defaultTextLayer = options?.defaultTextLayer ?? TEXT_LAYER;
+    for (const info of cat.ordered) this.discoveredLayers.set(info.name, info);
+    const geometry = sanitizeCadLayerName(options?.defaultGeometryLayer ?? '') || GEOMETRY_LAYER;
+    const text = sanitizeCadLayerName(options?.defaultTextLayer ?? '') || TEXT_LAYER;
+    this.defaultGeometryLayer = this.claimLayerName(geometry);
+    this.defaultTextLayer = text === geometry ? this.defaultGeometryLayer : this.claimLayerName(text);
     this.curveToleranceMm = options?.curveToleranceMm ?? DEFAULT_CURVE_TOLERANCE_MM;
     this.recognizeArcsAndCircles = options?.recognizeArcsAndCircles ?? true;
+  }
+
+  private claimLayerName(base: string, reserved?: Set<string>): string {
+    let name = base;
+    let n = 2;
+    while (this.usedLayerNames.has(name.toUpperCase()) || (name !== base && reserved?.has(name.toUpperCase()))) {
+      const suffix = '_' + n++;
+      name = base.slice(0, 128 - suffix.length) + suffix;
+    }
+    this.usedLayerNames.add(name.toUpperCase());
+    return name;
+  }
+
+  /** false suppresses painting, null inherits the current layer. */
+  private optionalLayer(value: PdfValue | undefined, parent: string | null): string | null | false {
+    if (!value) return null;
+    if (parent && this.discoveredLayers.get(parent)?.visible === false) return parent;
+    const hidden = this.hiddenGroup(value);
+    if (hidden && !this.retainHiddenLayers) return false;
+    const group = this.file.resolveOcg(value, this.ocgByDict);
+    if (group) {
+      if (this.discoveredLayers.get(group.name) !== group) {
+        group.name = this.claimLayerName(group.name);
+        group.visible = !hidden;
+        this.discoveredLayers.set(group.name, group);
+      }
+      return group.name;
+    }
+    if (!hidden) return null;
+    // Editable Illustrator imports retain hidden paths without switching off a member layer.
+    if (!this.hiddenMembershipLayer) {
+      const name = this.claimLayerName('PDF_Hidden');
+      this.discoveredLayers.set(name, { name, visible: false });
+      this.hiddenMembershipLayer = name;
+    }
+    return this.hiddenMembershipLayer;
   }
 
   private pushEntity(ent: CadEntity): void {
     this.file.remainingEntities--;
     if (this.file.remainingEntities < 0) {
-      throw new Error(`PDF geometry exceeds total entity budget (${MAX_TOTAL_IMPORT_ENTITIES}).`);
+      if (this.file.underlay) throw new Error(`PDF underlay geometry exceeds entity budget (${MAX_UNDERLAY_TOTAL_ENTITIES}).`);
+      throw new Error(VECTOR_COUNT_ERROR);
     }
+    if (!this.file.underlay) this.file.remainingOps += VECTOR_TOKENS_PER_ENTITY;
     // Geometry between two text pieces ends the line they could have formed.
     if (ent.type !== 'text') {
       this.lineTail = null;
@@ -2588,6 +2849,14 @@ class ContentInterpreter {
           this.dividerSegments.push({ page: this.page, p1: vs[i], p2: vs[(i + 1) % vs.length] });
         }
       }
+    }
+    // Keep white components unless the next paint is text inside a white box.
+    const last = this.entities[this.entities.length - 1];
+    if (ent.type === 'text' && last?.type === 'hatch' && last.color === '#ffffff' &&
+        isAxisAlignedRectLoop(last.loops) && pointInPolygon(ent.position, last.loops[0])) {
+      this.entities.pop();
+      this.fills.backgrounds++;
+      this.fills.imported--;
     }
     this.entities.push(ent);
   }
@@ -2682,6 +2951,40 @@ class ContentInterpreter {
     layerOverride: string | null,
     fillRule: 'nonzero' | 'evenodd' = 'nonzero',
   ): void {
+    // Explicit masks get their own bbox, even when it has the same extents.
+    const clipBB = gs.clipBBox;
+    const clipPolys = clipBB && clipBB === this.artboard && pathsInsidePage(paths, clipBB) ? null : gs.clipPolygons;
+    if (fill && !this.outlinesOnly) {
+      if (gs.fillAlpha <= 1e-3) this.fills.skipped++;
+      else if (gs.patternFill) this.fills.gradients++;
+      else if (clipPolys?.length !== 0) {
+        const raw: Point2D[][] = [];
+        let count = 0;
+        for (const path of paths) {
+          const points = fillBoundary(path, Math.min(0.005, this.curveToleranceMm));
+          if (points.length < 3) continue;
+          count += points.length;
+          if (count >= MAX_CLIP_VERTICES || raw.length >= 256) break;
+          raw.push(points);
+        }
+        const loops = count >= MAX_CLIP_VERTICES || raw.length >= 256 ? null : paintedLoops(raw, fillRule, clipPolys);
+        if (!loops) this.fills.skipped++;
+        else if (loops.length) {
+          if (!stroke && gs.fillColor === '#ffffff' && isTrivialArtboardClip(loops, this.artboard)) {
+            this.fills.backgrounds++;
+          } else {
+            const layer = layerOverride ?? this.defaultGeometryLayer;
+            if (layerOverride) this.recordLayerColor(layer, gs.fillColor);
+            this.pushEntity({ ...this.baseProps(layer, gs.fillColor), ...solid(loops, gs.fillColor, gs.fillAlpha, 0.0004),
+              ...(stroke && gs.strokeAlpha > 1e-3 ? { importedWithStroke: true } : {}) });
+            this.fills.imported++;
+          }
+        }
+      }
+      // Only B/B*/b/b* also stroke. f never draws a line, and B never
+      // strokes the implicit closing edge or the boundary of the clip.
+      fill = false;
+    }
     const effStroke = stroke && gs.strokeAlpha > 1e-3;
     // White fill-only (or Illustrator's default white fill + colored stroke) is background/opaque fill, not cut area
     const effFill = fill && gs.fillAlpha > 1e-3 && gs.fillColor !== '#ffffff';
@@ -2695,13 +2998,12 @@ class ContentInterpreter {
     const targetLayer = layerOverride ?? this.defaultGeometryLayer;
     if (layerOverride) this.recordLayerColor(layerOverride, color);
 
-    const clipPolys = gs.clipPolygons;
-    const clipBB = gs.clipBBox;
     // Empty active clip (e.g. disjoint nested clipping masks): suppress all painting until Q restores state.
     if (clipPolys !== null && (clipPolys.length === 0 || !clipBB)) return;
 
     const makeBase = (): BaseEntityStyle => ({
       ...this.baseProps(targetLayer, color),
+      ...(effStroke && gs.strokeAlpha < 1 ? { transparency: Math.min(0.9, 1 - gs.strokeAlpha) } : {}),
       linetype: effStroke ? linetypeFromDash(gs.dash) : ('CONTINUOUS' as LinetypeName),
       lineweight: widthMm > 0 ? widthMm : -1,
     });
@@ -2711,7 +3013,7 @@ class ContentInterpreter {
     const filledHandled = new Set<number>();
     const filledVerifiedInside = new Set<number>();
     const strokeFallbackIndices = new Set<number>();
-    const pathHasArea = paths.map((p) => subPathHasNonDegenerateArea(p, fillRule));
+    const pathHasArea = effFill ? paths.map((p) => subPathHasNonDegenerateArea(p, fillRule)) : [];
     if (clipPolys && clipPolys.length > 0 && clipBB && effFill) {
       const rawLoops: Point2D[][] = [];
       const filledPathIndices: number[] = [];
@@ -2922,8 +3224,8 @@ class ContentInterpreter {
       // Invisible zero-area fill-only subpath (`f`/`f*` with no stroke): contributes no geometry!
       if (effFill && !effStroke && !hasArea) continue;
       if (clipPolys && clipPolys.length > 0 && clipBB) {
-        if (filledVerifiedInside.has(pi)) {
-          // Explicitly verified strictly inside clip by the filled block above -> preserve native curve untouched!
+        if (filledVerifiedInside.has(pi) || (gs.hasFormClip && effStroke && insideFormClip(path, clipPolys))) {
+          // The fill or the complete stroke is inside the clip. Keep its native curves.
         } else if (!effStroke) {
           // Unverified fill-only subpath under an active clip must never bypass clipping!
           continue;
@@ -2931,7 +3233,10 @@ class ContentInterpreter {
           // Stroke-only (or open/unverified `B` subpath) under active clip: clip centerline as open chain(s)
           // (with wraparound when closed, including explicit `l`-closed paths whose duplicate end vertex was stripped!),
           // NEVER area-intersecting with the clip mask (which would invent fake strokes along the mask border).
-          const sampled = subPathToSampledPoints(path, this.curveToleranceMm);
+          // A stroke can be longer than a mask. Never clip a truncated prefix or
+          // let the unseen tail pass through as part of a supposedly inside path.
+          const sampled = subPathToSampledPoints(path, this.curveToleranceMm, MAX_PATH_VERTICES + 2);
+          if (sampled.length > MAX_PATH_VERTICES) throw new Error('PDF stroke exceeds the clipping vertex limit.');
           const sbb = ptsBBox(sampled);
           if (!sbb) continue;
           if (sbb.maxX < clipBB.minX - 1e-4 || sbb.minX > clipBB.maxX + 1e-4 || sbb.maxY < clipBB.minY - 1e-4 || sbb.minY > clipBB.maxY + 1e-4) {
@@ -2948,12 +3253,14 @@ class ContentInterpreter {
               : sampled;
           let needsClip = false;
           for (let i = 0; i < chainPts.length; i++) {
-            if (!pointInLoopsEvenOdd(chainPts[i], clipPolys)) {
+            if (!strokeInside(chainPts[i], clipPolys)) {
               needsClip = true;
               break;
             }
           }
-          if (!needsClip) {
+          // The initial page rectangle is convex. A chord between two visible
+          // points stays visible, even when it touches the edge at an endpoint.
+          if (!needsClip && clipBB !== this.artboard) {
             for (let i = 0; i < chainPts.length - 1; i++) {
               if (segCrossesAnyClipEdge(chainPts[i], chainPts[i + 1], clipPolys)) {
                 needsClip = true;
@@ -3025,6 +3332,8 @@ class ContentInterpreter {
     let gs: GraphicsState = { ...initial };
     const stack: GraphicsState[] = [];
     const mcStack: Array<string | null> = [];
+    // Depth of the outermost hidden group. Nested visible groups cannot unhide it.
+    let hiddenDepth = 0;
     // Marked content with /ActualText (one entry per BMC/BDC). Desk2D's PDF writes scripts without a PDF font
     // (Cyrillic, Arabic, Hebrew, Indic, Thai) as invisible text in such a span and draws the letters as strokes,
     // and accented Greek as a visible base letter with the accent drawn as a stroke. Only those strokes are letters.
@@ -3039,6 +3348,7 @@ class ContentInterpreter {
     const settleSpan = (span: ActualSpan, strokes: 'letters' | 'geometry') => {
       if (span.strokes !== 'unknown') return;
       span.strokes = strokes;
+      if (strokes === 'letters') this.fills.glyphs += span.held.filter(h => h.fill).length;
       if (strokes === 'geometry') for (const h of span.held) this.paint(h.paths, h.gs, h.stroke, h.fill, h.close, h.layer, h.fillRule);
       span.held = [];
     };
@@ -3108,6 +3418,8 @@ class ContentInterpreter {
       }
     };
     const endPath = (stroke: boolean, fill: boolean, close = false, fillRule: 'nonzero' | 'evenodd' = 'nonzero') => {
+      // Suppress paint only. Graphics-state changes, including clipping, still apply.
+      if (hiddenDepth) stroke = fill = false;
       // Accent strokes Desk2D drew after the ET of a BT with accented letters, each on its own letter: part of the text.
       const overlay = pendingOverlay;
       pendingOverlay = null;
@@ -3119,6 +3431,7 @@ class ContentInterpreter {
       // The drawn letters and accents of a span whose text was imported from its /ActualText are not geometry.
       const span = pendingClip === null ? actualSpan() : null;
       if (span && span.strokes !== 'geometry') {
+        if (span.strokes === 'letters' && fill) this.fills.glyphs++;
         if (span.strokes === 'unknown' && (stroke || fill)) span.held.push({ paths, gs: { ...gs }, stroke, fill, close, layer: activeLayer(), fillRule });
         paths = [];
         current = null;
@@ -3134,13 +3447,13 @@ class ContentInterpreter {
         }
         // Real Illustrator clipping masks are either inside a `q ... Q` graphics group (`stack.length > 0`),
         // inside a Form XObject (`depth > 0`), or non-rectangular shapes; top-level rectangular `re W n` are page/bleed boxes.
-        const isScopedMask = stack.length > 0 || depth > 0 || (nextLoops.length > 0 && !isAxisAlignedRectLoop(nextLoops));
+        const isScopedMask = !this.outlinesOnly || stack.length > 0 || depth > 0 || (nextLoops.length > 0 && !isAxisAlignedRectLoop(nextLoops));
         if (isScopedMask) {
           if (nextLoops.length === 0) {
             // Explicitly applied degenerate clip with zero filled area (e.g. single line or zero-width rect) -> empty clip!
             gs.clipPolygons = [];
             gs.clipBBox = null;
-          } else if (!isTrivialArtboardClip(nextLoops, artboardBBox)) {
+          } else if (!this.outlinesOnly || !isTrivialArtboardClip(nextLoops, artboardBBox)) {
             if (gs.clipPolygons !== null && gs.clipPolygons.length === 0) {
               // Already empty clip intersection: stays empty until Q restores graphics state.
               gs.clipPolygons = [];
@@ -3223,6 +3536,12 @@ class ContentInterpreter {
         }
       }
 
+      // Hidden text still advances the text matrix, but cannot supply labels or scale hints.
+      if (hiddenDepth) {
+        this.lineTail = null;
+        bt.broken = true;
+        return;
+      }
       for (const piece of splits) this.showPlainText(piece.text, piece.origin, piece.end, gs, activeLayer());
 
       let fromSpan = false;
@@ -3379,7 +3698,7 @@ class ContentInterpreter {
     while ((token = lexer.next()) !== undefined) {
       this.file.remainingOps--;
       if (this.file.remainingOps < 0) {
-        throw new Error(`PDF content stream exceeds operator safety budget (${MAX_TOTAL_CONTENT_OPS} ops).`);
+        throw new Error('PDF content stream exceeds operator safety budget. Export fewer layers or split the drawing.');
       }
       if (!(token instanceof PdfKeyword)) {
         operands.push(token);
@@ -3434,13 +3753,10 @@ class ContentInterpreter {
               prop instanceof PdfName
                 ? this.file.dictOf(resources?.get('Properties'))?.get(prop.name)
                 : prop;
-            const resolved = this.file.resolveOcg(propVal, this.ocgByDict);
-            if (resolved) {
-              if (!this.discoveredLayers.has(resolved.name)) {
-                this.discoveredLayers.set(resolved.name, { ...resolved });
-              }
-              pushedLayer = resolved.name;
-            }
+            const layer = this.optionalLayer(propVal, this.retainHiddenLayers ? activeLayer() : null);
+            if (layer === false) {
+              if (!hiddenDepth) hiddenDepth = mcStack.length + 1;
+            } else pushedLayer = layer;
           }
           mcStack.push(pushedLayer);
           const propDict = prop instanceof PdfName ? this.file.dictOf(this.file.dictOf(resources?.get('Properties'))?.get(prop.name)) : this.file.dictOf(prop);
@@ -3449,6 +3765,7 @@ class ContentInterpreter {
           break;
         }
         case 'EMC':
+          if (mcStack.length === hiddenDepth) hiddenDepth = 0;
           if (mcStack.length > 0) mcStack.pop();
           if (spanStack.length > 0) {
             const ended = spanStack.pop();
@@ -3528,7 +3845,11 @@ class ContentInterpreter {
         case 'CS':
           gs.strokeColorSpace = resolvePdfColorSpace(this.file, resources, operands[0]);
           break;
+        case 'sh':
+          this.fills.gradients++;
+          break;
         case 'cs':
+          gs.patternFill = operands[0] instanceof PdfName && operands[0].name === 'Pattern';
           gs.fillColorSpace = resolvePdfColorSpace(this.file, resources, operands[0]);
           break;
         case 'RG':
@@ -3544,11 +3865,13 @@ class ContentInterpreter {
         case 'rg':
         case 'g':
         case 'k':
+          gs.patternFill = false;
           gs.fillColorSpace = null;
           gs.fillColor = componentsToHex(v) ?? gs.fillColor;
           break;
         case 'sc':
         case 'scn':
+          if (operands.some(o => o instanceof PdfName)) gs.patternFill = true;
           gs.fillColor = resolveColorWithSpace(v, gs.fillColorSpace) ?? gs.fillColor;
           break;
 
@@ -3631,21 +3954,36 @@ class ContentInterpreter {
         // External objects & inline images
         case 'Do': {
           const name = operands[0];
-          if (!(name instanceof PdfName) || depth >= MAX_FORM_DEPTH) break;
+          if (hiddenDepth || !(name instanceof PdfName) || depth >= MAX_FORM_DEPTH) break;
           const obj = this.file.object(this.file.dictOf(resources?.get('XObject'))?.get(name.name));
           if (!obj || !(obj.value instanceof Map) || this.file.nameOf(obj.value.get('Subtype')) !== 'Form') break;
+          const formLayer = this.optionalLayer(obj.value.get('OC'), activeLayer());
+          if (formLayer === false) break;
           const data = await this.file.streamData(obj);
           if (!data) break;
           const m = this.file.arrayOf(obj.value.get('Matrix'))?.map((x) => this.file.numberOf(x) ?? 0);
           const ctm = m && m.length >= 6 ? matMultiply(gs.ctm, { a: m[0], b: m[1], c: m[2], d: m[3], e: m[4], f: m[5] }) : gs.ctm;
           const formResources = this.file.dictOf(obj.value.get('Resources')) ?? resources;
-          const formOcg = this.file.resolveOcg(obj.value.get('OC'), this.ocgByDict);
-          if (formOcg && !this.discoveredLayers.has(formOcg.name)) {
-            this.discoveredLayers.set(formOcg.name, { ...formOcg });
-          }
-          const inheritedLayer = formOcg?.name ?? activeLayer();
+          const inheritedLayer = formLayer ?? activeLayer();
           pendingOverlay = null;
-          await this.run(bytesToLatin1(data), formResources, { ...gs, ctm, activeLayer: inheritedLayer }, depth + 1, artboardBBox);
+          const formState = { ...gs, ctm, activeLayer: inheritedLayer };
+          // The implicit clip is fixed at invocation, before any cm inside the form.
+          // Transform all four corners: a rotated or sheared box is not its axis-aligned bounds.
+          const box = this.file.arrayOf(obj.value.get('BBox'))?.map(v => this.file.numberOf(v));
+          if (box?.length === 4 && box.every((n): n is number => n !== undefined && Number.isFinite(n))) {
+            const [x0, y0, x1, y1] = box;
+            const frame = [
+              matApply(ctm, { x: x0, y: y0 }), matApply(ctm, { x: x1, y: y0 }),
+              matApply(ctm, { x: x1, y: y1 }), matApply(ctm, { x: x0, y: y1 }),
+            ];
+            if (!loopHasNonDegenerateSpan(frame) || gs.clipPolygons?.length === 0) break;
+            const clip = gs.clipPolygons ? booleanLoops2D(gs.clipPolygons, [frame], 'intersect') : [frame];
+            if (!clip.length) break;
+            formState.clipPolygons = clip;
+            formState.clipBBox = loopsBBox(clip);
+            formState.hasFormClip = true;
+          }
+          await this.run(bytesToLatin1(data), formResources, formState, depth + 1, artboardBBox);
           this.lineTail = null;
           break;
         }
@@ -3662,7 +4000,7 @@ class ContentInterpreter {
 
 // ---------- IMPORT ENTRY POINT ----------
 
-function initialState(ctm: Matrix2D): GraphicsState {
+function initialState(ctm: Matrix2D, crop: SimpleBBox | null = null): GraphicsState {
   return {
     ctm,
     strokeColor: '#000000',
@@ -3682,34 +4020,46 @@ function initialState(ctm: Matrix2D): GraphicsState {
     rise: 0,
     renderMode: 0,
     activeLayer: null,
-    clipPolygons: null,
-    clipBBox: null,
+    clipPolygons: crop ? [[
+      { x: crop.minX, y: crop.minY }, { x: crop.maxX, y: crop.minY },
+      { x: crop.maxX, y: crop.maxY }, { x: crop.minX, y: crop.maxY },
+    ]] : null,
+    clipBBox: crop,
   };
 }
 
-function readPageBox(file: PdfFile, page: PdfDict): [number, number, number, number] {
-  const parseBox = (key: string): [number, number, number, number] | null => {
+function readPageBox(file: PdfFile, page: PdfDict) {
+  const parseBox = (key: string): SimpleBBox | null => {
     const raw = file.arrayOf(page.get(key));
     if (!raw || raw.length < 4) return null;
     const nums = raw.slice(0, 4).map((v) => file.numberOf(v));
     if (nums.some((n) => n === undefined || !Number.isFinite(n))) return null;
     const [a, b, c, d] = nums as [number, number, number, number];
     if (Math.abs(c - a) < 1e-6 || Math.abs(d - b) < 1e-6) return null;
-    return [a, b, c, d];
+    return { minX: Math.min(a, c), minY: Math.min(b, d), maxX: Math.max(a, c), maxY: Math.max(b, d) };
   };
-  return parseBox('CropBox') ?? parseBox('MediaBox') ?? [0, 0, 612, 792];
+  const media = parseBox('MediaBox');
+  const crop = parseBox('CropBox');
+  if (!crop && page.get('CropBox') != null) throw new Error('Invalid PDF CropBox.');
+  if (!crop) return media ?? { minX: 0, minY: 0, maxX: 612, maxY: 792 };
+  if (!media) return crop;
+  const box = {
+    minX: Math.max(media.minX, crop.minX), minY: Math.max(media.minY, crop.minY),
+    maxX: Math.min(media.maxX, crop.maxX), maxY: Math.min(media.maxY, crop.maxY),
+  };
+  if (box.maxX <= box.minX || box.maxY <= box.minY) throw new Error('PDF CropBox does not overlap the MediaBox.');
+  return box;
 }
 
 /** Page space (points * UserUnit, any CropBox/MediaBox origin, /Rotate) to CAD millimetres with lower-left at (offsetX, 0) */
-function pageTransform(file: PdfFile, page: PdfDict, offsetX: number): { ctm: Matrix2D; width: number; height: number } {
+function pageTransform(file: PdfFile, page: PdfDict, offsetX: number) {
   const box = readPageBox(file, page);
   const rawUserUnit = file.numberOf(page.get('UserUnit'));
   const userUnit = rawUserUnit !== undefined && Number.isFinite(rawUserUnit) && rawUserUnit > 0 ? rawUserUnit : 1;
   const scaleToMm = PT_TO_MM * userUnit;
-  const x0 = Math.min(box[0], box[2]);
-  const y0 = Math.min(box[1], box[3]);
-  const w = Math.abs(box[2] - box[0]) * scaleToMm;
-  const h = Math.abs(box[3] - box[1]) * scaleToMm;
+  const { minX: x0, minY: y0 } = box;
+  const w = (box.maxX - x0) * scaleToMm;
+  const h = (box.maxY - y0) * scaleToMm;
   const rotate = (((file.numberOf(page.get('Rotate')) ?? 0) % 360) + 360) % 360;
 
   // /Rotate turns the displayed page clockwise
@@ -3731,30 +4081,37 @@ export async function importPdfToCadDocument(
   fileName = 'Imported.pdf',
   options?: PdfImportOptions,
 ): Promise<PdfImportResult> {
-  const bytes = pdfData instanceof Uint8Array ? pdfData : new Uint8Array(pdfData);
-  if (bytes.byteLength > MAX_PDF_INPUT_BYTES) {
-    throw new Error(`PDF file exceeds safety size limit (${Math.round(MAX_PDF_INPUT_BYTES / (1024 * 1024))} MiB).`);
-  }
-  if (!bytesToLatin1(bytes.subarray(0, 1024)).includes('%PDF-')) {
-    throw new Error('Not a PDF file (missing %PDF header).');
-  }
-  const file = await PdfFile.load(bytes);
-  if (file.encrypted) {
-    throw new Error('Encrypted / password protected PDF files cannot be imported.');
-  }
-  const pages = file.pages();
-  if (pages.length === 0) {
-    throw new Error('No pages found in PDF file.');
-  }
+  return readPdfDrawing(pdfData, fileName, options);
+}
 
-  const defaultGeomLayer = options?.defaultGeometryLayer ?? GEOMETRY_LAYER;
-  const defaultTextLayer = options?.defaultTextLayer ?? TEXT_LAYER;
-  const interpreter = new ContentInterpreter(file, options);
+async function readPdfDrawing(
+  pdfData: ArrayBuffer | Uint8Array,
+  fileName: string,
+  options?: PdfImportOptions,
+  scalePages?: Map<number, ScalePage>,
+): Promise<PdfImportResult> {
+  const { file, pages } = await loadPdfForImport(pdfData);
+
+  const targetUnits: CadUnit = options?.targetUnits ?? 'mm';
+  const stripRe = options?.stripExtensionRe ?? /\.pdf$/i;
+  const doc = createBlankDocument(fileName.replace(stripRe, '') || 'Imported', targetUnits);
+  const interpreter = new ContentInterpreter(file, options, doc.layers);
+  const { defaultGeometryLayer: defaultGeomLayer, defaultTextLayer } = interpreter;
   let offsetX = 0;
-
-  for (const [pageIndex, page] of pages.entries()) {
+  const pageNumbers = options?.pages?.length ? options.pages : pages.map((_, i) => i + 1);
+  for (const n of pageNumbers) {
+    if (!Number.isInteger(n) || n < 1 || n > pages.length) {
+      throw new Error(`The PDF has no page ${n} (it has ${pages.length} ${pages.length === 1 ? 'page' : 'pages'}).`);
+    }
+  }
+  const scale = options?.scaleFactor ?? 1;
+  if (!(Number.isFinite(scale) && scale > 0)) throw new Error(`Drawing scale 1:${scale} is not a scale greater than 0.`);
+  for (const pageNumber of pageNumbers) {
+    const pageIndex = pageNumber - 1;
+    const page = pages[pageIndex];
     interpreter.page = pageIndex;
     const { ctm, width, height } = pageTransform(file, page, offsetX);
+    scalePages?.set(pageIndex, { width, height, runs: [] });
     const contents = page.get('Contents');
     const refs = file.arrayOf(contents) ?? (contents !== undefined ? [contents] : []);
     const chunks: string[] = [];
@@ -3764,16 +4121,28 @@ export async function importPdfToCadDocument(
       else console.warn('PDFIMPORT: skipped an unreadable page content stream.');
     }
     const artboardBBox: SimpleBBox = { minX: offsetX, minY: 0, maxX: offsetX + width, maxY: height };
-    // Content arrays form one logical stream
-    await interpreter.run(chunks.join('\n'), file.dictOf(page.get('Resources')), initialState(ctm), 0, artboardBBox);
+    interpreter.artboard = artboardBBox;
+    // The MediaBox bounds the paper even without a smaller CropBox. Install
+    // the displayed rectangle after rotation and offset so Q restores it too.
+    const state = initialState(ctm, artboardBBox);
+    await interpreter.run(chunks.join('\n'), file.dictOf(page.get('Resources')), state, 0, artboardBBox);
     offsetX += width * 1.1;
   }
 
   // Letters and pieces that a writer placed one by one become words and lines again.
   const joined = joinPdfTextRuns(interpreter.textRuns, interpreter.dividerSegments);
-  const entities = joined.removed.size > 0 ? interpreter.entities.filter((e) => !joined.removed.has(e)) : interpreter.entities;
-  const stripRe = options?.stripExtensionRe ?? /\.pdf$/i;
-  const doc = createBlankDocument(fileName.replace(stripRe, '') || 'Imported', 'mm');
+  if (scalePages) {
+    for (const run of interpreter.textRuns) if (!joined.removed.has(run.entity)) scalePages.get(run.page)!.runs.push(run);
+  }
+  const joinedEntities = joined.removed.size > 0 ? interpreter.entities.filter((e) => !joined.removed.has(e)) : interpreter.entities;
+  // The scale and the drawing's units are applied last, to finished objects (pdf-import-side-01).
+  const factor = scale / PDF_UNIT_MM[targetUnits];
+  const entities = factor === 1 ? joinedEntities : joinedEntities.map((e) => {
+    const out = scaleEntityForUnits(e, factor);
+    // Dashes are paper lengths: at 1:N they follow the objects, as on the printed sheet.
+    if (scale !== 1) out.ltscale = (out.ltscale ?? 1) * scale;
+    return out;
+  });
   const makeLayer = (name: string, description: string, color = '#e6edf3', visible = true): Layer => ({
     name,
     color,
@@ -3826,13 +4195,232 @@ export async function importPdfToCadDocument(
   const textCount = entities.filter((e) => e.type === 'text').length;
   return {
     doc,
+    fills: interpreter.fills,
     pageCount: pages.length,
     vectorCount: entities.length - textCount,
     textCount,
     joinedTexts: { pieces: joined.pieces, texts: joined.texts },
     layers: createdLayerNames,
     rawTexts: interpreter.rawTexts,
+    pagesImported: [...pageNumbers],
+    scaleFactor: scale,
   };
+}
+
+const PDF_UNIT_MM: Record<CadUnit, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
+
+/** "All pages side by side" is offered up to this many pages; a longer PDF is imported one page at a time. */
+export const PDF_IMPORT_ALL_PAGES_LIMIT = 20;
+
+export interface PdfImportInspection {
+  pageCount: number;
+  /** Each page's size in mm, as it is shown (after /Rotate). */
+  pages: Array<{ width: number; height: number }>;
+}
+
+async function loadPdfForImport(pdfData: ArrayBuffer | Uint8Array): Promise<{ file: PdfFile; pages: PdfDict[] }> {
+  const bytes = pdfData instanceof Uint8Array ? pdfData : new Uint8Array(pdfData);
+  checkVectorImportSize(bytes.byteLength);
+  if (!bytesToLatin1(bytes.subarray(0, 1024)).includes('%PDF-')) {
+    throw new Error('Not a PDF file (missing %PDF header).');
+  }
+  const file = await PdfFile.load(bytes);
+  if (file.encrypted) {
+    throw new Error('Encrypted / password protected PDF files cannot be imported.');
+  }
+  const pages = file.pages();
+  if (pages.length === 0) {
+    throw new Error('No pages found in PDF file.');
+  }
+  return { file, pages };
+}
+
+/**
+ * pdf-import-side-01: what the import window needs before anything is drawn: the number of pages and their sizes.
+ * Reads the page tree only, so a PDF with hundreds of pages answers at once. Throws the same clear errors as the import.
+ */
+export async function inspectPdfForImport(pdfData: ArrayBuffer | Uint8Array): Promise<PdfImportInspection> {
+  const { file, pages } = await loadPdfForImport(pdfData);
+  return {
+    pageCount: pages.length,
+    pages: pages.map((page) => {
+      const { width, height } = pageTransform(file, page, 0);
+      return { width, height };
+    }),
+  };
+}
+
+export interface PdfScaleGuess {
+  /** Only a single, explicitly labelled drawing scale can be accepted without a manual choice. */
+  status: 'found' | 'none' | 'several' | 'uncertain';
+  suggestion: number;
+  found: number[];
+}
+
+// 1:N, or a fractional inch on paper for one foot on the drawing. Exclude times and chained ratios.
+const SCALE_RATIO_RE = /(?<![\d.,])(?<!\d:)(?:1\s*:\s*(\d{1,3}(?:[ .,]\d{3})+|\d+(?:[.,]\d+)?)(?![\d:.,]*\d)|(\d+)\s*\/\s*(\d+)\s*["″]\s*=\s*1\s*['′]\s*-?\s*0\s*["″])/gu;
+// NFKC maps non-breaking spaces to spaces. Only whole groups of three are thousands.
+function scaleDenominator(value: string): number {
+  return /^\d{1,3}(?:[ .,]\d{3})+$/.test(value) ? Number(value.replace(/[ .,]/g, '')) : Number(value.replace(',', '.'));
+}
+
+type PageSize = PdfImportInspection['pages'][number];
+type ScalePage = PageSize & { runs: PdfTextRun[] };
+const SCALE_PAPERS: Record<string, PageSize> = {
+  A0: PAPER_SIZES_MM.A0, A1: PAPER_SIZES_MM.A1, A2: PAPER_SIZES_MM.A2, A3: PAPER_SIZES_MM.A3, A4: PAPER_SIZES_MM.A4,
+  LETTER: PAPER_SIZES_MM.Letter, LEGAL: { width: 215.9, height: 355.6 }, TABLOID: PAPER_SIZES_MM['ANSI B'],
+  ARCHA: { width: 228.6, height: 304.8 }, ARCHB: { width: 304.8, height: 457.2 }, ARCHC: { width: 457.2, height: 609.6 },
+  ARCHD: PAPER_SIZES_MM.ArchD, ARCHE: { width: 914.4, height: 1219.2 },
+};
+const PAPER_AFTER_RE = /^\s*(?:(?:@|on\b|at\b)\s*)?(?:\(\s*)?(A\d+|Letter|Legal|Tabloid|Arch[\s-]*[A-E])\b(?:\s*\))?/i;
+
+function matchesPaper(page: PageSize, paper: PageSize): boolean {
+  // Allow for rounding to whole PDF points and small differences in plotter presets.
+  return Math.abs(Math.min(page.width, page.height) - paper.width) <= 2 &&
+    Math.abs(Math.max(page.width, page.height) - paper.height) <= 2;
+}
+
+const SCALE_WORD_BEFORE_RE =
+  /(?:(?<![\p{L}\d])(?:scale|målestokk?|maalestokk?|mål|massstab|maßstab|masstab|maszstab|mst|échelle|echelle|éch|ech|escala|esc|scala|skala|skal|schaal|ölçek|olcek|m)|比例尺?)\s*\.?\s*[:=]?\s*$/iu;
+const CLOCK_BEFORE_RE = /(?:\bkl|\bklo|\bklokken|\bat|\bum|\bà|\btime|\btid|\bhora|\bore|\bsaat)\.?\s*$/iu;
+const CLOCK_AFTER_RE = /^\s*(?:[ap]\.?\s?m\b\.?|uhr\b|h(?!\p{L})|o'clock\b|timer?\b)/iu;
+// These labels explain a ratio, but do not describe the sheet. Unrecognised labels can never establish a scale.
+const GRADE_RE =
+  /(?<!\p{L})(?:fall|slope|grade|gradient|rise|ramp[ae]?|incline|fald|hældning|stigning|gefälle|gefaelle|steigung|neigung|pendiente|inclinación|pente|inclinaison|montée|pendenza|inclinazione|helling|afschot|stijging|helning|spadek|nachylenie|wzniesienie|inclinação|declive|aclive|lutning|eğim|yokuş)(?!\p{L})|坡度|斜坡|坡道|倾斜|升高|坡比|坡降/iu;
+const LOCAL_RATIO_RE =
+  /(?<!\p{L})(?:details?|detalje?|détail|detalle|dettaglio|detalhe|detal|detay|mix|mixture|mortar|mørtel|mörtel|mortier|mortero|malta|mortel|zaprawa|argamassa|bruk|harç)(?!\p{L})|详图|细节|砂浆|配合比/iu;
+
+function scaleGuess(values: Set<number>, labelled: boolean): PdfScaleGuess {
+  const found = [...values];
+  const status = found.length === 0 ? 'none' : found.length > 1 ? 'several' : labelled ? 'found' : 'uncertain';
+  return { status, suggestion: status === 'found' ? found[0] : 1, found };
+}
+
+/** A named scale wins over other ratios. A paper-specific list must resolve to one scale on this sheet. */
+export function detectDrawingScale(lines: readonly string[], page?: PageSize): PdfScaleGuess {
+  const labelled = new Set<number>();
+  const unlabelled = new Set<number>();
+  const matching = new Set<number>();
+  let hasUnqualifiedScale = false;
+  let hasScaleLabel = false;
+  // Separate a trailing dimension or print percentage before reading thousands:
+  // "1:2 500 200 mm" means 1:2500, and "1:50 200 mm" means 1:50.
+  const text = lines.map((s) => s.replaceAll('″', '"').normalize('NFKC')
+    .replace(/(?<=\d)\s+\d+(?:[.,]\d+)?\s*(?:%|(?:mm|cm|dm|m|km|in|ft)(?![\p{L}\d]))/giu, ' ').trim());
+  for (const [i, line] of text.entries()) {
+    let end = 0;
+    let inScaleList = false;
+    for (const m of line.matchAll(SCALE_RATIO_RE)) {
+      const before = line.slice(end, m.index);
+      end = m.index + m[0].length;
+      const after = line.slice(end, end + 96);
+      const n = m[1] ? scaleDenominator(m[1]) : 12 * Number(m[3]) / Number(m[2]);
+      if (!(n > 0 && n <= 1e6) || CLOCK_BEFORE_RE.test(before) || CLOCK_AFTER_RE.test(after)) continue;
+
+      const label = before.match(SCALE_WORD_BEFORE_RE);
+      const previous = text[i - 1] ?? '';
+      const next = text[i + 1] ?? '';
+      const splitLabel = !before && previous.match(SCALE_WORD_BEFORE_RE)?.index === 0;
+      const suffix = after.match(PAPER_AFTER_RE);
+      if (suffix) end += suffix[0].length; // The suffix belongs to this ratio, not the next list separator.
+      const continuation = inScaleList && /^(?:[,;/|&–-]|and|or)?$/i.test(before.trim());
+      inScaleList = false;
+      if (label || splitLabel || continuation) {
+        const prefix = label ? before.slice(0, label.index) : '';
+        if (LOCAL_RATIO_RE.test(prefix) || GRADE_RE.test(prefix)) continue;
+        const caption = splitLabel ? text[i - 2] : previous;
+        if (!prefix && caption && LOCAL_RATIO_RE.test(caption) && !/1\s*:/.test(caption)) continue;
+        // A separate caption can belong to the next value instead (SCALE / 1:40 / FALL / 1:50).
+        const following = after.trim() || (/1\s*:/.test(next) || /^1\s*:/.test(text[i + 2] ?? '') ? '' : next);
+        const nextRatio = suffix && /1\s*:/.test(following);
+        if ((splitLabel || continuation) && !nextRatio && (GRADE_RE.test(following) || LOCAL_RATIO_RE.test(following))) continue;
+        if (label || splitLabel) hasScaleLabel = true;
+      } else {
+        const left = before || (/1\s*:/.test(previous) ? '' : previous);
+        const right = after || (/1\s*:/.test(next) ? '' : next);
+        const context = left + ' ' + right;
+        if (GRADE_RE.test(context) || LOCAL_RATIO_RE.test(context)) continue;
+        if (!suffix || !page) {
+          unlabelled.add(n);
+          continue;
+        }
+      }
+      labelled.add(n);
+      inScaleList = true;
+      if (!suffix) hasUnqualifiedScale = true;
+      else {
+        const paper = SCALE_PAPERS[suffix[1].toUpperCase().replace(/[\s-]/g, '')];
+        if (page && paper && matchesPaper(page, paper)) matching.add(n);
+      }
+    }
+  }
+  // A single bare ratio still needs confirmation. A list can identify the scale by paper alone.
+  if (matching.size === 1 && !hasUnqualifiedScale && (hasScaleLabel || labelled.size > 1)) return scaleGuess(matching, true);
+  if (!labelled.size) return scaleGuess(unlabelled, false);
+  return scaleGuess(labelled, hasUnqualifiedScale || !page);
+}
+
+/**
+ * Some title blocks paint all captions first, then all values. Pair a detached scale
+ * caption only with a nearby value below or to its right, in the caption's own axes.
+ * Limit the search to neighbouring fields even on sheets containing thousands of texts.
+ */
+function pageScale(page: ScalePage): PdfScaleGuess {
+  const { runs } = page;
+  const lines = runs.map((r) => r.entity.text.trim());
+  for (const [i, label] of runs.entries()) {
+    if (lines[i].match(SCALE_WORD_BEFORE_RE)?.index !== 0) continue;
+    const caption = lines[i];
+    lines[i] = ''; // Do not pair distant fields merely because the stream puts them together.
+    const cos = Math.cos(label.rotation);
+    const sin = Math.sin(label.rotation);
+    let best = Infinity;
+    let value = -1;
+    for (let j = Math.max(0, i - 16); j <= Math.min(runs.length - 1, i + 16); j++) {
+      if (!/^1\s*[:：]/.test(lines[j])) continue;
+      const run = runs[j];
+      if (Math.cos(run.rotation - label.rotation) < 0.99) continue;
+      const dx = run.entity.position.x - label.entity.position.x;
+      const dy = run.entity.position.y - label.entity.position.y;
+      const size = Math.max(label.size, run.size);
+      const along = (dx * cos + dy * sin) / size;
+      const below = (dx * sin - dy * cos) / size;
+      if (along < -1 || along > 6 || below < -0.5 || below > 3) continue;
+      const distance = Math.hypot(along, below);
+      if (distance < best) {
+        best = distance;
+        value = j;
+      }
+    }
+    if (value < 0) continue;
+    const selected = runs[value];
+    // A neighbouring slope or detail caption may be closer than the scale field.
+    const competing = runs.slice(Math.max(0, value - 16), value + 17).some((r) => {
+      const t = r.entity.text;
+      if (/1\s*[:：]/.test(t) || !(GRADE_RE.test(t) || LOCAL_RATIO_RE.test(t))) return false;
+      const dx = r.entity.position.x - selected.entity.position.x;
+      const dy = r.entity.position.y - selected.entity.position.y;
+      return Math.hypot(dx, dy) <= best * Math.max(label.size, selected.size);
+    });
+    if (!competing && !GRADE_RE.test(lines[value]) && !LOCAL_RATIO_RE.test(lines[value])) {
+      lines[value] = caption + ' ' + lines[value];
+    }
+  }
+  return detectDrawingScale(lines, page);
+}
+
+/** Keep title blocks and ambiguous ratios on their own pages, even when importing all pages together. */
+export async function detectPdfPageScale(
+  pdfData: ArrayBuffer | Uint8Array,
+  pageOrPages: number | number[],
+): Promise<PdfScaleGuess & { vectorCount: number; textCount: number }> {
+  const pages = Array.isArray(pageOrPages) ? pageOrPages : [pageOrPages];
+  const byPage = new Map<number, ScalePage>();
+  const res = await readPdfDrawing(pdfData, 'scale.pdf', { pages }, byPage);
+  const guesses = [...byPage.values()].map(pageScale);
+  const values = new Set(guesses.flatMap((g) => g.found));
+  const certain = guesses.every((g) => g.status === 'found');
+  return { ...scaleGuess(values, certain), vectorCount: res.vectorCount, textCount: res.textCount };
 }
 
 /**
@@ -3849,13 +4437,13 @@ export async function parsePdfPagesForUnderlay(
   pageDimensions: Array<{ width: number; height: number }>;
 }> {
   const bytes = pdfData instanceof Uint8Array ? pdfData : new Uint8Array(pdfData);
-  if (bytes.byteLength > MAX_PDF_INPUT_BYTES) {
-    throw new Error(`PDF file exceeds safety size limit (${Math.round(MAX_PDF_INPUT_BYTES / (1024 * 1024))} MiB).`);
+  if (bytes.byteLength > MAX_UNDERLAY_INPUT_BYTES) {
+    throw new Error(`PDF file exceeds safety size limit (${Math.round(MAX_UNDERLAY_INPUT_BYTES / (1024 * 1024))} MiB).`);
   }
   if (!bytesToLatin1(bytes.subarray(0, 1024)).includes('%PDF-')) {
     throw new Error('Not a PDF file (missing %PDF header).');
   }
-  const file = await PdfFile.load(bytes);
+  const file = await PdfFile.load(bytes, true);
   if (file.encrypted) {
     throw new Error('Encrypted / password protected PDF files cannot be attached.');
   }
@@ -3900,7 +4488,7 @@ export async function parsePdfPagesForUnderlay(
         chunks.push(bytesToLatin1(data));
       }
     }
-    const interpreter = new ContentInterpreter(file);
+    const interpreter = new ContentInterpreter(file, { outlinesOnly: true });
     await interpreter.run(chunks.join('\n'), file.dictOf(page.get('Resources')), initialState(ctm), 0, {
       minX: 0,
       minY: 0,

@@ -127,6 +127,36 @@ describe('sync-help-videos offline catalog checker & writer', () => {
     expect(sync.formatDuration(67)).toBe('1:07');
   });
 
+  it('rejects a public ID paired with the wrong command even when both slugs exist', async () => {
+    const { sync } = await loadModules();
+    const result = sync.comparePublishedCatalog({
+      published: [{ kind: 'command', command: 'SELZERO', youtubeId: 'Mwy01PwxkoE', isPublic: true, isShort: false }],
+      youtubeJson: { videos: [
+        { id: 'cmd-line', status: 'live', youtubeId: 'Mwy01PwxkoE' },
+        { id: 'cmd-selzero', status: 'live', youtubeId: 'rP0XaAF9BwA' },
+      ] },
+      youtubeVerifiedJson: { videos: { Mwy01PwxkoE: { public: true } } },
+      helpSlugs: new Set(['cmd-line', 'cmd-selzero']),
+    });
+    expect(result.ok).toBe(false);
+    expect(result.missingAny.map(m => m.slug)).toEqual(['cmd-selzero']);
+  });
+
+  it('refuses to write a second target for a published slug', async () => {
+    const { fs, os, path, sync } = await loadModules();
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'desk2d-video-conflict-'));
+    try {
+      makeFixtureRepo(fs, path, tmp);
+      const catalog = path.join(tmp, 'website', 'content', 'youtube.json');
+      const original = fs.readFileSync(catalog, 'utf8');
+      const items = [{ slug: 'cmd-line', youtubeId: 'Mwy01PwxkoE', isPublic: true, isShort: false }];
+      expect(() => sync.syncRepoCatalog({ repoRoot: tmp, items, write: true })).toThrow(/Conflicting video/);
+      expect(fs.readFileSync(catalog, 'utf8')).toBe(original);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
   it('flags missing public full-length videos and ignores scheduled videos and Shorts', async () => {
     const { sync } = await loadModules();
     const result = sync.comparePublishedCatalog({
@@ -134,6 +164,7 @@ describe('sync-help-videos offline catalog checker & writer', () => {
         { slug: 'cmd-line', youtubeId: 'rP0XaAF9BwA', isPublic: true, isShort: false },
         { slug: 'cmd-circle', youtubeId: 'FouBKSYWhJk', isPublic: true, isShort: false },
         { slug: 'cmd-dist', youtubeId: 'w9izTDINzkk', isPublic: false, isShort: false },
+        { slug: 'private-guide', isPublic: false, isShort: false, status: 'private' },
         { slug: 'cmd-circle-short', youtubeId: 'PovUt5pbRLU', isPublic: true, isShort: true },
       ],
       youtubeJson: { videos: [{ id: 'cmd-line', status: 'live', youtubeId: 'rP0XaAF9BwA' }] },
@@ -143,7 +174,7 @@ describe('sync-help-videos offline catalog checker & writer', () => {
 
     expect(result.ok).toBe(false);
     expect(result.publicCount).toBe(2);
-    expect(result.scheduledCount).toBe(1);
+    expect(result.scheduledCount).toBe(2);
     expect(result.shortCount).toBe(1);
     expect(result.missingAny.map((m) => m.slug)).toEqual(['cmd-circle']);
   });

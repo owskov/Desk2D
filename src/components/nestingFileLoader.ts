@@ -1,3 +1,6 @@
+import type { AppLanguage } from '@core/i18n';
+import { drawingFailure, failureReason, unreadableDwg } from './DrawingOpenNotice';
+import { cutOutlines, type FillMode } from '@export/cutOutlines';
 import type { CadDocument, CadUnit } from '@core/index';
 import { decodeDxfBytes, parseDxfWithStats, unsupportedDxfUnitsReason } from '@dxf/index';
 import { parseDwg } from '@dwg/index';
@@ -88,6 +91,7 @@ export type ParsedNestFileResult =
       ok: false;
       fileName: string;
       error: string;
+      unreadableDwg?: boolean;
     };
 
 /**
@@ -107,7 +111,11 @@ const unreadDwgObjects = (n: number) => historyLineCount(n,
 export async function parseExternalCadFileForNesting(
   file: File,
   targetUnits: CadUnit,
-  { keepUnsupportedUnitDeclaration = false } = {},
+  { keepUnsupportedUnitDeclaration = false, lang = 'en', askFill }: {
+    keepUnsupportedUnitDeclaration?: boolean;
+    lang?: AppLanguage;
+    askFill?: (doc: CadDocument, name: string) => Promise<FillMode | null>;
+  } = {},
 ): Promise<ParsedNestFileResult> {
   const fileName = file.name || 'part.dxf';
   const lower = fileName.toLowerCase();
@@ -123,17 +131,15 @@ export async function parseExternalCadFileForNesting(
   try {
     const warnings: string[] = [];
 
-    if (lower.endsWith('.svg')) {
-      const svgText = await file.text();
-      const res = importSvgToCadDocument(svgText, fileName.replace(/\.svg$/i, ''), { targetUnits });
-      if (res.warnings.length > 0) warnings.push(...res.warnings);
-      return { ok: true, fileName, doc: res.doc, originalUnits: res.doc.settings.units, warnings };
-    }
-
-    if (lower.endsWith('.pdf')) {
-      const buf = await file.arrayBuffer();
-      const res = await importPdfToCadDocument(buf, fileName);
-      return { ok: true, fileName, doc: res.doc, originalUnits: res.doc.settings.units, warnings };
+    if (lower.endsWith('.svg') || lower.endsWith('.pdf')) {
+      const res = lower.endsWith('.svg')
+        ? importSvgToCadDocument(await file.text(), fileName.replace(/\.svg$/i, ''), { targetUnits })
+        : await importPdfToCadDocument(await file.arrayBuffer(), fileName);
+      if ('warnings' in res) warnings.push(...res.warnings);
+      const mode = askFill ? await askFill(res.doc, fileName) : 'outlines';
+      if (!mode) return { ok: false, fileName, error: 'Import cancelled.' };
+      const doc = cutOutlines(res.doc, mode);
+      return { ok: true, fileName, doc, originalUnits: doc.settings.units, warnings };
     }
 
     if (lower.endsWith('.ai')) {
@@ -222,6 +228,8 @@ export async function parseExternalCadFileForNesting(
     const doc = deserializeProject(text, fileName.replace(/\.f2d$/i, ''));
     return { ok: true, fileName, doc, originalUnits: doc.settings.units, warnings };
   } catch (err) {
+    const failure = drawingFailure(fileName, err, file.size);
+    if (unreadableDwg(failure)) return { ok: false, fileName, error: failureReason(failure, lang), unreadableDwg: true };
     return {
       ok: false,
       fileName,

@@ -67,6 +67,30 @@ function readZip(zip: Uint8Array): Map<string, Uint8Array> {
 }
 
 describe('PDFIMPORT', () => {
+  it('reads ASCII85 zero groups, short tails and mixed-case ASCIIHex without changing the lines', async () => {
+    const pdf = buildPdf([
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 612 792] >>',
+      '<< /Type /Page /Parent 2 0 R /Contents [4 0 R 5 0 R] >>',
+      { dict: '/Filter /ASCII85Decode', stream: ascii("z0d&1nD'1SV1*CBU;[N~>") },
+      { dict: '/Filter /ASCIIHexDecode', stream: ascii('31 20 31 20 6D 20 32 20 32 20 6c 20 53 0a 0>') },
+    ]);
+    const { doc } = await importPdfToCadDocument(pdf);
+    expect(doc.entities).toHaveLength(2);
+    expect(doc.entities[1]).toEqual({ ...doc.entities[0], id: doc.entities[1].id });
+  });
+
+  it('rejects a stream over the decompression budget instead of returning just the first stream', async () => {
+    const pdf = buildPdf([
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 612 792] >>',
+      '<< /Type /Page /Parent 2 0 R /Contents [4 0 R 5 0 R] >>',
+      { dict: '', stream: ascii('1 1 m 2 2 l S') },
+      { dict: '/Filter /FlateDecode', stream: await deflate(' '.repeat(16 * 1024 * 1024) + '1 2 m 2 3 l S') },
+    ]);
+    await expect(importPdfToCadDocument(pdf)).rejects.toThrow(/safety limit.*16 MiB/);
+  });
+
   it('round-trips a Free2dCad vector PDF into editable geometry and text', async () => {
     const source = createMechanicalFlangeSample();
     const pdf = exportDocumentToPdf(source, source.layouts[0]);

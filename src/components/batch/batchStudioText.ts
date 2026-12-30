@@ -167,7 +167,7 @@ export function skippedBeforeSaveText(
 ): string {
   const reasons = skipped
     .slice(0, 3)
-    .map((s) => `${s.fileName} (${s.reason})`)
+    .map((s) => `${s.fileName} (${s.reason.replace(/[.。]$/u, '')})`)
     .join('; ');
   if (skipped.length === 1) return batchText(SKIPPED_BEFORE_ONE, lang, { reasons });
   if (skipped.length > 3) {

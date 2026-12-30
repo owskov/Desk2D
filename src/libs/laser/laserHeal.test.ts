@@ -47,6 +47,64 @@ function opts(patch: Partial<AiLaserOptions>): AiLaserOptions {
 }
 const plate = () => rect(0, 0, 100, 60);
 
+const runMark = (mark: CadEntity, outputFormat: AiLaserOptions['outputFormat'] = 'dxf-r12', hole: CadEntity = rect(40, 15, 20, 30)) => {
+  const d = docWith([plate(), hole, { ...mark, layer: 'Logo' }]);
+  d.layers.push({ ...d.layers[d.layers.length - 1], name: 'Logo' });
+  return prepareAiForLaser(d, opts({ laserHeal: true, layerRoles: { Art: 'cut', Logo: 'engrave' }, outputFormat }));
+};
+
+describe('Laser Studio checks engraving independently of the plan and CUT crossings', () => {
+  for (const laserHeal of [false, true]) {
+    it(`checks the same engraving without moving paths (laserHeal=${laserHeal})`, () => {
+      for (const [x1, x2, check] of [[32, 72, 'risk'], [45, 55, 'risk'], [32, 40, 'risk'], [12, 28, 'clear']] as const) {
+        const d = docWith([plate(), rect(40, 15, 20, 30), { ...line(x1, 25, x2, 25), layer: 'Logo' }]);
+        d.layers.push({ ...d.layers[d.layers.length - 1], name: 'Logo' });
+        const r = prepareAiForLaser(d, opts({ laserHeal, layerRoles: { Art: 'cut', Logo: 'engrave' } }));
+        expect(r.engravingCheck).toBe(check);
+        expect(r.ready).toBe(check === 'clear');
+        expect(Boolean(r.engravingSpot)).toBe(check === 'risk');
+        expect(r.stats.crossingsAfter).toBe(0);
+        expect(r.cutEntities).toHaveLength(2);
+        expect(r.engraveEntities).toHaveLength(1);
+        expect(r.engraveEntities[0]).toMatchObject({ type: 'line', p1: { x: x1, y: 25 }, p2: { x: x2, y: 25 } });
+      }
+    });
+  }
+  for (const fmt of ['dxf-r12', 'dxf-r2000', 'svg'] as const) {
+    it(`keeps paths but withholds readiness for engraving across or within a window (${fmt})`, () => {
+      for (const mark of [line(32, 30, 72, 30), line(45, 28, 55, 28), line(30, 32, 40, 32), line(40, 22, 40, 35)]) {
+        const r = runMark(mark, fmt);
+        expect(r.stats.crossingsAfter).toBe(0);
+        expect(r.ready).toBe(false);
+        expect(r.engravingCheck).toBe('risk');
+        expect(r.engravingSpot?.kind).toBe('warning');
+        expect(r.engravingSpot?.at.x).toBeGreaterThanOrEqual(40);
+        expect(r.engravingSpot?.at.x).toBeLessThanOrEqual(60);
+        expect(r.warnings.join(' ')).toMatch(/engraving/i);
+        expect(r.cutEntities).toHaveLength(2);
+        expect(r.engraveEntities).toHaveLength(1);
+      }
+    });
+    it(`accepts an engraving clear of the window (${fmt})`, () => {
+      const r = runMark(line(12, 21, 28, 21), fmt);
+      expect(r.ready).toBe(true);
+      expect(r.engravingCheck).toBe('clear');
+      expect(r.engravingSpot).toBeUndefined();
+    });
+  }
+  it('withholds readiness if the engraving is too close to a sampled curve to tell', () => {
+    const r = runMark(line(25, 40.001, 75, 40.001), 'dxf-r12', circle(50, 30, 10));
+    expect(r.engravingCheck).toBe('unchecked');
+    expect(r.ready).toBe(false);
+    expect(r.warnings.join(' ')).toMatch(/could not verify/i);
+  });
+  it('checks curved edges and the closing edge of a closed engraving', () => {
+    expect(runMark(line(22, 39.999, 83, 39.999), 'svg', circle(50, 30, 10)).ready).toBe(false);
+    expect(runMark(poly([[30, 30], [30, 55], [70, 55], [70, 30]])).ready).toBe(false);
+    expect(runMark(circle(50, 30, 3)).ready).toBe(false);
+  });
+});
+
 describe('Laser-Heal plan (kerf-based recommendations)', () => {
   it('derives recommendations from the kerf and equals the Auto preset at 0.15 mm', () => {
     const r = laserHealRecommended(0.15);
@@ -430,6 +488,67 @@ describe('Laser-Heal in prepareAiForLaser (deterministic, one rule at a time)', 
     // Circles (curved source) are never touched.
     const round = prepareAiForLaser(docWith([plate(), circle(30, 30, 10)]), opts({ healNotchMm: 0.3, healCornerFlatMm: 0.15 }));
     expect(round.stats.notchesRemoved + round.stats.cornersBlunted).toBe(0);
+  });
+
+  describe.each(['mm', 'in'] as const)('straight slit boundaries (%s)', (unit) => {
+    const scale = unit === 'in' ? 25.4 : 1;
+    const run = (points: number[][], angle = 0, healThinSlitMm = 0.3) => {
+      const c = Math.cos(angle), s = Math.sin(angle);
+      const slot = poly(points.map(([x, y]) => [(x * c - y * s) / scale, (x * s + y * c) / scale]));
+      const doc = docWith([rect(-5 / scale, -5 / scale, 30 / scale, 30 / scale), slot]);
+      doc.settings.units = unit;
+      return prepareAiForLaser(doc, opts({ healThinSlitMm, curveMode: 'exact', floatingIslands: 'warn' }));
+    };
+    const step = (h: number, x = 9, end = 11) =>
+      [[0, 0], [20, 0], [20, 0.2], [end, 0.2], [end, h], [x, h], [x, 0.2], [0, 0.2]];
+    it.each([
+      { shape: 'step through centre', points: step(0.05) },
+      { shape: 'off-centre bite', points: step(0.05, 2.1, 2.15) },
+      { shape: 'shallow step above centre', points: step(0.17) },
+      { shape: 'wedge', points: [[0, 0], [20, 0], [20, 0.1], [0, 0.2]] },
+      { shape: 'L', points: [[0, 0], [20, 0], [20, 0.18], [0.4, 0.18], [0.4, 0.26], [0, 0.26]] },
+      { shape: 'curved', points: [[0, 0], [10, 0.05], [20, 0], [20, 0.2], [10, 0.25], [0, 0.2]] },
+    ])('keeps the original CUT: $shape', ({ points }) => {
+      const res = run(points);
+      expect(res.stats.slitsToScore).toBe(0);
+      expect(res.scoreEntities).toHaveLength(0);
+      const cut = res.cutEntities.find(e => e.type === 'polyline' && e.vertices.length === points.length &&
+        e.vertices.some(p => Math.abs(p.x) < 1e-8 && Math.abs(p.y) < 1e-8));
+      expect(cut?.type).toBe('polyline');
+      if (cut?.type === 'polyline') {
+        for (const [x, y] of points) {
+          expect(cut.vertices.some(p => Math.hypot(p.x - x, p.y - y) < 1e-8)).toBe(true);
+        }
+      }
+    });
+
+    it('does not score across even a 0.001 mm bite between sample positions', () => {
+      const points = step(0.05, 2.101, 2.102);
+      const res = run(points);
+      expect(res.stats.slitsToScore).toBe(0);
+      // Below the separate micro-segment and intersection tolerances, compare with the slit rule off.
+      const outlines = (r: typeof res) => r.cutEntities.map(e => e.type === 'polyline' ? e.vertices : e.type);
+      expect(outlines(res)).toEqual(outlines(run(points, 0, 0)));
+    });
+
+    it('keeps the centre line of a rotated, densely sampled slot with round ends', () => {
+      const cap = (x: number, start: number) => Array.from({ length: 21 }, (_, i) => {
+        const a = start + i * Math.PI / 20;
+        return [x + 0.1 * Math.cos(a), 0.1 * Math.sin(a)];
+      });
+      const side = Array.from({ length: 99 }, (_, i) => [(i + 1) / 5, -0.1]);
+      const points = [...side, ...cap(20, -Math.PI / 2), ...side.map(([x]) => [x, 0.1]).reverse(), ...cap(0, Math.PI / 2)];
+      const a = 0.71;
+      const res = run(points.reverse(), a);
+      expect(res.stats.slitsToScore).toBe(1);
+      const score = res.scoreEntities[0];
+      expect(score.type).toBe('line');
+      if (score.type === 'line') {
+        expect(Math.hypot(score.p1.x, score.p1.y)).toBeCloseTo(0, 6);
+        expect(score.p2.x).toBeCloseTo(20 * Math.cos(a), 6);
+        expect(score.p2.y).toBeCloseTo(20 * Math.sin(a), 6);
+      }
+    });
   });
 
   it('thin slits: a 0.2 mm slit becomes one SCORE centre line; a 2 mm slot stays a CUT', () => {

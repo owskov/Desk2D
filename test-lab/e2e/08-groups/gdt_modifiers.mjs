@@ -114,7 +114,9 @@ export default {
       });
 
       await recordStep('SVGOUT exports vector circles without raw Ⓜ/Ⓛ/Ⓢ/Ⓟ', 'SVGOUT > inspect downloaded SVG', 'SVG export', async () => {
-        const [download] = await Promise.all([page.waitForEvent('download'), submitCli(page, 'SVGOUT')]);
+        await submitCli(page, 'SVGOUT');
+        await page.getByTestId('svg-purpose-view').click();
+        const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('svg-export-confirm').click()]);
         const svg = await fs.readFile(await download.path(), 'utf8');
         assert(!/[ⓂⓁⓈⓅ⌀]/.test(svg), 'SVG must not emit raw Ⓜ/Ⓛ/Ⓢ/Ⓟ/⌀ characters');
         const circleCount = (svg.match(/<circle\b/g) || []).length;

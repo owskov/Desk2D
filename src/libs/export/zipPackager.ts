@@ -50,6 +50,18 @@ function uniqueName(name: string, used: Set<string>): string {
   return candidate;
 }
 
+/**
+ * Byte length of the archive {@link createZipArchive} makes from files with these names and sizes in bytes, local
+ * and central headers, the stored names and the end record included, so a caller can refuse it before building it.
+ */
+export function zipArchiveSize(files: ReadonlyArray<{ name: string; size: number }>): number {
+  const encoder = new TextEncoder();
+  const used = new Set<string>();
+  let total = 22;
+  for (const file of files) total += 30 + 46 + 2 * encoder.encode(uniqueName(safeZipPath(file.name), used)).length + file.size;
+  return total;
+}
+
 function header(size: number): { bytes: Uint8Array; view: DataView } {
   const bytes = new Uint8Array(size);
   return { bytes, view: new DataView(bytes.buffer) };
@@ -202,7 +214,8 @@ function buildManifest(
     `Packaged:  ${new Date().toISOString()}`,
     `Model space entities: ${doc.entities.length}`,
     `${dwgName}: ${describeDwgVersion(dwg.dwgVersion)}`,
-    ...(viewportNote ? [viewportNote, 'Use the accompanying DXF for native paper-space viewports.'] : []),
+    ...(dwg.report.layoutViewports.kept ? [`${dwgName} contains ${dwg.report.layoutViewports.kept} native paper-space viewports.`] : []),
+    ...(viewportNote ? [viewportNote] : []),
     ...section('Package files', packaged),
     ...section('Entity types', [...typeCounts].map(([type, count]) => `${type}: ${count}`)),
     ...section(

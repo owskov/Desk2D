@@ -80,6 +80,19 @@ export default {
           return 'R=25 exactly; Enter repeats; 1 undo step';
         });
 
+      await recordStep('CIRCLE diameter', 'Circle > center > Ø Diameter > 10', 'One marked choice, radius 5', async () => {
+        const at = await fresh();
+        await ribbon('CIRCLE');
+        await click(at(0, 0));
+        const diameter = page.locator('.cli-opt-chip', { hasText: 'Diameter' });
+        assert(await diameter.count() === 1 && (await diameter.innerText()).includes('Ø'), 'Mark the existing diameter choice');
+        await diameter.click();
+        await submitCli(page, '10');
+        const [c] = await entities();
+        assert(c?.type === 'circle' && near(c.radius, 5), 'A diameter of 10 should give radius 5');
+        return 'Ø10 gives R5';
+      });
+
       await recordStep('CIRCLE 2P chosen on the command line = typed 2P', 'Click the 2P choice, type 0,0 and 10,0',
         'Circle at (5,0) with radius 5, as when 2P is typed', async () => {
           await fresh();
@@ -147,11 +160,14 @@ export default {
           return 'message shown; 2 vertices; 1 undo step';
         });
 
-      await recordStep('XLINE: the same point twice draws nothing and says so', 'Ribbon Insert > XLine, click A, click A, Esc',
+      await recordStep('XLINE: the same point twice draws nothing and says so', 'Ribbon Home > Draw · More curves > XLine, click A, click A, Esc',
         'No construction line; the history names the problem', async () => {
           const at = await fresh();
-          await ctx.clickRibbonTab(page, 'Insert');
-          await ribbon('XLINE');
+          await ctx.clickRibbonTab(page, 'Home');
+          await page.getByTestId('ribbon-draw-more').click();
+          await waitRaf(page);
+          await page.locator('[data-testid="ribbon-draw-more-panel"] [data-ribbon-cmd="XLINE"]').first().click();
+          await waitRaf(page);
           await click(at(0, 0));
           await click(at(0, 0));
           assert(await historyHas('XLINE: Pick a through point away from the first point.'), 'The repeated click must be reported');

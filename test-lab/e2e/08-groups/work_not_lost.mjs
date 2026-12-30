@@ -5,6 +5,8 @@
 // writes and reads. The renderer crash is a real Chromium renderer crash (CDP Page.crash), so no pagehide runs.
 // Drawings are synthetic and made on the command line.
 import fs from 'node:fs';
+import path from 'node:path';
+import { RUNS_DIR } from '../../harness/runner.mjs';
 
 const ID_KEYS = new Set(['id', 'handle', 'ownerId', 'createdAt', 'modifiedAt', 'groupId', 'arrayId', 'sourceIds']);
 const round = (v) => (typeof v === 'number' ? Math.round(v * 1e6) / 1e6 : v);
@@ -67,7 +69,47 @@ export default {
         await setup.waitFor({ state: 'detached', timeout: 4000 });
       }
       await installPicker(page);
+      await installKeyLog(page);
       return opened;
+    };
+    /** The last keys, focus moves and form submits in the page, so a key that went astray can be told apart. */
+    const installKeyLog = (page) => page.evaluate(() => {
+      const log = (window.__workNotLostKeys = []);
+      const name = (el) => !el ? '-' : el === document.body ? 'body'
+        : `${el.tagName.toLowerCase()}${el.dataset?.testid ? `[${el.dataset.testid}]` : ''}`;
+      const add = (rec) => { log.push({ t: Math.round(performance.now()), ...rec }); if (log.length > 60) log.shift(); };
+      for (const type of ['keydown', 'keyup']) {
+        window.addEventListener(type, (e) => {
+          const rec = { type, key: e.key, target: name(e.target) };
+          add(rec);
+          // Read after every listener has run: was the key's default action (here: submit) cancelled?
+          setTimeout(() => { rec.prevented = e.defaultPrevented; }, 0);
+        }, true);
+      }
+      document.addEventListener('focusin', (e) => add({ type: 'focus', target: name(e.target) }), true);
+      document.addEventListener('submit', (e) => add({ type: 'submit', target: name(e.target) }), true);
+    });
+    /**
+     * A step that waits for a state the app never reached: say which step, what the page showed, and keep a
+     * screenshot of that moment (the 8.G evidence only has the one taken when the context closes).
+     */
+    const stuckAt = async (page, stepName, extra = {}) => {
+      let shot = null;
+      try {
+        fs.mkdirSync(RUNS_DIR, { recursive: true });
+        shot = path.join(RUNS_DIR, `work_not_lost-${new Date().toISOString().replace(/[:.]/g, '-')}-${stepName.replace(/[^a-z0-9_-]/gi, '_')}.png`);
+        await page.screenshot({ path: shot, timeout: 5000 });
+      } catch { shot = null; }
+      const seen = await page.evaluate(() => ({
+        focus: document.activeElement === document.body ? 'body'
+          : `${document.activeElement?.tagName.toLowerCase()}${document.activeElement?.dataset?.testid ? `[${document.activeElement.dataset.testid}]` : ''}`,
+        dialogs: [...document.querySelectorAll('[role="dialog"], .modal-backdrop')].map((d) => d.getAttribute('data-testid') ?? d.className).slice(0, 6),
+        keys: (window.__workNotLostKeys ?? []).slice(-16),
+        logs: window.__DESK2D_TEST__?.getStateSummary().lastLogs?.slice(-4) ?? [],
+      })).catch((e) => ({ error: String(e?.message || e).split('\n')[0] }));
+      const info = { step: stepName, ...extra, ...seen, screenshot: shot && path.relative(RUNS_DIR, shot) };
+      console.error(`[work_not_lost] waited in vain at ${stepName}: ${JSON.stringify(info)}`);
+      return info;
     };
     const installPicker = (page) => page.evaluate(() => {
       Object.defineProperty(window, 'showSaveFilePicker', {
@@ -201,22 +243,37 @@ export default {
           // Rename Alpha from its own tab context menu first, so a remembered target tab exists.
           await tab(page, 'Beta').click(); await waitRaf(page);
           await open();
+          const dialogBox = page.getByTestId('rename-drawing-dialog');
           const input = page.locator('.modal-dialog input[type="text"], [role="dialog"] input[type="text"]').first();
           await input.waitFor({ timeout: 4000 });
+          // The dialog is ready when it has put the cursor in its name field itself, as a user sees it.
+          const ready = await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'rename-drawing-input',
+            null, { timeout: 4000 }).then(() => true, () => false);
+          const notReady = ready ? null : await stuckAt(page, `rename:${route}:dialog-focus`);
           await input.fill(`Renamed-${route}`);
           await input.press('Enter');
+          // Enter renames and closes the dialog. A dialog still open blocks the command line for every later step.
+          const closed = await dialogBox.waitFor({ state: 'detached', timeout: 8000 }).then(() => true, () => false);
+          const stuck = closed ? null : await stuckAt(page, `rename:${route}:closed-after-Enter`,
+            { value: await input.inputValue({ timeout: 1000 }).catch(() => null) });
+          if (!closed) await esc(page);
           await waitRaf(page);
           const names = (await page.locator('.cad-doc-tabs-scroll .doc-tab > span:first-child').allTextContents()).map((n) => n.trim());
-          note({ scenario: `rename:${route}`, names: names.join(','), ok: names.some((n) => n.startsWith(`Renamed-${route}`)) && (await activeName(page)).startsWith(`Renamed-${route}`) });
+          note({ scenario: `rename:${route}`, names: names.join(','), ...(notReady ? { notReady } : {}), ...(stuck ? { stuck } : {}),
+            ok: closed && names.some((n) => n.startsWith(`Renamed-${route}`)) && (await activeName(page)).startsWith(`Renamed-${route}`) });
           // Back to the original name for the next route.
           await submitCli(page, 'RENAMEDWG');
           const again = page.locator('.modal-dialog input[type="text"], [role="dialog"] input[type="text"]').first();
           await again.waitFor({ timeout: 4000 });
           await again.fill('Beta');
           await again.press('Enter');
+          if (!await dialogBox.waitFor({ state: 'detached', timeout: 8000 }).then(() => true, () => false)) {
+            note({ scenario: `rename:${route}:back`, ok: false, stuck: await stuckAt(page, `rename:${route}:back-closed-after-Enter`) });
+            await esc(page);
+          }
           await waitRaf(page);
         }
-        return results.filter((r) => r.scenario.startsWith('rename:')).map((r) => `${r.scenario}:${r.ok ? 'ok' : 'FAIL'} [${r.names}]`).join(' · ');
+        return results.filter((r) => r.scenario.startsWith('rename:')).map((r) => `${r.scenario}:${r.ok ? 'ok' : 'FAIL'} [${r.names ?? ''}]`).join(' · ');
       } finally { await context.close(); }
     });
 

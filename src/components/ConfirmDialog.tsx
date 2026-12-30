@@ -5,13 +5,20 @@ export interface ConfirmDialogRequest {
   title: string;
   message: string;
   detail?: string;
+  options?: React.ReactNode;
+  confirmDisabled?: boolean;
+  secondaryDisabled?: boolean;
+  checkbox?: { label: string; onChange: (checked: boolean) => void };
   confirmLabel: string;
   confirmTone?: 'danger' | 'primary';
   defaultFocus?: 'cancel' | 'confirm';
   secondaryLabel?: string;
+  /** A fourth action between the secondary and the confirm button (e.g. Show sketch dimensions as dimensions). */
+  extraLabel?: string;
   cancelLabel?: string;
   onConfirm: () => void;
   onSecondary?: () => void;
+  onExtra?: () => void;
   onCancel?: () => void;
 }
 
@@ -22,7 +29,7 @@ interface ConfirmDialogProps {
 
 /**
  * Shared accessible in-app confirmation modal replacing native browser `window.confirm()`.
- * Supports 2 or 3 actions (e.g. Save & Close / Discard / Cancel) and focuses the safest button by default.
+ * Supports 2 to 4 actions (e.g. Save & Close / Discard / Cancel) and focuses the safest button by default.
  */
 export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ request, onDismiss }) => {
   const { tr } = useUiI18n();
@@ -32,6 +39,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ request, onDismiss
 
   useEffect(() => {
     if (!request) return;
+    if (request.options && dialogRef.current?.contains(document.activeElement)) return;
     const focusCancel = request.defaultFocus === 'cancel' || (!request.defaultFocus && request.confirmTone === 'danger');
     const target = focusCancel ? cancelBtnRef.current : confirmBtnRef.current;
     target?.focus();
@@ -89,6 +97,12 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ request, onDismiss
     fn?.();
   };
 
+  const handleExtra = () => {
+    const fn = request.onExtra;
+    onDismiss();
+    fn?.();
+  };
+
   const handleConfirm = () => {
     const fn = request.onConfirm;
     onDismiss();
@@ -123,6 +137,13 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ request, onDismiss
             {request.message}
           </p>
           {request.detail && <p className="confirm-dialog-detail">{request.detail}</p>}
+          {request.options}
+          {request.checkbox && (
+            <label>
+              <input type="checkbox" onChange={event => request.checkbox?.onChange(event.target.checked)} />
+              {' '}{request.checkbox.label}
+            </label>
+          )}
         </div>
         <div className="modal-footer confirm-dialog-footer">
           <button
@@ -139,9 +160,15 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ request, onDismiss
               type="button"
               className="mini-btn confirm-dialog-secondary"
               data-testid="confirm-dialog-secondary"
+              disabled={request.secondaryDisabled}
               onClick={handleSecondary}
             >
               {request.secondaryLabel}
+            </button>
+          )}
+          {request.extraLabel && request.onExtra && (
+            <button type="button" className="mini-btn accent confirm-dialog-extra" data-testid="confirm-dialog-extra" onClick={handleExtra}>
+              {request.extraLabel}
             </button>
           )}
           <button
@@ -149,6 +176,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({ request, onDismiss
             type="button"
             className={`mini-btn ${request.confirmTone === 'danger' ? 'danger-btn' : 'primary-btn'}`}
             data-testid="confirm-dialog-confirm"
+            disabled={request.confirmDisabled}
             onClick={handleConfirm}
           >
             {request.confirmLabel}

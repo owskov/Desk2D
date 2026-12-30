@@ -1,3 +1,5 @@
+import { PlatePreview } from './PlotPreview';
+import { useStudioWindow } from './StudioWindow';
 import { usePanelState } from './panelUndo';
 /**
  * FINGERBOX — finger-joint box generator dialog (Output → Box Maker, preview group `laser_box_maker`).
@@ -38,11 +40,21 @@ interface Props {
 
 const FIELD_ORDER: readonly FingerBoxField[] = ['width', 'depth', 'height', 'thickness', 'kerf', 'fingerWidth'];
 
+/** "Fixed grain" is remembered across sessions (off until the user turns it on: MDF, acrylic and card have no grain). */
+const FIXED_GRAIN_KEY = 'desk2d.fingerBox.fixedGrain';
+function readFixedGrain(): boolean {
+  try { return window.localStorage.getItem(FIXED_GRAIN_KEY) === '1'; } catch { return false; }
+}
+function writeFixedGrain(on: boolean): void {
+  try { window.localStorage.setItem(FIXED_GRAIN_KEY, on ? '1' : '0'); } catch { /* private mode: remembered for this session only */ }
+}
+
 export const FingerBoxDialog: React.FC<Props> = ({ doc, onClose, onStartPlaceEntities }) => {
   const { tr, trFmt } = useUiI18n();
+  const studio = useStudioWindow('fingerBox');
   const units = doc.settings.units;
   const draft = useDialogDraft<{ params: FingerBoxParams }>(FINGER_BOX_DRAFT_KEY);
-  const [params, setParams] = usePanelState<FingerBoxParams>(() => draft.params ?? (lastParams?.units === units ? lastParams.params : null) ?? defaultFingerBoxParams(units));
+  const [params, setParams] = usePanelState<FingerBoxParams>(() => draft.params ?? (lastParams?.units === units ? lastParams.params : null) ?? { ...defaultFingerBoxParams(units), fixedGrain: readFixedGrain() });
   const [placeError, setPlaceError] = useState('');
   const fieldRefs = useRef<Partial<Record<FingerBoxField, HTMLInputElement | null>>>({});
   const result = useMemo(() => buildFingerBox(params, units), [params, units]);
@@ -79,6 +91,8 @@ export const FingerBoxDialog: React.FC<Props> = ({ doc, onClose, onStartPlaceEnt
       case 'kerf-too-wide': return trFmt('Kerf is too wide for {finger} {unit} fingers — the slots would close. Use a kerf below {max} {unit} or wider fingers.', { finger: v('finger'), max: v('max'), unit: units });
       case 'too-many-fingers': return trFmt('Finger width is very small: that gives {count} fingers on one edge. Use at least {min} {unit}.', { count: i.values.count ?? 0, min: v('min'), unit: units });
       case 'fingers-narrow': return trFmt('Fingers are {finger} {unit} wide — narrower than the {thickness} {unit} material, so they may break. A finger width of about 2–3 × the material is common.', { finger: v('finger'), thickness: v('thickness'), unit: units });
+      case 'finger-too-wide': return trFmt('Finger wider than the shortest edge. Try {max} {unit} or less for three fingers.', { max: v('max'), unit: units });
+      case 'thin-material': return tr('The cut is as wide as the material is thick or wider. Check the units and kerf, or use thicker material.');
       case 'kerf-large': return trFmt('A kerf of {kerf} {unit} is unusually large for a laser (typical is {typicalMin}–{typicalMax} {unit}). Check it with a test cut.', { kerf: v('kerf'), typicalMin: v('typicalMin'), typicalMax: v('typicalMax'), unit: units });
     }
   };
@@ -104,7 +118,8 @@ export const FingerBoxDialog: React.FC<Props> = ({ doc, onClose, onStartPlaceEnt
       return;
     }
     const anchor = { x: Math.round(doc.camera.x), y: Math.round(doc.camera.y) };
-    const entities = fingerBoxEntities(result, doc, anchor);
+    const names = Object.fromEntries(result.plates.map((pl) => [pl.id, plateName(pl.id)]));
+    const entities = fingerBoxEntities(result, doc, anchor, { names });
     const layerBlocked = unusableLayerMessage(doc, [doc.currentLayer], 'FINGERBOX');
     if (layerBlocked) {
       setPlaceError(tr('The current layer is hidden, frozen or locked. Make a visible, unlocked layer current (Layers panel), then try again.'));
@@ -158,9 +173,8 @@ export const FingerBoxDialog: React.FC<Props> = ({ doc, onClose, onStartPlaceEnt
   const preview = useMemo(() => {
     if (!result.ok) return null;
     const W = result.layout.width, H = result.layout.height;
-    const pad = Math.max(W, H) * 0.04;
     return {
-      viewBox: `${-pad} ${-pad} ${W + 2 * pad} ${H + 2 * pad}`,
+      width: W, height: H,
       paths: result.plates.map((p) => {
         const pts = plateCutPathAt(p);
         const d = pts.map((q, i) => `${i ? 'L' : 'M'}${q.x.toFixed(3)} ${(H - q.y).toFixed(3)}`).join(' ') + ' Z';
@@ -171,8 +185,9 @@ export const FingerBoxDialog: React.FC<Props> = ({ doc, onClose, onStartPlaceEnt
 
   const fingers = result.fingers;
   return <>
-    <div className="modal-header">
+    <div className="modal-header" onDoubleClick={studio.onDoubleClick}>
       <h3>{tr('Finger-Joint Box (Laser / CNC)')}</h3>
+      {studio.button}
       <button type="button" onClick={onClose} aria-label={tr('Close dialog')}>✕</button>
     </div>
     <div className="modal-body fbox-body">
@@ -191,23 +206,21 @@ export const FingerBoxDialog: React.FC<Props> = ({ doc, onClose, onStartPlaceEnt
           {numberField('fingerWidth', 0)}
         </div>
         <label className="check-inline"><input type="checkbox" checked={params.lid} onChange={(e) => set({ lid: e.target.checked })} />{tr('With lid (closed box, 6 plates)')}</label>
+        <label className="check-inline" title={tr('For wood and veneer: every plate gets grain 0° (around the box on the walls, along the width on bottom and lid), and nesting lays it along the sheet’s grain. Leave it off for MDF, acrylic and card: the plates may then turn freely and use less sheet.')}>
+          <input type="checkbox" checked={params.fixedGrain === true} onChange={(e) => { writeFixedGrain(e.target.checked); set({ fixedGrain: e.target.checked }); }} />{tr('Fixed grain direction (wood)')}
+        </label>
         <p className="prop-hint">{tr('Kerf is the width the beam or bit removes. The outlines already include it — set the kerf offset in your laser software to 0. Make a test cut to measure it.')}</p>
       </div>
       <div className="fbox-preview-col">
-        <div className="fbox-preview" role="img" aria-label={result.ok ? trFmt('Preview: {count} plates laid out for cutting', { count: result.plates.length }) : tr('Preview not available — fix the values')}>
-          {preview ? (
-            <svg viewBox={preview.viewBox} preserveAspectRatio="xMidYMid meet">
-              {preview.paths.map((p) => (
-                <g key={p.id}>
-                  <path d={p.d} className="fbox-plate" vectorEffect="non-scaling-stroke" />
-                  <text x={p.cx} y={p.cy} className="fbox-plate-label" fontSize={plateLabelSize(p.w, p.h, plateName(p.id))} textAnchor="middle" dominantBaseline="middle">{plateName(p.id)}</text>
-                </g>
-              ))}
-            </svg>
-          ) : (
-            <p className="fbox-preview-empty">{tr('Fix the highlighted value to see the box.')}</p>
-          )}
-        </div>
+        <PlatePreview width={preview?.width ?? 0} height={preview?.height ?? 0}
+          label={result.ok ? trFmt('Preview: {count} plates laid out for cutting', { count: result.plates.length }) : tr('Preview not available — fix the values')}>
+          {preview ? preview.paths.map((p) => (
+            <g key={p.id}>
+              <path d={p.d} className="fbox-plate" vectorEffect="non-scaling-stroke" />
+              <text x={p.cx} y={p.cy} className="fbox-plate-label" fontSize={plateLabelSize(p.w, p.h, plateName(p.id))} textAnchor="middle" dominantBaseline="middle">{plateName(p.id)}</text>
+            </g>
+          )) : <p className="fbox-preview-empty">{tr('Fix the highlighted value to see the box.')}</p>}
+        </PlatePreview>
         {result.ok && fingers && (
           <dl className="fbox-summary">
             <dt>{tr('Outside')}</dt><dd>{fmt(result.outer.width)} × {fmt(result.outer.depth)} × {fmt(result.outer.height)} {units}</dd>
@@ -230,7 +243,7 @@ export const FingerBoxDialog: React.FC<Props> = ({ doc, onClose, onStartPlaceEnt
       </div>
     </div>
     <div className="modal-footer">
-      <button type="button" className="btn-secondary" onClick={() => setParams(defaultFingerBoxParams(units))}>{tr('Reset values')}</button>
+      <button type="button" className="btn-secondary" onClick={() => setParams({ ...defaultFingerBoxParams(units), fixedGrain: params.fixedGrain })}>{tr('Reset values')}</button>
       <span style={{ flex: 1 }} />
       <button type="button" className="btn-secondary" data-cancel onClick={onClose}>{tr('Cancel')}</button>
       <button type="button" className="btn-primary" onClick={place}>{tr('Place on Canvas →')}</button>

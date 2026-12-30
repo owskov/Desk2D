@@ -1,5 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { HELP_VIDEO_TUTORIALS, getVisibleHelpVideos } from './helpContent';
+import { HELP_VIDEO_TUTORIALS, getVideosForHelpArticle, getVisibleHelpArticles, getVisibleHelpVideos } from './helpContent';
+import { pickAcademyFilm } from './academyMode';
+import { getHelpFunctions, helpVideoPath } from './helpButtons';
 import {
   SUPPORTED_APP_LANGUAGES,
   UI_TRANSLATIONS,
@@ -58,6 +60,21 @@ function translationSource(slug: string, field: Field, english: string, lang: Ap
 }
 
 describe('film cards in all 13 app languages', () => {
+  it.each(SUPPORTED_APP_LANGUAGES)('links SELZERO from Academy, the selection article and its own button in %s', (lang) => {
+    for (const showPreviewFeatures of [false, true]) {
+      const ctx = { lang, showPreviewFeatures };
+      const buttons = new Map(getHelpFunctions(ctx).map(fn => [fn.id, fn]));
+      const film = pickAcademyFilm('SELZERO', showPreviewFeatures, lang);
+      expect(film?.url).toBe('https://desk2d.com/v/cmd-selzero');
+      expect(film?.academyCommand).toBe('SELZERO');
+      expect(helpVideoPath(film!, ctx, buttons)?.place.cmd).toBe('SELZERO');
+      expect(getVisibleHelpArticles(showPreviewFeatures).some(a => a.id === 'selection-modes')).toBe(true);
+      expect(getVideosForHelpArticle('selection-modes', showPreviewFeatures, lang)
+        .filter(v => v.academyCommand === 'SELZERO')).toEqual([film]);
+      expect(pickAcademyFilm('SELDUPLICATES', showPreviewFeatures, lang)?.slug).not.toBe(film?.slug);
+    }
+  });
+
   it('has a title, summary and language note of its own for every film in every language', () => {
     const missing: string[] = [];
     for (const film of HELP_VIDEO_TUTORIALS) {

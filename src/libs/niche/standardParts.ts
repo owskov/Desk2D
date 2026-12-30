@@ -1,4 +1,5 @@
-import { DEG2RAD, Point2D, pt, polarPoint, rotatePoint } from '@geom/index';
+import { DEG2RAD, Point2D, PolylineVertex, pt, polarPoint, rotatePoint } from '@geom/index';
+import { isSteelFamily, steelSection, steelFamilies, steelSizes, type HollowStandard, type SteelFamily } from './steelSections';
 import {
   BlockAttributeDef,
   BlockDefinition,
@@ -12,6 +13,7 @@ import {
   METRIC_SIZES,
   MetricFastenerSpec,
   MetricSize,
+  sameBlockSize,
 } from '@core/index';
 
 export { METRIC_FASTENER_TABLE, METRIC_SIZES };
@@ -24,6 +26,7 @@ export type { MetricFastenerSpec, MetricSize };
  */
 
 export type StandardPartKind =
+  | SteelFamily
   | 'iso4017-bolt'
   | 'iso4032-nut'
   | 'iso7089-washer'
@@ -33,6 +36,8 @@ export type StandardPartKind =
 
 export interface StandardPartParams {
   kind: StandardPartKind;
+  steelSize?: string;
+  hollowStandard?: HollowStandard;
   size?: MetricSize;
   view?: 'top' | 'side';
   /** Bolt / SHCS shank length in mm (side view, default 30) */
@@ -73,7 +78,7 @@ const mkCircle = (cx: number, cy: number, r: number, linetype: 'CONTINUOUS' | 'C
   radius: r,
 });
 
-const mkPoly = (pts: Point2D[], closed = true): CadEntity => ({
+const mkPoly = (pts: PolylineVertex[], closed = true): CadEntity => ({
   id: createId(),
   layer: '0',
   color: 'BYBLOCK',
@@ -82,7 +87,7 @@ const mkPoly = (pts: Point2D[], closed = true): CadEntity => ({
   ltscale: 1,
   type: 'polyline',
   closed,
-  vertices: pts.map((p) => ({ x: p.x, y: p.y })),
+  vertices: pts.map(p => ({ ...p })),
 });
 
 function hexPolygon(acrossFlats: number): Point2D[] {
@@ -230,7 +235,19 @@ export function buildStandardPartBlock(params: StandardPartParams): BlockDefinit
     invisible: true,
   });
 
-  switch (params.kind) {
+  if (isSteelFamily(params.kind)) {
+    const section = steelSection(params.kind, params.steelSize, params.hollowStandard);
+    const standardId = section.standard.replace(' ', '');
+    blockName = `${params.kind}_${section.size}_${standardId}`;
+    description = `${section.name} · ${section.standard} · ${section.dimensions}`;
+    attDefs = [
+      mkHiddenBomAtt('PART_NO', 'PART_NO', section.name, 0),
+      mkHiddenBomAtt('STANDARD', 'STANDARD', section.standard, -4),
+      mkHiddenBomAtt('SIZE', 'SIZE', section.size, -8),
+    ];
+    for (const vertices of section.contours) ents.push(mkPoly(vertices));
+    for (const radius of section.circles) ents.push(mkCircle(0, 0, radius));
+  } else switch (params.kind) {
     case 'iso4017-bolt': {
       const rawLen = params.lengthMm !== undefined && Number.isFinite(params.lengthMm) ? params.lengthMm : 30;
       const len = Math.max(1, rawLen);
@@ -465,7 +482,16 @@ export function buildStandardPartBlock(params: StandardPartParams): BlockDefinit
     entities: ents,
     description,
     ...(attDefs.length > 0 ? { attDefs } : {}),
+    // ISO/DIN parts are drawn in mm in every drawing: INSERT and Paste read this to give them their real size.
+    units: 'mm',
   };
+}
+
+const STANDARD_PART_NAME_RE = /^(?:(?:ISO4017|ISO4032|ISO7089|ISO4762|DIN867_GEAR)_|(?:HEA|HEB|IPE|UPN|SHS|RHS|CHS)_[\d.x]+_EN10(?:365|210|219)(?:_\d+)?$)/;
+
+/** A block STDPART or GEAR made (its name), for example in a drawing saved before blocks kept their unit. */
+export function isStandardPartBlockName(name: string): boolean {
+  return STANDARD_PART_NAME_RE.test(name);
 }
 
 /**
@@ -482,16 +508,27 @@ export function insertStandardPartInDocument(
   const block = buildStandardPartBlock(params);
   let resolvedName = block.name;
   let nextBlocks = doc.blocks;
+  // Same part and same size: a definition pasted from a drawing with other units has another size under the same
+  // name, and reusing it would make this part that many times too large (indsaet-tommer-rest-01).
   const matchesBlock = (candidate: BlockDefinition | undefined): boolean =>
     Boolean(
       candidate &&
         candidate.description === block.description &&
-        candidate.entities.length === block.entities.length,
+        candidate.entities.length === block.entities.length &&
+        (candidate.units === undefined || candidate.units === block.units) &&
+        sameBlockSize(candidate, block),
     );
+  // A reused definition from before blocks kept their unit, of exactly the size made here, is in mm: say so.
+  const knowUnit = (name: string) => {
+    const def = nextBlocks[name];
+    if (def && def.units === undefined) nextBlocks = { ...nextBlocks, [name]: { ...def, units: block.units } };
+  };
   const existing = doc.blocks[resolvedName];
   if (!existing) {
     nextBlocks = { ...doc.blocks, [resolvedName]: block };
-  } else if (!matchesBlock(existing)) {
+  } else if (matchesBlock(existing)) {
+    knowUnit(resolvedName);
+  } else {
     // Disambiguate instead of silently mutating existing inserts — and reuse an already-disambiguated identical block!
     let suffix = 2;
     while (doc.blocks[`${block.name}_${suffix}`] && !matchesBlock(doc.blocks[`${block.name}_${suffix}`])) {
@@ -500,6 +537,8 @@ export function insertStandardPartInDocument(
     resolvedName = `${block.name}_${suffix}`;
     if (!doc.blocks[resolvedName]) {
       nextBlocks = { ...doc.blocks, [resolvedName]: { ...block, name: resolvedName } };
+    } else {
+      knowUnit(resolvedName);
     }
   }
 
@@ -666,6 +705,20 @@ export function searchParametricStandardParts(
     };
   });
 
+  // Keep the unfiltered fastener palette compact. A section designation
+  // (e.g. HEA200 or RHS 100 × 50 × 5) opens the corresponding catalogue.
+  const designation = query.toUpperCase().replace(/\s/g, '').replace(/×/g, 'X').replace(/,/g, '.');
+  const family = steelFamilies.find(f => designation.startsWith(f));
+  if (family) {
+    for (const steelSize of steelSizes(family)) {
+      if (!(family + steelSize.toUpperCase()).startsWith(designation)) continue;
+      const block = buildStandardPartBlock({ kind: family, steelSize });
+      items.push({
+        id: 'STDPART-' + block.name, kind: family, name: family + ' ' + steelSize,
+        subtitle: block.description!, isMetricFastener: false, block,
+      });
+    }
+  }
   return { effectiveSize, effectiveView, matchedSize, matchedView, items };
 }
 

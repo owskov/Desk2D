@@ -1,6 +1,10 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { commandHistoryLine } from './commandDisplay';
-import { SUPPORTED_APP_LANGUAGES, loadAppLanguage, type AppLanguage } from './i18n';
+import { buildModelPlotBaseLayout, createBlankDocument, makeBaseProps, sheetPrintsNothing } from './index';
+import { exportDocumentToPdf } from '../export/pdfExporter';
+import { summarizePdfExportSimplifications } from '../export/multiPagePdf';
+import { buildPdfExportFeedback, buildPlotPdfFileName } from '../export/exportFeedback';
+import { SUPPORTED_APP_LANGUAGES, hasUiKey, loadAppLanguage, type AppLanguage } from './i18n';
 import { paramMsg } from '../parametric/parametricText';
 
 // #284: the Undo/Redo lines and the PDF plot line in the command history are shown in the UI language.
@@ -31,11 +35,21 @@ const sample = (template: string): string[] => {
     return [ternary[1], ternary[2]].flatMap((pick) => sample(template.replace(ternary[0], pick)));
   }
   return [template.replace(/\$\{([^{}]*)\}/g, (_, expr: string) =>
-    /orientation/.test(expr) ? 'landscape' : /paperSize/.test(expr) ? 'A4' : '2')];
+    expr === 'fileName' ? '2_5-1_A4.pdf' : /orientation/.test(expr) ? 'landscape' : /paperSize/.test(expr) ? 'A4' : '2')];
 };
 const literalsOn = (line: string) => [...line.matchAll(LITERAL)].map((m) => m[1] ?? m[2]);
 
 describe('Undo/Redo and plot history lines (#284)', () => {
+  it('names sheet creation separately from plotting in the app language', () => {
+    const app = sourceFiles.find(({ file }) => file === 'App.tsx')!.text;
+    const label = /case 'workingDrawing':\s*return '([^']+)'/.exec(app)?.[1];
+    expect(commandHistoryLine(`UNDO: ${label}`, 'da')).toBe('Fortrudt: Arbejdstegning');
+    expect(commandHistoryLine(`REDO: ${label}`, 'da')).toBe('Gentaget: Arbejdstegning');
+    expect(commandHistoryLine(`UNDO: ${label}`, 'en')).toBe('UNDO: Working Drawing');
+    expect(commandHistoryLine(`REDO: ${label}`, 'en')).toBe('REDO: Working Drawing');
+    expect(app).toMatch(/case 'plot':\s*return 'Plot \/ PDF'/);
+  });
+
   it('translates the UNDO prefix and the sheet label in German and Danish, keeping the sheet name', () => {
     const line = 'UNDO: Sheet "Layout 1 (A4)" (A4)';
     expect(commandHistoryLine(line, 'de')).toBe('Rückgängig: Blatt "Layout 1 (A4)" (A4)');
@@ -55,6 +69,7 @@ describe('Undo/Redo and plot history lines (#284)', () => {
     const lines = [
       'UNDO', 'REDO', 'UNDO: Sheet "Layout 1 (A4)" (A4)', 'UNDO: Create Block "Door 90"',
       'UNDO: Spell: "teh" → "the"', 'UNDO: Burst (1 block)', 'UNDO: Join (3 → 1)',
+      'Plotted Vector PDF "2_5-1_A4.pdf" (A4 landscape, 2).',
       'Plotted Vector PDF "Drawing1_A4.pdf" (A4 landscape).', 'Plotted Vector PDF "Drawing1_A4.pdf" (A4 portrait).',
     ];
     for (const lang of OTHER_LANGS) {
@@ -65,6 +80,7 @@ describe('Undo/Redo and plot history lines (#284)', () => {
       }
       expect(commandHistoryLine('UNDO: Create Block "Door 90"', lang)).toContain('"Door 90"');
       expect(commandHistoryLine('UNDO: Spell: "teh" → "the"', lang)).toContain('"teh" → "the"');
+      expect(commandHistoryLine('Plotted Vector PDF "2_5-1_A4.pdf" (A4 landscape, 2).', lang)).toContain('"2_5-1_A4.pdf"');
       expect(commandHistoryLine('Plotted Vector PDF "Drawing1_A4.pdf" (A4 landscape).', lang)).toContain('"Drawing1_A4.pdf"');
     }
     // An unknown label keeps its own text; only the prefix changes.
@@ -102,15 +118,47 @@ describe('Undo/Redo and plot history lines (#284)', () => {
   it('finds the known labels and lines in the source', () => {
     expect(undoLabels().map((u) => u.label)).toEqual(expect.arrayContaining(['Sheet "2" (A4)', 'Create Block "2"', 'Burst (2 block)']));
     expect(undoLabels().length).toBeGreaterThanOrEqual(25);
-    expect(historyLines().map((h) => h.line)).toEqual(expect.arrayContaining(['UNDO', 'REDO', 'Plotted Vector PDF "2_A4.pdf" (A4 landscape, 2).']));
+    expect(historyLines().map((h) => h.line)).toEqual(expect.arrayContaining(['UNDO', 'REDO']));
     expect(historyLines().length).toBeGreaterThanOrEqual(20);
+  });
+
+  it('writes the localized single-sheet summary last when the app exports a PDF', async () => {
+    // Exercise the app callback itself. Only the download, tab and UI sinks are stand-ins.
+    const app = sourceFiles.find(s => s.file === 'App.tsx')!.text;
+    const callback = app.match(/const handleExportPdf = useCallback\(\s*([\s\S]*?\n    \}),\s*\[exportableDoc/);
+    expect(callback).not.toBeNull();
+    const compiler = 'typescript';
+    const vm = 'node:vm';
+    const { transpile, ScriptTarget } = await import(/* @vite-ignore */ compiler);
+    const { runInNewContext } = await import(/* @vite-ignore */ vm);
+    const code = transpile('(' + callback![1] + ')', { target: ScriptTarget.ES2022 });
+    const doc = createBlankDocument('Panel', 'mm');
+    doc.entities = [{ ...makeBaseProps(doc), type: 'line', p1: { x: 0, y: 0 }, p2: { x: 220, y: 0 } }];
+    const logs: string[] = [];
+    const downloads: { blob: Blob; name: string }[] = [];
+    const plot = runInNewContext(code, {
+      Blob, exportableDoc: doc, isCadDoc: () => false, uiLang: 'da',
+      sheetPrintsNothing, exportDocumentToPdf, summarizePdfExportSimplifications, buildPdfExportFeedback, buildPlotPdfFileName,
+      currentTab: { tabId: 'one' }, usedPdfNamesRef: { current: new Map() }, publishOutcomeRef: {},
+      plotMemoryHandle: { setModelOutput() {} },
+      downloadBlobWithUsage: async (blob: Blob, name: string) => { downloads.push({ blob, name }); return { saved: true }; },
+      appendLogs: (lines: string[]) => logs.push(...lines),
+    });
+    const fileName = plot({ ...buildModelPlotBaseLayout(doc), paperSize: 'A4', orientation: 'landscape', scale: 2 });
+    expect(fileName).toBe('Panel_1-2_A4.pdf');
+    expect(downloads).toHaveLength(1);
+    expect(downloads[0].name).toBe(fileName);
+    expect(await downloads[0].blob.slice(0, 5).text()).toBe('%PDF-');
+    expect(logs.at(-1)).toBe(`Eksporterede "${fileName}" (PDF 1.4) — A4 liggende, 1:2.`);
   });
 
   it('has a translation for every fixed Undo label in the source', () => {
     for (const lang of OTHER_LANGS) {
       for (const { file, label } of undoLabels()) {
         const shown = commandHistoryLine(`UNDO: ${label}`, lang);
-        expect(shown.endsWith(label), `${lang}: ${file}: ${label} → ${shown}`).toBe(false);
+        const translated = !shown.endsWith(label) || hasUiKey(`cmdLabel::${label}`, lang) || hasUiKey(label, lang);
+        expect(translated, `${lang}: ${file}: ${label} → ${shown}`).toBe(true);
+        expect(shown.startsWith('UNDO:'), `${lang}: ${file}: ${label} → ${shown}`).toBe(false);
       }
     }
   });
@@ -205,18 +253,19 @@ describe('JOIN and edit command results in the history and the outcome bar (#290
   it('finds the JOIN and edit command results in the source', () => {
     const covered = resultLines().filter(({ line }) => COVERED.test(line)).map(({ line }) => line);
     expect(covered).toEqual(expect.arrayContaining([
-      'JOIN: Merged 2 objects into 2 polylines.', 'ERASE: Deleted 2 objects. (Type OOPS to restore.)',
+      'JOIN: 2', 'ERASE: Deleted 2 objects. (Type OOPS to restore.)',
       'UNGROUP: Ungrouped 2 group(s).', 'DRAWORDER: Select objects first.',
     ]));
     expect(covered.length).toBeGreaterThanOrEqual(11);
-    expect(joinSummaries()).toEqual(expect.arrayContaining([
-      'No touching endpoints found among selected objects.', 'Merged 2 objects into 2 polylines (2 had a gap).',
-    ]));
   });
 
   it('has a translation for every JOIN and edit command result in the source', () => {
-    const lines = [...resultLines().filter(({ line }) => COVERED.test(line)),
-      ...joinSummaries().map((line) => ({ file: 'engine/commandRunner.ts', line }))];
+    const lines = [
+      ...resultLines()
+        .filter(({ line }) => COVERED.test(line))
+        .flatMap(({ file, line }) => (DYNAMIC[line] ?? [line]).map((expanded) => ({ file, line: expanded }))),
+      ...joinSummaries().map((line) => ({ file: 'engine/commandRunner.ts', line })),
+    ];
     for (const lang of OTHER_LANGS) {
       for (const { file, line } of lines) {
         expect(commandHistoryLine(line, lang), `${lang}: ${file}: ${line}`).not.toBe(line);
@@ -248,6 +297,20 @@ describe('JOIN and edit command results in the history and the outcome bar (#290
     // PURGE result built by purgeRemovedText (#298); integration beta.37 (oversaet-cam-s-rest-01 RAPPORT §5).
     'PURGE: 2': ['PURGE: Removed 1 unused layer and 1 unused block.', 'PURGE: Removed 1 unused layer and 3 unused blocks.',
       'PURGE: Removed 2 unused layers and 1 unused block.', 'PURGE: Removed 4 unused layers and 2 unused blocks.'],
+    // JOIN results built modularly with open/closed status, real gaps, and separate non-joinable counts (smartdim-join-02).
+    'JOIN: 2': [
+      'JOIN: Merged 4 objects into 1 closed polyline.',
+      'JOIN: Merged 4 objects into 1 closed polyline (2 circles cannot be joined).',
+      'JOIN: Merged 4 objects into 1 open polyline (0.4 mm gap prevents closing; 1 circle cannot be joined).',
+      'JOIN: Merged 6 objects into 2 polylines (1 closed, 1 open).',
+      'JOIN: Merged 2 objects into 1 open polyline (1 not joined (0.4 mm gap); 1 circle cannot be joined).',
+      'JOIN: Circles cannot be joined — select open lines, arcs, or open polylines.',
+      'JOIN: Selected objects cannot be joined — select open lines, arcs, or open polylines.',
+      'JOIN: Open contour has a 0.35 mm gap (1 circle cannot be joined).',
+      'JOIN: Closed 1 polyline (0.4 mm gap).',
+      'JOIN: Joined 2 objects into 1 closed polyline using 0.5 mm gap tolerance.',
+      'JOIN: No touching endpoints found (nearest gap: 0.3 mm; 1 circle cannot be joined).',
+    ],
   };
   const NEUTRAL = /^ID(?: \(UCS\))?: X = /;
   const runnerResults = () => resultLines().filter(({ file }) => file === 'engine/commandRunner.ts')
@@ -288,8 +351,8 @@ describe('JOIN and edit command results in the history and the outcome bar (#290
   it('finds the select step and the lines without a command prefix in the command runner', () => {
     expect(runnerSentences()).toEqual(expect.arrayContaining([
       'MOVE: Selected all 2 unlocked visible object(s). Press Enter to continue.', 'MOVE: 2 object(s) in previous selection.',
-      'MOVE: Placed 2 point node(s).', 'MOVE: Locked layer "2".', 'Regenerating model... done.', 'UCS reset to World (0, 0, 0°).',
-      // SELECTALL's "Selected {count} objects." is written with historyLineCount now (historyCommandFiles guard).
+      'MOVE: Placed 2 point node(s).', 'Regenerating model... done.', 'UCS reset to World (0, 0, 0°).',
+      // SELECTALL's "Selected {count} objects." and LAYLCK/LAYULK are written with historyLine now (historyCommandFiles guard).
       'LINE closed.', '-LAYER finished.', 'CIRCLE created (R=2).', 'PLINE created (2 vertices).',
       'DIMLINEAR created.', 'TEXT created: "Room 1" [Standard].',
     ]));

@@ -1,11 +1,11 @@
 /**
  * SKETCHDIM (Preview, Parametric tab): Inventor-style sketch dimensions on lines, polyline edges, circles, arcs and
- * curved polyline segments, and angles between two straight edges.
+ * curved polyline segments, angles, point distances and parallel distances.
  *
  *   PICK  — click a line, polyline edge, circle, arc or curved polyline segment (noun-first: one selected line, circle
- *           or arc skips this step, two selected lines start an angle, a selected polyline limits the pick)
+ *           or arc skips this step, two selected lines start a parallel distance or angle, a selected polyline limits the pick)
  *   PLACE — a ghost dimension follows the cursor. Edges: Aligned / Horizontal / Vertical chips switch the measured
- *           direction, and a click on a second straight edge turns it into an angle. Circles and arcs: Radius /
+ *           direction, and Angle asks for a second straight edge. Circles and arcs: Radius /
  *           Diameter chips. Angles: the mouse chooses the quadrant. A click (OSNAP applies) fixes the dimension
  *   VALUE — a value box sits in the dimension text; Enter applies the typed number / variable / formula (or keeps the
  *           measured value), the existing parametric solver moves the geometry and the tool returns to PICK. A
@@ -14,7 +14,8 @@
  * Each placed dimension is one Undo step. Esc in the value box goes back to PICK; Esc in PICK ends the tool.
  * The model lives in `libs/parametric/sketchDimension.ts`; this file is only the command-line / canvas state machine.
  */
-import type { Point2D } from '@geom/index';
+import { getDocumentSceneIndex, isLargeDocumentForIndex } from '@core/entityOps';
+import { distPointToSegment, type Point2D } from '@geom/index';
 import { createId, isEntityLocked, isEntityVisible, isTypedCommaModeActive, parseCommandNumber, type CadDocument, type CadEntity } from '@core/index';
 import {
   applySketchTarget,
@@ -38,6 +39,7 @@ import {
   sketchRoundOf,
   sketchTargetAwayPoint,
   sketchTargetKind,
+  sketchPairGeometry, sketchPoint, type SketchPair, type SketchPoint,
   type SketchDimOrientation,
   type SketchEdge,
   type SketchRadialKind,
@@ -52,6 +54,8 @@ export const SKETCHDIM = 'SKETCHDIM';
 /** Command state of SKETCHDIM (stored on `ActiveCommandState.sketchDim`). */
 export interface SketchDimPayload {
   orient: SketchDimOrientation;
+  firstPoint?: SketchPoint;
+  pair?: SketchPair;
   /** Noun-first polyline: only its edges can be picked. */
   only?: string[];
   /** Straight edge being dimensioned (length), or ray 1 of an angle. */
@@ -91,7 +95,7 @@ function orientName(o: SketchDimOrientation): string {
   return paramMsg(o === 'horizontal' ? 'sdHorizontal' : o === 'vertical' ? 'sdVertical' : 'sdAligned');
 }
 
-function orientOptions(): ActiveCommandState['options'] {
+function orientOptions() {
   return [
     { label: paramMsg('sdChipAligned'), keyword: 'ALIGNED' },
     { label: paramMsg('sdChipHorizontal'), keyword: 'HORIZONTAL' },
@@ -109,6 +113,7 @@ function radialOptions(): ActiveCommandState['options'] {
 /** The target of a PLACE / VALUE payload (with the angle's sides from `signs`, or a provisional side). */
 export function sketchDimTarget(payload: SketchDimPayload | undefined, signs?: [1 | -1, 1 | -1]): SketchTarget | null {
   if (!payload) return null;
+  if (payload.pair) return payload.pair;
   if (payload.round) return { type: 'round', round: payload.round, radial: payload.radial ?? 'radius' };
   if (payload.edge && payload.edge2) {
     const s = signs ?? payload.signs;
@@ -118,13 +123,71 @@ export function sketchDimTarget(payload: SketchDimPayload | undefined, signs?: [
   return null;
 }
 
+const distanceOptions = () => [
+  { label: paramMsg('sdPoints'), keyword: 'POINTS' },
+  { label: paramMsg('sdGap'), keyword: 'GAP' },
+];
+
+function pairPlace(pair: SketchPair, only?: string[]): ActiveCommandState {
+  return {
+    name: SKETCHDIM, step: 1, mode: 'PLACE', prompt: paramMsg('sdPlaceDistance'),
+    entityIds: [...new Set([pair.a.entityId, pair.b.entityId])], options: [], points: [],
+    sketchDim: { orient: 'aligned', pair, only },
+  };
+}
+
+function pairPick(mode: 'PICK_POINTS' | 'PICK_GAP', only?: string[], first?: SketchPoint | SketchEdge): ActiveCommandState {
+  const edge = first && 'q' in first ? first : undefined;
+  const firstPoint = first && 'ref' in first ? first : undefined;
+  return {
+    name: SKETCHDIM, step: 1, mode, options: distanceOptions(), points: [],
+    prompt: paramMsg(mode === 'PICK_POINTS' ? first ? 'sdSecondPoint' : 'sdFirstPoint' : first ? 'sdSecondLine' : 'sdFirstLine'),
+    entityIds: first ? [first.entityId] : [],
+    sketchDim: { orient: 'aligned', only, edge, firstPoint },
+  };
+}
+
+/** A distance pick must identify just one editable point or straight edge, even at a shared corner. */
+function distancePick(doc: CadDocument, at: Point2D, tol: number, points: boolean, only?: string[]) {
+  const indices = isLargeDocumentForIndex(doc)
+    ? getDocumentSceneIndex(doc).topBvh.query(at.x - tol, at.y - tol, at.x + tol, at.y + tol) : null;
+  let hit: SketchPoint | SketchEdge | undefined;
+  let locked = false;
+  for (let k = 0; k < (indices ?? doc.entities).length; k++) {
+    const e = doc.entities[indices ? indices[k] : k];
+    if (only?.length && !only.includes(e.id)) continue;
+    if (e.type !== 'line' && e.type !== 'polyline' && !(points && (e.type === 'point' || e.type === 'circle' || e.type === 'arc'))) continue;
+    if (!isEntityVisible(e, doc)) continue;
+    const count = e.type === 'polyline' ? e.vertices.length : e.type === 'line' ? 2 : 1;
+    for (let i = 0; i < count; i++) {
+      if (points) {
+        const p = e.type === 'line' ? i ? e.p2 : e.p1 : e.type === 'polyline' ? e.vertices[i]
+          : e.type === 'point' ? e.position : e.center;
+        if (Math.hypot(at.x - p.x, at.y - p.y) > tol) continue;
+        if (hit) return { error: paramMsg('sdAmbiguous') };
+        hit = sketchPoint(e, e.type === 'circle' || e.type === 'arc' ? 2 : i) ?? undefined;
+      } else if (e.type === 'line' || e.type === 'polyline') {
+        if (i + 1 === count && (e.type === 'line' || !e.closed)) continue;
+        const j = (i + 1) % count;
+        const p = e.type === 'line' ? e.p1 : e.vertices[i], q = e.type === 'line' ? e.p2 : e.vertices[j];
+        if (e.type === 'polyline' && Math.abs(e.vertices[i].bulge ?? 0) > 1e-7) continue;
+        if (distPointToSegment(at, p, q) > tol) continue;
+        if (hit) return { error: paramMsg('sdAmbiguous') };
+        hit = { entityId: e.id, i, j, p, q, polyline: e.type === 'polyline' };
+      }
+      locked = isEntityLocked(e, doc);
+    }
+  }
+  return locked ? { error: paramMsg('sdLocked') } : { hit };
+}
+
 function pickState(only?: string[], orient: SketchDimOrientation = 'aligned'): ActiveCommandState {
   return {
     name: SKETCHDIM,
     step: 0,
     mode: 'PICK',
     prompt: paramMsg(only?.length ? 'sdPickInSelection' : 'sdPick'),
-    options: [],
+    options: distanceOptions(),
     points: [],
     entityIds: only ? [...only] : [],
     sketchDim: { orient, ...(only?.length ? { only: [...only] } : {}) },
@@ -154,7 +217,7 @@ function placeState(edge: SketchEdge, requested: SketchDimOrientation, only?: st
     step: 1,
     mode: 'PLACE',
     prompt: paramMsg('sdPlace', { orient: orientName(orient) }),
-    options: orientOptions(),
+    options: [...orientOptions(), { label: paramMsg('sdBoxAngle'), keyword: 'ANGLE' }, ...distanceOptions()],
     points: [],
     entityIds: [edge.entityId],
     sketchDim: { orient, edge, ...(only?.length ? { only } : {}) },
@@ -180,7 +243,7 @@ function anglePlaceState(a: SketchEdge, b: SketchEdge, only?: string[]): ActiveC
     step: 1,
     mode: 'PLACE',
     prompt: paramMsg('sdPlaceAngle'),
-    options: [],
+    options: distanceOptions(),
     points: [],
     entityIds: [...new Set([a.entityId, b.entityId])],
     sketchDim: { orient: 'aligned', edge: a, edge2: b, ...(only?.length ? { only } : {}) },
@@ -189,18 +252,20 @@ function anglePlaceState(a: SketchEdge, b: SketchEdge, only?: string[]): ActiveC
 
 function valuePromptKey(t: SketchTarget): string {
   if (t.type === 'round') return t.radial === 'diameter' ? 'sdValueDiameter' : 'sdValueRadius';
+  if (t.type === 'points' || t.type === 'gap') return 'sdValueDistance';
   return t.type === 'angle' ? 'sdValueAngle' : 'sdValue';
 }
 
 function valueState(doc: CadDocument, payload: SketchDimPayload, place: Point2D): ActiveCommandState | null {
   const target = sketchDimTarget(payload);
-  const live = target ? refreshSketchTarget(doc, target) ?? target : null;
+  const live = target ? refreshSketchTarget(doc, target) : null;
   if (!live) return null;
   const measured = measureSketchTarget(live);
   const prec = doc.settings.precision;
   const next: SketchDimPayload = { ...payload, place, measured, error: null, blockers: undefined };
   if (live.type === 'edge') next.edge = live.edge;
   else if (live.type === 'round') next.round = live.round;
+  else if (live.type === 'gap' || live.type === 'points') next.pair = live;
   else {
     next.edge = live.a;
     next.edge2 = live.b;
@@ -212,7 +277,7 @@ function valueState(doc: CadDocument, payload: SketchDimPayload, place: Point2D)
     prompt: paramMsg(valuePromptKey(live), { val: measured.toFixed(prec) }),
     options: [{ label: paramMsg('sdChipDriven'), keyword: 'DRIVEN' }],
     points: [],
-    entityIds: live.type === 'angle' ? [...new Set([live.a.entityId, live.b.entityId])] : [live.type === 'edge' ? live.edge.entityId : live.round.entityId],
+    entityIds: live.type !== 'round' && live.type !== 'edge' ? [...new Set([live.a.entityId, live.b.entityId])] : [live.type === 'edge' ? live.edge.entityId : live.round.entityId],
     numbers: [measured],
     sketchDim: next,
   };
@@ -236,7 +301,16 @@ export function tryStartSketchDim(
   if (doc.activeTraceId) return { nextState: null, logs: [paramMsg('traceBlocked', { cmd })] };
   if (doc.activeSpace !== 'model') return { nextState: null, logs: [paramMsg('pickNeedsModel')] };
   const selected = doc.entities.filter((e) => selectedIds.has(e.id) && isEntityVisible(e, doc) && !isEntityLocked(e, doc));
+  if (selected.length !== selectedIds.size && selectedIds.size === 2) {
+    return { nextState: pickState(), selection: new Set(), logs: [paramMsg('sdLocked')] };
+  }
+  if (selected.length === 2 && selected.every(e => e.type === 'point')) {
+    const a = sketchPoint(selected[0], 0)!, b = sketchPoint(selected[1], 0)!;
+    if (sketchPairGeometry({ type: 'points', a, b })) return { nextState: pairPlace({ type: 'points', a, b }), selection: new Set() };
+    return { nextState: pickState(), selection: new Set(), logs: [paramMsg('sdAmbiguous')] };
+  }
   if (selected.length === 1) {
+    if (selected[0].type === 'point') return { nextState: pairPick('PICK_POINTS', undefined, sketchPoint(selected[0], 0)!), selection: new Set() };
     const e = selected[0];
     if (e.type === 'line') {
       const edge = sketchEdgeOf(e);
@@ -252,8 +326,10 @@ export function tryStartSketchDim(
   }
   if (selected.length === 2 && selected.every((e) => e.type === 'line')) {
     const [a, b] = selected.map((e) => sketchEdgeOf(e));
-    if (a && b && a !== 'arcSegment' && b !== 'arcSegment' && sketchEdgesMakeAngle(a, b)) {
-      return { nextState: anglePlaceState(a, b), selection: new Set() };
+    if (a && b && a !== 'arcSegment' && b !== 'arcSegment') {
+      if (sketchEdgesMakeAngle(a, b)) return { nextState: anglePlaceState(a, b), selection: new Set() };
+      if (sketchPairGeometry({ type: 'gap', a, b })) return { nextState: pairPlace({ type: 'gap', a, b }), selection: new Set() };
+      return { nextState: pickState(), selection: new Set(), logs: [paramMsg('sdNeedParallel')] };
     }
   }
   return { nextState: pickState(), ...(selectedIds.size > 0 ? { selection: new Set<string>() } : {}) };
@@ -272,16 +348,14 @@ function pickFailure(reason: string): string {
 
 const sameEdge = (a: SketchEdge, b: SketchEdge) => a.entityId === b.entityId && a.i === b.i && a.j === b.j;
 
-/**
- * The other straight edge under the cursor in the PLACE step of an edge: `edge` when it makes an angle with `first`,
- * `parallel` when it is parallel (no angle, the click places the length), or null when there is none.
- */
-function secondEdgeAt(
-  doc: CadDocument, first: SketchEdge, pt: Point2D, pickTol: number, only?: string[],
-): { edge: SketchEdge } | { parallel: true } | null {
+// Only explicit Angle mode looks for a second edge. PLACE always commits the visible ghost, even at a snap.
+function secondEdgeAt(doc: CadDocument, first: SketchEdge, pt: Point2D, pickTol: number, only?: string[]) {
   const picked = pickSketchEdge(doc, pt, pickTol, only?.length ? new Set(only) : undefined);
-  if (!picked.edge || sameEdge(picked.edge, first)) return null;
-  return sketchEdgesMakeAngle(first, picked.edge) ? { edge: picked.edge } : { parallel: true };
+  if (!picked.edge) return { error: picked.reason === 'locked' ? pickFailure('locked') : paramMsg('dcSecond', { cmd: SKETCHDIM, label: paramMsg('sdBoxAngle') }) };
+  if (sameEdge(picked.edge, first) || !sketchEdgesMakeAngle(first, picked.edge)) {
+    return { error: paramMsg('sdParallel') };
+  }
+  return { edge: picked.edge };
 }
 
 export function tryHandleSketchDimPoint(
@@ -300,11 +374,25 @@ export function tryHandleSketchDimPoint(
     return placeEdge(picked.edge, payload.orient, payload.only);
   }
   if (state.step === 1) {
-    let parallelNote = false;
-    if (payload.edge && !payload.edge2) {
+    if (state.mode === 'PICK_POINTS' || state.mode === 'PICK_GAP') {
+      const { hit, error } = distancePick(doc, pt, pickTol, state.mode === 'PICK_POINTS', payload.only);
+      if (!hit) return { nextState: state, logs: [error ?? state.prompt] };
+      let pair: SketchPair;
+      if ('ref' in hit) {
+        if (!payload.firstPoint) return { nextState: pairPick('PICK_POINTS', payload.only, hit) };
+        pair = { type: 'points', a: payload.firstPoint, b: hit };
+      } else {
+        if (!payload.edge) return { nextState: pairPick('PICK_GAP', payload.only, hit) };
+        pair = { type: 'gap', a: payload.edge, b: hit };
+      }
+      if (!sketchPairGeometry(pair)) return { nextState: state, logs: [paramMsg(pair.type === 'gap' ? 'sdNeedParallel' : 'sdAmbiguous')] };
+      return { nextState: pairPlace(pair, payload.only) };
+    }
+    if (state.mode === 'PICK_ANGLE' && payload.edge) {
       const second = secondEdgeAt(doc, payload.edge, pt, pickTol, payload.only);
-      if (second && 'edge' in second) return { nextState: anglePlaceState(payload.edge, second.edge, payload.only) };
-      parallelNote = !!second;
+      return second.edge
+        ? { nextState: anglePlaceState(payload.edge, second.edge, payload.only) }
+        : { nextState: state, logs: [second.error] };
     }
     if (payload.edge && payload.edge2) {
       const signs = sketchAngleSigns(payload.edge, payload.edge2, pt);
@@ -312,10 +400,10 @@ export function tryHandleSketchDimPoint(
       const next = valueState(doc, { ...payload, signs }, pt);
       return next ? { nextState: next } : { nextState: pickState(payload.only), logs: [paramMsg('sdFailed', { msg: paramMsg('sdEdgeGone') })] };
     }
-    if (payload.edge || payload.round) {
+    if (payload.edge || payload.round || payload.pair) {
       const next = valueState(doc, payload, pt);
       if (!next) return { nextState: pickState(payload.only), logs: [paramMsg('sdFailed', { msg: paramMsg('sdEdgeGone') })] };
-      return parallelNote ? { nextState: next, logs: [paramMsg('sdParallelLength')] } : { nextState: next };
+      return { nextState: next };
     }
   }
   return { nextState: state, logs: [paramMsg('sdValueWait')] };
@@ -391,6 +479,11 @@ export function tryHandleSketchDimInput(
   const kw = raw.toUpperCase();
   const payload: SketchDimPayload = state.sketchDim ?? { orient: 'aligned' };
   if (kw === 'CANCEL' || kw === 'ANNULLER') return { nextState: null, logs: [paramMsg('cmdCancelled', { cmd: SKETCHDIM })] };
+  if (state.step < 2 && !payload.round && !payload.pair) {
+    if (kw === 'POINTS' || kw === 'PUNKTER') return { nextState: pairPick('PICK_POINTS', payload.only) };
+    if (kw === 'GAP' || kw === 'PARALLEL') return payload.edge2 ? { nextState: state, logs: [paramMsg('sdNeedParallel')] }
+      : { nextState: pairPick('PICK_GAP', payload.only, payload.edge) };
+  }
   if (state.step === 0) {
     if (kw === '' || kw === 'REPICK') return kw === '' ? { nextState: null, logs: [paramMsg('cmdFinished', { cmd: SKETCHDIM })] } : { nextState: state };
     const orient = ORIENT_KEYWORDS[kw];
@@ -410,12 +503,20 @@ export function tryHandleSketchDimInput(
       if (kw === '' || kw === 'BACK') return { nextState: pickState(payload.only) };
       return { nextState: state, logs: [paramMsg('sdPlaceAngle')] };
     }
+    if ((kw === 'ANGLE' || kw === 'VINKEL') && payload.edge) {
+      return { nextState: {
+        ...state, mode: 'PICK_ANGLE',
+        prompt: paramMsg('dcSecond', { cmd: SKETCHDIM, label: paramMsg('sdBoxAngle') }),
+        options: orientOptions(),
+      } };
+    }
     const orient = ORIENT_KEYWORDS[kw];
     if (orient && payload.edge) return placeEdge(payload.edge, orient, payload.only);
     if (kw === '' || kw === 'BACK') return { nextState: pickState(payload.only, payload.orient) };
-    return { nextState: state, logs: [paramMsg('sdPlace', { orient: orientName(payload.orient) })] };
+    return { nextState: state, logs: [state.prompt] };
   }
   if (kw === 'BACK') {
+    if (payload.pair) return { nextState: pairPlace(payload.pair, payload.only) };
     if (payload.round) return { nextState: roundPlaceState(payload.round, payload.radial ?? 'radius', payload.only) };
     if (payload.edge && payload.edge2) return { nextState: anglePlaceState(payload.edge, payload.edge2, payload.only) };
     if (payload.edge) return { nextState: placeState(payload.edge, payload.orient, payload.only) };
@@ -459,12 +560,25 @@ export function tryComputeSketchDimPreview(
     }
     return preview;
   }
-  // Hovering a second straight edge while placing a length: show the angle it would start instead.
-  const second = state.step === 1 && cursor && payload?.edge && !payload.edge2
-    ? secondEdgeAt(doc, payload.edge, cursor, pickTol, payload.only)
-    : null;
-  if (second && 'edge' in second) {
-    preview.rubberBands.push({ p1: second.edge.p, p2: second.edge.q, color: SECOND_EDGE_COLOR });
+  const mark = (p: Point2D, color: string) => {
+    const r = pickTol * 0.65;
+    preview.rubberBands.push({ p1: { x: p.x - r, y: p.y }, p2: { x: p.x + r, y: p.y }, color },
+      { p1: { x: p.x, y: p.y - r }, p2: { x: p.x, y: p.y + r }, color });
+  };
+  if (payload?.firstPoint) mark(payload.firstPoint.p, HOVER_COLOR);
+  if (payload?.pair?.type === 'points') {
+    mark(payload.pair.a.p, HOVER_COLOR);
+    mark(payload.pair.b.p, SECOND_EDGE_COLOR);
+  } else if (payload?.pair?.type === 'gap') {
+    for (const e of [payload.pair.a, payload.pair.b]) preview.rubberBands.push({ p1: e.p, p2: e.q, color: HOVER_COLOR });
+  }
+  if (state.mode === 'PICK_POINTS' || state.mode === 'PICK_GAP') {
+    const hit = cursor && distancePick(doc, cursor, pickTol, state.mode === 'PICK_POINTS', payload?.only).hit;
+    if (hit && 'ref' in hit) mark(hit.p, SECOND_EDGE_COLOR);
+    else if (hit) preview.rubberBands.push({ p1: hit.p, p2: hit.q, color: SECOND_EDGE_COLOR });
+  } else if (state.mode === 'PICK_ANGLE' && payload?.edge) {
+    const second = cursor && secondEdgeAt(doc, payload.edge, cursor, pickTol, payload.only);
+    if (second?.edge) preview.rubberBands.push({ p1: second.edge.p, p2: second.edge.q, color: SECOND_EDGE_COLOR });
   } else {
     const ghost = ghostDimension(state, doc, cursor);
     if (ghost) preview.entities.push(ghost);
@@ -498,7 +612,7 @@ export function sketchDimValueBoxInfo(
   if (!anchor || !target || !state?.sketchDim) return null;
   const live = refreshSketchTarget(doc, target) ?? target;
   const sd = state.sketchDim;
-  const id = target.type === 'round' ? target.round.entityId : target.type === 'angle' ? `${target.a.entityId}:${target.b.entityId}` : target.edge.entityId;
+  const id = target.type === 'round' ? target.round.entityId : target.type !== 'edge' ? `${target.a.entityId}:${target.b.entityId}` : target.edge.entityId;
   return {
     anchor,
     away: sketchTargetAwayPoint(live),
@@ -511,5 +625,6 @@ export function sketchDimValueBoxInfo(
 export function sketchDimBoxLabelKey(t: SketchTarget): string {
   if (t.type === 'round') return t.radial === 'diameter' ? 'sdBoxDiameter' : 'sdBoxRadius';
   if (t.type === 'angle') return 'sdBoxAngle';
+  if (t.type === 'gap' || t.type === 'points') return 'sdBoxDistance';
   return t.orient === 'horizontal' ? 'sdChipHorizontal' : t.orient === 'vertical' ? 'sdChipVertical' : 'sdBoxLength';
 }

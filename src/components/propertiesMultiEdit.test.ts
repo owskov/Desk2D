@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createBlankDocument } from '@core/types';
 import type { CadDocument, CadEntity, CircleEntity, ParametricConstraint } from '@core/index';
 import { isEntityLocked } from '@core/index';
-import { applyMultiEdit, countReverted, numberRuleError, sharedKindOf, sharedValue, VARIES } from './propertiesMultiEdit';
+import { lineEndAtLength, applyMultiEdit, countReverted, numberRuleError, sharedKindOf, sharedValue, VARIES } from './propertiesMultiEdit';
 import { expectGrowth } from '../test-support/growth';
 
 const base = { layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1 } as const;
@@ -140,4 +140,13 @@ describe('Properties with several objects selected', () => {
       },
     });
   });
+});
+
+it('length edits keep the line start and direction and reject collapse or overflow', () => {
+  const line = { p1: { x: 1, y: 3 }, p2: { x: -2, y: 7 } };
+  expect(lineEndAtLength(line, 10)).toEqual({ x: -5, y: 11 });
+  expect(lineEndAtLength(line, 0.3125)).toEqual({ x: 0.8125, y: 3.25 });
+  expect(lineEndAtLength(line, 5)).toBe(line.p2);
+  for (const length of [0, -5, NaN, Infinity]) expect(lineEndAtLength(line, length)).toBeNull();
+  expect(lineEndAtLength({ ...line, p2: line.p1 }, 5)).toBeNull();
 });

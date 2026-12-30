@@ -161,6 +161,30 @@ function resetCtx(): void {
 
 beforeEach(resetCtx);
 
+describe('Active entity highlight', () => {
+  it.each([true, false])('keeps the path visible with hideActiveHighlightBox=%s', (hideActiveHighlightBox) => {
+    const doc = createBlankDocument();
+    doc.camera = { x: 0, y: 0, zoom: 1 };
+    const line = {
+      ...makeBaseProps(doc), type: 'polyline' as const, closed: false,
+      vertices: [{ x: 40, y: 0 }, { x: 40, y: 30 }, { x: -40, y: 30 }, { x: -40, y: -30 }],
+    };
+    doc.entities.push(line);
+    renderCadOverlay(ctx, 320, 200, doc, {
+      theme: 'dark', selectedIds: new Set(), hoveredId: null, hoveredGrip: null, activeGrip: null,
+      previewEntities: [], rubberBands: [], selectionBox: null, cursorScreen: null, cursorWorld: null,
+      basePoint: null, activeCommand: null, showCrosshair: false, snap: null,
+      uxOverlay: {
+        highlightIds: new Set([line.id]), activeHighlightId: line.id,
+        ...(hideActiveHighlightBox && { hideActiveHighlightBox }),
+      },
+    });
+    expect(rec.named('stroke').some(c => c.state.strokeStyle === '#fbbf24')).toBe(true);
+    expect(rec.named('strokeRect').filter(c => c.state.strokeStyle === '#fbbf24'))
+      .toHaveLength(hideActiveHighlightBox ? 0 : 1);
+  });
+});
+
 describe('SHEETSET index on the model canvas', () => {
   it.each([
     ['dark', '#111122', 'BYLAYER', false, screenInkColor('#111122', 'dark')],
@@ -797,22 +821,38 @@ describe('drawDimensionExtras', () => {
     expect(rec.named('stroke')).toHaveLength(2);
   });
 
-  it('DIMJOGGED with an override center draws rim → 45° jog → override center plus an arrow', () => {
+  it('DIMJOGGED with an override center draws rim → 45° jog → override center clipped clear of the label plus an arrow', () => {
     const e = make({ dimType: 'jogged', jogPoint: { x: 20, y: 30 }, textPos: { x: 60, y: 10 } });
     draw(e);
-    const path = rec.calls.filter((c) => c.name === 'moveTo' || c.name === 'lineTo').slice(0, 4).map((c) => c.args);
-    // Radius along +X: rim (100,0) → (75,0) → (45,30) → override center (20,30)
-    expect(path.map(([x, y]) => [Math.round(x), Math.round(y)])).toEqual([
-      [600, 300],
-      [550, 300],
-      [490, 240],
-      [440, 240],
-    ]);
-    expect(rec.count('stroke')).toBe(1);
+    const segs: Array<[[number, number], [number, number]]> = [];
+    for (let i = 0; i < rec.calls.length - 1; i++) {
+      if (rec.calls[i].name === 'moveTo' && rec.calls[i + 1].name === 'lineTo') {
+        const a = rec.calls[i].args as [number, number];
+        const b = rec.calls[i + 1].args as [number, number];
+        // Exclude the filled arrowhead triangle (which has a second lineTo immediately after).
+        if (rec.calls[i + 2]?.name !== 'lineTo') {
+          segs.push([
+            [Math.round(a[0]), Math.round(a[1])],
+            [Math.round(b[0]), Math.round(b[1])],
+          ]);
+        }
+      }
+    }
+    // Radius along +X: rim (100,0) → (75,0) and (45,30) → override center (20,30) stay intact,
+    // while the 45° jog leg breaks cleanly around the R100.00 text centered near screen (520, 280).
+    expect(segs[0]).toEqual([[600, 300], [550, 300]]);
+    expect(segs[segs.length - 1]).toEqual([[490, 240], [440, 240]]);
+    expect(segs.length).toBeGreaterThanOrEqual(3);
+    for (const [[x1, y1], [x2, y2]] of segs) {
+      expect(closestPointOnSegment({ x: 520, y: 280 }, { x: x1, y: y1 }, { x: x2, y: y2 }).dist).toBeGreaterThan(6);
+    }
+    expect(rec.count('stroke')).toBe(segs.length);
     expect(rec.count('fill')).toBe(1);
-    // Override center on the radius: zig-zag adds two points
+    // Override center on the radius: zig-zag adds extra segments
+    const strokesBefore = rec.count('stroke');
     draw({ ...e, jogPoint: { x: 20, y: 0 } });
-    expect(rec.count('lineTo')).toBe(3 + 2 + 5 + 2);
+    expect(rec.count('stroke') - strokesBefore).toBeGreaterThanOrEqual(5);
+    expect(rec.count('fill')).toBe(2);
     draw({ ...e, p2: e.p1 });
     draw({ ...e, jogPoint: { x: 300, y: 10 } });
     draw({ ...e, jogPoint: e.p2 });
@@ -1711,5 +1751,43 @@ describe('a dimension value moved outside its dimension line, zoomed out and on 
     renderCadScene(ctx, W, H, doc, { ...overlay, selectedIds: new Set(['moved']) });
     const sel = rec.named('stroke').filter((s) => s.state.strokeStyle === '#60a5fa');
     expect(sel.length).toBeGreaterThan(0);
+  });
+});
+
+// ---------- POINT SIZE ON SCREEN (tastatur-valg-01) ----------
+
+describe('PDSIZE on the model canvas', () => {
+  // PDMODE 34 = plus with a circle: the circle radius is S/2, where S is the mark size in pixels.
+  const circleRadius = (pdsize: number, zoom = 2): number | undefined => {
+    resetCtx();
+    const doc = createBlankDocument('Points', 'mm');
+    doc.camera = { x: 0, y: 0, zoom };
+    doc.settings.pdmode = 34;
+    doc.settings.pdsize = pdsize;
+    doc.entities.push({ ...makeBaseProps(doc), id: 'p1', type: 'point', position: { x: 0, y: 0 } } as CadEntity);
+    renderCadScene(ctx, 800, 600, doc, {
+      theme: 'dark', selectedIds: new Set(),
+      hoveredId: null, hoveredGrip: null, activeGrip: null, previewEntities: [],
+      rubberBands: [], selectionBox: null, snap: null, cursorScreen: null, cursorWorld: null,
+      basePoint: null, activeCommand: null, showCrosshair: false,
+    });
+    const arc = rec.named('arc').find((c) => Math.abs(Number(c.args[0]) - 400) < 0.5 && Math.abs(Number(c.args[1]) - 300) < 0.5);
+    return arc ? Number(arc.args[2]) : undefined;
+  };
+
+  it('a positive PDSIZE is a size in drawing units, so it grows with the zoom', () => {
+    expect(circleRadius(20)).toBeCloseTo(20, 5); // S = 20 units × 2 px = 40 px
+    expect(circleRadius(200)).toBeCloseTo(200, 5);
+    expect(circleRadius(20, 4)).toBeCloseTo(40, 5);
+  });
+
+  it('PDSIZE 0 is 5 % and a negative PDSIZE that percent of the view height', () => {
+    expect(circleRadius(0)).toBeCloseTo(7.5, 5); // S = 5 / 200 × 600 px = 15 px
+    expect(circleRadius(-20)).toBeCloseTo(30, 5); // S = 20 / 200 × 600 px = 60 px
+    expect(circleRadius(-20, 8)).toBeCloseTo(30, 5); // relative sizes do not follow the zoom
+  });
+
+  it('a very small mark is still drawn 4 px across', () => {
+    expect(circleRadius(0.1)).toBeCloseTo(2, 5);
   });
 });

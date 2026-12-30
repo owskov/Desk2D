@@ -30,7 +30,6 @@ import {
   polygonCentroid,
   projectPointOnLine,
   RAD2DEG,
-  rotatePoint,
   samplePolyline,
   tangentPointsFromPointToCircle,
 } from '@geom/index';
@@ -46,16 +45,16 @@ import {
   entityToPrimitives,
   getCachedSplinePoints,
   getDocumentSceneIndex,
-  getPdfUnderlayFrameCorners,
   getPdfUnderlayWorldEntities,
   isLargeDocumentForIndex,
   mayContainConstructionLine,
   nearUnboundedEntry,
   transformEntityByMatrix,
+  underlayVisibleOutline,
 } from './entityOps';
 import { resolveDynamicInsertEntities } from './blockOps';
 import { CompiledInsert, getCachedPolylinePieces } from './spatialIndex';
-import { getCachedRegionSnapData, isAngleOnRegionEllipse, regionToPrimitives } from './regionSnap';
+import { getCachedPolylineTessellatedCurves, getCachedRegionSnapData, isAngleOnRegionEllipse, regionToPrimitives } from './regionSnap';
 import { applyIsometricConstraint, resolveExtendedSnap } from './precisionOps';
 
 export type SnapKind =
@@ -91,6 +90,41 @@ export interface SnapResult {
   entityId?: string;
   /** Optional solver-compatible point/edge index on `entityId` (0=p1/start, 1=p2/end, 2=center, or polyline vertex index) */
   pointIndex?: number;
+}
+
+export interface TrackingGuideAnchor {
+  origin: Point2D;
+  /** Unit direction vector along the active guide ray pointing from origin toward the cursor. */
+  dir: Point2D;
+  kind: 'otrack' | 'polar';
+}
+
+/**
+ * Extract the active single tracking ray (OTRACK or POLAR/ORTHO) so Direct Distance Entry can
+ * place a point at an exact distance along the displayed guide line — including before a basePoint
+ * exists (e.g. CIRCLE center or first point of draw commands).
+ */
+export function extractTrackingGuideAnchor(
+  snap: SnapResult | null | undefined,
+  cursorPoint?: Point2D | null,
+): TrackingGuideAnchor | null {
+  if (!snap || (snap.kind !== 'otrack' && snap.kind !== 'polar') || !snap.guides.length) return null;
+  // Two crossing OTrack guides define an intersection point rather than a single distance ray.
+  if (snap.kind === 'otrack' && snap.guides.length > 1) return null;
+  const guide = snap.guides[0];
+  const pt = cursorPoint ?? snap.point;
+  const rawUx = Math.cos(guide.angleRad);
+  const rawUy = Math.sin(guide.angleRad);
+  const ux = Math.abs(rawUx) < 1e-12 ? 0 : rawUx;
+  const uy = Math.abs(rawUy) < 1e-12 ? 0 : rawUy;
+  const proj = (pt.x - guide.origin.x) * ux + (pt.y - guide.origin.y) * uy;
+  if (!Number.isFinite(proj) || Math.abs(proj) <= 1e-6) return null;
+  const sign = proj >= 0 ? 1 : -1;
+  return {
+    origin: guide.origin,
+    dir: { x: sign * ux || 0, y: sign * uy || 0 },
+    kind: snap.kind,
+  };
 }
 
 interface SnapCandidate {
@@ -139,11 +173,11 @@ const INTERSECTABLE_SNAP_TYPES = new Set<CadEntity['type']>([
 ]);
 
 function polylineHasArc(e: Extract<CadEntity, { type: 'polyline' }>): boolean {
-  return e.vertices.some((v) => v.bulge !== undefined && Math.abs(v.bulge) > 1e-6);
+  return e.vertices.some((v) => v.bulge !== undefined && Math.abs(v.bulge) > 1e-6) || getCachedPolylineTessellatedCurves(e).length > 0;
 }
 
 function regionHasCurvedCenter(e: Extract<CadEntity, { type: 'region' }>): boolean {
-  return Boolean(e.curves && e.curves.length > 0 && getCachedRegionSnapData(e).hasCurvedCenter);
+  return getCachedRegionSnapData(e).hasCurvedCenter;
 }
 
 function blockHasCurvedCenter(
@@ -192,9 +226,9 @@ function collectRegionCentersOnly(
   out: SnapCandidate[],
   entityId?: string,
 ): void {
-  if (!entity.curves || entity.curves.length === 0) return;
   const data = getCachedRegionSnapData(entity);
   const curves = data.curves;
+  if (curves.length === 0) return;
   const cx = cursor.x;
   const cy = cursor.y;
   const ap2 = aperture * aperture;
@@ -241,6 +275,12 @@ function collectPolylineCentersOnly(
     if (pc.kind !== 'arc') continue;
     const d = dist(cursor, pc.arc.center);
     if (d <= aperture) out.push({ point: pc.arc.center, kind: 'center', priority: 3, dist: d });
+  }
+  const tess = getCachedPolylineTessellatedCurves(entity);
+  for (let i = 0; i < tess.length; i++) {
+    const c = tess[i];
+    const d = dist(cursor, c.center);
+    if (d <= aperture) out.push({ point: c.center, kind: 'center', priority: 3, dist: d });
   }
 }
 
@@ -309,7 +349,13 @@ function collectCompositeCentersFast(
         const d = dist(cursor, c);
         if (d <= aperture) out.push({ point: c, kind: 'center', priority: 3, dist: d });
       }
-    } else if (ch.type === 'region' && ch.curves && ch.curves.length > 0) {
+      const tess = getCachedPolylineTessellatedCurves(ch);
+      for (let ti = 0; ti < tess.length; ti++) {
+        const c = matApply(m, tess[ti].center);
+        const d = dist(cursor, c);
+        if (d <= aperture) out.push({ point: c, kind: 'center', priority: 3, dist: d });
+      }
+    } else if (ch.type === 'region') {
       const curves = getCachedRegionSnapData(ch).curves;
       for (let ci = 0; ci < curves.length; ci++) {
         const c = matApply(m, curves[ci].center);
@@ -347,7 +393,12 @@ function collectCompiledInsertCenters(
         const d = dist(cursor, pc.arc.center);
         if (d <= aperture) out.push({ point: pc.arc.center, kind: 'center', priority: 3, dist: d });
       }
-    } else if (lf.type === 'region' && lf.curves && lf.curves.length > 0) {
+      const tess = getCachedPolylineTessellatedCurves(lf);
+      for (let ti = 0; ti < tess.length; ti++) {
+        const d = dist(cursor, tess[ti].center);
+        if (d <= aperture) out.push({ point: tess[ti].center, kind: 'center', priority: 3, dist: d });
+      }
+    } else if (lf.type === 'region') {
       collectRegionCentersOnly(lf, cursor, modes, aperture, out);
     }
   }
@@ -935,6 +986,37 @@ function collectEntitySnapCandidates(
           push(cp, 'nearest', 9, vIdx);
         }
       }
+      if (m.center || m.quadrant) {
+        const tess = getCachedPolylineTessellatedCurves(entity);
+        const allowRim = m.center && centerOnly(m);
+        for (let i = 0; i < tess.length; i++) {
+          const c = tess[i];
+          if (m.center) {
+            const dCenter = dist(cursor, c.center);
+            const dRim = c.kind === 'arc' ? closestPointOnArc(cursor, c).dist : Math.abs(dCenter - c.radius);
+            const direct = dCenter <= aperture && (dCenter <= dRim || allowRim);
+            const indirect = allowRim && dRim <= aperture * 0.8;
+            if (direct || indirect) {
+              out.push({
+                point: { x: c.center.x, y: c.center.y },
+                kind: 'center',
+                priority: 3,
+                dist: indirect ? Math.min(dCenter, dRim) : dCenter,
+                entityId: topId,
+              });
+            }
+          }
+          if (m.quadrant) {
+            for (let q = 0; q < 4; q++) {
+              const ang = q * (Math.PI * 0.5);
+              if (c.kind === 'arc' && !isAngleOnArc(ang, c.startAngle, c.endAngle, c.clockwise)) continue;
+              const qp = { x: c.center.x + c.radius * Math.cos(ang), y: c.center.y + c.radius * Math.sin(ang) };
+              const dq = dist(cursor, qp);
+              if (dq <= aperture) out.push({ point: qp, kind: 'quadrant', priority: 3, dist: dq, entityId: topId });
+            }
+          }
+        }
+      }
       if (m.geometricCenter && entity.closed && entity.vertices.length >= 3) {
         push(polygonCentroid(samplePolyline(entity.vertices, true)), 'geometricCenter', 5);
       }
@@ -1199,22 +1281,14 @@ function collectEntitySnapCandidates(
       break;
     }
     case 'image': {
-      if (m.endpoint) {
-        const corners = [
-          entity.position,
-          { x: entity.position.x + entity.width, y: entity.position.y },
-          { x: entity.position.x + entity.width, y: entity.position.y + entity.height },
-          { x: entity.position.x, y: entity.position.y + entity.height },
-        ].map((p) => rotatePoint(p, entity.position, entity.rotation));
-        for (const c of corners) push(c, 'endpoint', 2);
-      }
+      // The corners of the visible part (billede-placering-01): a clipped picture's old corners are empty space.
+      if (m.endpoint) for (const c of underlayVisibleOutline(entity)) push(c, 'endpoint', 2);
       break;
     }
     case 'pdfunderlay': {
       if (!entity.snapEnabled) break;
       if (m.endpoint) {
-        const corners = getPdfUnderlayFrameCorners(entity);
-        for (const c of corners) push(c, 'endpoint', 1);
+        for (const c of underlayVisibleOutline(entity)) push(c, 'endpoint', 1);
       }
       if (m.node) push(entity.position, 'node', 2);
       if (depth < 3) {
@@ -1235,6 +1309,10 @@ function collectEntitySnapCandidates(
   }
 }
 
+export function snapApertureWorld(zoom: number): number {
+  return 14 / Math.max(zoom, MIN_CAMERA_ZOOM);
+}
+
 /**
  * Full AutoCAD Snap Resolver:
  * 1. OSNAP (Endpoint, Midpoint, Center, Quadrant, Intersection, Perpendicular, Tangent, Node, GeoCenter, Nearest)
@@ -1252,7 +1330,7 @@ export function resolveSnap(
   hoveredLine?: LineEntity | null,
 ): SnapResult {
   const s = doc.settings;
-  const apertureWorld = 14 / Math.max(zoom, MIN_CAMERA_ZOOM);
+  const apertureWorld = snapApertureWorld(zoom);
   const guides: GuideRay[] = [];
 
   // 1. OSNAP (standard + extended EXT / PAR / INS)
@@ -1627,33 +1705,78 @@ export function resolveSnap(
   let kind: SnapKind | null = null;
   let label = '';
 
-  // 2. OTRACK (Object Snap Tracking from hovered/acquired snap points)
+  // 2. OTRACK (Object Snap Tracking from hovered/acquired snap points, honoring UCS and Polar angles)
+  const ucsRot = doc.ucs?.rotation ?? 0;
   if (s.otrack && trackedPoints.length > 0) {
     const tol = 8 / Math.max(zoom, MIN_CAMERA_ZOOM);
-    let alignedX: number | null = null;
-    let alignedY: number | null = null;
-    for (const tp of trackedPoints) {
-      if (alignedX === null && Math.abs(working.x - tp.x) <= tol) {
-        alignedX = tp.x;
-        guides.push({ origin: tp, angleRad: Math.PI * 0.5, label: 'OTrack 90°' });
+    const cosU = Math.cos(ucsRot);
+    const sinU = Math.sin(ucsRot);
+    let alignedU: { tp: Point2D; localX: number } | null = null;
+    let alignedV: { tp: Point2D; localY: number } | null = null;
+    // Check most recently acquired tracking points first
+    for (let i = trackedPoints.length - 1; i >= 0; i--) {
+      const tp = trackedPoints[i];
+      const dx = working.x - tp.x;
+      const dy = working.y - tp.y;
+      const localX = dx * cosU + dy * sinU;
+      const localY = -dx * sinU + dy * cosU;
+      if (alignedU === null && Math.abs(localX) <= tol) {
+        alignedU = { tp, localX };
+        guides.push({ origin: tp, angleRad: Math.PI * 0.5 + ucsRot, label: 'OTrack 90°' });
       }
-      if (alignedY === null && Math.abs(working.y - tp.y) <= tol) {
-        alignedY = tp.y;
-        guides.push({ origin: tp, angleRad: 0, label: 'OTrack 0°' });
+      if (alignedV === null && Math.abs(localY) <= tol) {
+        alignedV = { tp, localY };
+        guides.push({ origin: tp, angleRad: ucsRot, label: 'OTrack 0°' });
       }
     }
-    if (alignedX !== null || alignedY !== null) {
-      working = {
-        x: alignedX ?? working.x,
-        y: alignedY ?? working.y,
-      };
+    if (alignedU !== null || alignedV !== null) {
+      if (alignedU !== null && alignedV !== null) {
+        // Intersection of the two orthogonal OTrack lines in UCS coordinates
+        const rx = alignedU.tp.x * cosU + alignedU.tp.y * sinU;
+        const ry = -alignedV.tp.x * sinU + alignedV.tp.y * cosU;
+        working = {
+          x: rx * cosU - ry * sinU,
+          y: rx * sinU + ry * cosU,
+        };
+      } else if (alignedU !== null) {
+        working = {
+          x: working.x - alignedU.localX * cosU,
+          y: working.y - alignedU.localX * sinU,
+        };
+      } else if (alignedV !== null) {
+        working = {
+          x: working.x + alignedV.localY * sinU,
+          y: working.y - alignedV.localY * cosU,
+        };
+      }
       kind = 'otrack';
       label = 'OTrack';
+    } else if (s.polar) {
+      // Track along Polar angle increments from acquired OTrack points too
+      const stepDeg = Math.max(5, s.polarAngleDeg || 45);
+      const snapThreshDeg = 4.5;
+      for (let i = trackedPoints.length - 1; i >= 0; i--) {
+        const tp = trackedPoints[i];
+        const dx = working.x - tp.x;
+        const dy = working.y - tp.y;
+        const r = Math.hypot(dx, dy);
+        if (r <= tol) continue;
+        const localAng = Math.atan2(dy, dx) - ucsRot;
+        const curDeg = (localAng * RAD2DEG + 720) % 360;
+        const nearestDeg = Math.round(curDeg / stepDeg) * stepDeg;
+        if (Math.abs(curDeg - nearestDeg) <= snapThreshDeg) {
+          const rad = (nearestDeg % 360) * DEG2RAD + ucsRot;
+          working = polarPoint(tp, r, rad);
+          guides.push({ origin: tp, angleRad: rad, label: `OTrack ${Math.round(nearestDeg % 360)}°` });
+          kind = 'otrack';
+          label = `OTrack ${Math.round(nearestDeg % 360)}°`;
+          break;
+        }
+      }
     }
   }
 
   // 3. Isometric Snap (ISOPLANE) / ORTHO (F8) / POLAR Tracking (F10) — honors active 2D UCS rotation!
-  const ucsRot = doc.ucs?.rotation ?? 0;
   if (basePoint && kind !== 'otrack') {
     const dx = working.x - basePoint.x;
     const dy = working.y - basePoint.y;

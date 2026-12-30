@@ -183,6 +183,44 @@ describe('drawing templates UI across Welcome, Settings, File menu, and + dropdo
     expect(html.indexOf('Sample Drawings')).toBeLessThan(html.indexOf('Open Template File (.dwt / .f2dt)…'));
   });
 
+  it('+ ▾ and File → New from Template list the same names, order and start mark in every language (skabelon-indgange-01)', async () => {
+    const noop = () => {};
+    // My Templates (Recent Drawings) is part of the same list in both menus.
+    const mine = () => createElement('div', { 'data-testid': 'my-templates-probe' }, 'Shop plate template');
+    const entries = (html: string, prefix: string) =>
+      [...html.matchAll(new RegExp(`<button[^>]*data-testid="${prefix}-([a-z-]+)"[^>]*>(.*?)</button>`, 'g'))].map((m) => [m[1], m[2].replace(/<[^>]+>/g, '')]);
+    for (const lang of ['en', 'da', 'zh'] as const) {
+      await loadAppLanguage(lang);
+      const wrap = (child: ReturnType<typeof createElement>) => decode(renderToStaticMarkup(createElement(UiLanguageProvider, { lang, children: child })));
+      const plus = wrap(createElement(NewTemplateMenu, {
+        open: true, anchorRect: null, position: null, uiLang: lang, onClose: noop, onSelectTemplate: noop, onOpenTemplateFile: noop,
+        startTemplateId: 'floorplan-empty-mm', renderMyTemplates: mine,
+      }));
+      const file = wrap(createElement(FileMenuDropdown, {
+        open: true, defaultTemplatesOpen: true, anchorRect: null, onClose: noop, uiLang: lang, activeSaveFormat: 'f2d',
+        tabCount: 1, dirtyTabCount: 0, closableSavedTabCount: 0, hasAutosave: false, onNewBlank: noop,
+        onNewFromTemplate: noop, onOpenTemplateFile: noop, startTemplateId: 'floorplan-empty-mm', onOpenFiles: noop, onSave: noop,
+        onOpenSaveAs: noop, onSaveAll: noop, onSaveAllToFolder: noop, onSaveTemplate: noop, onOpenPlot: noop,
+        onOpenBatchPdf: noop, onOpenBatchExport: noop, onExportDwg: noop, onExportDxf: noop, onExportSvg: noop,
+        onExportPng: noop, onExportETransmit: noop, onOpenRename: noop, onDuplicateTab: noop, onCloseActiveTab: noop,
+        onCloseOtherTabs: noop, onCloseSavedTabs: noop, onCloseAllTabs: noop, renderMyTemplates: mine,
+      }));
+      for (const html of [plus, file]) {
+        const at = html.indexOf('my-templates-probe');
+        expect(at).toBeGreaterThan(html.lastIndexOf('-floorplan'));
+        expect(at).toBeLessThan(html.indexOf('-open-file"'));
+      }
+      const a = entries(plus, 'new-template');
+      const b = entries(file, 'file-menu-template');
+      expect(a.length).toBe(DRAWING_TEMPLATES.length + 1);
+      expect(b).toEqual(a);
+      const marked = a.filter(([, text]) => text.includes(trUi('At startup', lang)));
+      expect(marked.map(([id]) => id)).toEqual(['floorplan-empty-mm']);
+      // The flyout is its own menu, so the File menu itself does not grow when it opens.
+      expect(file).toContain('data-testid="file-menu-templates-list" role="menu"');
+    }
+  });
+
   it('StatusBar shows the active scale of each template (1:50 for floor plan, 1:1 for workshop/blank)', () => {
     const noop = () => {};
     const renderStatusScale = (doc: ReturnType<typeof createBlankDocument>) => {
@@ -193,6 +231,8 @@ describe('drawing templates UI across Welcome, Settings, File menu, and + dropdo
         onUpdateSettings: noop,
         onUpdateOsnap: noop,
         onSwitchSpace: noop,
+        onAddSheet: noop,
+        onSheetAction: noop,
         onOpenUnits: noop,
         onResetUcs: noop,
         onZoomExtents: noop,

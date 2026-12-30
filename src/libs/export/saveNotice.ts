@@ -1,5 +1,10 @@
+import { exchangeIssues } from '@core/cadExchangeGeometry';
 import { appLanguageTag, formatUi, trBi, tUi, type AppLanguage } from '@core/i18n';
 import { translateTitleFieldNote } from '@core/titleBlockFile';
+import { MAX_DRAWING_ZIP_BYTES } from './drawingZip';
+
+const SAVE_ALL_ZIP_TOO_LARGE = 'SAVEALL: Nothing was saved. Together the {count} drawings would make a ZIP file of {size} MB, and Desk2D opens ZIP files of at most {max} MB. Save them in smaller groups: close some tabs and use Save All again, or save each drawing with Save As….';
+const SAVE_ALL_ZIP_TOO_LARGE_FOLDER = 'SAVEALL: Nothing was saved. Together the {count} drawings would make a ZIP file of {size} MB, and Desk2D opens ZIP files of at most {max} MB. Save them as separate files with Save All to Folder…, or in smaller groups: close some tabs and use Save All again.';
 
 /** oversaet-rest-app-01: the save notices in every UI language (catalog keys under "app.history::", English as the key). */
 const say2 = (english: string, lang: AppLanguage, vars: Record<string, string | number> = {}) =>
@@ -98,6 +103,20 @@ const xrefLinksLost = (note: string): { n: number; names: string } | null => {
 };
 const xrefLinksSentence = (l: { n: number; names: string }, lang: AppLanguage) =>
   say(l.n === 1 ? 'dwgAsk.xrefLinks.one' : 'dwgAsk.xrefLinks.many', lang, { n: l.n, names: l.names });
+
+/**
+ * e.g. `Linetypes saved without their text or shapes (2: GAS_LINE, ZIGZAG)` (linjetyper-bevares-01): a DXF the drawing
+ * came from keeps them, a DWG save writes them as before, as lines without the text or shapes. DXF and .f2d keep them.
+ */
+export function complexLinetypeLossNote(names: readonly string[]): string {
+  return 'Linetypes saved without their text or shapes (' + names.length + ': ' + names.join(', ') + ')';
+}
+const complexLinetypeLoss = (note: string): { n: number; names: string } | null => {
+  const m = /^Linetypes saved without their text or shapes \((\d+): (.*)\)$/s.exec(note);
+  return m ? { n: Number(m[1]), names: m[2] } : null;
+};
+const complexLinetypeSentence = (l: { n: number; names: string }, lang: AppLanguage) =>
+  say(l.n === 1 ? 'complexLinetypes.dwgAsk.one' : 'complexLinetypes.dwgAsk.many', lang, { n: l.n, names: l.names });
 
 /** e.g. `Parametric data omitted (constraints × 10, variables × 2)`: a DWG file keeps only the solved geometry. */
 export function parametricLossNote(constraints: number, variables: number): string {
@@ -367,8 +386,15 @@ function viewportPart(part: string, lang: AppLanguage): string | null {
   return null;
 }
 
+const viewportLimit = /^(\d+) native layout viewport\(s\) saved without some Desk2D settings/;
+const viewportLimitText = (note: string, lang: AppLanguage) =>
+  say('Some Desk2D settings were too large to save for {v0} viewports.', lang, { v0: viewportLimit.exec(note)![1] });
+
 /** A DWG writer note in the UI language. Unknown notes stay as written. */
+export const productionLossNote = 'Sheet, material or toolpath data omitted';
+
 function writerNote(note: string, lang: AppLanguage): string {
+  if (note === productionLossNote) return say('productionExchange.save', lang);
   if (FIXED_NOTES.has(note)) return say2(note, lang);
   const states = layerStatesParts(note);
   if (states) return say2('Layer states omitted ({names})', lang, { names: quoted(states, lang) });
@@ -382,6 +408,8 @@ function writerNote(note: string, lang: AppLanguage): string {
   if (arrays) return say(arrays === 1 ? 'arrayExchange.log.one' : 'arrayExchange.log.many', lang, { n: arrays });
   const links = xrefLinksLost(note);
   if (links) return xrefLinksSentence(links, lang);
+  const linetypes = complexLinetypeLoss(note);
+  if (linetypes) return complexLinetypeSentence(linetypes, lang);
   const underlays = pdfUnderlayLoss(note);
   if (underlays) return say(underlays.n === 1 ? 'pdfUnderlayLoss.log.one' : 'pdfUnderlayLoss.log.many', lang, underlays);
   const clips = blockClipLoss(note);
@@ -390,6 +418,7 @@ function writerNote(note: string, lang: AppLanguage): string {
   if (images) return say(images.n === 1 ? 'imageLink.log.one' : 'imageLink.log.many', lang, images);
   const parametric = parametricParts(note);
   if (parametric) return say('dwgAsk.notKept', lang, { list: joinAnd(parametricItems(parametric, lang), lang) });
+  if (viewportLimit.test(note)) return viewportLimitText(note, lang);
   const titleNote = translateTitleFieldNote(note, lang);
   if (titleNote) return titleNote;
   let m = /^Omitted (\d+) hidden objects? \(hidden-only block definitions removed\)$/.exec(note);
@@ -411,6 +440,7 @@ function writerNote(note: string, lang: AppLanguage): string {
 }
 
 export function saveDetail(note: string, lang: AppLanguage): string {
+  if (exchangeIssues.some(key => key === note)) return say(note, lang);
   const links = dimensionLinkLossCount(note);
   if (links) return say(links === 1 ? 'dimLinkLoss.log.one' : 'dimLinkLoss.log.many', lang, { n: links });
   const kept = arraysKeptCount(note);
@@ -540,19 +570,24 @@ function dwgLosses(notices: readonly string[]) {
   const parametric = notices.map(parametricParts).find(Boolean) ?? null;
   const custom = notices.includes('Custom properties omitted');
   const metadata = notices.includes('Drawing metadata omitted');
-  const named = (n: string) => isPalette(n) || !!loweredParts(n) || !!viewportParts(n) || !!wireLossCount(n) || !!annotativeLossCount(n) ||
+  const named = (n: string) => exchangeIssues.some(key => key === n) || n === productionLossNote || isPalette(n) || !!loweredParts(n) || !!viewportParts(n) ||
+    viewportLimit.test(n) || !!wireLossCount(n) || !!annotativeLossCount(n) ||
     !!layerStatesParts(n) || !!xrefBlocksCount(n) || !!xrefLinksLost(n) || !!parametricParts(n) || !!arrayLossCount(n) || !!pdfUnderlayLoss(n) || !!imageLoss(n) ||
-    !!dimensionLinkLossCount(n) || !!blockClipLoss(n) || n === 'Custom properties omitted' || n === 'Drawing metadata omitted';
+    !!dimensionLinkLossCount(n) || !!blockClipLoss(n) || !!complexLinetypeLoss(n) || n === 'Custom properties omitted' || n === 'Drawing metadata omitted';
   return {
     lowered: notices.map(loweredParts).find(Boolean) ?? null,
     clips: notices.map(blockClipLoss).find(Boolean) ?? null,
     underlays: notices.map(pdfUnderlayLoss).find(Boolean) ?? null,
     images: notices.map(imageLoss).find(Boolean) ?? null,
     // Arrays and dimensions without a link are named with their count, never as "other Desk2D data" (dwg-moenster-advarsel-01).
+    exchange: exchangeIssues.filter(key => notices.includes(key)),
+    production: notices.includes(productionLossNote),
     arrays: notices.map(arrayLossCount).find(Boolean) ?? 0,
     links: notices.map(dimensionLinkLossCount).find(Boolean) ?? 0,
     xrefs: notices.map(xrefBlocksCount).find(Boolean) ?? 0,
     xrefLinks: notices.map(xrefLinksLost).find(Boolean) ?? null,
+    limitedViews: notices.find(n => viewportLimit.test(n)),
+    linetypes: notices.map(complexLinetypeLoss).find(Boolean) ?? null,
     viewports: notices.map(viewportParts).find(Boolean) ?? null,
     states: notices.map(layerStatesParts).find(Boolean) ?? null,
     wires: notices.map(wireLossCount).find(Boolean) ?? 0,
@@ -562,7 +597,8 @@ function dwgLosses(notices: readonly string[]) {
   };
 }
 type DwgLosses = ReturnType<typeof dwgLosses>;
-const anyLoss = (l: DwgLosses) => !!(l.lowered || l.clips || l.underlays || l.images || l.arrays || l.xrefs || l.xrefLinks || l.viewports || l.states || l.wires || l.annotative ||
+const anyLoss = (l: DwgLosses) => !!(l.exchange.length || l.production || l.lowered || l.clips || l.underlays || l.images || l.arrays || l.xrefs || l.xrefLinks ||
+  l.viewports || l.linetypes || l.limitedViews || l.states || l.wires || l.annotative ||
   l.parametric || l.links || l.custom || l.metadata || l.other);
 
 /** Constraints, variables, custom properties and drawing metadata: named in one list, so the question stays short. */
@@ -585,12 +621,16 @@ function dwgLossParts(notices: readonly string[], lang: AppLanguage): string[] {
     ...(l.xrefs ? [say(l.xrefs === 1 ? 'dwgAsk.part.xrefs.one' : 'dwgAsk.part.xrefs.many', lang, { n: l.xrefs })] : []),
     ...(l.xrefLinks ? [say(l.xrefLinks.n === 1 ? 'dwgAsk.part.xrefLinks.one' : 'dwgAsk.part.xrefLinks.many', lang, { n: l.xrefLinks.n })] : []),
     ...(l.lowered ? [say('dwgAsk.part.lowered', lang, { list: loweredList(l.lowered, lang) })] : []),
+    ...l.exchange.map(key => say(key, lang)),
+    ...(l.production ? [say('productionExchange.save', lang)] : []),
+    ...(l.linetypes ? [say(l.linetypes.n === 1 ? 'complexLinetypes.part.one' : 'complexLinetypes.part.many', lang, { n: l.linetypes.n })] : []),
     ...(l.arrays ? [say(l.arrays === 1 ? 'arrayExchange.part.one' : 'arrayExchange.part.many', lang, { n: l.arrays })] : []),
     ...(l.links ? [say(l.links === 1 ? 'dimLinkLoss.part.one' : 'dimLinkLoss.part.many', lang, { n: l.links })] : []),
     ...notKeptItems(l, lang),
     ...(l.states ? [say(l.states.length === 1 ? 'dwgAsk.part.layerStates.one' : 'dwgAsk.part.layerStates.many', lang, { list: quoted(l.states, lang) })] : []),
     ...(l.wires ? [say(l.wires === 1 ? 'dwgAsk.part.wires.one' : 'dwgAsk.part.wires.many', lang, { n: l.wires })] : []),
     ...(l.annotative ? [say(l.annotative === 1 ? 'dwgAsk.part.annotative.one' : 'dwgAsk.part.annotative.many', lang, { n: l.annotative })] : []),
+    ...(l.limitedViews ? [viewportLimitText(l.limitedViews, lang)] : []),
     ...(viewports ? [say(viewports === 1 ? 'dwgAsk.part.viewports.one' : 'dwgAsk.part.viewports.many', lang, { n: viewports })] : []),
     ...(l.other ? [say('dwgAsk.part.other', lang)] : []),
   ];
@@ -629,13 +669,18 @@ export function dwgLossQuestion(
     sentences.push(text.charAt(0).toUpperCase() + text.slice(1));
   }
   // Arrays the file cannot open as arrays again (dwg-moenster-advarsel-01). Those it keeps are not a loss.
+  for (const key of losses.exchange) sentences.push(say(key, lang));
+  if (losses.production) sentences.push(say('productionExchange.save', lang));
   if (losses.arrays) sentences.push(say(losses.arrays === 1 ? 'arrayExchange.dwgAsk.one' : 'arrayExchange.dwgAsk.many', lang, { n: losses.arrays }));
   // XREFs (dwg-xref-tab-01): Desk2D keeps them, other programs get blocks without the link to the source file.
   if (losses.xrefs) sentences.push(say(losses.xrefs === 1 ? 'dwgAsk.xrefs.one' : 'dwgAsk.xrefs.many', lang, { n: losses.xrefs }));
   if (losses.xrefLinks) sentences.push(xrefLinksSentence(losses.xrefLinks, lang));
+  // Linetypes with text or shapes from a DXF (linjetyper-bevares-01): the DWG gets lines without them.
+  if (losses.linetypes) sentences.push(complexLinetypeSentence(losses.linetypes, lang));
   const notKept = notKeptItems(losses, lang);
   if (notKept.length) sentences.push(say('dwgAsk.notKept', lang, { list: joinAnd(notKept, lang) }));
-  // Viewports on the sheets are named on their own (director, 24/12): other CAD programs show the sheets without them.
+  if (losses.limitedViews) sentences.push(viewportLimitText(losses.limitedViews, lang));
+  // Older export reports can still describe sheets without native views.
   if (viewports?.kept) sentences.push(say(viewports.kept === 1 ? 'dwgAsk.viewports.one' : 'dwgAsk.viewports.many', lang, { n: viewports.kept }));
   if (viewports?.dropped) {
     sentences.push(say(viewports.dropped === 1 ? 'dwgAsk.viewportsDropped.one' : 'dwgAsk.viewportsDropped.many', lang, { n: viewports.dropped }));
@@ -719,7 +764,6 @@ const DXF_EXPORT_NOTES: ReadonlySet<string> = new Set([
   'tables exported as grid lines + text',
   'MLINEs exported as parallel lines',
   'MLINE wall openings kept as fixed geometry',
-  'WIPEOUTs exported as boundary polylines',
   'Gradients are kept in Desk2D; other programs show a solid fill',
   'Regions are kept in Desk2D; other programs show a solid fill and outline',
   'ARCTEXT exploded to per-glyph TEXT',
@@ -799,8 +843,17 @@ export function dxfLossQuestionFiles(files: readonly { fileName: string; losses:
   return { ...first, message, detail: say('dwgAsk.detailFiles', lang), alsoF2d: say('dwgAsk.alsoF2dFiles', lang) };
 }
 
-/** SAVEALL to a folder failed: "<file> already exists" (export/batchFileOps.ts) in the UI language, anything else as written. */
-export function saveAllError(err: unknown, lang: AppLanguage): string {
+/**
+ * SAVEALL failed: "<file> already exists" (export/batchFileOps.ts) or a ZIP larger than Desk2D opens again
+ * (`SaveAllZipTooLargeError`, with the ways to save in smaller groups; `folder` when Save All to Folder… can write
+ * to a folder here) in the UI language, anything else as written.
+ */
+export function saveAllError(err: unknown, lang: AppLanguage, options: { folder?: boolean } = {}): string {
+  const tooLarge = err as { name?: string; zipBytes?: number; count?: number };
+  if (tooLarge?.name === 'SaveAllZipTooLargeError' && typeof tooLarge.zipBytes === 'number') {
+    const vars = { count: tooLarge.count ?? 0, size: Math.ceil(tooLarge.zipBytes / (1024 * 1024)), max: MAX_DRAWING_ZIP_BYTES / (1024 * 1024) };
+    return say2(options.folder ? SAVE_ALL_ZIP_TOO_LARGE_FOLDER : SAVE_ALL_ZIP_TOO_LARGE, lang, vars);
+  }
   const exists = /^(.+) already exists\. Choose an empty folder\.$/s.exec((err as Error)?.message ?? '');
   return exists ? say2('SAVEALL: {file} already exists. Choose an empty folder.', lang, { file: exists[1] }) : 'SAVEALL: ' + String(err);
 }

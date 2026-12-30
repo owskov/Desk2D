@@ -97,6 +97,11 @@ const W_UNSUPPORTED = pair(
   '{count} unsupported objects removed (e.g. external references, multilines) — check the preview.',
 );
 // From the DXF reader when a file is added.
+const W_PLOT_OFF = key('Left out because Plot is off: {layers}');
+const W_UNKNOWN_LAYER = pair(
+  '1 layer with an unknown name is cut for now: {names}. Check it in Before/After and choose Cut, Engrave or Leave out at the layer.',
+  '{count} layers with unknown names are cut for now: {names}. Check them in Before/After and choose Cut, Engrave or Leave out at the layer.',
+);
 const W_SKIPPED = pair('1 unsupported DXF object ({types}) was not read.', '{count} unsupported DXF objects ({types}) were not read.');
 const W_NANO = pair(
   '1 sub-micron mismatch (≤ 0.0001 mm, e.g. a rounded arc angle) joined without a bridge segment — no near-zero segments for CAM.',
@@ -167,6 +172,7 @@ const counted = (re: RegExp, [one, many]: readonly [string, string], vars: (m: R
   [re, (m, lang) => lcCount(Number(m[1]), one, many, lang, vars(m))];
 
 const RULES: readonly Rule[] = [
+  [/^Left out because Plot is off: (.+)$/s, (m, lang) => lcText(W_PLOT_OFF, lang, { layers: m[1] })],
   counted(/^(\d+) hole circle\(s\) on a thread\/countersink layer kept \(innermost circle = the hole to cut\)\.$/, W_HOLES),
   counted(/^(\d+) closed shape\(s\) drawn with a dashed\/centre linetype were removed — check they are not parts \(Exceptions → Construction \/ Bend \/ Centre lines off\)\.$/, W_DASHED),
   counted(/^(\d+) thread arc\(s\) removed by geometry without a thread callout \(M8, gevind…\) at the hole — check in Before\/After that they are not slits to cut \(Exceptions → Thread markings off\)\.$/, W_THREAD),
@@ -179,6 +185,7 @@ const RULES: readonly Rule[] = [
   counted(/^(\d+) overlapping line\(s\)\/arc\(s\) — the laser would cut twice\.$/, W_OVERLAP),
   counted(/^(\d+) unsupported object\(s\) removed \(e\.g\. external references, multilines\) — check the preview\.$/, W_UNSUPPORTED),
   counted(/^(\d+) unsupported DXF entity\(s\) \((.*)\) were not read\.$/s, W_SKIPPED, (m) => ({ types: m[2] })),
+  counted(/^(\d+) layer\(s\) with an unknown name cut for now: (.*) — check in Before\/After and choose Cut, Engrave or Leave out at the layer\.$/s, W_UNKNOWN_LAYER, (m) => ({ names: m[2] })),
   counted(/^(\d+) sub-micron mismatch\(es\) \(≤ 0\.0001 mm, e\.g\. rounded arc angles\) joined without a bridge segment — no near-zero segments for CAM\.$/, W_NANO),
   [/^Closed gap\(s\) up to (\S+) mm while joining\.$/, (m, lang) => lcText(W_GAP, lang, { size: m[1] })],
   counted(/^(\d+) line\(s\)\/arc\(s\) partly on top of another cut were cut back — each edge is cut once\.$/, W_TRIMMED),
@@ -225,6 +232,10 @@ export function laserCleanMessage(text: string, lang: AppLanguage): string {
 
 /** Errors and hints the studio itself writes. */
 export const LC_STUDIO = {
+  scope: key('Cleaning {picked} of {total} objects'),
+  laserCopy: key('Laser DXF without unused blocks and layers'),
+  saveCleaned: key('Save cleaned DXF ({format})'),
+  plotFirst: key('Plot off? Allow the layer below the preview before using Keep layers or changing its role.'),
   title: key('DXF Laser Cleanup'),
   readError: key('Could not read file: {error}'),
   noDrawable: key('no drawable objects found — is this a valid ASCII/binary DXF or DWG? Re-export it from your CAD program, or remove it from the list.'),
@@ -270,7 +281,13 @@ export const LC_STUDIO = {
   planEngrave: key('Engraved: {layers}'),
   planBend: key('Bend lines: {layers}'),
   planRemoved: key('Left out: {layers}'),
+  allowPlotOff: key('Plot off. Allow in this file (cleanup rules still apply)'),
   planUnknown: key('{name}: unknown layer name, cut for now.'),
+  /** Laser Studio: an unknown layer that its colour sends to engraving or scoring (ailaser-ukendt-lag-01). */
+  planUnknownEngraved: key('{name}: unknown layer name, engraved for now.'),
+  planUnknownScored: key('{name}: unknown layer name, scored for now.'),
+  /** Laser Studio keeps a file out of Save and Apply until every unknown layer has a choice (ailaser-ukendt-lag-01 User Test R1). */
+  unknownBlocker: key('choose Cut, Engrave or Leave out for {names}'),
   planMerged: key('The saved file puts all cut layers on {layer}. Apply to Drawing keeps their names.'),
   planRenamed: key('{name} is called {file} in the file.'),
   planChange: key('Change a layer'),
@@ -286,6 +303,19 @@ export const LC_STUDIO = {
   custom: key('your layer/colour rules'),
   unsupported: key('unsupported'),
   nothingRemoved: key('nothing removed'),
+  /** After 2D Nesting (core-laserrens-01): what the open drawing's cutting file holds and leaves out. */
+  nestCleaned: pair('Sheets only: 1 packed part is cleaned.', 'Sheets only: {count} packed parts are cleaned.'),
+  nestLeftOut: key('Left out of the cutting file: {list}.'),
+  nestLeftOriginals: pair('1 original part', '{count} original parts'),
+  nestLeftFrames: pair('the frame and label of 1 sheet', 'the frames and labels of {count} sheets'),
+  nestLeftRemnant: key('the remnant edge'),
+  nestApplyNote: key('Apply to Drawing changes only the packed parts. The originals stay as they are.'),
+  nestSelectionDoubled: pair(
+    'Your selection holds 1 part twice: the original and its packed copy. Both are cut.',
+    'Your selection holds {count} parts twice: the originals and their packed copies. Each is cut twice.',
+  ),
+  nestSelectionRemnant: key('Your selection holds the remnant the parts were nested on. Its edge is cut too.'),
+  nestTagsMissing: key('This drawing has 2D Nesting sheets, but the file does not say which parts are the packed copies (DXF and DWG files do not keep that). Laser Clean cleans the whole drawing, so a part that is still next to its packed copy is cut twice. Select the parts on the sheets first, or open the drawing saved as .f2d.'),
   /** Column header, then its tooltip. */
   columns: {
     thumb: [key('After'), key('Cleaned result (zoomed to the part)')],

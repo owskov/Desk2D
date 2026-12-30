@@ -1,3 +1,4 @@
+import { resolveSheetTitle } from '@core/paperSheet';
 import { CadDocument, LayoutConfig } from '@core/index';
 import { exportMultiLayoutPdf, exportTiledPdf, PdfExportOptions } from './multiPagePdf';
 
@@ -26,20 +27,24 @@ export function exportDocumentToPdf(
       plotStyleName: layout.plotStyleName,
       includeLayers,
       pdfA,
-      title: options?.title ?? layout.title ?? doc.name,
+      title: options?.title ?? resolveSheetTitle(layout, doc.name),
       plotArea: options?.plotArea,
     });
   }
   // The page itself darkens light colours like every other PDF of a sheet (exportMultiLayoutPdf).
   const singleDoc: CadDocument = {
     ...doc,
-    layouts: [layout],
+    // Select one page below, but keep the drawing order for sheet fields. Model has no sheet number.
+    layouts: !options?.sheetName && doc.layouts.some(l => l.id === layout.id)
+      ? doc.layouts.map(l => l.id === layout.id ? layout : l)
+      : [layout],
   };
   return exportMultiLayoutPdf(singleDoc, [layout.id], {
     includeLayers,
     pdfA,
-    title: options?.title ?? layout.title ?? doc.name,
+    title: options?.title,
     lang: options?.lang,
     plotArea: options?.plotArea,
+    sheetName: options?.sheetName,
   });
 }

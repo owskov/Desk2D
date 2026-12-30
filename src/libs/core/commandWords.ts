@@ -15,7 +15,9 @@ import { resolveCommandName } from './commands';
 export const LATER_ALIASES: ReadonlySet<string> = new Set([
   'BH', 'SU', 'IN', 'QLEADER', 'MLD', 'CHPROP', 'PROPS', 'PAINTER', 'DIMCENTER', 'DCE', 'JOG', 'DST', 'DIMSTY',
   'AP', 'IAT', 'REGENALL', 'REA', 'REDRAW', 'REDRAWALL', 'DDPTYPE', 'PTYPE', 'DWGUNITS', 'SNAP', 'SN', 'SNAPMODE', 'ISODRAFT', 'ISOMETRIC',
-  'RENAME', 'REN',
+  'RENAME', 'REN', 'DIMEDIT', 'DIMOBLIQUE', 'DED',
+  // stregtype-indgang-01: LT and LINETYPE open Home › Linetype; before, they only named Properties and Layers.
+  'LT', 'LTYPE', 'LINETYPE',
 ]);
 
 /** True when a shortcut target names a built-in command that is not one of `LATER_ALIASES`. */
@@ -29,7 +31,6 @@ export const UNAVAILABLE_TEXT = {
   textEdit: 'To change a text, select it and edit it in Properties (PROPERTIES or Ctrl+1).',
   hatchEdit: 'To change a hatch, select it and change its pattern, scale or angle in Properties (PROPERTIES or Ctrl+1).',
   color: 'New objects take the color of their layer. Change a layer color in LAYER, or the color of selected objects in PROPERTIES.',
-  linetype: 'Set the linetype of a layer in LAYER, or of selected objects in PROPERTIES. The linetype scale (LTSCALE) is in UNITS.',
   draftingSettings: 'Grid and snap spacing are in UNITS. Choose object snap modes with the arrow next to OSNAP in the status bar. Switch snaps with F3 (object snap), F8 (ortho), F9 (grid snap) and F10 (polar).',
   dim: 'Choose the dimension type: DIMLINEAR (DLI), DIMALIGNED (DAL), DIMRADIUS (DRA), DIMDIAMETER (DDI) or DIMANGULAR (DAN).',
   pasteBlock: 'Paste with PASTE (Ctrl+V), then make the pasted objects a block with BLOCK.',
@@ -39,30 +40,28 @@ export const UNAVAILABLE_TEXT = {
   limits: 'The drawing has no limits: the grid covers the whole view.',
   textToFront: 'Select the texts and dimensions (for example with QSELECT), then bring them to the front with DRAWORDER.',
   massProp: 'AREA shows the area and perimeter of a closed object or region.',
-  dimEdit: 'To change the text of a dimension, select it and type the text in Override in Properties. Oblique extension lines are not available.',
-  dimOblique: 'Oblique extension lines are not available. DIMALIGNED measures along a sloped edge, with extension lines at right angles.',
   dimTextEdit: 'To move the value of a dimension, select the dimension, click the grip on the value, then click where it should go. Put value back in place, in Properties, puts it back.',
-  tileMode: 'Click the Model tab or a layout tab, or type MSPACE (model) or PSPACE (layout).',
+  tileMode: 'Click the Model tab or a layout tab, or type MSPACE (viewport) or PSPACE (layout).',
   dwgProps: 'With nothing selected, Properties (PROPERTIES or Ctrl+1) shows the drawing overview and its custom properties.',
   noReplacement: 'There is no command that does the same.',
-  isocircleWord: 'Draw it with ELLIPSE: pick the center and give the half-axes r × 1.2247 and r × 0.7071 for a circle of radius r.',
-  isocircle: 'ELLIPSE: Isocircle (I) is not available. Pick the center and give the half-axes: r × 1.2247 and r × 0.7071 for a circle of radius r.',
+  isocircleWord: 'Turn on ISODRAFT, then choose Isocircle (I) in ELLIPSE.',
+  // Not a missing command: an everyday word such as "stiplet" or "dashed" typed and Entered (stregtype-indgang-01).
+  linetypeWord: 'To make lines dashed, dotted or centre lines, use Linetype (LINETYPE): Home › Layers & Blocks › Linetype.',
 } as const;
 
-type HintKey = Exclude<keyof typeof UNAVAILABLE_TEXT, 'notAvailable' | 'isocircle'>;
+type HintKey = Exclude<keyof typeof UNAVAILABLE_TEXT, 'notAvailable' | 'linetypeWord'>;
 
 const HINT_BY_WORD: Readonly<Record<string, HintKey>> = {
   ED: 'textEdit', DDEDIT: 'textEdit', TEXTEDIT: 'textEdit', TEDIT: 'textEdit',
   HE: 'hatchEdit', HATCHEDIT: 'hatchEdit',
   COLOR: 'color', COL: 'color', COLOUR: 'color',
-  LT: 'linetype', LTYPE: 'linetype', LINETYPE: 'linetype',
   DS: 'draftingSettings', DSETTINGS: 'draftingSettings', SE: 'draftingSettings', DDRMODES: 'draftingSettings',
   DIM: 'dim',
   PASTEBLOCK: 'pasteBlock', COPYBASE: 'copyBase',
   FI: 'filter', FILTER: 'filter',
   SCALETEXT: 'scaleText', JUSTIFYTEXT: 'noReplacement',
   LIMITS: 'limits', TEXTTOFRONT: 'textToFront', MASSPROP: 'massProp',
-  DED: 'dimEdit', DIMEDIT: 'dimEdit', DIMOBLIQUE: 'dimOblique', DIMTEDIT: 'dimTextEdit',
+  DIMTEDIT: 'dimTextEdit',
   TI: 'tileMode', TILEMODE: 'tileMode',
   DWGPROPS: 'dwgProps',
   ISOCIRCLE: 'isocircleWord',
@@ -108,3 +107,11 @@ export function unavailableCommandLines(word: string): [string, string] | null {
 }
 
 export const UNAVAILABLE_COMMAND_WORDS: readonly string[] = Object.keys(HINT_BY_WORD);
+
+export const LAYER_WITH_ARGUMENT_HINT =
+  'LAYER opens the Layer Manager without a name. Type -LAYER, then Set or Make, to switch or create a layer.';
+
+/** When the user types LAYER / LA / -LAYER with a layer name after it, point to the command that works on the command line. */
+export function layerWithArgumentHint(rawCmd: string): string | null {
+  return /^['._-]*la(?:yer)?\s+\S/i.test(rawCmd.trim()) ? LAYER_WITH_ARGUMENT_HINT : null;
+}

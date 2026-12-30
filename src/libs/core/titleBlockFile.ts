@@ -15,7 +15,7 @@
 import type { AppLanguage } from './i18n';
 import { formatUi, tUi } from './i18n';
 import { aciToHex } from './colors';
-import { clearDemoTitleFields, DEFAULT_LAYOUT_TITLE, drawingBaseName, PAPER_SHEET_MARGIN_MM, paperSheetSizeMm, resolveSheetTitle, sheetHasOwnTitleArea, sheetScaleLabel } from './paperSheet';
+import { clearDemoTitleFields, isStoredUserSheetTitle, drawingBaseName, PAPER_SHEET_MARGIN_MM, paperSheetSizeMm, resolveSheetTitle, revisionValue, sheetHasOwnTitleArea, sheetScaleLabel, titleBlockColumns, titleBlockMaterial } from './paperSheet';
 import type { BlockAttributeDef, BlockDefinition, CadDocument, CadEntity, InsertEntity, LayoutConfig } from './types';
 
 /** Block names Desk2D writes: `DESK2D_TITLEBLOCK_1`, `DESK2D_TITLEBLOCK_2`, … (one per sheet). */
@@ -25,13 +25,14 @@ const TITLE_HEIGHT_MM = 22;
 /** Layer 0 in the standard CAD colour 7: black on paper, white on a dark screen (also when layer 0 has a pale colour). */
 const INK = { layer: '0', color: aciToHex(7), colorAci: 7, linetype: 'BYLAYER', lineweight: -1, ltscale: 1, visible: true } as const;
 
-export type TitleField = 'title' | 'drawingNumber' | 'revision' | 'author';
-/** Page Setup field → attribute tag in the file. */
+export type TitleField = 'title' | 'drawingNumber' | 'revision' | 'author' | 'material';
+/** Page Setup field → attribute tag in the file. MATERIAL is only written when the sheet has a material. */
 export const TITLE_FIELD_TAGS: Readonly<Record<TitleField, string>> = {
   title: 'TITLE',
   drawingNumber: 'DRAWING_NO',
   revision: 'REVISION',
   author: 'DRAWN_BY',
+  material: 'MATERIAL',
 };
 const FIELDS = Object.keys(TITLE_FIELD_TAGS) as TitleField[];
 /** The Page Setup labels (Sheets › Page Setup), so a message names a field the way the user saw it. */
@@ -40,6 +41,7 @@ const FIELD_LABELS: Readonly<Record<TitleField, string>> = {
   drawingNumber: 'Drawing no.',
   revision: 'Revision',
   author: 'Drawn by',
+  material: 'Material',
 };
 
 /** One line: an attribute holds a single line of text. */
@@ -51,19 +53,13 @@ function shownValues(layout: LayoutConfig, docName: string): Record<TitleField, 
   return {
     title: oneLine(resolveSheetTitle(layout, docName)),
     drawingNumber: oneLine(f.drawingNumber ?? ''),
-    revision: oneLine(f.revision ?? ''),
+    revision: oneLine(revisionValue(f.revision)),
     author: oneLine(f.author ?? ''),
+    material: titleBlockMaterial(layout),
   };
 }
 
-const AUTO_PARSER_TITLE = 'Imported_DXF';
-
-/** True when a sheet title stored in file metadata was explicitly entered by the user (not an automatic filename/placeholder). */
-export function isStoredUserSheetTitle(title: unknown, autoTitle?: unknown): boolean {
-  const t = typeof title === 'string' ? title.trim() : '';
-  const a = typeof autoTitle === 'string' ? autoTitle.trim() : '';
-  return Boolean(t) && t !== DEFAULT_LAYOUT_TITLE && t !== AUTO_PARSER_TITLE && t !== a;
-}
+export { isStoredUserSheetTitle } from './paperSheet';
 
 /**
  * The sheet's title is one the user typed. The drawing name, which every sheet shows by default, does not count, and
@@ -135,13 +131,15 @@ function titleBlockFor(layout: LayoutConfig, doc: CadDocument, name: string, val
   const w = pw - 2 * m;
   const y0 = m, y1 = m + TITLE_HEIGHT_MM, mid = m + TITLE_HEIGHT_MM / 2;
   const x0 = m, x1 = pw - m;
-  const c1 = m + w * 0.48, c2 = m + w * 0.72, c3 = m + w * 0.88;
+  const cols = titleBlockColumns(layout);
+  const c1 = m + w * cols.number, c2 = m + w * cols.scale, c3 = m + w * cols.sheet;
+  const cm = cols.material === undefined ? undefined : m + w * cols.material;
   const entities: CadEntity[] = [];
   const line = (ax: number, ay: number, bx: number, by: number) =>
     entities.push({ ...base, id: `${name}-l${entities.length}`, type: 'line', p1: { x: ax, y: ay }, p2: { x: bx, y: by } } as CadEntity);
   line(x0, y0, x1, y0); line(x1, y0, x1, y1); line(x1, y1, x0, y1); line(x0, y1, x0, y0);
-  for (const c of [c1, c2, c3]) line(c, y0, c, y1);
-  line(c1, mid, x1, mid);
+  for (const c of [c1, cm, c2, c3]) if (c !== undefined) line(c, y0, c, y1);
+  for (const [a, b] of cols.middle) line(m + w * a, mid, m + w * b, mid);
   const text = (x: number, y: number, s: string, height: number) =>
     entities.push({ ...base, id: `${name}-t${entities.length}`, type: 'text', position: { x, y }, text: s, height, rotation: 0, align: 'left' } as CadEntity);
   const attDefs: BlockAttributeDef[] = [];
@@ -158,10 +156,15 @@ function titleBlockFor(layout: LayoutConfig, doc: CadDocument, name: string, val
     text(x + 2, (top ? y1 : mid) - 3.2, label, 1.6);
     return { x: x + 2, y: (top ? mid : y0) + 2, room: room - 4 };
   };
-  const no = cell(c1, true, 'DWG NO.', c2 - c1);
+  const no = cell(c1, true, 'DWG NO.', (cm ?? c2) - c1);
   attr('drawingNumber', no.x, no.y, 3, no.room);
-  const by = cell(c1, false, 'AUTHOR', c2 - c1);
+  const by = cell(c1, false, 'AUTHOR', (cm ?? c2) - c1);
   attr('author', by.x, by.y, 3, by.room);
+  if (cm !== undefined) {
+    // A cell of full height: the label at the top, the material in the middle.
+    text(cm + 2, y1 - 3.2, 'MATERIAL', 1.6);
+    attr('material', cm + 2, mid - 1.5, 3, c2 - cm - 4);
+  }
   const sc = cell(c2, true, 'SCALE', c3 - c2);
   text(sc.x, sc.y, sheetScaleLabel(layout), 3);
   const un = cell(c2, false, 'UNITS', c3 - c2);
@@ -188,9 +191,11 @@ export function withFileTitleBlocks(doc: CadDocument, date = new Date().toISOStr
     for (let k = 2; Object.keys(blocks).some((b) => b.toUpperCase() === name.toUpperCase()); k++) name = `${TITLE_BLOCK_PREFIX}_${i + 1}_${k}`;
     const values = shownValues(layout, doc.name);
     blocks[name] = titleBlockFor(layout, doc, name, values, date);
+    // Only the fields the block has: a sheet without a material is written as before.
+    const tags = new Set((blocks[name].attDefs ?? []).map((a) => a.tag));
     const insert = {
       ...INK, id: `${name}-insert`, type: 'insert', blockName: name, position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0,
-      attributes: Object.fromEntries(FIELDS.map((f) => [TITLE_FIELD_TAGS[f], values[f]])),
+      attributes: Object.fromEntries(FIELDS.filter((f) => tags.has(TITLE_FIELD_TAGS[f])).map((f) => [TITLE_FIELD_TAGS[f], values[f]])),
     } as InsertEntity;
     return { ...layout, paperEntities: [...(layout.paperEntities ?? []), insert] };
   });
@@ -201,11 +206,11 @@ export function withFileTitleBlocks(doc: CadDocument, date = new Date().toISOStr
 const PRINT_SETTINGS = {
   scale: 'number', monochrome: 'boolean', plotStyleName: 'string', includeLayers: 'boolean', pdfA: 'boolean',
   tiledPrint: 'boolean', tileOverlapMm: 'number', tileCropMarks: 'boolean', tileScale: 'number', autoDarkenLightColors: 'boolean',
-  pageMargin: 'string',
+  pageMargin: 'string', showSheetBorder: 'boolean', sheetFraction: 'boolean', keepTitleBlock: 'boolean', autoName: 'boolean',
 } as const;
 type PrintSetting = keyof typeof PRINT_SETTINGS;
 const READER_DEFAULTS: Partial<Record<PrintSetting, unknown>> = { scale: 0, monochrome: false, pageMargin: 'standard' };
-type SheetFields = Pick<LayoutConfig, 'showTitleBlock' | TitleField> & Partial<Pick<LayoutConfig, PrintSetting | 'autoTitle'>>;
+type SheetFields = Pick<LayoutConfig, 'showTitleBlock' | Exclude<TitleField, 'material'>> & Partial<Pick<LayoutConfig, PrintSetting | 'autoTitle' | 'material'>>;
 
 /** The Page Setup fields Desk2D keeps for a sheet in a DWG (as Desk2D data), or null when the reader's defaults are right. */
 export function sheetFieldsForFile(layout: LayoutConfig, docName: string): SheetFields | null {
@@ -221,9 +226,12 @@ export function sheetFieldsForFile(layout: LayoutConfig, docName: string): Sheet
   return {
     showTitleBlock: layout.showTitleBlock !== false,
     title: userTitle ? (layout.title ?? '') : '',
+    ...(userTitle && layout.autoTitle === '' ? { autoTitle: '' } : {}),
     drawingNumber: layout.drawingNumber ?? '',
     revision: layout.revision ?? '',
     author: layout.author ?? '',
+    // Only when there is one, so the file of a sheet without a material is the same as before.
+    ...(layout.material ? { material: layout.material } : {}),
     ...print,
   };
 }
@@ -238,7 +246,8 @@ export function applySheetFieldsFromFile(layout: LayoutConfig, raw: unknown): vo
     if (f === 'title') {
       if (hasUserTitle) {
         layout.title = r.title as string;
-        delete layout.autoTitle;
+        if (r.autoTitle === '') layout.autoTitle = '';
+        else delete layout.autoTitle;
       }
     } else if (typeof r[f] === 'string') {
       layout[f] = r[f] as string;

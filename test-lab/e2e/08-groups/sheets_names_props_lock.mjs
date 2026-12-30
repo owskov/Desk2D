@@ -168,7 +168,11 @@ export default {
         assert(JSON.stringify(after.position) === JSON.stringify(tb.position), 'The title block moved');
         assert(JSON.stringify((await getActiveDoc(page)).entities) === modelBefore, 'Model objects changed');
         assert((await summary()).undoDepth === depth + 1, 'Expected one undo step');
-        await page.mouse.click(at.x + 400, at.y - 300);
+        // The dock can occupy the space to the right of the title block. Return focus to the drawing.
+        const view = await page.getByTestId('cad-viewport').boundingBox();
+        await page.mouse.click(view.x + view.width * 0.5, view.y + view.height * 0.4);
+        await waitRaf(page);
+        assert(!await page.locator('[data-side-panel] :focus').count(), 'Focus stayed in a field');
         await page.keyboard.press('Control+z');
         await waitRaf(page);
         const undone = (await activeLayout()).paperEntities.find((e) => e.id === tb.id);
@@ -500,6 +504,42 @@ export default {
         await closeSheets();
         assert(await page.locator(`[data-testid="space-tab-${auto.name}"]`).isVisible(), 'The tab must show the sheet name');
         return `"${auto.name}" → "${auto.name.replace('(A3)', '(A4)')}" on A4 and back; "Snit B" stays on A2`;
+      });
+
+      await step('Copy and reorder sheets', 'Sheet tab and Sheets', 'Mouse, keyboard and Undo', async () => {
+        const tabs = page.locator('.space-tab').filter({ hasNotText: /^Model$/ });
+        const before = await tabs.allTextContents();
+        const depth = (await summary()).undoDepth;
+        await tabs.first().focus();
+        await tabs.first().click({ button: 'right' });
+        assert(await page.getByTestId('sheet-left').isDisabled(), 'The first sheet cannot move left');
+        await page.getByTestId('sheet-copy').click();
+        await waitRaf(page);
+        const copied = await tabs.allTextContents();
+        assert(copied.length === before.length + 1 && !before.includes(copied[1]), 'Copy must follow its source');
+        assert((await summary()).undoDepth === depth + 1, 'One undo step per copy');
+        await tabs.nth(1).press('Control+Shift+ArrowLeft');
+        await waitRaf(page);
+        assert(await tabs.first().textContent() === copied[1], 'Keyboard move did not reach the first position');
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        assert(await tabs.first().textContent() === before[0], 'Undo must restore the order');
+        await openSheets();
+        await page.getByTestId('sheet-left').click();
+        await waitRaf(page);
+        assert((await modal.locator('.sheet-overview-name').first().textContent()).startsWith(copied[1]), 'Sheet cards out of order');
+        await page.getByTestId('sheet-right').click();
+        await waitRaf(page);
+        const selected = modal.locator('.sheet-overview-card.active .sheet-overview-name');
+        await page.getByTestId('sheet-copy').click();
+        await waitRaf(page);
+        assert(!(await selected.textContent()).startsWith(copied[1] + ' ·'), 'Copy must be selected');
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        assert((await selected.textContent()).startsWith(copied[1] + ' ·'), 'Undo copy must select the source card');
+        await closeSheets();
+        assert(JSON.stringify(await tabs.allTextContents()) === JSON.stringify(copied), 'Dialog and tabs must agree');
+        return 'Copy beside original, keyboard move, one-step undo and both directions in Sheets';
       });
 
       assert(failures.length === 0, `${failures.length} step(s) failed: ${failures.join(' | ')}`);

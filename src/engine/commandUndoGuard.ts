@@ -80,6 +80,7 @@ export function isRepeatingUndoCommand(cmd: ActiveCommandState): boolean {
 export function hasInCommandUndoWork(cmd: ActiveCommandState): boolean {
   if ((cmd.commandUndoHistory?.length ?? 0) > 0) return true;
   if ((cmd.stepUndoStack?.length ?? 0) > 0) return true;
+  if (cmd.name === 'SCALE' && cmd.step === 1) return true;
   if (STEP_UNDO_CMDS.has(cmd.name)) {
     return cmd.points.length > 0 || (cmd.polyVerts?.length ?? 0) > 1;
   }
@@ -260,6 +261,7 @@ export function classifyActiveCommandCtrlZ(cmd: ActiveCommandState): ActiveComma
   if (cmd.mode === 'TEXT' || cmd.mode === 'TOL' || cmd.mode === 'TURNS') return 'cancel_only';
   if (STEP_UNDO_CMDS.has(cmd.name)) return 'step_undo';
   if (isRepeatingUndoCommand(cmd)) return 'step_undo';
+  if (cmd.name === 'SCALE' && cmd.step === 1) return 'step_undo';
   if (isOpenCliQuestionPrompt(cmd)) return 'cancel_only';
   return 'step_undo';
 }

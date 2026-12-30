@@ -66,6 +66,7 @@ function segmentArc(e: Extract<CadEntity, { type: 'polyline' }>, s: number) {
 
 /** The DIMASSOC point ref for a Desk2D ref, or null when the file cannot express it. */
 function refToFile(ref: Ref, e: CadEntity): FileDimAssocRef | null {
+  if (ref.wallFraction !== undefined) return null; // No endpoint snap at a virtual corner.
   const r = (osnap: number, point: Point2D, gsMarker = 0, param = 0): FileDimAssocRef => ({ osnap, geometry: e.id, gsMarker, param, point });
   const role = ref.pointRole;
   switch (e.type) {
@@ -119,7 +120,8 @@ export function dimensionAssociationToFile(dim: Dim, geometry: (id: string) => C
   let associativity = 0;
   for (const { bit, slot } of bits) {
     const ref = dim[slot];
-    if (!ref) continue;
+    // A jamb has no native DIMASSOC equivalent. Keep any unrelated, representable endpoint.
+    if (!ref || ref.pointRole === 'jamb') continue;
     const e = geometry(ref.entityId);
     const out = e ? refToFile(ref, e) : null;
     if (!out) return null;
@@ -128,7 +130,7 @@ export function dimensionAssociationToFile(dim: Dim, geometry: (id: string) => C
     covered.add(slot);
   }
   // A radius or diameter keeps its direction from the dimension itself; an ordinate's second ref is its first point.
-  if (dim.assocRef2 && !covered.has('assocRef2')) {
+  if (dim.assocRef2 && dim.assocRef2.pointRole !== 'jamb' && !covered.has('assocRef2')) {
     const r1 = dim.assocRef1;
     const radial = (dim.dimType === 'radius' || dim.dimType === 'diameter') && r1?.pointRole === 'center' &&
       dim.assocRef2.pointRole === 'rim' && dim.assocRef2.entityId === r1.entityId && dim.assocRef2.vertexIndex === r1.vertexIndex;
@@ -222,8 +224,9 @@ export function dimensionAssociationFromFile(
 /** A dimension DXF and DWG R2000 write as a native DIMENSION (arc length and jogged ones become lines and text). */
 export const writtenAsFileDimension = (e: CadEntity) => e.type !== 'dimension' || (e.dimType !== 'arcLength' && e.dimType !== 'jogged');
 
-/** True for an associative dimension (Desk2D refs). */
-export const isAssociativeDim = (e: CadEntity): e is Dim => e.type === 'dimension' && Boolean(e.assocRef1 || e.assocRef2 || e.assocRef3);
+/** Only file associations count towards the DXF and DWG loss guards. */
+export const isAssociativeDim = (e: CadEntity): e is Dim => e.type === 'dimension' &&
+  Boolean((e.assocRef1 && e.assocRef1.pointRole !== 'jamb') || (e.assocRef2 && e.assocRef2.pointRole !== 'jamb') || e.assocRef3);
 
 /**
  * The DIMASSOC of each associative dimension among `entities` (one space: model space or one sheet), by dimension id.

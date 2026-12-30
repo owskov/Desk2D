@@ -39,6 +39,17 @@
     "imageAlt": "Desk2D 中显示墙体和门洞的平面图",
     "caption": "Desk2D · 平面图"
   },
+  "phone": {
+    "heading": "正在用手机浏览？Desk2D 需要在电脑上绘图。",
+    "body": "把链接发给自己，稍后在电脑上打开。",
+    "share": "把链接发给自己",
+    "copy": "复制链接",
+    "linkLabel": "链接：",
+    "copied": "链接已复制。请粘贴到发给自己的消息或备忘录中。",
+    "copyFailed": "无法复制链接。请长按上方链接并选择“复制”。",
+    "film": "观看短视频（1 分钟）",
+    "downloads": "下载选项（英文）"
+  },
   "guide": {
     "heading": "你的第一张图纸：100 × 60 个单位的矩形",
     "intro": "如果出现 <strong lang=\"en\">Quick setup</strong> 窗口，请在 <strong lang=\"en\">Start with</strong> 列表中选择 <strong lang=\"en\">Blank drawing</strong>，然后点击 <strong lang=\"en\">Start drawing</strong>。如果已经打开了示例图纸，请点击左上角的 <strong lang=\"en\">+ New</strong> 新建一张空白图纸。",
@@ -94,7 +105,7 @@
   "lessons": {
     "heading": "在一张房间平面图上练习",
     "intro": "视频中显示的是 Desk2D 的英文界面。这三个 YouTube 视频目前没有中文配音或中文字幕。",
-    "after": "带中文配音的 Desk2D 视频可以在 <a href=\"https://space.bilibili.com/3747599385365764\" target=\"_blank\" rel=\"noopener\">Desk2D 的 Bilibili 频道 ↗</a> 观看。",
+    "after": "带中文配音的 Desk2D 视频可以在 <a href=\"/v/bilibili\" target=\"_blank\" rel=\"noopener\">Desk2D 的 Bilibili 频道 ↗</a> 观看。",
     "videos": [
       [
         "minute-draw",
@@ -125,7 +136,7 @@
     },
     {
       "question": "本页面会收集哪些数据？",
-      "answer": "<p>我们会保存你的 Cookie 偏好。如果你同意，我们会统计本页面的访问量，以及对“在浏览器中打开”、下载按钮和 YouTube 视频链接的点击。国家/地区由服务器判断，不会保存你的 IP 地址。你的图纸不包含在这些统计中。YouTube 和 Bilibili 链接会在其他网站中打开。</p><a href=\"/cookies/\" hreflang=\"en\">Cookie 政策（英文）</a>"
+      "answer": "<p data-site-count>即使你不同意，我们的服务器也会按天统计：网站每个页面被打开的次数、对“在浏览器中打开”和下载的点击、对我们 Bilibili 频道链接的点击、通过我们 Bilibili 主页上的链接进入的访问，以及大致来源：YouTube、Bilibili、Facebook、Google、其他或直接访问。机器人单独统计。来源由服务器根据上一个页面的地址判断，该地址随即丢弃。我们视频和帖子中的链接会在地址中带有简短标记：?via=youtube、bilibili、facebook 或 other。它只表示渠道，不代表你是谁。为此不会在你的浏览器中保存或读取任何内容：不使用 Cookie，也不使用脚本。点击是在链接经过我们的服务器前往应用或文件时计数的。我们不保存你的 IP 地址、任何 ID、浏览器信息或完整的来源地址。我们只保存当天的总数，不保存你的访问时间：每个页面一个总数、每种点击一个、每个来源一个。运营数据库的 Cloudflare 会自动保留 7 天的恢复副本。原则上它可以显示某个总数大约何时发生变化，但不能显示是谁访问了页面。我们只在数据库出现故障后用它来恢复数据。在地址后加上 ?notrack=1，例如 desk2d.com/zh/?notrack=1，该页面及其上的点击都不计入统计。</p><p>我们会保存你的 Cookie 偏好。如果你同意，我们会更详细地统计本页面的访问量，以及对“在浏览器中打开”、下载按钮和 YouTube 视频链接的点击。国家/地区由服务器判断，不会保存你的 IP 地址。你的图纸不包含在这些统计中。YouTube 和 Bilibili 链接会在其他网站中打开。</p><a href=\"/cookies/\" hreflang=\"en\">Cookie 政策（英文）</a>"
     }
   ],
   "footer": {
@@ -141,7 +152,7 @@
   "cookieBanner": {
     "ariaLabel": "Cookie 偏好",
     "title": "Cookie 偏好设置",
-    "body": "我们用 Cookie 保存你的选择。如果你同意，我们会统计访问和点击。",
+    "body": "我们用 Cookie 保存你的选择。如果你同意，我们会更详细地统计访问和点击。不使用 Cookie 时，服务器只统计每天的总数。",
     "policyLink": "Cookie 政策（英文）",
     "acceptBtn": "允许统计",
     "necessaryBtn": "仅限必要 Cookie",

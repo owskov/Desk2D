@@ -1,3 +1,6 @@
+import { railMarks } from '@core/wireRails';
+import { pdfArcChord, pdfCircleSteps } from './pdfSampling';
+import { paperBlockChild, forPaper } from '@core/paperHeight';
 import {
   angleBetweenPoints,
   BBox,
@@ -16,6 +19,8 @@ import {
   matBlockTransform,
   Point2D,
   polarPoint,
+  polylineHasVertexWidths,
+  polylineWidthBands,
   sampleArc,
   sampleEllipse,
   sampleEllipticalArc,
@@ -42,8 +47,11 @@ import {
   constructionLinesOf,
   insertAttributeSlots,
   constructionLineStarts,
+  effectiveLeaderTextHeight,
   effectiveTextHeight,
+  resolveLeaderTextStyle,
   entityBBox,
+  entityMatchesBox,
   GdtSymbol,
   gdtSymbolPrimitives,
   getPdfUnderlayFrameCorners,
@@ -51,15 +59,25 @@ import {
   getPdfUnderlayPageSize,
   isAdaptiveColor7,
   resolvePlotEntityColorAndWeight,
-  resolvePlotGradientColor,
+  resolvePlotInlineTextColor,
+  resolvePlotGradientPaint,
+  resolvePlotSectionFillPaint,
+  resolvePlotEntityAlpha,
+  regionFillPaint,
   SheetPlotColorContext,
+  type InlineTextColor,
   getPdfUnderlayWorldEntities,
   getToleranceDisplayRows,
   hexToRgb,
   isEntityPlotted,
   isEntityVisible,
+  joggedDimensionSegments,
   layoutToleranceCell,
   parseToleranceCellTokens,
+  paperPointSizeMm,
+  plotPointSettings,
+  modelPlotExtents,
+  pointMarkBBox,
   plotPointMarkSizeMm,
   pointMarkerReach,
   pointMarkerShape,
@@ -97,7 +115,7 @@ import {
   leaderTextPlacement,
 } from '@core/index';
 import { activeCjkPdfCollector, cjkPdfCid, cjkPdfFontObjects, loadCjkPdfFont, withCjkPdfCollector } from './cjkPdfFont';
-import { truncateTextByWidth } from '@cam/nestSheetTitle';
+import { printedNestPartName, truncateTextByWidth } from '@cam/nestSheetTitle';
 import {
   CJK_PDF_FACE_EM,
   HELVETICA_CAP_EM,
@@ -109,7 +127,6 @@ import {
   TABLE_TITLE_ROW,
   TABLE_TITLE_SCALE,
   TEXT_LINE_PITCH,
-  leaderTextOrigin,
   mtextLinePitch,
   tableTextBaseline,
 } from '@core/textMetrics';
@@ -120,18 +137,22 @@ const SYMBOL_RUN_SCALE = HELVETICA_CAP_EM / SYMBOL_CAP_EM;
 const CJK_RUN_SCALE = HELVETICA_CAP_EM / CJK_PDF_FACE_EM;
 import {
   autoLayoutNameForPaper,
+  drawingBaseName,
   clearDemoTitleFields,
   computeViewportModelTransform,
   fitPlotViewport,
   normalizeViewportTwistRad,
   resolveSheetTitle,
-  sheetHasOwnTitleArea,
-  sheetScaleLabel,
+  sheetPrintsBorder,
+  docUnitToMm,
   titleBlockLabels,
   titleBlockTexts,
+  titleBlockColumns,
   viewportModelCullBounds,
+  viewportPrintsBorder,
 } from '@core/paperSheet';
 import { trUi, type AppLanguage } from '@core/i18n';
+import { formatDrawingScale } from '@core/drawingScale';
 import {
   classifyCjkPdfFont,
   classifyUax9CodePoint,
@@ -233,14 +254,12 @@ export function resolveCtbStyle(
 
 interface PlotContext extends SheetPlotColorContext {
   doc: CadDocument;
-  pdfA?: boolean;
 }
 
 function plotContext(doc: CadDocument, layout: LayoutConfig): PlotContext {
   return {
     doc,
     ...buildSheetPlotColorContext(doc, layout),
-    pdfA: Boolean(layout.pdfA),
   };
 }
 
@@ -1772,7 +1791,7 @@ interface PdfImageRegistry {
   byDataUrl: Map<string, string>;
   register: (dataUrl: string) => { name: string; decoded: PdfDecodedImage } | null;
   extGStates: Array<{ name: string; alpha: number }>;
-  registerAlpha: (alpha: number) => string;
+  registerAlpha: (alpha: number, minimum?: number) => string;
   extraFonts: Array<{ name: string; baseFont: string }>;
   registerFont: (baseFont: string) => string;
 }
@@ -1808,8 +1827,8 @@ function createPdfImageRegistry(): PdfImageRegistry {
       byName.set(name, decoded);
       return { name, decoded };
     },
-    registerAlpha(alpha: number): string {
-      const clamped = Math.max(0.01, Math.min(1, alpha));
+    registerAlpha(alpha: number, minimum = 0.01): string {
+      const clamped = Math.max(minimum, Math.min(1, alpha));
       const key = clamped.toFixed(3);
       const existing = byAlpha.get(key);
       if (existing) return existing;
@@ -1850,6 +1869,7 @@ interface RenderTarget {
   ocgByLayer?: Map<string, string>;
   /** Height of the printed window (model area, viewport, tile or sheet) in page points: relative point size. */
   windowHeightPt: number;
+  fitPoints?: boolean;
   /** True only when rendering `layout.paperEntities` directly on a sheet (never scaled by model `annotativeScale`). */
   inPaperSpace?: boolean;
   /** Space where the entity (or its containing INSERT) stands for dynamic FIELD evaluation (`'model'` when omitted). */
@@ -1880,7 +1900,12 @@ const GDT_MATERIAL_SYMBOLS: Record<string, string> = {
   P: 'Ⓟ',
 };
 
-function polylinePoints(vertices: Parameters<typeof decomposePolyline>[0], closed: boolean): Point2D[] {
+/** A sampled arc that prints smooth at this sheet scale. */
+function pdfArcPoints(arc: Parameters<typeof sampleArc>[0], ptPerUnit: number, minSegs: number): Point2D[] {
+  return sampleArc(arc, pdfArcChord(arc.radius, ptPerUnit), minSegs);
+}
+
+function polylinePoints(vertices: Parameters<typeof decomposePolyline>[0], closed: boolean, ptPerUnit: number): Point2D[] {
   const pieces = decomposePolyline(vertices, closed);
   const pts: Point2D[] = [];
   pieces.forEach((pc, i) => {
@@ -1888,7 +1913,7 @@ function polylinePoints(vertices: Parameters<typeof decomposePolyline>[0], close
       if (i === 0) pts.push(pc.p1);
       pts.push(pc.p2);
     } else {
-      const arc = sampleArc(pc.arc, undefined, 16);
+      const arc = pdfArcPoints(pc.arc, ptPerUnit, 16);
       pts.push(...(i === 0 ? arc : arc.slice(1)));
     }
   });
@@ -1907,11 +1932,8 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
   const layerName = entity.layer.toLowerCase();
 
   const layerObj = getLayer(doc, entity.layer);
-  const effTransparency = entity.transparency ?? layerObj?.transparency ?? 0;
-  const alphaGs =
-    effTransparency > 0 && entity.type !== 'xref' && entity.type !== 'insert' && t.imageRegistry && !ctx.pdfA
-      ? t.imageRegistry.registerAlpha(Math.max(0.08, 1 - effTransparency))
-      : undefined;
+  const entityAlpha = resolvePlotEntityAlpha(entity, layerObj?.transparency, ctx.pdfA);
+  const alphaGs = entityAlpha < 1 && t.imageRegistry ? t.imageRegistry.registerAlpha(entityAlpha) : undefined;
   const ocgKey = depth === 0 ? t.ocgByLayer?.get(layerName) : undefined;
   if (ocgKey) ops.push(`/OC /${ocgKey} BDC`);
   if (alphaGs) ops.push('q', `/${alphaGs} gs`);
@@ -1950,19 +1972,14 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
   const solid = () => ops.push('[] 0 d');
 
   const fillSectionClosed = (pts: readonly Point2D[]) => {
-    if (!secStyle?.fillColor || ctx.monochrome || pts.length < 3) return;
-    const op = Math.max(0, Math.min(1, secStyle.fillOpacity ?? 1));
-    if (op <= 1e-4) return;
-    let fillCol = normalizeHex(secStyle.fillColor);
-    if (ctx.grayscale) {
-      const l = luma(fillCol);
-      fillCol = rgbToHex(l, l, l);
-    }
-    if (op < 0.999 && t.imageRegistry) {
-      const gsName = t.imageRegistry.registerAlpha(op);
-      ops.push('q', `/${gsName} gs`, colorOps(fillCol), `${pathOps(pts.map(tx))} h f`, 'Q');
+    if (pts.length < 3) return;
+    const paint = resolvePlotSectionFillPaint(secStyle, ctx);
+    if (!paint) return;
+    if (paint.alpha < 0.999 && t.imageRegistry) {
+      const gsName = t.imageRegistry.registerAlpha(paint.alpha);
+      ops.push('q', `/${gsName} gs`, colorOps(paint.color), `${pathOps(pts.map(tx))} h f`, 'Q');
     } else {
-      ops.push(colorOps(fillCol), `${pathOps(pts.map(tx))} h f`);
+      ops.push(colorOps(paint.color), `${pathOps(pts.map(tx))} h f`);
     }
     pen();
   };
@@ -2053,16 +2070,27 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       break;
 
     case 'polyline':
+      if (polylineHasVertexWidths(entity)) {
+        // Start and end width per segment: the same filled outlines as on screen, a hairline where there is none.
+        const { bands, hairlines } = polylineWidthBands(entity);
+        solid();
+        for (const band of bands) ops.push(`${pathOps(band.map(tx))} h B`);
+        for (const [a, b, bulge] of hairlines) {
+          stroke(polylinePoints([{ x: a.x, y: a.y, bulge }, { x: b.x, y: b.y }], false, ptPerUnit));
+        }
+        ops.push(dashOp);
+        break;
+      }
       if (entity.width && entity.width > 0) ops.push(`${n(Math.max(lwPt, entity.width * ptPerUnit))} w`);
-      stroke(polylinePoints(entity.vertices, entity.closed), entity.closed);
+      stroke(polylinePoints(entity.vertices, entity.closed, ptPerUnit), entity.closed);
       break;
 
     case 'circle':
-      stroke(circlePoints(entity.center, entity.radius), true);
+      stroke(circlePoints(entity.center, entity.radius, pdfCircleSteps(entity.radius, ptPerUnit)), true);
       break;
 
     case 'arc':
-      stroke(sampleArc(entity, undefined, 24));
+      stroke(pdfArcPoints(entity, ptPerUnit, 24));
       break;
 
     case 'ellipse':
@@ -2092,7 +2120,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       // The same mark as on screen (PDMODE), sized for paper (PDSIZE, see plotPointMarkSizeMm).
       const shape = pointMarkerShape(doc.settings.pdmode);
       if (!shape) break;
-      const s = plotPointMarkSizeMm(doc.settings.pdsize, ptPerUnit / MM_TO_PT, t.windowHeightPt / MM_TO_PT) * MM_TO_PT;
+      const s = paperPointSizeMm(doc.settings.pdsize, ptPerUnit / MM_TO_PT, t.windowHeightPt / MM_TO_PT, t.fitPoints) * MM_TO_PT;
       const c = tx(entity.position);
       const at = (p: Point2D): Point2D => ({ x: c.x + p.x * s, y: c.y + p.y * s });
       solid();
@@ -2170,14 +2198,11 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         for (const sp of rLine.spans) {
           const spH = Math.max(1e-3, effH * sp.heightScale);
           const spObl = sp.italic && Math.abs(baseObl) < 1e-3 ? 12 : baseObl;
-          let spColor = !ctx.monochrome && sp.color ? sp.color : baseColor;
-          if (!ctx.monochrome && sp.color) {
-            if (spColor.toLowerCase() === '#e6edf3' || spColor.toLowerCase() === '#ffffff') spColor = '#000000';
-            if (ctx.grayscale) {
-              const l = luma(spColor);
-              spColor = rgbToHex(l, l, l);
-            }
-          }
+          // A coloured run prints through the same pen as an object of its colour (mtext-farver-udskrift-01).
+          // A `\C256;` / `\C0;` run prints like the text with the colour ByLayer / ByBlock (mtext-lagfarve-01).
+          const spColor = sp.colorBy
+            ? resolvePlotInlineTextColor(entity, doc, ctx, sp, parentColor, parentIsColor7)
+            : sp.color ? resolvePlotInlineTextColor(entity, doc, ctx, sp as InlineTextColor) : baseColor;
           ops.push(colorOps(spColor));
 
           if (sp.stack) {
@@ -2250,27 +2275,46 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
           }
         }
       } else {
-        ops.push(`${n(Math.max(0.25, lwPt * 0.7))} w`);
-        for (const s of generateHatchSegments(entity.loops, entity.pattern, entity.angle, entity.scale)) {
+        // At small plot scales neighbouring ink spots otherwise join. Only the printed
+        // repeat changes, never the editable hatch, its angle or its model-space size.
+        const dots = entity.pattern === 'DOTS';
+        const scale = dots ? Math.max(entity.scale, 0.8 * MM_TO_PT / (4 * ptPerUnit)) : entity.scale;
+        const width = Math.max(0.25, lwPt * 0.7);
+        if (dots) ops.push('q', '1 J');
+        ops.push(`${n(dots ? Math.min(width, 0.18 * MM_TO_PT) : width)} w`);
+        for (const s of generateHatchSegments(entity.loops, entity.pattern, entity.angle, scale)) {
           stroke([s.p1, s.p2]);
         }
+        if (dots) ops.push('Q');
       }
       break;
     }
 
     case 'gradient': {
-      // Flat mid-tone approximation of the gradient fill (preserves lightness in color; grayscale in monochrome)
-      const a = hexToRgb(entity.color1);
-      const b = hexToRgb(entity.color2);
-      const mid = rgbToHex((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
-      ops.push(colorOps(resolvePlotGradientColor(entity, doc, ctx, mid)));
+      // Shared with Plot Preview & Paper Space (plotFillStyle.ts): opaque flat mid-tone
+      const gradPaint = resolvePlotGradientPaint(entity, doc, ctx);
+      ops.push(colorOps(gradPaint.color));
       if (loopsPath(entity.loops)) ops.push('f*');
       break;
     }
 
-    case 'region':
-      for (const loop of entity.loops) stroke(loop, true);
+    case 'region': {
+      // Fill all rings together. Filling each closed outline separately would paint over the holes.
+      const paint = regionFillPaint(entity, style.color, secStyle, ctx);
+      if (paint) {
+        ops.push('q', colorOps(paint.color));
+        if (paint.alpha < 1 && t.imageRegistry) {
+          // A PDF graphics state replaces (rather than multiplies) the enclosing alpha.
+          ops.push(`/${t.imageRegistry.registerAlpha(entityAlpha * paint.alpha, 0)} gs`);
+        }
+        if (loopsPath(entity.loops)) ops.push('f*');
+        ops.push('Q');
+      }
+      for (const loop of entity.loops) {
+        if (loop.length >= 2) ops.push(`${pathOps(loop.map(tx))} h S`);
+      }
       break;
+    }
 
     case 'dimension': {
       const ds = resolveDimStyle(entity, doc);
@@ -2297,7 +2341,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
           { x: x + w, y: top }, { x: x - w, y: top }];
         const cuts = hasBreaks ? dimensionStrokeBreaks(entity, g, doc) : [];
         const paths = hasBreaks ? sampleDimensionStrokes(cuts.filter(c => c.stroke.kind === 'arc'))
-          : [sampleArc(g.arc, undefined, 24)];
+          : [pdfArcPoints(g.arc, ptPerUnit, 24)];
         for (const path of paths) {
           for (const part of outsideArcLabel(path.map(tx), box)) ops.push(`${pathOps(part)} S`);
         }
@@ -2306,9 +2350,9 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       } else if (hasBreaks) {
         for (const segment of openJogGap(dimensionStrokeSegments(entity, g, doc), jogLine)) stroke(segment);
       } else if (g.jogPath && g.jogPath.length >= 2) {
-        stroke(g.jogPath);
+        for (const seg of joggedDimensionSegments(entity, g, doc)) stroke(seg);
       } else if (g.arc) {
-        stroke(sampleArc(g.arc, undefined, 24));
+        stroke(pdfArcPoints(g.arc, ptPerUnit, 24));
         for (const segment of g.extraLines ?? []) stroke(segment);
       } else {
         for (const segment of openJogGap(dimensionLinePieces(g), jogLine)) stroke(segment);
@@ -2325,6 +2369,8 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       }
       if (!hasBreaks && g.ext1Start && g.ext1End) stroke([g.ext1Start, g.ext1End]);
       if (!hasBreaks && g.ext2Start && g.ext2End) stroke([g.ext2Start, g.ext2End]);
+      // The extension arc of a radius or diameter beyond its arc (maal-hjaelpebue-01).
+      if (!hasBreaks) for (const arc of g.arcExtensions ?? []) stroke(pdfArcPoints(arc, ptPerUnit, 8));
       const upX = -Math.sin(g.textAngle);
       const upY = Math.cos(g.textAngle);
       for (let li = 0; li < wrapped.length; li++) {
@@ -2426,8 +2472,29 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         arrow(branch[0], angleBetweenPoints(branch[0], branch[1]), entity.arrowSize ?? doc.dimStyle.arrowSize);
       }
       if (entity.text && entity.points.length > 0) {
-        const leaderText = leaderTextPlacement(entity);
-        if (leaderText) text(evaluateFieldText(entity.text, doc, entity, { space: t.fieldSpace ?? 'model' }), leaderText.position, entity.textHeight, leaderText.rotation);
+        const rs = resolveLeaderTextStyle(doc, entity);
+        const effH = effectiveLeaderTextHeight(doc, entity, t.inPaperSpace);
+        const { position: origin, rotation, align } = leaderTextPlacement(entity, effH)!;
+        const textStr = evaluateFieldText(entity.text, doc, entity, { space: t.fieldSpace ?? 'model' });
+        if (rs.strokeFont) {
+          solid();
+          const strokes = layoutStrokeTextSegments(textStr, origin, effH, rotation, rs.strokeFont, rs.widthFactor, align);
+          for (const s of strokes) stroke(s);
+          break;
+        }
+        text(
+          textStr,
+          origin,
+          effH,
+          rotation,
+          align,
+          rs.bold,
+          rs.widthFactor,
+          rs.obliqueDeg,
+          undefined,
+          rs.fontFamily,
+          rs.italic,
+        );
       }
       break;
     }
@@ -2444,7 +2511,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       if (clip && clip.length >= 3) ops.push('q', `${pathOps(clip.map(tx))} h W n`);
       for (const c of resolveDynamicInsertEntities(entity, doc)) {
         if (c.visible === false) continue;
-        child(c);
+        child(paperBlockChild(doc, c));
       }
       if (clip && clip.length >= 3) ops.push('Q');
       break;
@@ -2501,7 +2568,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         const title = evaluateFieldText(entity.title, doc, entity, { space: t.fieldSpace ?? 'model' });
         const height = entity.textHeight * TABLE_TITLE_SCALE;
         const inset = tableCellInset(height, totalW);
-        text(title, { x: left + totalW * 0.5, y: tableTextBaseline(cy, titleH, height) }, height, 0, 'center', false, 1, 0, totalW - 2 * inset);
+        text(title, { x: left + totalW * 0.5, y: tableTextBaseline(cy, titleH, height) }, height, 0, 'center', true, 1, 0, totalW - 2 * inset);
         cy -= titleH;
         stroke([{ x: left, y: cy }, { x: left + totalW, y: cy }]);
       }
@@ -2595,7 +2662,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         }
       }
       for (const item of cached) {
-        renderEntity(t, item.entity, style.color, depth + 1);
+        renderEntity(t, item.entity, objectColor, depth + 1, objectIsColor7);
       }
       if (entity.showFrame && pageSize.width > 1e-6 && pageSize.height > 1e-6) {
         stroke(getPdfUnderlayFrameCorners(entity), true);
@@ -2664,21 +2731,10 @@ function multilineArcPlotBounds(entity: CadEntity, doc: CadDocument) {
   return bboxUnion(bboxFromArc(g.arc), bboxFromPoints(points));
 }
 
-/**
-/**
- * Box of a point's whole mark when PDSIZE is absolute: the mark is printed at the scale of the sheet.
- * Relative marks have a size on paper and are kept clear by `pointMarkPadPt`. Undefined for anything else.
- */
-function pointMarkBBox(e: CadEntity, doc: CadDocument): ReturnType<typeof emptyBBox> | undefined {
-  if (e.type !== 'point' || !(doc.settings.pdsize > 0)) return undefined;
-  const shape = pointMarkerShape(doc.settings.pdmode);
-  const r = shape ? doc.settings.pdsize * pointMarkerReach(shape) : 0;
-  const { x, y } = e.position;
-  return { minX: x - r, minY: y - r, maxX: x + r, maxY: y + r };
-}
+export { modelPlotExtents } from '@core/plotExtents';
 
 /**
- * Room (page points) a fitted window keeps free at its edges so no point mark is cut: the relative mark
+ * Room (page points) a tiled print keeps free at its edges so no point mark is cut: the relative mark
  * size, or the smallest mark on paper. 0 when the window prints no points.
  */
 function pointMarkPadPt(doc: CadDocument, frozen: ReadonlySet<string>, windowHeightPt: number): number {
@@ -2688,13 +2744,22 @@ function pointMarkPadPt(doc: CadDocument, frozen: ReadonlySet<string>, windowHei
   return Math.max(sizeMm * pointMarkerReach(shape), shape.dot ? POINT_DOT_MM / 2 : 0) * MM_TO_PT;
 }
 
-/**
- * Extents of what a model window prints (plotExtents): no Plot-off, hidden or frozen layers, no XLINE/RAY.
- * Points with an absolute PDSIZE count with their whole mark.
- * The PDF centres a fixed-scale sheet on this box, and the PDF dialog checks it against the sheet.
- */
-export function modelPlotExtents(doc: CadDocument, frozenLayers: readonly string[] = []): ReturnType<typeof emptyBBox> | null {
-  return plotExtents(doc, doc.entities, { frozenLayers, bounds: (e) => pointMarkBBox(e, doc) });
+/** What prints inside a picked plot window: each printed object's box cut to the window. Null when nothing prints there. */
+export function windowPlotExtents(doc: CadDocument, box: ReturnType<typeof emptyBBox>): ReturnType<typeof emptyBBox> | null {
+  let out: ReturnType<typeof emptyBBox> | null = null;
+  for (const e of doc.entities) {
+    const b = plotExtents(doc, [e], { bounds: (x) => pointMarkBBox(x, doc) });
+    if (!b) continue;
+    const minX = Math.max(b.minX, box.minX);
+    const maxX = Math.min(b.maxX, box.maxX);
+    const minY = Math.max(b.minY, box.minY);
+    const maxY = Math.min(b.maxY, box.maxY);
+    if (minX > maxX || minY > maxY) continue;
+    out = out
+      ? { minX: Math.min(out.minX, minX), minY: Math.min(out.minY, minY), maxX: Math.max(out.maxX, maxX), maxY: Math.max(out.maxY, maxY) }
+      : { minX, minY, maxX, maxY };
+  }
+  return out;
 }
 
 /** The model window of a sheet without viewports, in PDF points: inside the border, above the title block (or edge-to-edge in Full page mode). */
@@ -2745,13 +2810,16 @@ function renderModelWindow(
   /** Explicit world-space crop box when plotting a mouse-picked Window area. */
   windowBox?: BBox,
   viewTwistAngle = 0,
-): void {
-  const { doc } = ctx;
+): number {
+  let { doc } = ctx;
+  const marks = railMarks(doc);
+  if (marks.length) doc = { ...doc, entities: [...doc.entities, ...marks] };
   const frozen = lowerLayerSet(frozenLayers);
   const twistRad = normalizeViewportTwistRad(viewTwistAngle);
 
   // The same extents the PDF dialog checks against the sheet (modelPlotExtents).
-  let bb = windowBox ?? (modelPlotExtents(doc, frozenLayers) ?? emptyBBox());
+  // Fit reserves marker space on paper. Counting absolute model radii too would shrink the drawing twice.
+  let bb = windowBox ?? (scale > 0 ? modelPlotExtents(doc, frozenLayers) : plotExtents(doc, doc.entities, { frozenLayers })) ?? emptyBBox();
   let painted: typeof bb | undefined;
   const fitSheet = scale === 0 && !center && !clipPolygonPt && !windowBox && twistRad === 0;
   if (fitSheet) {
@@ -2762,7 +2830,7 @@ function renderModelWindow(
       bounds: (e) => {
         const arc = multilineArcPlotBounds(e, doc);
         anyArc ||= !!arc;
-        return arc ?? pointMarkBBox(e, doc);
+        return arc;
       },
     });
     if (anyArc && union) painted = union;
@@ -2770,7 +2838,6 @@ function renderModelWindow(
   if (!isBBoxValid(bb)) bb = { minX: -50, minY: -50, maxX: 50, maxY: 50 };
 
   const size = bboxSize(bb);
-  const padMm = scale > 0 ? 0 : pointMarkPadPt(doc, frozen, rect.height) / MM_TO_PT;
   const rectMm = { x: rect.x / MM_TO_PT, y: rect.y / MM_TO_PT, width: rect.width / MM_TO_PT, height: rect.height / MM_TO_PT };
   const baseCenter = center ?? bboxCenter(bb);
   const vpt = computeViewportModelTransform(
@@ -2781,8 +2848,7 @@ function renderModelWindow(
       viewTwistAngle: twistRad,
     },
     doc.settings.units,
-    { size, center: bboxCenter(bb) },
-    padMm,
+    { size, center: bboxCenter(bb), points: scale > 0 ? undefined : plotPointSettings(doc, frozen) },
   );
   let ptPerUnit = vpt.paperMmPerModelUnit * MM_TO_PT;
   let viewCenter: Point2D = { x: vpt.modelCx, y: vpt.modelCy };
@@ -2825,8 +2891,9 @@ function renderModelWindow(
     ops.push(`${n(wx)} ${n(wy)} ${n(ww)} ${n(wh)} re W n`);
   }
 
+  doc = forPaper(doc, ptPerUnit / MM_TO_PT);
   const target: RenderTarget = {
-    ctx,
+    ctx: doc === ctx.doc ? ctx : { ...ctx, doc },
     ops,
     ptPerUnit,
     linetypeUnit: linetypeUnitLength(doc, { kind: linetypeKind, paperMmPerUnit: ptPerUnit / MM_TO_PT }),
@@ -2836,6 +2903,7 @@ function renderModelWindow(
     imageRegistry,
     ocgByLayer,
     windowHeightPt: rect.height,
+    fitPoints: scale <= 0,
     fieldSpace: 'model',
   };
   const cull = viewportModelCullBounds(
@@ -2876,6 +2944,7 @@ function renderModelWindow(
     }
   }
   ops.push('Q');
+  return docUnitToMm(doc.settings.units) * MM_TO_PT / ptPerUnit;
 }
 
 function viewportRect(vp: PaperViewport): Rect {
@@ -2888,7 +2957,10 @@ function renderNestSheetSummaryLine(
   pageW: number,
   lang: AppLanguage = 'en',
   achromatic = false,
+  area?: PlotAreaChoice,
 ): void {
+  const selected = area?.kind === 'selection' ? new Set(area.ids) : undefined;
+  const { windowBox } = area?.kind === 'window' ? resolvePlotArea(doc, area) : {};
   const perSheet = new Map<string, { sheetNum: number; material?: string; places: Map<string, string> }>();
   const perMatCount = new Map<string, number>();
   for (const e of doc.entities) {
@@ -2911,9 +2983,12 @@ function renderNestSheetSummaryLine(
     } else if (!entry.material && tag.material) {
       entry.material = tag.material;
     }
+    // Number all sheets before filtering, so plotting just the second one keeps its number.
+    if ((selected && !selected.has(e.id)) || !isEntityPlotted(e, doc) ||
+        (windowBox && !entityMatchesBox(e, windowBox, true, doc))) continue;
     const placeKey = `${tag.run}:${tag.place ?? e.id}`;
     if (!entry.places.has(placeKey)) {
-      entry.places.set(placeKey, tag.partName?.trim() || `#${entry.places.size + 1}`);
+      entry.places.set(placeKey, printedNestPartName(tag, lang) || `#${entry.places.size + 1}`);
     }
   }
   if (perSheet.size === 0) return;
@@ -2921,11 +2996,13 @@ function renderNestSheetSummaryLine(
   const sheetWord = trUi('Sheet', lang, 'nest');
   const segments: string[] = [];
   for (const entry of perSheet.values()) {
+    if (!entry.places.size) continue;
     const counts = new Map<string, number>();
     for (const name of entry.places.values()) counts.set(name, (counts.get(name) ?? 0) + 1);
     const items = [...counts.entries()].map(([name, cnt]) => `${name} ×${cnt}`).join(', ');
     segments.push(entry.material ? `${entry.material} · ${sheetWord} ${entry.sheetNum}: ${items}` : `${sheetWord} ${entry.sheetNum}: ${items}`);
   }
+  if (!segments.length) return;
   const fullLine = segments.join('  ·  ');
   const maxWidthPt = Math.max(120, pageW - 2 * MARGIN_PT - 12);
   const sizePt = 7.5;
@@ -2936,7 +3013,7 @@ function renderNestSheetSummaryLine(
 
 // Model-only exports can supply paper settings without a named layout.
 function printedSheetName(layout: LayoutConfig): string {
-  return layout.name ? autoLayoutNameForPaper(layout.name, layout.paperSize) : '';
+  return layout.name ? autoLayoutNameForPaper(layout.name, layout.paperSize, layout.autoName) : '';
 }
 
 function renderTitleBlock(
@@ -2948,24 +3025,27 @@ function renderTitleBlock(
   sheetCount: number,
   lang: AppLanguage = 'en',
   achromatic = false,
+  sheetName = printedSheetName(layout),
+  setPosition?: string,
 ): void {
   const L = titleBlockLabels(lang);
   const marginPt = layout.pageMargin === 'full' ? 0 : MARGIN_PT;
   const y = marginPt;
   const w = pageW - 2 * marginPt;
   const h = TITLE_BLOCK_PT;
-  const col1 = marginPt + w * 0.48;
-  const col2 = marginPt + w * 0.72;
-  const col3 = marginPt + w * 0.88;
+  const cols = titleBlockColumns(layout);
+  const at = (f: number) => marginPt + w * f;
 
   ops.push('1 1 1 rg', `${n(marginPt)} ${n(y)} ${n(w)} ${n(h)} re f`);
   ops.push(`${colorOps(achromatic ? '#000000' : '#1f242e')} [] 0 d 0.75 w`);
   ops.push(`${n(marginPt)} ${n(y)} ${n(w)} ${n(h)} re S`);
-  for (const x of [col1, col2, col3]) ops.push(`${n(x)} ${n(y)} m ${n(x)} ${n(y + h)} l S`);
-  ops.push(`${n(col1)} ${n(y + h * 0.5)} m ${n(marginPt + w)} ${n(y + h * 0.5)} l S`);
+  for (const f of [cols.number, cols.material, cols.scale, cols.sheet]) {
+    if (f !== undefined) ops.push(`${n(at(f))} ${n(y)} m ${n(at(f))} ${n(y + h)} l S`);
+  }
+  for (const [a, b] of cols.middle) ops.push(`${n(at(a))} ${n(y + h * 0.5)} m ${n(at(b))} ${n(y + h * 0.5)} l S`);
 
-  const footer = L.footer(printedSheetName(layout), sheet, sheetCount);
-  for (const item of titleBlockTexts(doc, layout, pageW, footer, lang)) ops.push(textOp(item.text, item.x, item.y, item.sizePt, item.bold));
+  const footer = L.footer(sheetName, sheet, sheetCount);
+  for (const item of titleBlockTexts(doc, layout, pageW, footer, lang, undefined, setPosition)) ops.push(textOp(item.text, item.x, item.y, item.sizePt, item.bold));
 }
 
 function renderLayoutPage(
@@ -2977,6 +3057,8 @@ function renderLayoutPage(
   ocgByLayer?: Map<string, string>,
   lang?: AppLanguage,
   plotArea?: PlotAreaChoice,
+  sheetName = printedSheetName(layout),
+  setPosition?: string,
 ): RenderedPdfPage {
   const paper = PAPER_SIZES_MM[layout.paperSize] ?? PAPER_SIZES_MM.A3;
   const long = Math.max(paper.width, paper.height);
@@ -2987,6 +3069,7 @@ function renderLayoutPage(
   const ctx = plotContext(doc, layout);
   const achromatic = ctx.monochrome || ctx.grayscale;
   const ops: string[] = ['1 J 1 j'];
+  let plottedScale = layout.scale;
 
   if (layout.viewports && layout.viewports.length > 0) {
     for (const source of layout.viewports) {
@@ -3000,28 +3083,32 @@ function renderLayoutPage(
       const vpCtx = vpDoc === doc ? ctx : { ...ctx, doc: vpDoc };
       renderModelWindow(vpCtx, ops, rect, vp.scale, vp.camera, vp.frozenLayers ?? [], clip, imageRegistry, ocgByLayer, 'viewport', undefined, vp.viewTwistAngle ?? 0);
 
-      ops.push(achromatic ? '0.58 0.58 0.58 RG [] 0 d 0.35 w' : '0.55 0.58 0.62 RG [] 0 d 0.35 w');
-      ops.push(
-        clip && clip.length >= 3
-          ? `${pathOps(clip)} h S`
-          : `${n(rect.x)} ${n(rect.y)} ${n(rect.width)} ${n(rect.height)} re S`,
-      );
+      // The frame only with Print border on and on a printing layer (never DEFPOINTS); the view itself always prints.
+      if (viewportPrintsBorder(doc, vp)) {
+        ops.push(achromatic ? '0.58 0.58 0.58 RG [] 0 d 0.35 w' : '0.55 0.58 0.62 RG [] 0 d 0.35 w');
+        ops.push(
+          clip && clip.length >= 3
+            ? `${pathOps(clip)} h S`
+            : `${n(rect.x)} ${n(rect.y)} ${n(rect.width)} ${n(rect.height)} re S`,
+        );
+      }
     }
   } else {
     const rect = layoutModelWindowPt(layout);
     const { doc: areaDoc, windowBox } = resolvePlotArea(doc, plotArea);
     const areaCtx = areaDoc === doc ? ctx : { ...ctx, doc: areaDoc };
-    renderModelWindow(areaCtx, ops, rect, layout.scale, null, [], undefined, imageRegistry, ocgByLayer, 'plot', windowBox);
+    plottedScale = renderModelWindow(areaCtx, ops, rect, layout.scale, null, [], undefined, imageRegistry, ocgByLayer, 'plot', windowBox);
   }
 
   // Page border & Title Block (a sheet with its own title block or Full page mode keeps no Desk2D outer frame)
-  if (layout.pageMargin !== 'full' && (layout.showTitleBlock || !sheetHasOwnTitleArea(doc, layout))) {
+  if (sheetPrintsBorder(doc, layout)) {
     ops.push(`${colorOps(achromatic ? '#000000' : '#1f242e')} [] 0 d 1 w`);
     ops.push(`${n(MARGIN_PT)} ${n(MARGIN_PT)} ${n(pageW - 2 * MARGIN_PT)} ${n(pageH - 2 * MARGIN_PT)} re S`);
   }
   if (layout.showTitleBlock) {
-    renderTitleBlock(ops, doc, layout, pageW, sheet, sheetCount, lang, achromatic);
-    renderNestSheetSummaryLine(ops, doc, pageW, lang, achromatic);
+    const titleLayout = layout.scale === 0 && plottedScale > 0 && plottedScale < 1 ? { ...layout, scale: 1 / Number((1 / plottedScale).toFixed(2)) } : layout;
+    renderTitleBlock(ops, doc, titleLayout, pageW, sheet, sheetCount, lang, achromatic, sheetName, setPosition);
+    renderNestSheetSummaryLine(ops, doc, pageW, lang, achromatic, layout.viewports?.length ? undefined : plotArea);
   }
 
   // Paper space entities are drawn in sheet millimetres, on top of everything
@@ -3045,7 +3132,7 @@ function renderLayoutPage(
     ops.push('Q');
   }
 
-  return { width: pageW, height: pageH, content: ops.join('\n') + '\n', bookmark: printedSheetName(layout) };
+  return { width: pageW, height: pageH, content: ops.join('\n') + '\n', bookmark: sheetName };
 }
 
 // ---------- DOCUMENT ASSEMBLY ----------
@@ -3074,12 +3161,17 @@ export interface PdfExportOptions {
   includeLayers?: boolean;
   /** Emit archival XMP metadata, embedded sRGB ICC OutputIntent, deterministic /ID, and suppress transparency (GAP-05) */
   pdfA?: boolean;
-  /** Optional document title override for archival XMP metadata */
+  /** Optional document title for PDF properties and archival XMP */
   title?: string;
   /** Language of Desk2D's title block labels (default English) */
   lang?: AppLanguage;
   /** Transient plot area choice (Whole drawing, Selection, or mouse-picked Window). Ignored on layouts with viewports. */
   plotArea?: PlotAreaChoice;
+  /**
+   * What the title block's footer line and the bookmark call the printed sheet, instead of the layout's name. Plot from
+   * Model borrows a sheet's paper settings and prints "Model" here (mtext-lagfarve-01).
+   */
+  sheetName?: string;
 }
 
 interface OcgLayerEntry {
@@ -3471,6 +3563,9 @@ function assemblePdfBinary(
     `<< /Type /Pages /Kids [${pageObjNums.map((num) => `${num} 0 R`).join(' ')}] /Count ${renderedPages.length} >>`,
   );
 
+  // The document property is independent of page bookmarks. Append it after the numbered page objects.
+  const info = pdfObjects.push(asciiBytes(`<< /Title ${encodePdfNameString(options.title || 'Desk2D Drawing')} >>`));
+
   // Byte-accurate PDF binary assembly (handles arbitrary raw binary Image XObject streams!)
   const chunks: Uint8Array[] = [];
   let totalLen = 0;
@@ -3499,7 +3594,7 @@ function assemblePdfBinary(
         return ` /ID [<${hex}> <${hex}>]`;
       })()
     : '';
-  trailer += `trailer\n<< /Size ${pdfObjects.length + 1} /Root 1 0 R${idPart} >>\nstartxref\n${xrefStart}\n%%EOF\n`;
+  trailer += `trailer\n<< /Size ${pdfObjects.length + 1} /Root 1 0 R /Info ${info} 0 R${idPart} >>\nstartxref\n${xrefStart}\n%%EOF\n`;
   emit(asciiBytes(trailer));
 
   const out = new Uint8Array(totalLen);
@@ -3547,12 +3642,12 @@ function exportMultiLayoutPdfPages(
 
   const imageRegistry = createPdfImageRegistry();
   const renderedPages = layouts.map((layout, i) =>
-    renderLayoutPage(doc, layout, i + 1, layouts.length, imageRegistry, ocgByLayer, options?.lang, options?.plotArea),
+    renderLayoutPage(doc, layout, i + 1, layouts.length, imageRegistry, ocgByLayer, options?.lang, options?.plotArea, options?.sheetName),
   );
   return assemblePdfBinary(renderedPages, imageRegistry, ocgEntries, {
     includeLayers,
     pdfA,
-    title: options?.title ?? doc.name,
+    title: options?.title ?? (layouts.length === 1 ? resolveSheetTitle(layouts[0], doc.name) : drawingBaseName(doc.name)),
   });
 }
 
@@ -3578,12 +3673,17 @@ function exportMultiDocumentPdfPages(
     : { entries: [] as OcgLayerEntry[], ocgByLayer: undefined };
   const imageRegistry = createPdfImageRegistry();
   const renderedPages = sheets.map((s, i) =>
-    renderLayoutPage(s.doc, s.layout, i + 1, sheets.length, imageRegistry, ocgByLayer, options?.lang),
+    renderLayoutPage(s.doc, s.layout, i + 1, sheets.length, imageRegistry, ocgByLayer, options?.lang,
+      undefined, undefined, `${i + 1}/${sheets.length}`),
   );
   return assemblePdfBinary(renderedPages, imageRegistry, ocgEntries, {
     includeLayers,
     pdfA,
-    title: options?.title ?? 'Desk2D Sheet Set',
+    title: sheets.length === 1
+      ? resolveSheetTitle(sheets[0].layout, sheets[0].doc.name)
+      : sheets.every(s => s.doc === sheets[0].doc)
+        ? drawingBaseName(sheets[0].doc.name)
+        : options?.title ?? 'Desk2D Sheet Set',
   });
 }
 
@@ -3704,7 +3804,7 @@ function exportTiledPdfPages(doc: CadDocument, options: TiledPdfOptions): Uint8A
   const grid = computeTiledPdfGrid(doc, options);
   if (grid.totalSheets > MAX_TILED_SHEETS) {
     throw new Error(
-      `TILEDPLOT: Drawing at 1:${grid.scale} requires ${grid.cols}x${grid.rows} = ${grid.totalSheets} sheets (limit ${MAX_TILED_SHEETS}). Increase plot scale or choose larger paper.`,
+      `TILEDPLOT: Drawing at ${formatDrawingScale(grid.scale)} requires ${grid.cols}x${grid.rows} = ${grid.totalSheets} sheets (limit ${MAX_TILED_SHEETS}). Increase plot scale or choose larger paper.`,
     );
   }
 
@@ -3818,7 +3918,7 @@ function exportTiledPdfPages(doc: CadDocument, options: TiledPdfOptions): Uint8A
 
         // Tile assembly label in bottom margin, cleanly clear of the bottom-left registration crosshair
         ops.push('0.15 0.15 0.15 rg');
-        const lbl = `Desk2D Tiled Print | Tile R${row + 1}C${col + 1} (${grid.cols}x${grid.rows}, Sheet ${row * grid.cols + col + 1}/${grid.totalSheets}) | Scale 1:${grid.scale} | Overlap ${grid.overlapMm}mm | ${paperSize} | ${doc.name}`;
+        const lbl = `Desk2D Tiled Print | Tile R${row + 1}C${col + 1} (${grid.cols}x${grid.rows}, Sheet ${row * grid.cols + col + 1}/${grid.totalSheets}) | Scale ${formatDrawingScale(grid.scale)} | Overlap ${grid.overlapMm}mm | ${paperSize} | ${doc.name}`;
         const footerX = printRect.x + arm + 2 * MM_TO_PT;
         const footerY = Math.max(3, Math.min(marginPt - arm - 7.5, marginPt * 0.3));
         ops.push(textOp(lbl, footerX, footerY, 6.5, false));
@@ -3831,7 +3931,7 @@ function exportTiledPdfPages(doc: CadDocument, options: TiledPdfOptions): Uint8A
   return assemblePdfBinary(pages, imageRegistry, ocgEntries, {
     includeLayers,
     pdfA: Boolean(options.pdfA),
-    title: options.title ?? `${doc.name} (Tiled 1:${grid.scale})`,
+    title: options.title ?? `${doc.name} (Tiled ${formatDrawingScale(grid.scale)})`,
   });
 }
 

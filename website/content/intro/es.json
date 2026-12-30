@@ -39,6 +39,17 @@
     "imageAlt": "Plano de planta en Desk2D con muros y huecos de puertas",
     "caption": "Desk2D · Plano de planta"
   },
+  "phone": {
+    "heading": "¿Está en el móvil? Desk2D se usa para dibujar en un ordenador.",
+    "body": "Envíese el enlace y ábralo más tarde en su PC.",
+    "share": "Enviarme el enlace",
+    "copy": "Copiar enlace",
+    "linkLabel": "Enlace:",
+    "copied": "Enlace copiado. Péguelo en un mensaje o una nota para usted.",
+    "copyFailed": "No se pudo copiar el enlace. Mantenga pulsado el enlace de arriba y elija Copiar.",
+    "film": "Ver un vídeo corto (1 min)",
+    "downloads": "Opciones de descarga (en inglés)"
+  },
   "guide": {
     "heading": "Su primer dibujo: un rectángulo de 100 × 60 unidades",
     "intro": "Si se abre la ventana <strong>Configuración rápida</strong>, elija <strong>Dibujo en blanco</strong> en la lista <strong>Empezar con</strong> y haga clic en <strong>Empezar a dibujar</strong>. Si ya está abierto el dibujo de ejemplo, abra un dibujo en blanco con <strong>+ Nuevo</strong>, arriba a la izquierda.",
@@ -125,7 +136,7 @@
     },
     {
       "question": "¿Qué datos recoge esta página?",
-      "answer": "<p>Guardamos su preferencia de cookies. Si da su consentimiento, medimos las visitas a esta página y los clics en «Abrir en el navegador», en la descarga y en los enlaces a los vídeos. El servidor determina el país sin guardar su dirección IP. Sus dibujos no forman parte de estas estadísticas. Los enlaces de YouTube se abren en otro sitio web.</p><a href=\"/cookies/\" hreflang=\"en\">Política de cookies (en inglés)</a>"
+      "answer": "<p data-site-count>Aunque no dé su consentimiento, nuestro servidor cuenta cada día cuántas veces se abre cada página del sitio web, los clics en «Abrir en el navegador» y en la descarga, los clics en el enlace a nuestro canal de Bilibili, las visitas a través del enlace de nuestro perfil de Bilibili y una fuente aproximada: YouTube, Bilibili, Facebook, Google, otra o directa. Los robots se cuentan aparte. El servidor deduce la fuente a partir de la dirección de la página anterior y la descarta al instante. Los enlaces de nuestros vídeos y publicaciones llevan una etiqueta corta: ?via=youtube, bilibili, facebook u other. Solo indica el canal, nunca quién es usted. Para ello no se guarda ni se lee nada en su navegador: ni cookies ni scripts. Un clic se cuenta cuando el enlace pasa por nuestro servidor camino de la aplicación o del archivo. No guardamos su dirección IP, ningún identificador, datos del navegador ni la dirección completa de procedencia. Solo guardamos los totales del día, no la hora de su visita: un total por página, uno por tipo de clic y uno por fuente. Cloudflare, que gestiona la base de datos, conserva automáticamente una copia de restauración durante 7 días. En principio podría mostrar aproximadamente cuándo cambió un total, pero no quién visitó la página. Solo la usamos para recuperar la base de datos tras un fallo. Añada ?notrack=1 a la dirección, por ejemplo desk2d.com/es/?notrack=1, y no se contarán ni la página ni los clics en ella.</p><p>Guardamos su preferencia de cookies. Si da su consentimiento, medimos con más detalle las visitas a esta página y los clics en «Abrir en el navegador», en la descarga y en los enlaces a los vídeos. El servidor determina el país sin guardar su dirección IP. Sus dibujos no forman parte de estas estadísticas. Los enlaces de YouTube se abren en otro sitio web.</p><a href=\"/cookies/\" hreflang=\"en\">Política de cookies (en inglés)</a>"
     }
   ],
   "footer": {
@@ -141,7 +152,7 @@
   "cookieBanner": {
     "ariaLabel": "Preferencia de cookies",
     "title": "Su preferencia de cookies",
-    "body": "Guardamos su elección en una cookie. Si da su consentimiento, medimos visitas y clics.",
+    "body": "Guardamos su elección en una cookie. Si da su consentimiento, medimos visitas y clics con más detalle. Sin cookies, el servidor solo cuenta totales diarios.",
     "policyLink": "Política de cookies (en inglés)",
     "acceptBtn": "Permitir estadísticas",
     "necessaryBtn": "Solo necesarias",

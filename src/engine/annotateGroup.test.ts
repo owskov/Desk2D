@@ -175,7 +175,7 @@ describe('advanced_annotate_gdt review fixes', () => {
     st = handleCommandPoint(st, { x: 5, y: 5 }, doc, 1).nextState!;
     const next = handleCommandInput(st, '', doc, null, 1);
     expect(next.nextState?.name).toBe('TCOUNT');
-    expect(next.nextState?.mode).toBeUndefined();
+    expect(next.nextState?.mode).toBe('overwrite');
     expect(next.nextState?.options.map((o) => o.label).join(' ')).toMatch(/top → bottom/);
   });
 
@@ -650,7 +650,7 @@ describe('advanced_annotate_gdt control film round 2', () => {
     expect(done.selection).toEqual(new Set(['note']));
     expect(marked.entities.find((e) => e.id === 'note')?.annotative).toBe(true);
     expect(marked.entities.find((e) => e.id === 'd160')?.annotative).toBeUndefined();
-    expect(done.nextState?.prompt).toContain('1 annotative object follows');
+    expect(done.nextState?.prompt).toContain('Fixed paper height: 0. Text following 1:1: 1.');
     expect(apply(marked, handleCommandInput(done.nextState!, '1:2', marked, null, 1)).settings.annotativeScale).toBe(2);
   });
 

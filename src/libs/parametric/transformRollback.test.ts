@@ -45,15 +45,24 @@ describe('Transforming constrained geometry', () => {
     expect(result.logs.join(' ')).toContain('Edit rejected');
   });
 
-  it('keeps the fixed outline together and turns an independent bound outline', () => {
+  it.each([
+    ['ROTATE 0,0 R 10 100', 200],
+    ['ROTATE 0,0 45', Math.sqrt(20000)],
+    ['MIRROR 130,0 130,60 Y', 0],
+    ['ALIGN 0,0 0,0 200,0 0,200 N', 200],
+    ['SCALE 0,0 2', 0],
+  ] as const)('keeps the locked outline together during %s and transforms the independent outline', (command, y) => {
     const d = shape('rectangle');
     const other = shape('rectangle');
     d.constraints!.push({ id: 'lock', category: 'geometric', kind: 'fix', entityIds: ['l'] });
     d.entities.push(...other.entities.map(e => ({ ...e, id: 'other-' + e.id })));
     d.constraints!.push(...other.constraints!.map(c => ({ ...c, id: 'other-' + c.id, entityIds: c.entityIds.map(id => 'other-' + id) })));
-    const result = edit(d, d.entities.map(e => e.id), 'ROTATE 0,0 R 10 100');
+    const result = edit(d, d.entities.map(e => e.id), command);
     expect(result.doc.entities.slice(0, 4)).toEqual(d.entities.slice(0, 4));
-    expect((result.doc.entities[4] as LineEntity).p2.y).toBeCloseTo(200);
+    const moved = result.doc.entities[4] as LineEntity;
+    expect(moved.p2.y).toBeCloseTo(y);
+    expect(moved).not.toEqual(d.entities[4]);
+    expect(result.doc.constraints?.filter(c => !c.id.startsWith('other-'))).toEqual(d.constraints!.filter(c => !c.id.startsWith('other-')));
     expect(result.logs.join(' ')).toContain('Fix');
   });
 });

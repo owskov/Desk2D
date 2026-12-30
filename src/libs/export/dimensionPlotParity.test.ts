@@ -90,7 +90,11 @@ export const FACIT: Case[] = [
     name: 'radius, text inside the circle',
     dim: dim('rad-in', { dimType: 'radius', p1: C, p2: { x: 40, y: 0 }, textPos: { x: 15, y: 15 } }),
     label: 'R40.00',
-    ink: [{ what: 'radius line', seg: [C, { x: 28.28, y: 28.28 }] }],
+    // The line breaks around the value with DIMGAP (maal-hjaelpebue-02 F1): letters 11.55 × 2.5 from y 15.875, gap 0.625.
+    ink: [
+      { what: 'radius line up to the value', seg: [C, { x: 15.25, y: 15.25 }] },
+      { what: 'radius line after the value', seg: [{ x: 19.125, y: 19.125 }, { x: 28.28, y: 28.28 }] },
+    ],
   },
   {
     name: 'radius, text outside the circle',
@@ -102,10 +106,25 @@ export const FACIT: Case[] = [
     ],
   },
   {
+    name: 'radius on arc, text outside the arc span (extension arc)',
+    dim: dim('rad-arc-ext', {
+      dimType: 'radius', p1: C, p2: { x: -28.284271, y: -28.284271 }, textPos: { x: 60, y: 45 },
+      arcExtent: { start: Math.PI, end: Math.PI * 1.5 },
+    }),
+    label: 'R40.00',
+    ink: [
+      { what: 'radius line', seg: [C, { x: 32, y: 24 }] },
+      { what: 'leader from the arrow to the text', seg: [{ x: 32, y: 24 }, toward({ x: 32, y: 24 }, { x: 60, y: 45 }, 0.8)] },
+    ],
+  },
+  {
     name: 'diameter, text inside the circle',
     dim: dim('dia-in', { dimType: 'diameter', p1: C, p2: { x: 40, y: 0 }, textPos: { x: 15, y: 15 } }),
     label: 'Ø80.00',
-    ink: [{ what: 'diameter line', seg: [{ x: -28.28, y: -28.28 }, { x: 28.28, y: 28.28 }] }],
+    ink: [
+      { what: 'diameter line up to the value', seg: [{ x: -28.28, y: -28.28 }, { x: 15.25, y: 15.25 }] },
+      { what: 'diameter line after the value', seg: [{ x: 19.125, y: 19.125 }, { x: 28.28, y: 28.28 }] },
+    ],
   },
   {
     name: 'diameter, text outside the circle (Ø160 flange in K2)',
@@ -327,7 +346,7 @@ function canvasInk(doc: CadDocument, drawn: string): Ink {
 
 /** PDF: run the page content stream (m l c h re S s f f* B q Q cm RG rg Tj) and map points through the green frame. */
 function pdfInk(doc: CadDocument, color: string): Ink {
-  const layout: LayoutConfig = { ...doc.layouts[0], paperSize: 'A3', orientation: 'landscape', scale: 1, viewports: [], showTitleBlock: false, autoDarkenLightColors: false, monochrome: false };
+  const layout: LayoutConfig = { ...doc.layouts[0], paperSize: 'A3', orientation: 'landscape', scale: doc.settings.units === 'ft' ? 0 : 1, viewports: [], showTitleBlock: false, autoDarkenLightColors: false, monochrome: false };
   doc.layouts = [layout];
   const bytes = exportDocumentToPdf(doc, layout);
   const raw = new TextDecoder('latin1').decode(bytes);
@@ -378,10 +397,28 @@ function svgInk(doc: CadDocument, color: string): Ink {
     if (tag.startsWith('<line') && stroked) out.strokes.push([W(attr('x1')!, attr('y1')!), W(attr('x2')!, attr('y2')!)]);
     else if (tag.startsWith('<path') && (stroked || filled)) {
       const parts: Point2D[][] = [];
-      for (const [, cmd, xs, ys] of attr('d')!.matchAll(/([MLZ])\s*(-?[\d.e-]+)?\s*,?\s*(-?[\d.e-]+)?/gi)) {
-        if (/m/i.test(cmd)) parts.push([W(xs, ys)]);
-        else if (/l/i.test(cmd)) parts[parts.length - 1].push(W(xs, ys));
+      let cur = { x: 0, y: 0 };
+      for (const [, cmd, args] of attr('d')!.matchAll(/([MLZA])([^MLZA]*)/gi)) {
+        const n = (args.match(/-?[\d.]+(?:e-?\d+)?/gi) ?? []).map(Number);
+        if (/m/i.test(cmd)) { cur = { x: n[0], y: n[1] }; parts.push([W(`${n[0]}`, `${n[1]}`)]); }
+        else if (/l/i.test(cmd)) { cur = { x: n[0], y: n[1] }; parts[parts.length - 1].push(W(`${n[0]}`, `${n[1]}`)); }
         else if (/z/i.test(cmd)) parts[parts.length - 1].push(parts[parts.length - 1][0]);
+        else {
+          // A circular arc (rx = ry, no rotation), sampled as the SVG spec's endpoint-to-centre conversion.
+          const [r, , , large, sweep, x2, y2] = n;
+          const hx = (cur.x - x2) / 2, hy = (cur.y - y2) / 2;
+          const k = (large !== sweep ? 1 : -1) * Math.sqrt(Math.max(0, (r * r - hx * hx - hy * hy) / (hx * hx + hy * hy)));
+          const cx = k * hy + (cur.x + x2) / 2, cy = -k * hx + (cur.y + y2) / 2;
+          const t1 = Math.atan2(cur.y - cy, cur.x - cx);
+          let dt = Math.atan2(y2 - cy, x2 - cx) - t1;
+          if (sweep && dt < 0) dt += 2 * Math.PI;
+          if (!sweep && dt > 0) dt -= 2 * Math.PI;
+          for (let i = 1; i <= 32; i++) {
+            const t = t1 + (dt * i) / 32;
+            parts[parts.length - 1].push(W(`${cx + r * Math.cos(t)}`, `${cy + r * Math.sin(t)}`));
+          }
+          cur = { x: x2, y: y2 };
+        }
       }
       (stroked ? out.strokes : out.fills).push(...parts);
     } else if (tag.startsWith('<polygon') && filled) {
@@ -490,6 +527,19 @@ function render(c: Case, out: keyof typeof OUTPUTS): Ink {
 
 
 describe('dimension answer key: screen, PDF and SVG ink the same', () => {
+  it.each([3, 4])('shows both inch limits at tolerance precision in format %i', unitFormat => {
+    const doc = drawing(FACIT[0]);
+    doc.settings.units = 'ft';
+    const e = doc.entities[1] as DimensionEntity;
+    doc.entities[1] = { ...e, p1: { x: -8, y: 0 }, p2: { x: 8, y: 0 },
+      styleOverrides: { unitFormat, linearFactor: 12, toleranceMode: 'limits',
+        tolerancePrecision: 3, toleranceUpper: 0.005, toleranceLower: 0.005 } };
+    for (const [output, ink] of Object.entries(OUTPUTS)) {
+      const text = ink(structuredClone(doc), DIM).texts.join('').replace(/&quot;/g, '"');
+      expect.soft(text, output).toContain('192.005"/191.995"');
+    }
+  });
+
   it('the answer key covers every dimension type with text inside and outside', () => {
     const types = new Set(FACIT.map((c) => c.dim.dimType));
     expect([...types].sort()).toEqual(['aligned', 'angular', 'arcLength', 'diameter', 'jogged', 'linear', 'ordinate', 'radius']);

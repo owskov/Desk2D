@@ -1,6 +1,7 @@
 import { arcSweepCCW, bboxFromArc, bboxFromRect, bboxUnion, isAngleOnArc, closestPointOnArc, distPointToSegment, isBBoxValid, normalizeAngle, polarPoint, type BBox, type CurvePrimitive, type Point2D } from '@geom/index';
 import { entityBBox, entityToPrimitives } from './entityOps';
-import type { CadDocument, CadEntity, CircleEntity } from './types';
+import { getCachedPolylineTessellatedCurves, getCachedRegionSnapData } from './regionSnap';
+import type { CadDocument, CadEntity, CircleEntity, PolylineEntity, RegionEntity } from './types';
 import { mmPerUnit } from './v4SymbolLibrary';
 
 type Arc = Extract<CurvePrimitive, {kind: 'arc'}>;
@@ -27,12 +28,139 @@ function complete(arcs: Arc[]) {
   return Math.abs(end - turn) <= 1e-8;
 }
 
+/** Virtual measurement-only decomposition of a region into its exact/recognized circles, arcs, straight edges and ellipses. */
+function expandRegionForMeasurement(region: RegionEntity): CadEntity[] {
+  const snap = getCachedRegionSnapData(region);
+  const out: CadEntity[] = [];
+  const base = {
+    id: region.id,
+    layer: region.layer,
+    color: region.color,
+    linetype: region.linetype,
+    lineweight: region.lineweight,
+    ltscale: region.ltscale,
+  };
+  let hasEllipse = false;
+  for (const c of snap.curves) {
+    if (c.kind === 'circle') {
+      out.push({ ...base, type: 'circle', center: c.center, radius: c.radius });
+    } else if (c.kind === 'arc') {
+      out.push({
+        ...base,
+        type: 'arc',
+        center: c.center,
+        radius: c.radius,
+        startAngle: c.startAngle,
+        endAngle: c.endAngle,
+        clockwise: c.clockwise,
+      });
+    } else if (c.kind === 'ellipse') {
+      hasEllipse = true;
+      out.push({
+        ...base,
+        type: 'ellipse',
+        center: c.center,
+        rx: c.rx,
+        ry: c.ry,
+        rotation: c.rotation,
+        ...(c.startAngle !== undefined && c.endAngle !== undefined ? { startAngle: c.startAngle, endAngle: c.endAngle } : {}),
+      });
+    }
+  }
+  const se = snap.straightEdges;
+  for (let i = 0; i < se.length; i += 8) {
+    out.push({ ...base, type: 'line', p1: { x: se[i], y: se[i + 1] }, p2: { x: se[i + 2], y: se[i + 3] } });
+  }
+  if (!hasEllipse && snap.smoothEdges.length > 0) {
+    const sm = snap.smoothEdges;
+    for (let i = 0; i < sm.length; i += 8) {
+      out.push({ ...base, type: 'spline', points: [{ x: sm[i], y: sm[i + 1] }, { x: sm[i + 2], y: sm[i + 3] }], closed: false });
+    }
+  }
+  return out;
+}
+
+/** Virtual measurement-only decomposition of a tessellated straight-segment polyline with recognized circles/arcs (e.g. DWG region loop). */
+function expandTessellatedPolylineForMeasurement(poly: PolylineEntity): CadEntity[] | null {
+  const tess = getCachedPolylineTessellatedCurves(poly);
+  if (tess.length === 0) return null;
+  const base = {
+    id: poly.id,
+    layer: poly.layer,
+    color: poly.color,
+    linetype: poly.linetype,
+    lineweight: poly.lineweight,
+    ltscale: poly.ltscale,
+  };
+  if (tess.length === 1 && tess[0].kind === 'circle') {
+    return [{ ...base, type: 'circle', center: tess[0].center, radius: tess[0].radius }];
+  }
+  const verts = poly.vertices;
+  const rawLen = verts.length;
+  const dupEnd =
+    Boolean(poly.closed) &&
+    rawLen >= 4 &&
+    Math.hypot(verts[rawLen - 1].x - verts[0].x, verts[rawLen - 1].y - verts[0].y) <= 1e-6;
+  const n = dupEnd ? rawLen - 1 : rawLen;
+  const segCount = poly.closed ? n : n - 1;
+  const covered = new Uint8Array(segCount);
+  const out: CadEntity[] = [];
+  for (const c of tess) {
+    if (c.kind === 'circle') {
+      covered.fill(1);
+      out.push({ ...base, type: 'circle', center: c.center, radius: c.radius });
+    } else {
+      for (let k = 0; k < c.edgeCount; k++) covered[(c.startVertex + k) % n] = 1;
+      out.push({
+        ...base,
+        type: 'arc',
+        center: c.center,
+        radius: c.radius,
+        startAngle: c.startAngle,
+        endAngle: c.endAngle,
+        clockwise: c.clockwise,
+      });
+    }
+  }
+  for (let i = 0; i < segCount; i++) {
+    if (covered[i]) continue;
+    const a = verts[i];
+    const b = verts[(i + 1) % n];
+    out.push({ ...base, type: 'line', p1: { x: a.x, y: a.y }, p2: { x: b.x, y: b.y } });
+  }
+  return out;
+}
+
 /** Virtual geometry for measurement only. Retain the imported entities and their
- * identities in the drawing, including individual arcs in a split circle. */
+ * identities in the drawing, including individual arcs in a split circle, regions and tessellated circular polylines. */
 export function recogniseRoundFeatures(doc: CadDocument, geometry: CadEntity[], tol: number): CadEntity[] {
+  let baseGeom = geometry;
+  let expandedAny = false;
+  for (const e of geometry) {
+    if (e.type === 'region' || (e.type === 'polyline' && getCachedPolylineTessellatedCurves(e).length > 0)) {
+      expandedAny = true;
+      break;
+    }
+  }
+  if (expandedAny) {
+    const next: CadEntity[] = [];
+    for (const e of geometry) {
+      if (e.type === 'region') {
+        next.push(...expandRegionForMeasurement(e));
+      } else if (e.type === 'polyline') {
+        const tess = expandTessellatedPolylineForMeasurement(e);
+        if (tess) next.push(...tess);
+        else next.push(e);
+      } else {
+        next.push(e);
+      }
+    }
+    baseGeom = next;
+  }
+
   const groups = new Map<string, { sources: CadEntity[]; arcs: Arc[] }>();
   const key = (a: Arc) => [a.center.x,a.center.y,a.radius].map(n => Math.round(n / tol)).join(',');
-  for (const e of geometry) {
+  for (const e of baseGeom) {
     if (e.type !== 'arc' && !(e.type === 'polyline' && e.vertices.some(p => p.bulge))) continue;
     const parts = entityToPrimitives(e,doc);
     if (!parts.length || !parts.every((p): p is Arc => p.kind === 'arc')) continue;
@@ -51,7 +179,7 @@ export function recogniseRoundFeatures(doc: CadDocument, geometry: CadEntity[], 
     const {center,radius} = arcs[0];
     circles.push({...sources[0], type:'circle', center, radius});
   }
-  return replaced.size ? [...geometry.filter(e => !replaced.has(e)), ...circles] : geometry;
+  return replaced.size ? [...baseGeom.filter(e => !replaced.has(e)), ...circles] : baseGeom;
 }
 
 type Edge = {a: Point2D; b: Point2D; arc?: Arc};
@@ -335,6 +463,7 @@ export function inspectProfile(doc: CadDocument, geometry: CadEntity[], box: BBo
   }
   const disconnected = !roundBlank && !outer && contours>0;
   const open = !roundBlank && !outer && loose.length>0;
+  const multipleParts = disconnected && contours > 1 && !open;
   const details = (roundBlank || outer) && (loose.length>0 || unsupported.length>0);
   const unsafeDetail = (h: CircleEntity) => unsupported.some(b =>
     h.center.x+h.radius >= b.minX-tol && h.center.x-h.radius <= b.maxX+tol &&
@@ -342,7 +471,7 @@ export function inspectProfile(doc: CadDocument, geometry: CadEntity[], box: BBo
     loose.some(({a,b,arc}) => (arc ? closestPointOnArc(h.center,arc).dist : distPointToSegment(h.center,a,b)) <= h.radius+tol);
   const unverified = holes.length>0 && ((!roundBlank && !outer) || ambiguous ||
     (boundary.length+loose.length+unsupported.length)*holes.length>5_000_000 || holes.some(unsafeDetail));
-  return {disconnected,open,unverified,duplicates,details,steps,supported,
+  return {disconnected,multipleParts,open,unverified,duplicates,details,steps,supported,
     outside: !unverified && holes.some(h=>!containsHole(boundary,h,tol,roundBlank)),
     inner: contours-(outer ? 1 : 0)};
 }

@@ -1,3 +1,5 @@
+import { setConvertedTolerancePrecision, overridesForDimStyle, chooseLinearFormat, fractional } from '@core/dimensionUnits';
+import { DimensionFormat, dimensionPrecision, fractionOptions } from './DimensionFormat';
 import { usePanelState } from './panelUndo';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { Point2D } from '@geom/index';
@@ -18,6 +20,7 @@ import {
   applySpellWordReplacement,
   applyTextStyleToDoc,
   buildEditedDimStyle,
+  selectedDimStyle,
   buildEditedTextStyle,
   createPathArray,
   createPolarArray,
@@ -49,6 +52,7 @@ import { lockedRefusalLine, lockedSkippedLine, splitLocked } from '@core/lockedL
 import type { UxCanvasOverlay, UxInspectMarker } from '@renderer/index';
 import { boundsToPaddedWindow, fitWindowInCurrentCanvas } from '../libs/ui/fitAroundPanels';
 import { NumberInput } from './NumberInput';
+import { formatNumberForInput } from './numberInputModel';
 import { ToolDock, type ToolPanelId } from './ToolDock';
 import { CountDialog, PreflightDialog, TraceDialog } from './CompareDataDialogs';
 import type { CommandOutcomeBanner } from './CommandOutcomeBar';
@@ -81,7 +85,8 @@ const lastFindInput: {
   matchCase: boolean;
   wholeWord: boolean;
   includeHidden: boolean;
-} = { query: '', replacement: '', matchCase: false, ...FIND_DEFAULTS };
+  includeBlocks: boolean;
+} = { query: '', replacement: '', matchCase: false, ...FIND_DEFAULTS, includeBlocks: false };
 
 interface FindReplacePanelProps {
   doc: CadDocument;
@@ -108,7 +113,7 @@ interface FindReplacePanelProps {
 }
 
 const sameSlot = (a: FindMatchItem, b: FindMatchItem) =>
-  a.entityId === b.entityId && a.space === b.space && a.field === b.field && a.rowIdx === b.rowIdx && a.colIdx === b.colIdx && a.attrTag === b.attrTag;
+  a.entityId === b.entityId && a.blockEntityId === b.blockEntityId && a.space === b.space && a.field === b.field && a.rowIdx === b.rowIdx && a.colIdx === b.colIdx && a.attrTag === b.attrTag;
 
 export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
   doc,
@@ -132,6 +137,8 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
   // On from the start: a match too few is named in the panel, a match too many changes the drawing unseen (K5).
   const [wholeWord, setWholeWord] = usePanelState(() => lastFindInput.wholeWord);
   const [includeHidden, setIncludeHidden] = usePanelState(() => lastFindInput.includeHidden);
+  // Text inside blocks (a customer's title block) changes every copy of the block: only when asked for.
+  const [includeBlocks, setIncludeBlocks] = usePanelState(() => lastFindInput.includeBlocks);
   const [useSelection, setUseSelection] = usePanelState(false);
   /** Said after Replace stepped past a match it does not change. Cleared by the next input. */
   const [stepNote, setStepNote] = useState<string | null>(null);
@@ -141,15 +148,16 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
     lastFindInput.matchCase = matchCase;
     lastFindInput.wholeWord = wholeWord;
     lastFindInput.includeHidden = includeHidden;
+    lastFindInput.includeBlocks = includeBlocks;
     setStepNote(null);
-  }, [query, replacement, matchCase, wholeWord, includeHidden]);
+  }, [query, replacement, matchCase, wholeWord, includeHidden, includeBlocks]);
   const [activeIdx, setActiveIdx] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
 
   const scopeIds = useSelection && selectedIds.size > 0 ? selectedIds : undefined;
   const findOpts = useMemo(
-    () => ({ modelOnly: blockEditor, wholeWord, includeHidden, replacement }),
-    [blockEditor, wholeWord, includeHidden, replacement],
+    () => ({ modelOnly: blockEditor, wholeWord, includeHidden, replacement, includeBlocks }),
+    [blockEditor, wholeWord, includeHidden, replacement, includeBlocks],
   );
   const search = useMemo(
     () => searchText(doc, query, matchCase, scopeIds, findOpts),
@@ -413,8 +421,29 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
           <p className="prop-hint" data-testid="find-scope-hint">
             {blockEditor
               ? tr("Searches the block you are editing: text, MText, leaders, tables, dimension text and attributes of blocks in it.")
-              : tr("Searches Model and every layout: text, MText, leaders, tables, dimension text and block attributes. Not included: text inside block definitions, field expressions and the engineering title block that Print adds.")}
+              : includeBlocks
+                ? tr("Searches Model and every layout: text, MText, leaders, tables, dimension text, block attributes and text inside blocks. Not included: field expressions and the engineering title block that Print adds.")
+                : tr("Searches Model and every layout: text, MText, leaders, tables, dimension text and block attributes. Not included: text inside block definitions, field expressions and the engineering title block that Print adds.")}
           </p>
+        )}
+        {query && !blockEditor && (search.inBlocks > 0 || includeBlocks) && (
+          <div className="prop-hint" role="status" data-testid="find-blocks-note">
+            {includeBlocks
+              ? trFmt("{v0} of these are inside blocks. Replacing one changes the block, so every copy of it.", { v0: search.inBlocks }, uiLang)
+              : trFmt("{v0} more inside blocks (for example a title block from another program).", { v0: search.inBlocks }, uiLang)}
+            <label className="check-inline">
+              <input
+                type="checkbox"
+                data-testid="find-include-blocks"
+                checked={includeBlocks}
+                onChange={(e) => {
+                  setIncludeBlocks(e.target.checked);
+                  setActiveIdx(0);
+                }}
+              />
+              {tr("Include text in blocks")}
+            </label>
+          </div>
         )}
         {query && search.partial > 0 && (
           <p className="prop-hint" role="status" data-testid="find-partial-note">
@@ -522,6 +551,7 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
               >
                 <span className="tool-dock-match-layer">
                   {m.space !== 'model' ? `${m.spaceName} · ` : ''}
+                  {m.blockName ? `${trFmt("Block {v0}", { v0: m.blockName }, uiLang)} · ` : ''}
                   {m.layer}
                   {m.locked ? ' 🔒' : ''}
                   {m.hidden ? ` · ${tr("not visible")}` : ''}
@@ -1458,6 +1488,7 @@ export const QSelectPanel: React.FC<QSelectPanelProps> = ({
 
 const StylesPanel: React.FC<{
   initialTab?: string;
+  focusSeq?: number;
   doc: CadDocument;
   selectedIds: Set<string>;
   uiLang: AppLanguage;
@@ -1475,6 +1506,7 @@ const StylesPanel: React.FC<{
   onPublishOutcome: (outcome: Omit<CommandOutcomeBanner, 'id'>) => void;
 }> = ({
   initialTab,
+  focusSeq,
   doc,
   selectedIds,
   uiLang,
@@ -1506,6 +1538,8 @@ const StylesPanel: React.FC<{
   const [tsStroke, setTsStroke] = usePanelState<NonNullable<TextStyle['strokeFont']>>('none');
   const [tsWf, setTsWf] = usePanelState(1);
   const [tsObl, setTsObl] = usePanelState(0);
+  const [tsBold, setTsBold] = usePanelState(false);
+  const [tsItalic, setTsItalic] = usePanelState(false);
   const [applyMsg, setApplyMsg] = useState('');
 
   const loadTextStyleIntoForm = (ts: TextStyle) => {
@@ -1515,29 +1549,37 @@ const StylesPanel: React.FC<{
     setTsStroke(ts.strokeFont ?? 'none');
     setTsWf(ts.widthFactor);
     setTsObl(ts.obliqueDeg);
+    setTsBold(!!ts.bold);
+    setTsItalic(!!ts.italic);
   };
 
   // Dim Style state
-  const [dsBase, setDsBase] = usePanelState<DimStyle>(doc.dimStyle);
-  const [dsName, setDsName] = usePanelState(doc.dimStyle.name || 'CustomDim');
-  const [dsTextH, setDsTextH] = usePanelState(doc.dimStyle.textHeight);
-  const [dsArrow, setDsArrow] = usePanelState(doc.dimStyle.arrowSize);
-  const [dsPrec, setDsPrec] = usePanelState(doc.dimStyle.precision);
-  const [dsSep, setDsSep] = usePanelState<DimDecimalSeparator>(doc.dimStyle.decimalSeparator ?? '.');
-  const [dsTick, setDsTick] = usePanelState<DimStyle['tickStyle']>(doc.dimStyle.tickStyle);
-  const [dsSuffix, setDsSuffix] = usePanelState(doc.dimStyle.unitSuffix ?? '');
-  const [dsScale, setDsScale] = usePanelState(doc.dimStyle.scale ?? 1);
-  const [dsTolMode, setDsTolMode] = usePanelState<NonNullable<DimStyle['toleranceMode']>>(doc.dimStyle.toleranceMode ?? 'none');
-  const [dsTolUp, setDsTolUp] = usePanelState(doc.dimStyle.toleranceUpper ?? 0.05);
-  const [dsTolLo, setDsTolLo] = usePanelState(doc.dimStyle.toleranceLower ?? 0.05);
-  const [dsAlt, setDsAlt] = usePanelState(Boolean(doc.dimStyle.altUnits));
-  const [dsTextMove, setDsTextMove] = usePanelState<0 | 1 | 2>(doc.dimStyle.textMove ?? 0);
+  const [initialStyle] = useState(() => selectedDimStyle(doc, selectedIds));
+  const [dsBase, setDsBase, followDsBase] = usePanelState<DimStyle>(initialStyle);
+  const [dsName, setDsName] = usePanelState(initialStyle.name || 'CustomDim');
+  const [dsTextH, setDsTextH, followDsTextH] = usePanelState(initialStyle.textHeight);
+  const [dsArrow, setDsArrow, followDsArrow] = usePanelState(initialStyle.arrowSize);
+  const [dsFormat, setDsFormat, followDsFormat] = usePanelState(initialStyle.unitFormat ?? 2);
+  const [dsZero, setDsZero, followDsZero] = usePanelState(initialStyle.zeroSuppression ?? 0);
+  const formatPatch = dsFormat !== (dsBase.unitFormat ?? 2) ? chooseLinearFormat(dsBase, doc.settings.units, dsFormat) : {};
+  const [dsPrec, setDsPrec, followDsPrec] = usePanelState(initialStyle.precision);
+  const [dsSep, setDsSep, followDsSep] = usePanelState<DimDecimalSeparator>(initialStyle.decimalSeparator ?? '.');
+  const [dsTick, setDsTick, followDsTick] = usePanelState<DimStyle['tickStyle']>(initialStyle.tickStyle);
+  const [dsSuffix, setDsSuffix, followDsSuffix] = usePanelState(initialStyle.unitSuffix ?? '');
+  const [dsScale, setDsScale, followDsScale] = usePanelState(initialStyle.scale ?? 1);
+  const [dsTolMode, setDsTolMode, followDsTolMode] = usePanelState<NonNullable<DimStyle['toleranceMode']>>(initialStyle.toleranceMode ?? 'none');
+  const [dsTolUp, setDsTolUp, followDsTolUp] = usePanelState(initialStyle.toleranceUpper ?? 0.05);
+  const [dsTolLo, setDsTolLo, followDsTolLo] = usePanelState(initialStyle.toleranceLower ?? 0.05);
+  const [dsAlt, setDsAlt, followDsAlt] = usePanelState(Boolean(initialStyle.altUnits));
+  const [dsTextMove, setDsTextMove, followDsTextMove] = usePanelState<0 | 1 | 2>(initialStyle.textMove ?? 0);
 
   const loadDimStyleIntoForm = (ds: DimStyle) => {
     setDsBase(ds);
     setDsName(ds.name);
     setDsTextH(ds.textHeight);
     setDsArrow(ds.arrowSize);
+    setDsFormat(ds.unitFormat ?? 2);
+    setDsZero(ds.zeroSuppression ?? 0);
     setDsPrec(ds.precision);
     setDsSep(ds.decimalSeparator ?? '.');
     setDsTick(ds.tickStyle);
@@ -1550,13 +1592,43 @@ const StylesPanel: React.FC<{
     setDsTextMove(ds.textMove ?? 0);
   };
 
+  // mtext-lagfarve-01: the style shown here changed outside the panel (the PDF dialog's "Set drawing dimension scale",
+  // DIMSCALE, Undo). Every field the user has not changed shows the drawing's new value at once. Following is no edit
+  // of the panel's own, so it is no undo step of the panel either.
+  const sameStyleName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const storedDim = sameStyleName(doc.dimStyle.name, dsBase.name)
+    ? doc.dimStyle
+    : (doc.dimStyles ?? []).find((s) => sameStyleName(s.name, dsBase.name));
+  useEffect(() => {
+    if (!storedDim || storedDim === dsBase) return;
+    const follow = <T,>(shown: T, was: T, now: T, set: (v: T) => void) => {
+      if (Object.is(shown, was) && !Object.is(was, now)) set(now);
+    };
+    follow(dsTextH, dsBase.textHeight, storedDim.textHeight, followDsTextH);
+    follow(dsArrow, dsBase.arrowSize, storedDim.arrowSize, followDsArrow);
+    follow(dsFormat, dsBase.unitFormat ?? 2, storedDim.unitFormat ?? 2, followDsFormat);
+    follow(dsZero, dsBase.zeroSuppression ?? 0, storedDim.zeroSuppression ?? 0, followDsZero);
+    follow(dsPrec, dsBase.precision, storedDim.precision, followDsPrec);
+    follow(dsSep, dsBase.decimalSeparator ?? '.', storedDim.decimalSeparator ?? '.', followDsSep);
+    follow(dsTick, dsBase.tickStyle, storedDim.tickStyle, followDsTick);
+    follow(dsSuffix, dsBase.unitSuffix ?? '', storedDim.unitSuffix ?? '', followDsSuffix);
+    follow(dsScale, dsBase.scale ?? 1, storedDim.scale ?? 1, followDsScale);
+    follow(dsTolMode, dsBase.toleranceMode ?? 'none', storedDim.toleranceMode ?? 'none', followDsTolMode);
+    follow(dsTolUp, dsBase.toleranceUpper ?? 0.05, storedDim.toleranceUpper ?? 0.05, followDsTolUp);
+    follow(dsTolLo, dsBase.toleranceLower ?? 0.05, storedDim.toleranceLower ?? 0.05, followDsTolLo);
+    follow(dsAlt, Boolean(dsBase.altUnits), Boolean(storedDim.altUnits), followDsAlt);
+    follow(dsTextMove, dsBase.textMove ?? 0, storedDim.textMove ?? 0, followDsTextMove);
+    followDsBase(storedDim);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storedDim]);
+
   const editableLayer = (name: string) => {
     const l = doc.layers.find((x) => x.name === name);
     return !l || (!l.locked && !l.frozen);
   };
   const selectedEnts = doc.entities.filter((e) => selectedIds.has(e.id));
   const scopeEnts = (selectedEnts.length ? selectedEnts : doc.entities).filter((e) => editableLayer(e.layer));
-  const textTargets = scopeEnts.filter((e) => e.type === 'text' || e.type === 'mtext');
+  const textTargets = scopeEnts.filter((e) => e.type === 'text' || e.type === 'mtext' || e.type === 'leader');
   const dimTargets = selectedEnts.filter((e) => e.type === 'dimension' && editableLayer(e.layer));
   const scopeLabel = (n: number) => (selectedEnts.length
     ? trFmt('Apply to {count} selected', { count: n }, uiLang)
@@ -1580,16 +1652,52 @@ const StylesPanel: React.FC<{
   };
   const bodyRef = useRef<HTMLDivElement>(null);
 
+  const saveDimStyle = (activate: boolean) => {
+    if (focusInvalidInput(bodyRef.current)) return;
+    const dsDraft = {
+      textHeight: dsTextH,
+      arrowSize: dsArrow,
+      precision: dsPrec,
+      tickStyle: dsTick,
+      unitSuffix: dsSuffix,
+      scale: dsScale,
+      toleranceMode: dsTolMode,
+      toleranceUpper: dsTolUp,
+      toleranceLower: dsTolLo,
+      altUnits: dsAlt,
+      textMove: dsTextMove,
+      decimalSeparator: dsSep,
+    };
+    const edited = (d: typeof doc) => {
+      const next = buildEditedDimStyle(d, dsBase, dsName, dsDraft);
+      if (formatPatch.unitFormat !== undefined) {
+        // The two tolerance inputs already show the new unit and may have been edited since.
+        const { toleranceUpper, toleranceLower, ...format } = formatPatch;
+        Object.assign(next, format, { precision: dsPrec });
+        if (toleranceUpper !== undefined) next.toleranceUpper = dsTolUp;
+        if (toleranceLower !== undefined) next.toleranceLower = dsTolLo;
+        if (formatPatch.linearFactor !== undefined) setConvertedTolerancePrecision(dsBase, next);
+      }
+      if (dsZero !== (dsBase.zeroSuppression ?? 0) || formatPatch.zeroSuppression !== undefined) next.zeroSuppression = dsZero;
+      return next;
+    };
+    const nextStyle = edited(doc);
+    loadDimStyleIntoForm(nextStyle);
+    onCommitDoc((d) => activate ? setCurrentDimStyle(d, edited(d)) : upsertDimStyle(d, edited(d)), true, { undoLabel: `Dim Style: ${nextStyle.name}` });
+    if (activate) onLog([`DIMSTYLE: Saved & activated "${nextStyle.name}".`]);
+    setApplyMsg(activate ? trFmt("Saved & activated \"{v0}\".", { v0: nextStyle.name }, uiLang) : __tr("Style saved"));
+  };
+
   return (
     <ToolDock
       id="styles"
+      focusSeq={`${focusSeq ?? 0}:${tab}`}
       title={tr('Text & Dim Styles', 'Tekst- & målstile')}
       commandBadge={tab === 'dim' ? 'DIMSTYLE' : tab === 'section' ? 'SECTIONSTYLE' : 'STYLE'}
-      subtitle={tr('Live changes update directly on the drawing', 'Ændringer vises direkte på tegningen')}
       uiLang={uiLang}
       onClose={onClose}
     >
-      <div ref={bodyRef} className="tool-dock-inner">
+      <div ref={bodyRef} className="tool-dock-inner" data-style-tab={tab}>
         <div className="mini-row" role="tablist" aria-label={tr('Style sections', 'Stilsektioner')} style={{ marginBottom: 8 }}>
           <button type="button" role="tab" aria-selected={tab === 'text'} data-testid="styles-tab-text" className={`mini-btn ${tab === 'text' ? 'accent' : ''}`} onClick={() => setTab('text')}>
             {tr('Text Styles', 'Tekststile')}
@@ -1649,6 +1757,16 @@ const StylesPanel: React.FC<{
               {__tr("Oblique (°)")}
               <NumberInput angle value={tsObl} onChange={(e) => setTsObl(Number(e.target.value) || 0)} />
             </label>
+            <div className="span-2 mini-row" style={{ gap: 12 }}>
+              <label className="check-label">
+                <input type="checkbox" checked={tsBold} onChange={(e) => setTsBold(e.target.checked)} />
+                {__tr("Bold")}
+              </label>
+              <label className="check-label">
+                <input type="checkbox" checked={tsItalic} onChange={(e) => setTsItalic(e.target.checked)} />
+                {__tr("Italic")}
+              </label>
+            </div>
             <label className="span-2">
               {__tr("Single-line stroke font (for engraving / STROKEFONT)")}
               <select value={tsStroke} onChange={(e) => setTsStroke(e.target.value as NonNullable<TextStyle['strokeFont']>)}>
@@ -1664,7 +1782,7 @@ const StylesPanel: React.FC<{
               className="btn-primary span-2"
               onClick={() => {
                 if (focusInvalidInput(bodyRef.current)) return;
-                const tsDraft = { fontFamily: tsFont, widthFactor: tsWf, obliqueDeg: tsObl, strokeFont: tsStroke };
+                const tsDraft = { fontFamily: tsFont, widthFactor: tsWf, obliqueDeg: tsObl, strokeFont: tsStroke, bold: tsBold, italic: tsItalic };
                 const st = buildEditedTextStyle(doc, tsBase, tsName, tsDraft);
                 loadTextStyleIntoForm(st);
                 onCommitDoc((d) => applyTextStyleToDoc(d, buildEditedTextStyle(d, tsBase, tsName, tsDraft), true), true, { undoLabel: `Text Style: ${st.name}` });
@@ -1685,7 +1803,7 @@ const StylesPanel: React.FC<{
                       title={__tr("Load this style's parameters into the form above")}
                       onClick={() => loadTextStyleIntoForm(s)}
                     >
-                      <strong>{s.name}</strong> ({s.fontFamily}, W={s.widthFactor}{__tr(", Obl=")}{s.obliqueDeg}°{s.strokeFont && s.strokeFont !== 'none' ? `, ${trFmt('stroke {font}', { font: s.strokeFont }, uiLang)}` : ''})
+                      <strong>{s.name}</strong> ({s.fontFamily}, W={s.widthFactor}{__tr(", Obl=")}{s.obliqueDeg}°{s.bold ? ', B' : ''}{s.italic ? ', I' : ''}{s.strokeFont && s.strokeFont !== 'none' ? `, ${trFmt('stroke {font}', { font: s.strokeFont }, uiLang)}` : ''})
                     </button>
                     <button
                       type="button"
@@ -1711,8 +1829,16 @@ const StylesPanel: React.FC<{
                           (d) => ({
                             ...d,
                             entities: d.entities.map((e) =>
-                              ids.has(e.id) && (e.type === 'text' || e.type === 'mtext')
-                                ? { ...e, styleName: s.name, fontFamily: s.fontFamily, ...(e.type === 'text' ? { widthFactor: s.widthFactor, obliqueDeg: s.obliqueDeg } : {}) }
+                              ids.has(e.id) && (e.type === 'text' || e.type === 'mtext' || e.type === 'leader')
+                                ? {
+                                    ...e,
+                                    styleName: s.name,
+                                    fontFamily: s.fontFamily,
+                                    bold: Boolean(s.bold),
+                                    italic: Boolean(s.italic),
+                                    annotative: s.annotative ? true : undefined,
+                                    ...(e.type === 'text' || e.type === 'leader' ? { widthFactor: s.widthFactor, obliqueDeg: s.obliqueDeg } : {}),
+                                  }
                                 : e,
                             ),
                           }),
@@ -1740,9 +1866,6 @@ const StylesPanel: React.FC<{
 
         {tab === 'dim' && (
           <div className="tool-dock-form grid-2">
-            <p className="prop-hint span-2" style={{ margin: 0 }}>
-              {__tr("Set the current style for new dimensions. Select dimensions on canvas to restyle them live.")}
-            </p>
             <button
               type="button"
               className="btn-secondary span-2"
@@ -1786,15 +1909,40 @@ const StylesPanel: React.FC<{
             </label>
             <label>
               {__tr("Text Height")}
-              <NumberInput min={0.001} step="any" value={dsTextH} onChange={(e) => { const v = Number(e.target.value); setDsTextH(Number.isFinite(v) && v > 0 ? Math.max(0.001, Math.min(1e9, v)) : dsBase.textHeight); }} />
+              <NumberInput min={0.001} step="any" displayDigits={6} value={dsTextH} onChange={(e) => { const v = Number(e.target.value); setDsTextH(Number.isFinite(v) && v > 0 ? Math.max(0.001, Math.min(1e9, v)) : dsBase.textHeight); }} />
             </label>
             <label>
               {__tr("Arrow Size")}
-              <NumberInput min={0} step="any" value={dsArrow} onChange={(e) => { const v = Number(e.target.value); setDsArrow(Number.isFinite(v) && v >= 0 ? Math.min(1e9, v) : dsBase.arrowSize); }} />
+              <NumberInput min={0} step="any" displayDigits={6} value={dsArrow} onChange={(e) => { const v = Number(e.target.value); setDsArrow(Number.isFinite(v) && v >= 0 ? Math.min(1e9, v) : dsBase.arrowSize); }} />
             </label>
+            <DimensionFormat
+              units={doc.settings.units}
+              style={{ ...dsBase, ...formatPatch, zeroSuppression: dsZero, precision: dsPrec, decimalSeparator: dsSep, unitSuffix: dsSuffix }}
+              changeFormat={format => {
+                const defaults = chooseLinearFormat(dsBase, doc.settings.units, format);
+                const draft = chooseLinearFormat({ ...dsBase, ...formatPatch, unitFormat: dsFormat,
+                  toleranceUpper: dsTolUp,
+                  // A missing symmetric DIMTM is not the form's 0.05 default.
+                  toleranceLower: dsTolMode === 'symmetrical' && dsBase.toleranceLower === undefined ? undefined : dsTolLo,
+                }, doc.settings.units, format);
+                if (draft.toleranceUpper !== undefined && (dsTolMode !== 'none' || dsBase.toleranceUpper !== undefined)) setDsTolUp(draft.toleranceUpper);
+                if (draft.toleranceLower !== undefined && (dsTolMode !== 'none' || dsBase.toleranceLower !== undefined)) setDsTolLo(draft.toleranceLower);
+                setDsFormat(format);
+                if (fractional(format) && !fractional(dsFormat)) setDsPrec(defaults.precision ?? dsBase.precision);
+                if (!fractional(format) && fractional(dsFormat) && !fractional(dsBase.unitFormat)) setDsPrec(dsBase.precision);
+                if (defaults.zeroSuppression !== undefined && dsZero === 0) setDsZero(defaults.zeroSuppression);
+              }}
+              changeZero={setDsZero}
+            />
             <label>
               {__tr("Precision")}
-              <NumberInput min={0} max={8} value={dsPrec} onChange={(e) => { const v = Number(e.target.value); setDsPrec(Number.isFinite(v) ? Math.max(0, Math.min(8, Math.round(v))) : 0); }} />
+              {fractional(dsFormat) ? (
+                <select value={dsPrec} onChange={e => setDsPrec(Number(e.target.value))}>
+                  {fractionOptions(dsPrec).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
+              ) : (
+                <NumberInput min={0} max={8} value={dsPrec} onChange={(e) => { const v = Number(e.target.value); setDsPrec(Number.isFinite(v) ? Math.max(0, Math.min(8, Math.round(v))) : 0); }} />
+              )}
             </label>
             <label>
               {__tr("Decimal Mark")}
@@ -1809,11 +1957,15 @@ const StylesPanel: React.FC<{
             </label>
             <label>
               {__tr("Unit Suffix")}
-              <input type="text" placeholder={doc.settings.units === 'in' ? tr('e.g. in', 'fx in') : tr('e.g. mm', 'fx mm')} value={dsSuffix} onChange={(e) => setDsSuffix(e.target.value)} />
+              <input type="text" placeholder={trFmt('e.g. {unit}', { unit: doc.settings.units }, uiLang)} value={dsSuffix} onChange={(e) => setDsSuffix(e.target.value)} />
             </label>
             <label>
               {__tr("Tolerance Mode")}
-              <select value={dsTolMode} onChange={(e) => setDsTolMode(e.target.value as NonNullable<DimStyle['toleranceMode']>)}>
+              <select value={dsTolMode} onChange={(e) => {
+                if ((e.target.value === 'deviation' || e.target.value === 'limits') && dsBase.toleranceLower === undefined &&
+                    (dsTolMode === 'symmetrical' || (dsTolMode === 'none' && dsBase.toleranceUpper !== undefined))) setDsTolLo(dsTolUp);
+                setDsTolMode(e.target.value as NonNullable<DimStyle['toleranceMode']>);
+              }}>
                 <option value="none">{__tr("None")}</option>
                 <option value="symmetrical">{__tr("Symmetrical (±)")}</option>
                 <option value="deviation">{__tr("Deviation (+ / -)")}</option>
@@ -1826,10 +1978,10 @@ const StylesPanel: React.FC<{
                   {__tr("Upper Tol")}
                   <NumberInput step={0.01} value={dsTolUp} onChange={(e) => setDsTolUp(Number(e.target.value) || 0)} />
                 </label>
-                <label>
+                {dsTolMode !== 'symmetrical' && <label>
                   {__tr("Lower Tol")}
                   <NumberInput step={0.01} value={dsTolLo} onChange={(e) => setDsTolLo(Number(e.target.value) || 0)} />
-                </label>
+                </label>}
                 <p className="prop-hint span-2" style={{ margin: 0 }}>
                   {dsTolMode === 'limits'
                     ? tr('Both limits use the same rounded measurement, retaining a second decimal when needed. Extra digits preserve the entered tolerances.', 'Begge grænser bruger den samme afrundede måling og beholder en ekstra decimal, når det er nødvendigt. Ekstra cifre bevarer de indtastede tolerancer.')
@@ -1841,32 +1993,10 @@ const StylesPanel: React.FC<{
               <input type="checkbox" checked={dsAlt} onChange={(e) => setDsAlt(e.target.checked)} />
               {__tr("Show Alternate Units [in]")}
             </label>
-            <button
-              type="button"
-              className="btn-primary span-2"
-              onClick={() => {
-                if (focusInvalidInput(bodyRef.current)) return;
-                const dsDraft = {
-                  textHeight: dsTextH,
-                  arrowSize: dsArrow,
-                  precision: dsPrec,
-                  tickStyle: dsTick,
-                  unitSuffix: dsSuffix,
-                  scale: dsScale,
-                  toleranceMode: dsTolMode,
-                  toleranceUpper: dsTolUp,
-                  toleranceLower: dsTolLo,
-                  altUnits: dsAlt,
-                  textMove: dsTextMove,
-                  decimalSeparator: dsSep,
-                };
-                const nextStyle = buildEditedDimStyle(doc, dsBase, dsName, dsDraft);
-                loadDimStyleIntoForm(nextStyle);
-                onCommitDoc((d) => setCurrentDimStyle(d, buildEditedDimStyle(d, dsBase, dsName, dsDraft)), true, { undoLabel: `Dim Style: ${nextStyle.name}` });
-                onLog([`DIMSTYLE: Saved & activated "${nextStyle.name}".`]);
-                setApplyMsg(trFmt("Saved & activated \"{v0}\".", { v0: nextStyle.name }, uiLang));
-              }}
-            >
+            <button type="button" className="mini-btn span-2" data-testid="dimstyle-save-only" onClick={() => saveDimStyle(false)}>
+              {__tr("Save without activating")}
+            </button>
+            <button type="button" className="btn-primary span-2" onClick={() => saveDimStyle(true)}>
               {__tr("Save & Set Current DimStyle")}
             </button>
             <p className="span-2" data-testid="dimstyle-save-apply-hint" style={{ fontSize: 11.5, opacity: 0.8, margin: '2px 0 4px' }}>
@@ -1883,7 +2013,7 @@ const StylesPanel: React.FC<{
                       title={__tr("Load this style's parameters into the form above")}
                       onClick={() => loadDimStyleIntoForm(ds)}
                     >
-                      <strong>{ds.name}</strong> · H={ds.textHeight} · {__tr(DIM_TICK_LABEL[ds.tickStyle] ?? ds.tickStyle)} {__tr("· Prec=")}{ds.precision}{ds.decimalSeparator === ',' ? ' · 12,5' : ''}{ds.toleranceMode && ds.toleranceMode !== 'none' ? ` · ${__tr(DIM_TOL_LABEL[ds.toleranceMode] ?? ds.toleranceMode)}` : ''}
+                      <strong>{ds.name}</strong> · H={formatNumberForInput(ds.textHeight, 6)} · {__tr(DIM_TICK_LABEL[ds.tickStyle] ?? ds.tickStyle)} {__tr("· Prec=")}{dimensionPrecision(ds)}{ds.decimalSeparator === ',' ? ' · 12,5' : ''}{ds.toleranceMode && ds.toleranceMode !== 'none' ? ` · ${__tr(DIM_TOL_LABEL[ds.toleranceMode] ?? ds.toleranceMode)}` : ''}
                     </button>
                     <button
                       type="button"
@@ -1912,7 +2042,7 @@ const StylesPanel: React.FC<{
                             ...(d.dimStyles?.some((x) => x.name === ds.name) ? d : upsertDimStyle(d, ds, false)),
                             // Applying a style gives the dimensions its decimal mark, as DIMSTYLE Apply in AutoCAD drops the
                             // dimension's own DIMDSEP. Other own values stay.
-                            entities: d.entities.map((e) => (ids.has(e.id) && e.type === 'dimension' ? { ...e, styleName: ds.name, styleOverrides: withoutOwnDecimalMark(e.styleOverrides) } : e)),
+                            entities: d.entities.map((e) => (ids.has(e.id) && e.type === 'dimension' ? { ...e, styleName: ds.name, styleOverrides: withoutOwnDecimalMark(overridesForDimStyle(e, d, ds)) } : e)),
                           }),
                           true,
                           { undoLabel: `Apply Dim Style: ${ds.name}` },
@@ -2294,7 +2424,7 @@ const SpellPanel: React.FC<{
 };
 
 export interface ToolDockHostProps {
-  panel: { id: ToolPanelId; tab?: string };
+  panel: { id: ToolPanelId; tab?: string; openSeq?: number };
   doc: CadDocument;
   /** The drawing (tab) `doc` belongs to. Forms copied from the drawing start over when it changes. */
   drawingKey?: string;
@@ -2389,6 +2519,7 @@ export const ToolDockHost: React.FC<ToolDockHostProps> = ({
       <StylesPanel
         key={drawingKey}
         initialTab={panel.tab}
+        focusSeq={panel.openSeq}
         doc={doc}
         selectedIds={selectedIds}
         uiLang={uiLang}
@@ -2459,6 +2590,7 @@ export const ToolDockHost: React.FC<ToolDockHostProps> = ({
     return (
       <ToolDock
         id="trace"
+        focusSeq={panel.openSeq}
         title={tr("Review Trace")}
         commandBadge="TRACE"
         uiLang={uiLang}
@@ -2521,6 +2653,7 @@ export const ToolDockHost: React.FC<ToolDockHostProps> = ({
     return (
       <ToolDock
         id="count"
+        focusSeq={panel.openSeq}
         title={tr("Count Objects & Blocks")}
         commandBadge="COUNT"
         uiLang={uiLang}
@@ -2550,6 +2683,7 @@ export const ToolDockHost: React.FC<ToolDockHostProps> = ({
     return (
       <ToolDock
         id="preflight"
+        focusSeq={panel.openSeq}
         title={tr("Check Drawing Before Export")}
         commandBadge="PREEXPORTAUDIT"
         uiLang={uiLang}

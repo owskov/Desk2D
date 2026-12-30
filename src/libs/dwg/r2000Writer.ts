@@ -1,8 +1,12 @@
+import { dimToleranceMinus } from '@core/dimensionUnits';
+import { railMarks } from '@core/wireRails';
+import { withModelSizes, hasPaperHeight, PAPER_HEIGHT_APP, validPaperHeight } from '@core/paperHeight';
 import { DESK2D_TEXT_CAP_APPID, lineSpacingToDxfFactor, TABLE_TITLE_ROW, TABLE_TITLE_SCALE, tableTextBaseline } from '@core/textMetrics';
 import { resolveTableNameCase } from '@core/tableNames';
 import { isMutantActive } from '@core/testHooks';
 import { filledTitleFields, isDesk2dTitleBlock, sheetFieldsForFile, titleFieldIssues, withFileTitleBlocks, type TitleFieldIssue } from '@core/titleBlockFile';
 import { originalFont } from '@core/cadExchange';
+import { arcExtentXdataStrings } from '@core/radialArcExtent';
 import { freeFieldDef } from '@core/blockFieldEntry';
 import { groupsToWrite, orderGroupHandles } from '@core/drawingGroups';
 import { isAssociativeDim, planDimensionAssociations, writtenAsFileDimension } from '@core/dimensionAssociation';
@@ -15,10 +19,10 @@ import { isAssociativeDim, planDimensionAssociations, writtenAsFileDimension } f
  * types; CRC-16 with section seeds). No GNU LibreDWG (or other copyleft DWG library) source code
  * was read, copied or ported; LibreDWG binaries were only used as an external black-box validator.
  *
- * Native entities: LINE, CIRCLE, ARC, LWPOLYLINE, POINT, TEXT, MTEXT, ELLIPSE, SOLID, INSERT
+ * Native entities: pattern HATCH, MLINE, WIPEOUT, LINE, CIRCLE, ARC, LWPOLYLINE, POINT, TEXT, MTEXT, ELLIPSE, SOLID, INSERT
  * (+ ATTRIB / SEQEND), DIMENSION (linear, aligned, 3-point angular, radius, diameter, ordinate; each with
  * its anonymous `*D` geometry block, as AutoCAD writes them) and user BLOCK definitions with ATTDEFs.
- * Every other Desk2D entity (arc-length and jogged dimensions, hatches, splines, leaders, tables, xrefs,
+ * Every other Desk2D entity (arc-length and jogged dimensions, other hatches, splines, leaders, tables, xrefs,
  * images, …) is lowered to those primitives.
  *
  * Desk2D-only block metadata (dynamic parameters, attribute links, auto-wipeout, connection pins,
@@ -33,14 +37,20 @@ import { isAssociativeDim, planDimensionAssociations, writtenAsFileDimension } f
  */
 import {
   arcSweepCCW,
+  bboxCenter,
+  bboxSize,
   BBox,
-  generateHatchSegments,
+  generateHatchSegments, isMaterial,
   isBBoxValid,
   matBlockTransform,
   Point2D,
   polarPoint,
   triangulateLoops2D,
 } from '@geom/index';
+import { customPattern, hatchSources, mlineRecord, patternRecord, wipeoutRecord } from '@core/cadExchangeGeometry';
+import type { CustomPatDefinition, HatchEntity } from '@core/types';
+
+import { computeViewportModelTransform, viewportWcsToDcsCenter } from '@core/paperSheet';
 import {
   arctextGlyphs,
   BlockAttributeDef,
@@ -53,6 +63,7 @@ import {
   computeDimensionGeometry,
   ordinateMeasurement,
   computeDimensionTicks,
+  dimensionInspectionLayout,
   createDefaultDimStyle,
   DimensionEntity,
   dimDecimalSeparatorCode,
@@ -70,10 +81,12 @@ import {
   InsertEntity,
   Layer,
   LayoutConfig,
+  PaperViewport,
   LINETYPE_DASHES,
   exchangeLinetypeName,
   exchangeLinetypePattern,
   extraLinetypeNames,
+  linetypeDefinitionOf,
   exchangeLtscale,
   PAPER_SIZES_MM,
   insertAttributeSlots,
@@ -82,6 +95,7 @@ import {
   sampleSplineEntity,
   scaleRichMTextAbsHeights,
   tableCellInset,
+  tableTextWidthFactor,
   TextEntity,
   TextStyle,
   transformEntityByMatrix,
@@ -92,10 +106,12 @@ import { toleranceFrameText, toleranceStyleName } from '@core/gdtFrameText';
 import { blockHasSpaceDependentField, evaluateFieldText, type FieldEvalContext } from '@scripting/index';
 import { arcLengthPrimitives } from '@export/arcLengthDimension';
 import { dimensionDstyleEntries } from '@dxf/writer';
-import { WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, wireNetRoles, wireNetXdataStrings } from '@core/wireNetExchange';
+import { railXdata, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, wireNetRoles, wireNetXdataStrings } from '@core/wireNetExchange';
 import { XREF_LAYER_SEPARATOR, XREF_UNSAFE_NAME, xrefCopyKey, xrefFileForFile, xrefFileMeta, xrefHelperLayer, xrefXdataChunks } from '@core/xrefExchange';
 import { tableNameKey } from '@core/tableNames';
 import { isHostSharedLayer } from '@core/xrefLayers';
+import { planProductionExchange, sheetDrawingForExchange } from '@cam/productionExchange';
+import { wblockData } from './wblockConstraints';
 import { planArrayExchange } from '@core/arrayExchange';
 import { DIM_LAYER_VARIABLE, dimLayerToWrite, VARIABLE_DICTIONARY } from '@core/dimLayerFile';
 import { withoutPdfUnderlays } from '@core/pdfUnderlayExchange';
@@ -109,6 +125,8 @@ export interface WriteDwgR2000Options {
    * block's attributes into the new drawing). Positions are absolute model-space coordinates.
    */
   modelSpaceAttDefs?: BlockAttributeDef[];
+  /** Save complete model-space Fix and distance rules for WBLOCK. */
+  wblock?: boolean;
 }
 
 /** XDATA application name used for Desk2D block metadata. */
@@ -427,11 +445,13 @@ const T = {
   DIMENSION_ANG3PT: 23,
   DIMENSION_RADIUS: 25,
   DIMENSION_DIAMETER: 26,
+  VIEWPORT: 34,
   ELLIPSE: 35,
   DICTIONARY: 42,
   GROUP: 72,
   MTEXT: 44,
   TOLERANCE: 46,
+  MLINE: 47,
   BLOCK_CONTROL: 48,
   BLOCK_HEADER: 49,
   LAYER_CONTROL: 50,
@@ -449,8 +469,10 @@ const T = {
   DIMSTYLE_CONTROL: 68,
   DIMSTYLE: 69,
   VX_CONTROL: 70,
+  VX_TABLE_RECORD: 71,
   MLINESTYLE: 73,
   LWPOLYLINE: 77,
+  HATCH: 78,
 } as const;
 
 const CLASS_DICTIONARYWDFLT = 500;
@@ -462,6 +484,8 @@ const CLASS_DIMASSOC = 503;
 const CLASS_DICTIONARYVAR = 504;
 /** Only listed when the drawing has a clipped block copy (blok-beskaering-01); the classes before it are listed too. */
 const CLASS_SPATIAL_FILTER = 505;
+const CLASS_WIPEOUT = 506;
+const CLASS_WIPEOUT_VARS = 507;
 /** XRECORD has a fixed object type in R13–R2000. */
 const T_XRECORD = 79;
 
@@ -480,6 +504,8 @@ const LWEIGHT_MM: readonly number[] = [
   0.0, 0.05, 0.09, 0.13, 0.15, 0.18, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.53, 0.6, 0.7, 0.8, 0.9, 1.0, 1.06, 1.2, 1.4,
   1.58, 2.0, 2.11,
 ];
+/** DWG keeps a file's simple linetypes; one with text or shapes is written as before (linjetyper-bevares-01). */
+const DWG_LINETYPES = { complex: false } as const;
 const LW_BYLAYER = 29;
 const LW_BYBLOCK = 30;
 const LW_DEFAULT = 31;
@@ -638,11 +664,15 @@ interface AttribSpec {
 }
 
 type PrimBody =
+  | { k: 'viewport'; width: number; height: number; view?: PaperViewport }
+  | { k: 'hatch'; entity: HatchEntity; custom?: CustomPatDefinition; refs?: number[][] }
+  | { k: 'mline'; wall: NonNullable<ReturnType<typeof mlineRecord>> }
+  | { k: 'wipeout'; mask: NonNullable<ReturnType<typeof wipeoutRecord>> }
   | { k: 'line'; p1: Point2D; p2: Point2D }
   | { k: 'circle'; c: Point2D; r: number }
   | { k: 'arc'; c: Point2D; r: number; a0: number; a1: number }
   | { k: 'point'; p: Point2D; ang: number }
-  | { k: 'lwpoly'; v: ReadonlyArray<{ x: number; y: number; bulge?: number }>; closed: boolean; width: number; eed?: EedBlock[] }
+  | { k: 'lwpoly'; v: ReadonlyArray<{ x: number; y: number; bulge?: number; startWidth?: number; endWidth?: number }>; closed: boolean; width: number; eed?: EedBlock[] }
   | { k: 'text'; t: TextSpec; eed?: EedBlock[] }
   | { k: 'mtext'; p: Point2D; h: number; w: number; rot: number; text: string; spacing: number; style: number; lines: number }
   | { k: 'ellipse'; c: Point2D; major: Point2D; ratio: number; s: number; e: number }
@@ -829,6 +859,11 @@ function desk2dBlockMetaChunks(block: BlockDefinition): string[] | null | 'tooLa
     meta.description = block.description;
     any = true;
   }
+  // A block drawn in its own unit (a standard part in mm) keeps it after a save and open (indsaet-tommer-rest-01).
+  if (block.units) {
+    meta.units = block.units;
+    any = true;
+  }
   if (!any) return null;
   return jsonEedChunks(meta) ?? 'tooLarge';
 }
@@ -873,9 +908,8 @@ export interface DwgR2000WriteReport {
   /** Associative dimensions written as fixed dimensions: the file cannot point to their geometry (maal-kobling-dxf-dwg-01). */
   dimensionLinksLost: number;
   /**
-   * Layout MVIEW viewports, stored as DESK2D XDATA (restored when Desk2D reopens the file; other programs do
-   * not show them). `trimmed` were kept without their frozen-layer / layer-override lists to fit the XDATA
-   * size limit; `dropped` did not fit at all.
+   * Native user viewports (kept), with any trimmed or omitted Desk2D-only metadata counted separately.
+   * The overall paper views are implicit in the sheet count.
    */
   layoutViewports: { kept: number; trimmed: number; dropped: number };
   /**
@@ -890,24 +924,19 @@ export interface DwgR2000WriteReport {
    * programs show blocks without the link to the source file.
    */
   xrefs: number;
+  wblockRulesKept: number;
   /**
    * Associative arrays kept as Desk2D XDATA on their own objects (Desk2D opens them as arrays again, other programs see
    * the objects), and arrays written as separate objects only (dwg-moenster-advarsel-01).
    */
   arrays: { kept: number; lost: number };
+  productionLost: boolean;
 }
 
 /** One sentence for the user about layout viewports in an R2000 file, or '' when there were none. */
 export function describeLayoutViewportReport(r: DwgR2000WriteReport['layoutViewports']): string {
-  const parts: string[] = [];
-  if (r.kept > 0) {
-    parts.push(
-      `${r.kept} layout viewport(s) are kept for reopening in Desk2D but are not native DWG viewports yet — other CAD programs show those layouts without them` +
-        (r.trimmed > 0 ? ` (${r.trimmed} without their frozen-layer lists / layer overrides, which were too large to store)` : ''),
-    );
-  }
-  if (r.dropped > 0) parts.push(`${r.dropped} layout viewport(s) were too large to store and are not in the file`);
-  return parts.length ? `${parts.join('; ')}.` : '';
+  const limited = r.trimmed + r.dropped;
+  return limited ? `${limited} native layout viewport(s) saved without some Desk2D settings (XDATA size limit).` : '';
 }
 
 /** One sentence about blocks whose grips / Desk2D data did not fit in the file, or '' when none. */
@@ -924,7 +953,7 @@ export function describeBlockMetaDropped(names: readonly string[]): string {
 export function writeDwgR2000WithReport(doc: CadDocument, opts: WriteDwgR2000Options = {}): DwgR2000WriteReport {
   // Sheets showing Desk2D's title block get it as a block with attributes, so other programs show the fields.
   // A name twice in another letter case would be dropped (one layer, one block): write the second under a free name.
-  const fileDoc = withFileTitleBlocks(resolveTableNameCase(doc).doc);
+  const fileDoc = sheetDrawingForExchange(withFileTitleBlocks(resolveTableNameCase(withModelSizes(doc)).doc));
   const builder = new R2000Builder(fileDoc, opts);
   const bytes = builder.build();
   return {
@@ -937,6 +966,8 @@ export function writeDwgR2000WithReport(doc: CadDocument, opts: WriteDwgR2000Opt
     blockMetaDropped: [...builder.blockMetaDropped],
     titleFields: titleFieldReport(doc, fileDoc, builder.sheetFieldsDropped),
     xrefs: builder.xrefs,
+    productionLost: builder.productionLost,
+    wblockRulesKept: builder.wblockRulesKept,
     arrays: { kept: builder.arraysKept, lost: builder.arraysLost },
   };
 }
@@ -1020,6 +1051,7 @@ class R2000Builder {
   private H_APPID_COLOR = 0;
   /** Registered only, no data: MTEXT spacing in this file is the AutoCAD factor (see DESK2D_TEXT_CAP_APPID). */
   private H_APPID_TEXTCAP = 0;
+  private H_APPID_HEIGHT = 0;
   private H_LT_BYBLOCK = 0;
   private H_LT_BYLAYER = 0;
   private H_LT_CONTINUOUS = 0;
@@ -1027,12 +1059,14 @@ class R2000Builder {
   private H_DIMSTYLE_ACTIVE = 0;
 
   private layers: Array<{ handle: number; name: string; layer: Layer }> = [];
+  private readonly viewportHeaders = new Map<number, number>();
   private readonly layerByKey = new Map<string, number>();
   private layer0 = 0;
   private ltypes: Array<{ handle: number; name: string; desc: string; dashes: number[] }> = [];
   private readonly ltypeByKey = new Map<string, number>();
   private styles: Array<{ handle: number; name: string; style: TextStyle }> = [];
   private readonly styleByKey = new Map<string, number>();
+  private readonly inlineStyleByKey = new Map<string, number>();
   private styleDefsByKey = new Map<string, TextStyle>();
   private dimstyles: Array<{ handle: number; name: string; ds: DimStyle }> = [];
 
@@ -1074,7 +1108,7 @@ class R2000Builder {
   /** GROUP handle per Desk2D group id, and the GROUP the entity being written points back to. */
   private readonly groupHandles = new Map<string, number>();
   private pendingReactor = 0;
-  /** Dimension links (maal-kobling-dxf-dwg-01): extra reactors and extension dictionary per written entity handle. */
+  /** Dimensions, hatches and block clips share extra reactors and extension dictionary per written entity handle. */
   private readonly dimAssocLinks = new Map<number, { reactors: number[]; xdic: number }>();
   private pendingDimAssoc: { reactors: number[]; xdic: number } | undefined;
   private dimAssocUsed = false;
@@ -1082,9 +1116,11 @@ class R2000Builder {
   private clipFilterUsed = false;
   private dictVarUsed = false;
   dimensionLinksLost = 0;
+  wblockRulesKept = 0;
   /** Associative arrays kept as Desk2D XDATA on their objects, and those written as separate objects (dwg-moenster-advarsel-01). */
   arraysKept = 0;
   arraysLost = 0;
+  productionLost = false;
 
   constructor(doc: CadDocument, opts: WriteDwgR2000Options) {
     this.doc = doc;
@@ -1117,9 +1153,6 @@ class R2000Builder {
     // After lowering: XREF layers are added while their objects are written.
     this.attachLayerColors();
 
-    this.writeControls();
-    this.writeTableRecords();
-    this.writeDictionariesAndLayouts();
     // Allocate every entity handle up front, so each BLOCK_HEADER lists all INSERTs that reference it
     // (including INSERTs inside blocks written after it).
     const all = this.allBlocks();
@@ -1131,9 +1164,33 @@ class R2000Builder {
         if (prim.k === 'insert') byHeader.get(prim.block)?.inserts.push(b.handles[i]);
       }
     }
+    if (this.opts.wblock && this.doc.constraints?.length) {
+      const handles = new Map<string, string>();
+      this.modelSpace.prims.forEach((prim, i) => {
+        if (prim.src) handles.set(prim.src, this.modelSpace.handles[i].toString(16).toUpperCase());
+      });
+      const wblock = wblockData(this.doc, handles);
+      const chunks = wblock.rules.length && jsonEedChunks({ v: 1, wblock });
+      if (chunks) {
+        const data = eedStrings(this.H_APPID_DESK2D, chunks);
+        // Share the model-space XDATA budget with exact layer colours.
+        if (this.modelSpace.eed.reduce((n, b) => n + b.data.length, data.data.length) <= 16000) {
+          this.modelSpace.eed.push(data);
+          this.wblockRulesKept = wblock.rules.length;
+        }
+      }
+    }
+    // R2000 infers the overall viewport (ID 1) from the first entity in each paper block.
+    for (const layout of this.layouts) {
+      if (!layout.isModel) layout.activeVport = byHeader.get(layout.block)!.handles[0];
+    }
+    this.writeControls();
+    this.writeTableRecords();
+    this.writeDictionariesAndLayouts();
     this.writeGroups();
     this.writeDimAssocs();
     this.writeClipFilters(all);
+    this.linkHatches(all);
     for (const b of all) this.writeBlock(b);
 
     return this.assembleFile();
@@ -1154,10 +1211,12 @@ class R2000Builder {
     this.ltypeByKey.set('BYBLOCK', this.H_LT_BYBLOCK);
     this.ltypeByKey.set('BYLAYER', this.H_LT_BYLAYER);
     // linjetype-skala-03: built-in linetypes with the drawing's own lengths, then the file's other dashed linetypes.
-    for (const name of [...Object.keys(LINETYPE_DASHES), ...extraLinetypeNames(doc.settings)]) {
+    // linjetyper-bevares-01: with the file's spelling and description; one with text or shapes DWG does not keep.
+    for (const name of [...Object.keys(LINETYPE_DASHES), ...extraLinetypeNames(doc.settings, DWG_LINETYPES)]) {
       if (name === 'CONTINUOUS') continue;
       const h = this.alloc();
-      this.ltypes.push({ handle: h, name, desc: name, dashes: exchangeLinetypePattern(doc.settings, name) });
+      const def = linetypeDefinitionOf(doc.settings, name);
+      this.ltypes.push({ handle: h, name: def?.name ?? name, desc: def?.description ?? name, dashes: exchangeLinetypePattern(doc.settings, name) });
       this.ltypeByKey.set(name.toUpperCase(), h);
     }
 
@@ -1186,6 +1245,32 @@ class R2000Builder {
       this.styleByKey.set(key, h);
       this.styleDefsByKey.set(key, ts);
     }
+    const scanInlineStyles = (list: readonly CadEntity[]) => {
+      for (const ent of list) {
+        if (ent.type !== 'text' && ent.type !== 'mtext' && ent.type !== 'leader') continue;
+        if (ent.fontFamily === undefined && ent.bold === undefined && ent.italic === undefined) continue;
+        const baseKey = ent.styleName?.trim().toLowerCase();
+        const base = (baseKey && this.styleDefsByKey.get(baseKey)) || std;
+        const baseHandle = (baseKey && this.styleByKey.get(baseKey)) || this.H_STYLE_STANDARD;
+        const effFam = ent.fontFamily ?? base.fontFamily ?? 'sans';
+        const effBold = Boolean(ent.bold ?? base.bold);
+        const effItalic = Boolean(ent.italic ?? base.italic);
+        if (effFam === (base.fontFamily ?? 'sans') && effBold === Boolean(base.bold) && effItalic === Boolean(base.italic)) continue;
+        const inlineKey = `${baseHandle}|${effFam}|${effBold ? 1 : 0}|${effItalic ? 1 : 0}`;
+        if (this.inlineStyleByKey.has(inlineKey)) continue;
+        const famTag = effFam === 'mono' ? 'Mono' : effFam === 'serif' ? 'Serif' : 'Sans';
+        const weightTag = effBold && effItalic ? '_BI' : effBold ? '_B' : effItalic ? '_I' : '';
+        const basePrefix = baseHandle === this.H_STYLE_STANDARD ? 'Desk2D' : sanitizeSymbolName(base.name, 'STYLE');
+        const name = uniqueName(sanitizeSymbolName(`${basePrefix}_${famTag}${weightTag}`, 'STYLE'), usedStyle);
+        const h = this.alloc();
+        const synth: TextStyle = { ...base, name, fontFamily: effFam, bold: effBold, italic: effItalic, sourceFont: undefined };
+        this.styles.push({ handle: h, name, style: synth });
+        this.inlineStyleByKey.set(inlineKey, h);
+      }
+    };
+    scanInlineStyles(doc.entities);
+    for (const lay of doc.layouts ?? []) if (lay.paperEntities?.length) scanInlineStyles(lay.paperEntities);
+    for (const blk of Object.values(doc.blocks ?? {})) if (blk.entities?.length) scanInlineStyles(blk.entities);
 
     // Layers: '0' first
     const usedLayer = new Set<string>();
@@ -1217,6 +1302,7 @@ class R2000Builder {
     this.H_APPID_DESK2D = this.alloc();
     this.H_APPID_COLOR = this.alloc();
     this.H_APPID_TEXTCAP = this.alloc();
+    if (hasPaperHeight(this.doc)) this.H_APPID_HEIGHT = this.alloc();
 
     // DIMSTYLEs: Standard + active + named document styles
     const usedDim = new Set<string>();
@@ -1322,41 +1408,17 @@ class R2000Builder {
       };
       out.layout = lyt.handle;
       this.layouts.push(lyt);
-      this.paperSizeByLayout.set(lyt.handle, this.paperSizeOf(src));
+      const paper = this.paperSizeOf(src);
+      this.paperSizeByLayout.set(lyt.handle, paper);
+      const sty: Sty = { layer: this.layer0, color: 256, ltFlag: 0, ltype: 0, lw: LW_BYLAYER, ltscale: 1 };
+      out.prims.push({ k: 'viewport', sty, width: paper.w, height: paper.h });
+      for (const view of src?.viewports ?? []) {
+        out.prims.push({ k: 'viewport', sty, width: view.width, height: view.height, view });
+      }
       // Page Setup fields (title block on/off, title, drawing number …) that the reader's defaults would lose.
       const sheet = src ? sheetFieldsForFile(src, this.doc.name) : null;
-      const base = { v: 1, layoutName: lyt.name, ...(sheet ? { sheet } : {}) };
-      // MVIEW viewports are not written as native VIEWPORT entities yet: keep them as DESK2D XDATA on the
-      // layout's paper block so Desk2D restores them on reopen (other programs show the sheet without them).
-      if (src?.viewports?.length) {
-        const n = src.viewports.length;
-        let chunks = jsonEedChunks({ ...base, layoutViewports: src.viewports });
-        if (chunks) {
-          this.layoutViewports.kept += n;
-        } else {
-          // Too big for one object's XDATA (long frozen-layer lists): keep the frames and views, drop the lists.
-          // Only viewports that actually had such lists count as trimmed.
-          const hasLists = (vp: (typeof src.viewports)[number]) =>
-            (vp.frozenLayers?.length ?? 0) > 0 || Object.keys(vp.layerOverrides ?? {}).length > 0;
-          const lean = src.viewports.map((vp) => {
-            if (!hasLists(vp)) return vp;
-            const { layerOverrides: _o, ...rest } = vp;
-            return { ...rest, frozenLayers: [] as string[] };
-          });
-          chunks = jsonEedChunks({ ...base, layoutViewports: lean });
-          if (chunks) {
-            this.layoutViewports.kept += n;
-            this.layoutViewports.trimmed += src.viewports.filter(hasLists).length;
-          } else {
-            // Reported once, via layoutViewports.dropped (not also as "skipped" objects).
-            this.layoutViewports.dropped += n;
-            if (sheet) chunks = jsonEedChunks(base);
-          }
-        }
-        if (chunks) out.eed.push(eedStrings(this.H_APPID_DESK2D, chunks));
-        else if (sheet) this.sheetFieldsDropped.push(src);
-      } else if (sheet) {
-        const chunks = jsonEedChunks(base);
+      if (sheet) {
+        const chunks = jsonEedChunks({ v: 1, layoutName: lyt.name, sheet });
         if (chunks) out.eed.push(eedStrings(this.H_APPID_DESK2D, chunks));
         else this.sheetFieldsDropped.push(src!);
       }
@@ -1431,18 +1493,22 @@ class R2000Builder {
     const roles = wireNetRoles(doc);
     /** Model-space objects written as exactly one object of the file. */
     const single = new Map<string, Prim>();
-    for (const e of doc.entities) {
+    const marks = railMarks(doc);
+    for (const e of marks.length ? [...doc.entities, ...marks] : doc.entities) {
       const start = this.modelSpace.prims.length;
       this.lowerTop(this.modelSpace.prims, e);
       // A wire or pipe connection (FR-044) is kept on the wire and its number, so Desk2D can restore it on open.
       const net = roles.wires.get(e.id), label = roles.labels.get(e.id);
       const prim = this.modelSpace.prims.length === start + 1 ? this.modelSpace.prims[start] : undefined;
       if (prim) single.set(e.id, prim);
-      if (net && prim?.k === 'lwpoly') {
+      const tag = railXdata(e);
+      if (tag && prim) {
+        prim.eed = [...(prim.eed ?? []), eedStrings(this.H_APPID_DESK2D, tag)];
+      } else if (net && prim?.k === 'lwpoly') {
         const chunks = wireNetXdataStrings(net, prim.v);
         if (chunks.length) prim.eed = [eedStrings(this.H_APPID_DESK2D, [WIRE_NET_XDATA_TAG, ...chunks])];
       } else if (label && prim?.k === 'text') {
-        prim.eed = [eedStrings(this.H_APPID_DESK2D, [WIRE_LABEL_XDATA_TAG, label.id])];
+        prim.eed = [...(prim.eed ?? []), eedStrings(this.H_APPID_DESK2D, [WIRE_LABEL_XDATA_TAG, label.id])];
       }
     }
     // Associative arrays (dwg-moenster-advarsel-01) are kept as XDATA on their own objects: one object of the file each,
@@ -1452,6 +1518,15 @@ class R2000Builder {
       return !!prim && !prim.eed?.some((b) => b.app === this.H_APPID_DESK2D);
     });
     for (const [id, strings] of plan.tags) {
+      const prim = single.get(id)!;
+      prim.eed = [...(prim.eed ?? []), eedStrings(this.H_APPID_DESK2D, strings)];
+    }
+    const production = planProductionExchange(doc, e => {
+      const prim = single.get(e.id);
+      return !!prim && !prim.eed?.some(b => b.app === this.H_APPID_DESK2D);
+    });
+    this.productionLost = production.lost;
+    for (const [id, strings] of production.tags) {
       const prim = single.get(id)!;
       prim.eed = [...(prim.eed ?? []), eedStrings(this.H_APPID_DESK2D, strings)];
     }
@@ -1479,7 +1554,7 @@ class R2000Builder {
       for (const out of this.userBlocks) {
         const key = [...this.blockByName.entries()].find(([, v]) => v === out)?.[0] ?? out.name;
         const block = doc.blocks[key];
-        // Remember which written objects each block entity became (a patterned hatch becomes many lines).
+        // Remember which written objects each block entity became (a table becomes many lines and texts).
         const ranges: [number, number][] = [];
         this.loweringPaperSpace = !modelOnlyBlocks.has(key);
         try {
@@ -1508,13 +1583,17 @@ class R2000Builder {
    * the file, hidden, and can be shown again.
    */
   private lowerSource(out: Prim[], e: CadEntity, inBlock: string | null): void {
-    if (e?.visible !== false) {
-      this.lowerSafe(out, e, 0, inBlock);
-      return;
-    }
     const mark = out.length;
-    this.lowerSafe(out, { ...e, visible: true }, 0, inBlock);
-    for (let i = mark; i < out.length; i++) out[i] = { ...out[i], sty: { ...out[i].sty, invisible: true } };
+    this.lowerSafe(out, e?.visible === false ? { ...e, visible: true } : e, 0, inBlock);
+    if (inBlock && out.length === mark + 1 && isNativePrim(out[mark], e)) out[mark].src = e.id;
+    for (let i = mark; i < out.length; i++) {
+      const prim = out[i];
+      if (e.visible === false) prim.sty = { ...prim.sty, invisible: true };
+      if (!this.H_APPID_HEIGHT || !validPaperHeight(e.paperHeightMm)) continue;
+      if (prim.k !== 'text' && prim.k !== 'mtext' && prim.k !== 'dimension') continue;
+      const scale = e.type === 'table' && prim.k === 'text' && e.textHeight > 0 ? prim.t.h / e.textHeight : 1;
+      prim.eed = [...(prim.eed ?? []), eedStrings(this.H_APPID_HEIGHT, [String(e.paperHeightMm * scale)])];
+    }
   }
 
   private lowerSafe(out: Prim[], e: CadEntity, depth: number, inBlock: string | null): void {
@@ -1567,7 +1646,7 @@ class R2000Builder {
     if (lt === 'BYBLOCK') ltFlag = 1;
     else if (lt !== 'BYLAYER') {
       ltFlag = 3;
-      ltype = this.ltypeByKey.get(exchangeLinetypeName(this.doc.settings, lt, e.linetypeName)) ?? this.ltypeByKey.get(lt) ?? this.H_LT_CONTINUOUS;
+      ltype = this.ltypeByKey.get(exchangeLinetypeName(this.doc.settings, lt, e.linetypeName, DWG_LINETYPES)) ?? this.ltypeByKey.get(lt) ?? this.H_LT_CONTINUOUS;
     }
     return {
       layer,
@@ -1633,6 +1712,21 @@ class R2000Builder {
     };
   }
 
+  private styleHandleForEntity(
+    e: { styleName?: string; fontFamily?: TextStyle['fontFamily']; bold?: boolean; italic?: boolean },
+  ): number {
+    const baseHandle = this.styleHandle(e.styleName);
+    if (e.fontFamily !== undefined || e.bold !== undefined || e.italic !== undefined) {
+      const base = this.styleDef(e.styleName) ?? this.styleDefsByKey.get('standard');
+      const effFam = e.fontFamily ?? base?.fontFamily ?? 'sans';
+      const effBold = Boolean(e.bold ?? base?.bold);
+      const effItalic = Boolean(e.italic ?? base?.italic);
+      const synth = this.inlineStyleByKey.get(`${baseHandle}|${effFam}|${effBold ? 1 : 0}|${effItalic ? 1 : 0}`);
+      if (synth) return synth;
+    }
+    return baseHandle;
+  }
+
   private pushText(
     out: Prim[],
     sty: Sty,
@@ -1644,6 +1738,7 @@ class R2000Builder {
     styleName?: string,
     widthFactor?: number,
     obliqueDeg?: number,
+    styleHandleOverride?: number,
   ): void {
     const text = encodeText(raw ?? '');
     if (!text.trim()) return;
@@ -1658,7 +1753,7 @@ class R2000Builder {
         align: align === 'center' ? 1 : align === 'right' ? 2 : 0,
         wf: widthFactor && widthFactor > 0 ? widthFactor : st?.widthFactor && st.widthFactor > 0 ? st.widthFactor : 1,
         obl: (((obliqueDeg ?? st?.obliqueDeg ?? 0) || 0) * Math.PI) / 180,
-        style: this.styleHandle(styleName),
+        style: styleHandleOverride ?? this.styleHandle(styleName),
         text,
       },
     });
@@ -1686,7 +1781,7 @@ class R2000Builder {
   private pushPolyline(
     out: Prim[],
     sty: Sty,
-    verts: ReadonlyArray<{ x: number; y: number; bulge?: number }>,
+    verts: ReadonlyArray<{ x: number; y: number; bulge?: number; startWidth?: number; endWidth?: number }>,
     closed: boolean,
     width = 0,
   ): void {
@@ -1733,9 +1828,15 @@ class R2000Builder {
     for (const { position, text } of labels) {
       parts.push({ ...style, type: 'text', position, height, text, rotation: g.textAngle, align: 'center' });
     }
+    // DIMINSPECT: the frame, its label and its rate, as on screen (maal-hjaelpebue-02 r2 N1).
+    const insp = dimensionInspectionLayout(e, g, height);
+    for (const stroke of insp?.strokes ?? []) parts.push({ ...style, type: 'polyline', vertices: stroke.map(p => ({ x: p.x, y: p.y })), closed: false });
+    for (const t of insp?.texts ?? []) {
+      parts.push({ ...style, type: 'text', position: t.pos, height: insp!.fontHeight, text: t.text, rotation: insp!.angle, align: 'center' });
+    }
     for (const part of clip ? clipEntitiesToPolygon(parts, clip, this.doc) : parts) {
       if (part.type === 'text') {
-        this.pushText(out, this.styOf(part), part.position, height, evaluateFieldText(part.text, this.doc, part, this.fieldContext()),
+        this.pushText(out, this.styOf(part), part.position, part.height, evaluateFieldText(part.text, this.doc, part, this.fieldContext()),
           part.rotation, part.align, part.styleName, part.widthFactor, part.obliqueDeg);
       } else if (part.type === 'hatch' && part.pattern === 'SOLID') {
         // Generated arrowheads and dots belong to the dimension. Only source
@@ -1862,6 +1963,7 @@ class R2000Builder {
           e.styleName,
           e.widthFactor,
           e.obliqueDeg,
+          this.styleHandleForEntity(e),
         );
         return;
       case 'mtext': {
@@ -1886,7 +1988,31 @@ class R2000Builder {
         });
         return;
       }
-      case 'hatch':
+      case 'wipeout': {
+        const mask = wipeoutRecord(e.points);
+        if (!mask) { this.noteSkipped(e); return; }
+        this.maskVariables ||= this.alloc();
+        this.maskFrame ||= doc.settings.wipeoutFrame || e.showFrame;
+        out.push({ k: 'wipeout', sty, mask });
+        return;
+      }
+      case 'mline': {
+        const wall = mlineRecord(e);
+        if (!wall) {
+          this.noteSimplified(e.type, depth);
+          recurse(explodeEntity(e, doc));
+          return;
+        }
+        this.wallStyle ||= this.alloc();
+        out.push({ k: 'mline', sty, wall });
+        return;
+      }
+      case 'hatch': {
+        const custom = customPattern(doc, e);
+        if ((e.pattern !== 'SOLID' || 'railMark' in e) && (!e.customPatternName || custom) && e.loops.length && e.loops.every(loop => loop.length >= 3)) {
+          out.push({ k: 'hatch', sty, entity: e, custom });
+          return;
+        }
         this.noteSimplified(e.type, depth);
         if (e.pattern === 'SOLID') {
           this.pushFill(out, sty, e.loops);
@@ -1896,6 +2022,7 @@ class R2000Builder {
           }
         }
         return;
+      }
       case 'gradient':
       case 'region':
         this.noteSimplified(e.type, depth);
@@ -1917,7 +2044,10 @@ class R2000Builder {
         const hline = (y: number) => out.push({ k: 'line', sty, p1: { x: x0, y }, p2: { x: x0 + totalW, y } });
         hline(cy);
         if (e.title) {
-          this.pushText(out, sty, { x: x0 + tableCellInset(e.textHeight, totalW), y: tableTextBaseline(cy, titleH, e.textHeight * TABLE_TITLE_SCALE) }, e.textHeight * TABLE_TITLE_SCALE, evaluateFieldText(e.title, doc, e, this.fieldContext()), 0, 'left');
+          const titleText = evaluateFieldText(e.title, doc, e, this.fieldContext());
+          const titleCap = e.textHeight * TABLE_TITLE_SCALE;
+          const titleWf = tableTextWidthFactor(titleText, titleCap, totalW, true);
+          this.pushText(out, sty, { x: x0 + totalW * 0.5, y: tableTextBaseline(cy, titleH, titleCap) }, titleCap, titleText, 0, 'center', undefined, titleWf);
           cy -= titleH;
           hline(cy);
         }
@@ -1927,7 +2057,11 @@ class R2000Builder {
           for (let c = 0; c < e.cols; c++) {
             const cw = e.colWidths[c] ?? 60;
             const val = e.cells[r]?.[c] ?? '';
-            if (val) this.pushText(out, sty, { x: cx + tableCellInset(e.textHeight, cw), y: tableTextBaseline(cy, rh, e.textHeight) }, e.textHeight, evaluateFieldText(val, doc, e, this.fieldContext()), 0, 'left');
+            if (val) {
+              const cellText = evaluateFieldText(val, doc, e, this.fieldContext());
+              const cellWf = tableTextWidthFactor(cellText, e.textHeight, cw, r === 0);
+              this.pushText(out, sty, { x: cx + tableCellInset(e.textHeight, cw), y: tableTextBaseline(cy, rh, e.textHeight) }, e.textHeight, cellText, 0, 'left', undefined, cellWf);
+            }
             cx += cw;
           }
           cy -= rh;
@@ -1980,7 +2114,7 @@ class R2000Builder {
           return;
         }
         if (e.type === 'dimension' && this.lowerNativeDimension(out, e, sty, depth, inBlock)) return;
-        // leader, mline, wipeout, donut, … -> core explode helper, then re-lower
+        // leader, donut, … -> core explode helper, then re-lower
         this.noteSimplified(e.type === 'dimension' ? loweredDimensionType(e) : e.type, depth);
         recurse(explodeEntity(e, doc));
     }
@@ -2005,11 +2139,11 @@ class R2000Builder {
     switch (e.dimType) {
       case 'linear':
         type = T.DIMENSION_LINEAR;
-        tail = [p(e.p1), p(e.p2), p(g.dimLineEnd), { bd: 0 }, { bd: effectiveLinearRotation(e) }];
+        tail = [p(e.p1), p(e.p2), p(g.dimLineEnd), { bd: e.extensionAngle ?? 0 }, { bd: effectiveLinearRotation(e) }];
         break;
       case 'aligned':
         type = T.DIMENSION_ALIGNED;
-        tail = [p(e.p1), p(e.p2), p(g.dimLineEnd), { bd: 0 }];
+        tail = [p(e.p1), p(e.p2), p(g.dimLineEnd), { bd: e.extensionAngle ?? 0 }];
         break;
       case 'angular': {
         if (!e.p3 || !g.arc) return false;
@@ -2051,9 +2185,12 @@ class R2000Builder {
     block.prims = geometry;
     this.anonBlocks.push(block);
     const eeds: EedBlock[] = [];
-    const dstyle = dstyleEed(this.H_APPID_ACAD, dimensionDstyleEntries(e));
+    const dstyle = dstyleEed(this.H_APPID_ACAD, dimensionDstyleEntries(e, doc));
     if (dstyle) eeds.push(dstyle);
     if (e.dimType === 'ordinate' && !e.ordinatePlain) eeds.push(eedStrings(this.H_APPID_DESK2D, ['ORD_PREFIX']));
+    // The arc a radius or diameter measures, so Desk2D draws its extension arc again after opening (maal-hjaelpebue-01).
+    const arcExt = arcExtentXdataStrings(e);
+    if (arcExt) eeds.push(eedStrings(this.H_APPID_DESK2D, arcExt));
     // A moved value keeps its place (maal-tekst-udenfor-01).
     const userPlaced = !!e.userTextPos && (e.dimType === 'linear' || e.dimType === 'aligned' || e.dimType === 'angular');
     out.push({
@@ -2433,7 +2570,7 @@ class R2000Builder {
     this.writeControl(T.VIEW_CONTROL, this.H_VIEW_CONTROL, []);
     this.writeControl(T.UCS_CONTROL, this.H_UCS_CONTROL, []);
     this.writeControl(T.VPORT_CONTROL, this.H_VPORT_CONTROL, [this.H_VPORT_ACTIVE]);
-    this.writeControl(T.APPID_CONTROL, this.H_APPID_CONTROL, [this.H_APPID_ACAD, this.H_APPID_DESK2D, this.H_APPID_COLOR, this.H_APPID_TEXTCAP]);
+    this.writeControl(T.APPID_CONTROL, this.H_APPID_CONTROL, [this.H_APPID_ACAD, this.H_APPID_DESK2D, this.H_APPID_COLOR, this.H_APPID_TEXTCAP, this.H_APPID_HEIGHT].filter(Boolean));
     this.writeControl(
       T.DIMSTYLE_CONTROL,
       this.H_DIMSTYLE_CONTROL,
@@ -2445,7 +2582,24 @@ class R2000Builder {
         w.RC(1); // R2000+: count of extra DIMSTYLE hard pointers
       },
     );
-    this.writeControl(T.VX_CONTROL, this.H_VX_CONTROL, []);
+    // Only the current paper block participates in the R2000 viewport header chain.
+    // Other layouts activate their own views when selected. The first VX entry is reserved.
+    const records = [this.alloc()];
+    for (let i = 0; i < this.paperSpace.prims.length && this.paperSpace.prims[i].k === 'viewport'; i++) {
+      const h = this.alloc();
+      this.viewportHeaders.set(this.paperSpace.handles[i], h);
+      records.push(h);
+    }
+    this.writeControl(T.VX_CONTROL, this.H_VX_CONTROL, records);
+    records.forEach((h, i) => {
+      const { w, sizePos } = this.beginObject(T.VX_TABLE_RECORD, h, []);
+      this.tableCommon(w, i === 1 ? '1' : '');
+      w.B(1); // on
+      this.tableHandles(w, sizePos, this.H_VX_CONTROL);
+      w.H(2, i ? this.paperSpace.handles[i - 1] : 0);
+      w.H(5, i ? records[i + 1] ?? 0 : 0);
+      this.finish(h, w);
+    });
   }
 
   // --------------------------------------------------------------------------
@@ -2495,7 +2649,7 @@ class R2000Builder {
       this.tableHandles(w, sizePos, this.H_LAYER_CONTROL);
       w.H(5, this.H_PLACEHOLDER); // plot style
       const layerLt = String(layer.linetype || 'CONTINUOUS').toUpperCase();
-      w.H(5, this.ltypeByKey.get(exchangeLinetypeName(this.doc.settings, layerLt, layer.linetypeName)) ?? this.ltypeByKey.get(layerLt) ?? this.H_LT_CONTINUOUS);
+      w.H(5, this.ltypeByKey.get(exchangeLinetypeName(this.doc.settings, layerLt, layer.linetypeName, DWG_LINETYPES)) ?? this.ltypeByKey.get(layerLt) ?? this.H_LT_CONTINUOUS);
       this.finish(handle, w);
     }
 
@@ -2523,7 +2677,9 @@ class R2000Builder {
       [this.H_APPID_DESK2D, DESK2D_DWG_APPID],
       [this.H_APPID_COLOR, DESK2D_COLOR_APPID],
       [this.H_APPID_TEXTCAP, DESK2D_TEXT_CAP_APPID],
+      [this.H_APPID_HEIGHT, PAPER_HEIGHT_APP],
     ] as const) {
+      if (!handle) continue;
       const { w, sizePos } = this.beginObject(T.APPID, handle, []);
       this.tableCommon(w, name);
       w.RC(0);
@@ -2623,13 +2779,13 @@ class R2000Builder {
     w.BD(ds.roundOff ?? 0); // DIMRND
     w.BD(0); // DIMDLE
     w.BD(ds.toleranceUpper ?? 0); // DIMTP
-    w.BD(ds.toleranceLower ?? ds.toleranceUpper ?? 0); // DIMTM
+    w.BD(dimToleranceMinus(ds)); // DIMTM
     w.B(tolMode === 'symmetrical' || tolMode === 'deviation' ? 1 : 0); // DIMTOL
     w.B(tolMode === 'limits' ? 1 : 0); // DIMLIM
     w.B(0); // DIMTIH
     w.B(0); // DIMTOH
-    w.B(0); // DIMSE1
-    w.B(0); // DIMSE2
+    w.B(ds.suppressExt1 ? 1 : 0); // DIMSE1
+    w.B(ds.suppressExt2 ? 1 : 0); // DIMSE2
     w.BS(1); // DIMTAD
     // DIMZIN as Desk2D shows it (unset = 0: "100.00"), so the dimensions read the same in every program and after reopening.
     w.BS(ds.zeroSuppression ?? 0); // DIMZIN
@@ -2658,7 +2814,7 @@ class R2000Builder {
     w.BS(2); // DIMALTU
     w.BS(dec); // DIMALTTD
     w.BS(ds.angularUnitFormat ?? 0); // DIMAUNIT
-    w.BS(0); // DIMFRAC
+    w.BS(ds.fractionFormat ?? 0); // DIMFRAC
     w.BS(ds.unitFormat ?? 2); // DIMLUNIT
     w.BS(dimDecimalSeparatorCode(ds.decimalSeparator)); // DIMDSEP: 44 ',' or 46 '.', as Desk2D shows the dimensions
     w.BS(ds.textMove ?? 0); // DIMTMOVE
@@ -2890,6 +3046,34 @@ class R2000Builder {
     this.finish(handle, w);
   }
 
+  /** Link only boundaries that survived in the same space. DWG requires a reactor on each source, too. */
+  private linkHatches(blocks: BlockOut[]): void {
+    for (const block of blocks) {
+      if (!block.prims.some(p => p.k === 'hatch')) continue;
+      const handles = new Map<string, number>();
+      block.prims.forEach((p, i) => {
+        if (p.src && p.k !== 'dimension' && p.k !== 'point') handles.set(p.src, block.handles[i]);
+      });
+      block.prims.forEach((p, i) => {
+        if (p.k !== 'hatch') return;
+        const e = p.entity;
+        const groups = hatchSources(e);
+        if (!groups || groups.some(group => group.some(id => !handles.has(id)))) return;
+        const refs = groups.map(group => group.map(id => handles.get(id)!));
+        p.refs = refs;
+        for (const targets of refs) for (const target of targets) {
+          const link = this.dimAssocLinks.get(target) ?? { reactors: [], xdic: 0 };
+          if (!link.reactors.includes(block.handles[i])) link.reactors.push(block.handles[i]);
+          this.dimAssocLinks.set(target, link);
+        }
+      });
+    }
+  }
+
+  private maskVariables = 0;
+  private maskFrame = false;
+  private wallStyle = 0;
+
   private writeDictionariesAndLayouts(): void {
     // maal-paa-valgt-lag-01: the layer chosen for new dimensions, as DIMLAYER in AcDbVariableDictionary.
     const dimLayer = dimLayerToWrite(this.doc);
@@ -2901,6 +3085,7 @@ class R2000Builder {
       ['ACAD_MLINESTYLE', this.H_MLSTYLE_DICT],
       ['ACAD_PLOTSETTINGS', this.H_PLOTSETTINGS_DICT],
       ['ACAD_PLOTSTYLENAME', this.H_PLOTSTYLE_DICT],
+      ...(this.maskVariables ? [['ACAD_WIPEOUT_VARS', this.maskVariables] as [string, number]] : []),
       ...(varDict ? [[VARIABLE_DICTIONARY, varDict] as [string, number]] : []),
     ]);
     if (dimLayer && varDict) {
@@ -2922,7 +3107,15 @@ class R2000Builder {
       this.H_NOD,
       this.layouts.map((l) => [l.name, l.handle] as [string, number]),
     );
-    this.writeDictionary(this.H_MLSTYLE_DICT, this.H_NOD, [['Standard', this.H_MLSTYLE]]);
+    const styles: [string, number][] = [['Standard', this.H_MLSTYLE]];
+    if (this.wallStyle) styles.push(['Desk2D', this.wallStyle]);
+    this.writeDictionary(this.H_MLSTYLE_DICT, this.H_NOD, styles);
+    if (this.maskVariables) {
+      const { w, sizePos } = this.beginObject(CLASS_WIPEOUT_VARS, this.maskVariables, [this.H_NOD]);
+      w.BS(this.maskFrame ? 1 : 0);
+      this.objectHandles(w, sizePos, this.H_NOD, [this.H_NOD]);
+      this.finish(this.maskVariables, w);
+    }
     this.writeDictionary(
       this.H_PLOTSTYLE_DICT,
       this.H_NOD,
@@ -2939,13 +3132,12 @@ class R2000Builder {
       this.finish(this.H_PLACEHOLDER, w);
     }
 
-    // MLINESTYLE Standard
-    {
+    for (const [name, handle] of styles) {
       const reactors = [this.H_MLSTYLE_DICT];
-      const { w, sizePos } = this.beginObject(T.MLINESTYLE, this.H_MLSTYLE, reactors);
-      w.TV('Standard');
+      const { w, sizePos } = this.beginObject(T.MLINESTYLE, handle, reactors);
+      w.TV(name);
       w.TV('');
-      w.BS(0); // flags
+      w.BS(handle === this.wallStyle ? 16 | 256 : 0); // square ends unless suppressed by the entity
       w.CMC(256); // fill color ByLayer
       w.BD(Math.PI / 2);
       w.BD(Math.PI / 2);
@@ -2956,7 +3148,7 @@ class R2000Builder {
         w.BS(0x7fff); // ByLayer linetype index
       }
       this.objectHandles(w, sizePos, this.H_MLSTYLE_DICT, reactors);
-      this.finish(this.H_MLSTYLE, w);
+      this.finish(handle, w);
     }
 
     // LAYOUT objects
@@ -3060,8 +3252,10 @@ class R2000Builder {
 
     // BLOCK_HEADER table record
     const { w, sizePos } = this.beginObject(T.BLOCK_HEADER, b.header, [], b.eed);
-    // AutoCAD appends a unique number when loading an anonymous block header.
-    this.tableCommon(w, b.anonymous ? b.name.slice(0, 2) : b.name);
+    // AutoCAD adds the numeric suffix to both anonymous and extra paper block headers.
+    // The BLOCK entity itself retains its full name.
+    const paper = b.layout && b !== this.modelSpace;
+    this.tableCommon(w, b.anonymous ? b.name.slice(0, 2) : paper ? '*Paper_Space' : b.name);
     w.B(b.anonymous ? 1 : 0);
     w.B(b.hasAttDefs ? 1 : 0);
     w.B(0); // is xref
@@ -3156,6 +3350,152 @@ class R2000Builder {
     const owner = b.header;
     const sty = prim.sty;
     switch (prim.k) {
+      case 'viewport': {
+        const { width, height, view } = prim;
+        const fit = this.bbox ? { center: bboxCenter(this.bbox), size: bboxSize(this.bbox) }
+          : { center: { x: 0, y: 0 }, size: { width: 100, height: 100 } };
+        const t = view && computeViewportModelTransform(view, this.doc.settings.units, fit);
+        const center = { x: width / 2, y: height / 2 };
+        const frozen = new Set<number>();
+        const freeze = (name: string) => {
+          const h = this.layerByKey.get(name.toLowerCase());
+          if (h) frozen.add(h);
+        };
+        for (const name of view?.frozenLayers ?? []) freeze(name);
+        for (const [name, settings] of Object.entries(view?.layerOverrides ?? {})) {
+          if (settings?.visible === false || settings?.frozen) freeze(name);
+        }
+        const viewHeight = t ? height / t.paperMmPerModelUnit : height;
+        const display = t ? viewportWcsToDcsCenter({ x: t.modelCx, y: t.modelCy }, t.twistRad) : center;
+        // Put the editable settings on their own viewport. A large sheet no longer shares a single
+        // 16 KB XDATA allowance. Keep enough of the native view to recognize edits in other programs.
+        let eed: EedBlock[] | undefined;
+        if (view) {
+          this.layoutViewports.kept++;
+          const native = { v: 1, display, viewHeight, layers: [...frozen].map(h => h.toString(16).toUpperCase()) };
+          let chunks = jsonEedChunks({ ...native, viewport: view });
+          if (!chunks) {
+            const { layerOverrides, frozenLayers, ...lean } = view;
+            chunks = jsonEedChunks({ ...native, viewport: lean });
+            if (chunks) this.layoutViewports.trimmed++;
+            else this.layoutViewports.dropped++;
+          }
+          if (chunks) eed = [eedStrings(this.H_APPID_DESK2D, chunks)];
+        }
+        const ctx = this.beginEntity(T.VIEWPORT, handle, sty, entmode, eed);
+        const { w } = ctx;
+        // Open Design Specification 20.4.38. Paper coordinates are mm, VIEWCTR is in DCS,
+        // and VIEWSIZE is in model units. DXF 68/69 have no serialized slots in AC1015.
+        w.P3BD(t?.paperCx ?? center.x, t?.paperCy ?? center.y, 0);
+        w.BD(width);
+        w.BD(height);
+        w.P3BD(0, 0, 0); // target
+        w.P3BD(0, 0, 1); // direction
+        w.BD(t?.twistRad ?? 0);
+        w.BD(viewHeight);
+        w.BD(50); // lens
+        w.BD(0); w.BD(0); w.BD(0); // clipping planes and snap angle
+        w.P2RD(display);
+        w.P2RD({ x: 0, y: 0 }); // snap base
+        w.P2RD({ x: 10, y: 10 }); // snap spacing
+        w.P2RD({ x: 10, y: 10 }); // grid spacing
+        w.BS(100); // circle zoom
+        w.BL(frozen.size);
+        w.BL(32800 | (view?.locked ? 16384 : 0));
+        w.TV(''); // style sheet
+        w.RC(0); // 2D wireframe
+        w.B(0); w.B(1); // UCS icon at origin, UCS per viewport
+        w.P3BD(0, 0, 0);
+        w.P3BD(1, 0, 0);
+        w.P3BD(0, 1, 0);
+        w.BD(0); w.BS(0); // elevation, ortho type
+        this.entityHandles(ctx, sty, entmode, owner, prev, next);
+        for (const h of frozen) w.H(5, h);
+        w.H(4, 0); // clip boundary
+        w.H(5, this.viewportHeaders.get(handle) ?? 0);
+        w.H(5, 0); w.H(5, 0); // named and base UCS
+        this.finish(handle, w);
+        return;
+      }
+      case 'wipeout': {
+        const ctx = this.beginEntity(CLASS_WIPEOUT, handle, sty, entmode, prim.eed);
+        const { w } = ctx;
+        const { x, y, size, clip } = prim.mask;
+        w.BL(0);
+        w.P3BD(x, y, 0); w.P3BD(size, 0, 0); w.P3BD(0, size, 0);
+        w.RD(1); w.RD(1);
+        w.BS(7); w.B(1); w.RC(50); w.RC(50); w.RC(0);
+        // Binary WIPEOUT closes implicitly. DXF includes the repeated first vertex.
+        w.BS(2); w.BL(clip.length - 1);
+        for (let i = 0; i < clip.length - 1; i++) { w.RD(clip[i].x); w.RD(clip[i].y); }
+        this.entityHandles(ctx, sty, entmode, owner, prev, next);
+        w.H(5, 0); w.H(3, 0); // no picture file or image reactor
+        this.finish(handle, w);
+        return;
+      }
+      case 'mline': {
+        const ctx = this.beginEntity(T.MLINE, handle, sty, entmode, prim.eed);
+        const { w } = ctx;
+        const { width, just, flags, vertices } = prim.wall;
+        w.BD(width); w.RC(just);
+        w.P3BD(vertices[0].point.x, vertices[0].point.y, 0); w.P3BD(0, 0, 1);
+        w.BS(flags); w.RC(2); w.BS(vertices.length);
+        for (const { point, dir, miter, offsets } of vertices) {
+          w.P3BD(point.x, point.y, 0); w.P3BD(dir.x, dir.y, 0); w.P3BD(miter.x, miter.y, 0);
+          for (const offset of offsets) {
+            w.BS(2); w.BD(offset); w.BD(0); w.BS(0);
+          }
+        }
+        this.entityHandles(ctx, sty, entmode, owner, prev, next);
+        w.H(5, this.wallStyle);
+        this.finish(handle, w);
+        return;
+      }
+      case 'hatch': {
+        const e = prim.entity;
+        const { lines, scale, angle } = patternRecord(e, prim.custom);
+        const ctx = this.beginEntity(T.HATCH, handle, sty, entmode, prim.eed);
+        const w = ctx.w;
+        w.BD(0);
+        w.P3BD(0, 0, 1);
+        w.TV(prim.custom?.name.toUpperCase() ?? e.pattern);
+        w.B(e.pattern === 'SOLID' ? 1 : 0);
+        w.B(prim.refs ? 1 : 0);
+        w.BL(e.loops.length);
+        for (const [index, loop] of e.loops.entries()) {
+          w.BL(2); // polyline
+          w.B(0); // straight edges
+          w.B(1); // closed
+          w.BL(loop.length);
+          for (const p of loop) {
+            w.RD(p.x);
+            w.RD(p.y);
+          }
+          w.BL(prim.refs?.[index].length ?? 0);
+        }
+        w.BS(e.islandMode === 'outer' ? 1 : e.islandMode === 'ignore' ? 2 : 0);
+        w.BS(prim.custom || isMaterial(e.pattern) ? 2 : 1);
+        if (e.pattern !== 'SOLID') {
+          w.BD(angle * Math.PI / 180);
+          w.BD(scale);
+          w.B(0);
+          w.BS(lines.length);
+          for (const line of lines) {
+            w.BD(line.radians);
+            w.BD(line.x);
+            w.BD(line.y);
+            w.BD(line.dx);
+            w.BD(line.dy);
+            w.BS(line.dash.length);
+            for (const d of line.dash) w.BD(d);
+          }
+        }
+        w.BL(0); // seed points
+        this.entityHandles(ctx, sty, entmode, owner, prev, next);
+        if (prim.refs) for (const group of prim.refs) for (const ref of group) w.H(4, ref);
+        this.finish(handle, w);
+        return;
+      }
       case 'line': {
         const ctx = this.beginEntity(T.LINE, handle, sty, entmode, prim.eed);
         const w = ctx.w;
@@ -3204,11 +3544,14 @@ class R2000Builder {
         const w = ctx.w;
         const v = prim.v;
         const hasBulge = v.some((p) => p.bulge !== undefined && Math.abs(p.bulge) > 1e-12);
-        const flag = (prim.closed ? 0x200 : 0) | (prim.width > 0 ? 4 : 0) | (hasBulge ? 16 : 0);
+        // Start and end width per segment (flag 32) replace the constant width (flag 4), as AutoCAD writes them.
+        const hasWidths = v.some((p) => p.startWidth !== undefined || p.endWidth !== undefined);
+        const flag = (prim.closed ? 0x200 : 0) | (prim.width > 0 && !hasWidths ? 4 : 0) | (hasBulge ? 16 : 0) | (hasWidths ? 32 : 0);
         w.BS(flag);
         if (flag & 4) w.BD(prim.width);
         w.BL(v.length);
         if (flag & 16) w.BL(v.length);
+        if (flag & 32) w.BL(v.length);
         w.RD(v[0].x);
         w.RD(v[0].y);
         for (let i = 1; i < v.length; i++) {
@@ -3216,6 +3559,12 @@ class R2000Builder {
           w.DD(v[i].y, v[i - 1].y);
         }
         if (flag & 16) for (const p of v) w.BD(p.bulge ?? 0);
+        if (flag & 32) {
+          for (const p of v) {
+            w.BD(p.startWidth ?? prim.width);
+            w.BD(p.endWidth ?? prim.width);
+          }
+        }
         this.entityHandles(ctx, sty, entmode, owner, prev, next);
         this.finish(handle, w);
         return;
@@ -3417,7 +3766,7 @@ class R2000Builder {
     w.TV('');
     w.BL(24);
     w.BL(0);
-    w.H(5, 0); // current viewport entity header
+    w.H(5, this.viewportHeaders.get(this.paperSpace.handles[0]) ?? 0);
     w.B(1); // DIMASO
     w.B(1); // DIMSHO
     w.B(0); // PLINEGEN
@@ -3440,7 +3789,7 @@ class R2000Builder {
     w.B(0); // PELLIPSE
     w.BS(1); // PROXYGRAPHICS
     w.BS(3020); // TREEDEPTH
-    w.BS(2); // LUNITS
+    w.BS(s?.lengthFormat ?? 2); // LUNITS
     w.BS(Math.max(0, Math.min(8, Math.round(s?.precision ?? 4)))); // LUPREC
     w.BS(0); // AUNITS
     w.BS(0); // AUPREC
@@ -3583,18 +3932,22 @@ class R2000Builder {
       ...R2000_CLASSES,
       // Class numbers follow their place in the list, so they stay consecutive: a used class also lists the ones
       // before it, used or not (DIMASSOC 503, DICTIONARYVAR 504, SPATIAL_FILTER 505).
-      ...(this.dimAssocUsed || this.dictVarUsed || this.clipFilterUsed ? [{ num: CLASS_DIMASSOC, cpp: 'AcDbDimAssoc', dxf: 'DIMASSOC' }] : []),
-      ...(this.dictVarUsed || this.clipFilterUsed ? [{ num: CLASS_DICTIONARYVAR, cpp: 'AcDbDictionaryVar', dxf: 'DICTIONARYVAR' }] : []),
-      ...(this.clipFilterUsed ? [{ num: CLASS_SPATIAL_FILTER, cpp: 'AcDbSpatialFilter', dxf: 'SPATIAL_FILTER' }] : []),
+      ...(this.dimAssocUsed || this.dictVarUsed || this.clipFilterUsed || this.maskVariables ? [{ num: CLASS_DIMASSOC, cpp: 'AcDbDimAssoc', dxf: 'DIMASSOC' }] : []),
+      ...(this.dictVarUsed || this.clipFilterUsed || this.maskVariables ? [{ num: CLASS_DICTIONARYVAR, cpp: 'AcDbDictionaryVar', dxf: 'DICTIONARYVAR' }] : []),
+      ...(this.clipFilterUsed || this.maskVariables ? [{ num: CLASS_SPATIAL_FILTER, cpp: 'AcDbSpatialFilter', dxf: 'SPATIAL_FILTER' }] : []),
+      ...(this.maskVariables ? [
+        { num: CLASS_WIPEOUT, cpp: 'AcDbWipeout', dxf: 'WIPEOUT' },
+        { num: CLASS_WIPEOUT_VARS, cpp: 'AcDbWipeoutVariables', dxf: 'WIPEOUTVARIABLES' },
+      ] : []),
     ];
     for (const c of classes) {
       w.BS(c.num);
-      w.BS(0); // proxy flags
-      w.TV('ObjectDBX Classes');
+      w.BS(c.num === CLASS_WIPEOUT ? 2175 : 0);
+      w.TV(c.num >= CLASS_WIPEOUT ? 'WipeOut' : 'ObjectDBX Classes');
       w.TV(c.cpp);
       w.TV(c.dxf);
       w.B(0); // was a zombie
-      w.BS(0x1f3); // item class id: object
+      w.BS(c.num === CLASS_WIPEOUT ? 0x1f2 : 0x1f3);
     }
     return w.bytes();
   }

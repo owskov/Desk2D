@@ -47,8 +47,15 @@ export const PROMPT_KEYS: ReadonlyArray<readonly [key: string, template: string]
   ['prompt.scale.factor', 'Specify scale factor or {o0}:'],
   ['prompt.scale.copyFactor', '(Copy) Specify scale factor or {o0}:'],
   ['prompt.scale.refLength', '(Reference) Enter reference length:'],
+  ['prompt.scale.refFirst', '(Reference) Pick first reference point or enter reference length:'],
+  ['prompt.scale.refSecond', '(Reference) Pick second reference point or enter reference length:'],
   ['prompt.scale.newLength', '(Ref={v0}) Enter new length:'],
+  ['prompt.scale.newLengthOrPoints', '(Ref={v0}) Enter new length, click from base point, or {o0}:'],
+  ['prompt.scale.newPointsFirst', '(Ref={v0}) Pick first point of new length:'],
+  ['prompt.scale.newPointsSecond', '(Ref={v0}) Pick second point of new length:'],
   // CIRCLE
+  ['prompt.dimedit.pick', 'Pick an unlocked linear or aligned dimension:'],
+  ['prompt.dimedit.angle', 'Enter the extension line angle or pick two points:'],
   ['prompt.circle.center', 'Specify center point or {o0}:'],
   ['prompt.circle.radius', 'Specify radius or {o0}:'],
   ['prompt.circle.diameter', 'Specify diameter of circle:'],
@@ -85,12 +92,18 @@ export const PROMPT_KEYS: ReadonlyArray<readonly [key: string, template: string]
   ['prompt.rectang.rotOpposite', '(Rot={v0}°) Specify opposite corner or {o0}:'],
   ['prompt.rectang.height', '(Width={v0}) Specify height (Y):'],
   // TRIM, EXTEND
-  ['prompt.trim.segment', 'Click a segment to trim at the nearest intersections or {o0} for one cut:'],
-  ['prompt.trim.boundary', 'Click the cutting boundary to use for the next cut:'],
-  ['prompt.trim.oneCut', 'Click the segment to cut against this boundary only (Esc cancels):'],
+  ['prompt.trim.segment', 'Click trims right away (all objects are cutting edges, or type x,y) · {o0}:'],
+  ['prompt.trim.boundary', 'Click the cutting boundary to use for the next cut (or type x,y):'],
+  ['prompt.trim.edges', 'Selected boundaries: {v0}. Click the segment to trim (or type x,y):'],
+  ['prompt.extend.edges', 'Selected boundaries: {v0}. Click near an open end (or type x,y):'],
+  ['prompt.trim.oneCut', 'Click the segment to cut against this boundary only (or type x,y · Esc cancels):'],
   ['prompt.trim.atIntersections', 'Click object segment to trim at intersections (Esc/Enter to finish):'],
-  ['prompt.extend.end', 'Click near end of line/arc/polyline to extend to boundary (Esc/Enter to finish):'],
+  ['prompt.extend.end', 'Click near an open end to extend right away (all objects are boundaries, or type x,y) · {o0}:'],
+  ['prompt.extend.boundary', 'Click the boundary edge to extend to (or type x,y):'],
+  ['prompt.extend.oneEdge', 'Click near an open end to extend to this boundary only (or type x,y · Esc cancels):'],
   // OFFSET. "Current" and "Source" are the option keywords of [Source/Current]; each layer choice has its own key.
+  ['prompt.offset.preselected', 'Specify distance <{v0}> · Layer: Current {o0}:'],
+  ['prompt.offset.preselectedSource', 'Specify distance <{v0}> · Layer: Source {o0}:'],
   ['prompt.offset.distance', 'Specify distance <{v0}> or click object · Layer: Current {o0}:'],
   ['prompt.offset.distanceSource', 'Specify distance <{v0}> or click object · Layer: Source {o0}:'],
   ['prompt.offset.selectOrDistance', '(Dist={v0}) Select object or enter distance · Layer: Current {o0}:'],
@@ -128,6 +141,7 @@ export const PROMPT_KEYS: ReadonlyArray<readonly [key: string, template: string]
   ['prompt.dim.textLocation', 'Specify dimension text location:'],
   ['prompt.dim.circleOrArc', 'Select circle or arc:'],
   ['prompt.dim.pickCircleOrArc', 'Pick a Circle or Arc:'],
+  ['prompt.dim.angularPick', 'Select arc, line, or specify vertex {o0}:'],
   ['prompt.dim.vertex', 'Specify angle vertex point:'],
   ['prompt.dim.firstRay', 'Specify point on first ray:'],
   ['prompt.dim.secondRay', 'Specify point on second ray:'],
@@ -141,6 +155,20 @@ export const PROMPT_KEYS: ReadonlyArray<readonly [key: string, template: string]
   ['prompt.dim.qdimPlace', '({v0} objects · {v1} distinct X / {v2} distinct Y positions): Click where the dimension line goes {o0}:'],
   ['prompt.dim.breakPick', 'Automatically break crossings on all visible dimensions, or click a dimension line for a manual gap:'],
   ['prompt.dim.spaceSelect', 'Select {v0} or more parallel dimensions (the first one stays put) on the canvas (click, or W/C window), then press Enter:'],
+  // MEASUREGEOM
+  ['prompt.measuregeom.quick', '(Quick) Hover over geometry or click inside area {o0}:'],
+  ['prompt.measuregeom.distFirst', '(Distance) Specify first point or {o0}:'],
+  ['prompt.measuregeom.distSecond', '(Distance) Specify second point:'],
+  ['prompt.measuregeom.radius', '(Radius) Select circle, arc or curved segment or {o0}:'],
+  ['prompt.measuregeom.angle', '(Angle) Select line or arc or {o0}:'],
+  ['prompt.measuregeom.angleSecondLine', '(Angle) Select second line:'],
+  ['prompt.measuregeom.angleVertex', '(Angle) Specify angle vertex or {o0}:'],
+  ['prompt.measuregeom.angleFirstRay', '(Angle) Specify first angle endpoint:'],
+  ['prompt.measuregeom.angleSecondRay', '(Angle) Specify second angle endpoint:'],
+  ['prompt.measuregeom.areaFirst', '(Area) Specify first corner point or {o0}:'],
+  ['prompt.measuregeom.areaObject', '(Area) Select closed object or {o0}:'],
+  ['prompt.measuregeom.areaNeedThree', '(Area {v0}/{v1}) Pick at least three corners:'],
+  ['prompt.measuregeom.areaNext', '(Area {v0} pts) Specify next corner point (Enter to calculate):'],
 ];
 
 /** The English templates of all prompts, the 95 of F9 first. */
@@ -153,7 +181,7 @@ const HEAD = /^(-?[A-Z][A-Z0-9_-]*)(: | )(.+)$/s;
 // A mode the user chose, kept as typed: (SER), (2P), (TTR), (Continue), (Center-Start-End) … but not the
 // parts that are translated words or carry a value: (Copy), (Reference), (Window), (Crossing), (Dist=5), (3 selected).
 const MODE = /^\(([A-Za-z0-9]+(?:-[A-Za-z]+)*)\) (.+)$/s;
-const WORD_QUALIFIERS: ReadonlySet<string> = new Set(['Copy', 'Reference', 'Window', 'Crossing', 'Horizontal', 'Vertical', 'Cylinder', 'Object']);
+const WORD_QUALIFIERS: ReadonlySet<string> = new Set(['Copy', 'Reference', 'Window', 'Crossing', 'Horizontal', 'Vertical', 'Cylinder', 'Object', 'Quick', 'Distance', 'Radius', 'Angle', 'Area']);
 const NUMBER = /-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/g;
 const SLOT = /\{([vowtd])(\d+)\}/g;
 const DEFAULT = /<([A-Za-z][^<>]*)>/g;

@@ -110,3 +110,12 @@ node dist-agent/free2dcad-cli.mjs preview revB.f2d preview.svg --ids
 # Audit and auto-fix a drawing
 node dist-agent/free2dcad-cli.mjs audit broken.dxf --fix --overkill --out clean.f2d
 ```
+
+## Filled SVG and PDF shapes in automation
+
+When a script supplies drawing data to the SVG or PDF reader, or MCP opens it with `cad_open`, the result keeps
+solid fills, holes and any strokes present in the file. A fill by itself does not create a cutting path.
+These readers do not wait for a dialog or consult a user's last interactive choice. A script containing just
+the interactive `SVGIMPORT` or `PDFIMPORT` command supplies no file data and does not import a file.
+The dedicated cutting file loader defaults to outlines when called without a user interface.
+For a laser job, check the number of closed contours before exporting.

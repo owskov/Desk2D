@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { buildDxf } from '../../fixtures/synthetic-laser-dxf.mjs';
 import { BRACKET_FACIT, makeBracketCompareDxf, makeCrowdedDimensionsDxf, makeMeetingRoomDxf, makeNestedKitchenDxf, makeRenumberedLineDxf } from '../../fixtures/compareDataQaFixture.mjs';
 
 export default {
@@ -149,10 +150,10 @@ export default {
         const dlP = page.waitForEvent('download', { timeout: 5000 });
         await panel.locator('button', { hasText: /^Export CSV$/ }).click();
         const csv = await readDownload(await dlP);
-        // Same separator as Excel on this computer expects (';' where decimals use a comma).
-        const cs = await page.evaluate(() => ((1.5).toLocaleString().includes(',') ? ';' : ','));
+        // The app language's separator, as the other lists (sammenlign-panel-01): ',' in English, ';' where decimals use a comma.
+        const cs = ',';
         const row = (...cells) => cells.join(cs);
-        assert(csv.replace(/^﻿/, '').startsWith(row('Status', 'Type')) && csv.includes(row('MOVED', 'Block', 'PLANTE')) && csv.includes(row('ADDED', 'Block', 'TAVLE')) && csv.includes(row('REMOVED', 'Block', 'SKAB')) && csv.includes(row('CHANGED', 'Text', 'MEETING ROOM rev B')) && csv.includes('text MEETING ROOM rev A → MEETING ROOM rev B'), `Compare CSV content wrong: ${csv.slice(0, 300)}`);
+        assert(csv.replace(/^﻿/, '').startsWith(row('Status', 'Type')) && csv.includes(row('MOVED', 'Block', 'PLANTE')) && csv.includes(row('ADDED', 'Block', 'TAVLE')) && csv.includes(row('REMOVED', 'Block', 'SKAB')) && csv.includes(row('CHANGED', 'Text', 'MEETING ROOM rev B')) && csv.includes('Text: MEETING ROOM rev A → MEETING ROOM rev B'), `Compare CSV content wrong: ${csv.slice(0, 300)}`);
         // Copy added objects: confirmation is bound to the list (a filter change resets it), duplicates/zero-length skipped.
         const copyAdded = panel.locator('button', { hasText: /^Copy 6 added objects from “#\d+ MeetingRoom_revB” into “#\d+ MeetingRoom_revA” \(this drawing\)/ });
         const confirmImport = panel.getByRole('alertdialog', { name: 'Confirm import' });
@@ -528,6 +529,7 @@ export default {
         assert(lines[0] === ['Item', 'Block', 'Qty', 'VARENR', 'BESKRIVELSE'].join(sep), `CSV header wrong: ${lines[0]}`);
         assert(lines.includes(['3', 'STOL', '11', 'ST-100', 'Conference chair'].join(sep)), `CSV rows wrong: ${lines.join(' | ')}`);
         assert(/_parts_list\.csv$/.test(dl.suggestedFilename()), 'CSV file name');
+        await page.locator('.bom-options select').selectOption('block');
         await page.locator('[data-testid="bom-place-table"]').click();
         await noModal();
         const ink = await placeAtCorner(0, 4000, '03-dataextraction-table');
@@ -535,6 +537,21 @@ export default {
         const table = (await getActiveDoc(page)).entities.filter((e) => e.type === 'table').pop();
         assert(table && Math.abs(table.position.x) < 1e-6 && Math.abs(table.position.y - 4000) < 1e-6, `Parts list not snapped to (0, 4000): ${JSON.stringify(table?.position)}`);
         assert(table.cells[0].join('|') === 'Item|Block|Qty|VARENR|BESKRIVELSE', 'Placed table columns wrong');
+        await page.keyboard.press('Escape');
+        const chair = await worldToPagePoint(page, 1850, 1200);
+        await page.mouse.click(chair.x, chair.y);
+        await submitCli(page, 'ATTEDIT');
+        const part = page.locator('.modal-card [data-testid="attr-value-VARENR"]');
+        await part.fill('ST-200');
+        await part.press('Enter');
+        await waitRaf(page);
+        await page.keyboard.press('Escape');
+        const currentTable = async () => (await getActiveDoc(page)).entities.find(e => e.id === table.id);
+        const variants = (await currentTable()).cells.filter(row => row[1] === 'STOL');
+        assert(variants.length === 2 && variants.some(r => r[2] === '10' && r[3] === 'ST-100') &&
+          variants.some(r => r[2] === '1' && r[3] === 'ST-200'), 'Placed table did not follow ATTEDIT');
+        await undo();
+        assert(JSON.stringify((await currentTable()).cells) === JSON.stringify(table.cells), 'One Undo must also restore the placed parts list');
         await undo();
         assert(!(await getActiveDoc(page)).entities.some((e) => e.type === 'table'), 'Undo did not remove the parts list table');
         return 'Grouped rows with Qty + attribute columns, stacked-copy warning, CSV content, table snapped to (0, 4000) with ghost, undo';
@@ -650,7 +667,7 @@ export default {
         d = await getActiveDoc(page);
         assert(d.activeTraceId === traceId && d.traces.find((t) => t.id === traceId)?.visible === true, 'Draw On did not show the hidden layer');
         await clickRibbonTool(page, /^Review Trace$/i);
-        const del = page.locator('[data-tool-panel="trace"] [aria-label^="Delete review trace"]').first();
+        const del = page.locator('[data-tool-panel="trace"] [aria-label^="Delete review trace"], [data-tool-panel="trace"] .trace-delete-confirm').first();
         await del.click();
         assert(/Delete 1 comment/.test(await del.innerText()) && (await getActiveDoc(page)).traces.length === 1, 'Deleting a layer with comments did not ask first');
         const fits = await del.evaluate((button) => {
@@ -679,6 +696,13 @@ export default {
         await clickRibbonTab(page, 'Tools');
         const dlP = page.waitForEvent('download', { timeout: 5000 });
         await clickRibbonTool(page, /^Share for Review$/i);
+        const choices = page.getByTestId('share-comments').getByRole('checkbox');
+        assert(await choices.count() > 1, 'Expected a layer and a comment');
+        for (let i = 0; i < await choices.count(); i++) {
+          assert(!(await choices.nth(i).isChecked()), `Comment choice ${i} must start unchecked`);
+        }
+        await choices.first().check();
+        await page.getByTestId('share-save').click();
         const dl = await dlP;
         const html = await readDownload(dl);
         assert(/_review\.html$/.test(dl.suggestedFilename()), 'Review page file name');
@@ -689,15 +713,17 @@ export default {
           const viewer = await viewerContext.newPage();
           await viewer.goto(pathToFileURL(path.join(tmpDir, dl.suggestedFilename())).href);
           assert(await viewer.locator('#wrap svg').isVisible(), 'Offline review page did not render the drawing');
+          // The page speaks the language of the app that saved it (English here), not the reviewer's Danish browser.
+          assert(await viewer.locator('html').getAttribute('lang') === 'en', 'Review page is not in the app language');
           assert(await viewer.locator('#wrap svg [stroke="#f43f5e" i]').count() > 0, 'Visible review layer is missing from the offline drawing');
-          await viewer.getByRole('textbox', { name: 'Dit navn' }).fill('Test Client');
+          await viewer.getByRole('textbox', { name: 'Your name' }).fill('Test Client');
           const point = (x, y) => viewer.locator('#wrap svg').evaluate((svg, { x, y }) => {
             const p = new DOMPoint(x, -y).matrixTransform(svg.getScreenCTM());
             return { x: p.x, y: p.y };
           }, { x, y });
           const start = await point(2500, 3300);
           const end = await point(3600, 3300);
-          await viewer.getByRole('button', { name: 'Tegn', exact: true }).click();
+          await viewer.getByRole('button', { name: 'Draw', exact: true }).click();
           await viewer.keyboard.press('Control+a');
           assert(await viewer.evaluate(() => getSelection()?.toString()),
             'The review page had no selection before the drag regression check');
@@ -710,9 +736,9 @@ export default {
           assert(!(await viewer.evaluate(() => getSelection()?.toString())),
             'Drawing a review stroke also selected text in the exported drawing');
           const note = await point(3100, 3150);
-          await viewer.getByRole('button', { name: 'Tilføj note' }).click();
+          await viewer.getByRole('button', { name: 'Add note' }).click();
           await viewer.mouse.click(note.x, note.y);
-          const noteInput = viewer.getByPlaceholder('Skriv din note');
+          const noteInput = viewer.getByPlaceholder('Write your note');
           assert(await noteInput.evaluate(el => document.activeElement === el),
             'Placing a note did not keep focus in the note field');
           await viewer.keyboard.type('Kladde');
@@ -721,23 +747,48 @@ export default {
           assert(await noteInput.evaluate(el => el.selectionStart === 0 && el.selectionEnd === el.value.length),
             'Ctrl+A did not select the draft note');
           await viewer.keyboard.type('Flyt bordet');
-          await viewer.getByRole('button', { name: 'Tilføj', exact: true }).click();
+          await viewer.getByRole('button', { name: 'Add', exact: true }).click();
+          await noteInput.waitFor({ state: 'hidden' });
           const hasInk = await viewer.locator('#overlay').evaluate((canvas) => {
             const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
             return data.some((value, i) => i % 4 === 3 && value > 100);
           });
-          assert(hasInk, 'Review page did not render the client stroke and note');
-          const markupDlP = viewer.waitForEvent('download');
-          await viewer.getByRole('button', { name: 'Gem mine kommentarer' }).click();
-          const markupDl = await markupDlP;
-          assert(/_redlines_Test_Client_.*\.json$/.test(markupDl.suggestedFilename()), 'Saved name should identify drawing, reviewer and time');
-          exportedMarkup = JSON.parse(await readDownload(markupDl));
-          assert(exportedMarkup.author === 'Test Client' && exportedMarkup.notes[0]?.text === 'Flyt bordet' &&
-            exportedMarkup.strokes.length === 1 && exportedMarkup.strokes[0].points.length === 11,
-            'The saved file is missing the reviewer, note or stroke');
-          markupFile = path.join(tmpDir, markupDl.suggestedFilename());
+          assert(hasInk, 'Review page did not render the client stroke');
+          const saveComments = async (text) => {
+            const [download] = await Promise.all([
+              viewer.waitForEvent('download'),
+              viewer.getByRole('button', { name: 'Save my comments' }).click(),
+            ]);
+            const name = download.suggestedFilename();
+            assert(/^MeetingRoom_revB_redlines_Test_Client_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}-\d{3}Z\.json$/.test(name),
+              `Expected drawing, reviewer and timestamp in ${name}`);
+            const reply = JSON.parse(await readDownload(download));
+            assert(reply.author === 'Test Client', `Wrong reviewer in ${name}`);
+            assert(reply.notes.length === 1 && reply.notes[0].text === text &&
+              Math.abs(reply.notes[0].x - 3100) < 10 && Math.abs(reply.notes[0].y - 3150) < 10,
+              `Expected one "${text}" note at the clicked position in ${name}`);
+            const points = reply.strokes[0]?.points;
+            assert(reply.strokes.length === 1 && points?.length === 11 &&
+              points.every((p, i) => Math.abs(p.x - (2500 + i * 110)) < 10 && Math.abs(p.y - 3300) < 10),
+              `Missing or shifted review stroke in ${name}`);
+            return { name, reply };
+          };
+          const committed = await saveComments('Flyt bordet');
+          // Keep the stroke, undo just the note and save a different draft without clicking Add.
+          await viewer.getByRole('button', { name: 'Undo', exact: true }).click();
+          await viewer.getByRole('button', { name: 'Add note', exact: true }).click();
+          await viewer.mouse.click(note.x, note.y);
+          await noteInput.fill('Flyt bordet nu');
+          assert(await noteInput.isVisible(), 'The draft editor closed before Save');
+          const draft = await saveComments('Flyt bordet nu');
+          exportedMarkup = draft.reply;
+          assert(exportedMarkup.notes[0].x === committed.reply.notes[0].x &&
+            exportedMarkup.notes[0].y === committed.reply.notes[0].y, 'Saving the draft moved the note');
+          assert(JSON.stringify(exportedMarkup.strokes) === JSON.stringify(committed.reply.strokes),
+            'Saving the draft changed the stroke');
+          markupFile = path.join(tmpDir, draft.name);
           await capture('07-shareviewer', viewer);
-          await viewer.getByRole('button', { name: 'Flyt / zoom', exact: true }).click();
+          await viewer.getByRole('button', { name: 'Move / zoom', exact: true }).click();
           const beforePan = await viewer.locator('#wrap').evaluate(el => el.style.transform);
           await viewer.mouse.move(start.x, start.y);
           await viewer.mouse.down();
@@ -779,6 +830,35 @@ export default {
         const midpoint = expected[Math.floor(expected.length / 2)];
         await capture('08-importredlines');
         assert(await canvasInkAt(midpoint.x, midpoint.y, 'red', 8) > 0, 'Imported stroke did not visibly appear at the exported position');
+        // Send the same drawing to client B. Neither the old note nor the ink
+        // nor the reviewer's name may be in the downloaded file.
+        await clickRibbonTool(page, /^Share for Review$/i);
+        const box = page.getByTestId('share-comments');
+        assert(await box.getByRole('checkbox').count() === 4 && (await box.innerText()).includes('Test Client'),
+          'Missing author, original trace or imported comments');
+        assert(await box.locator('input:checked').count() === 0, 'Previous choices persisted');
+        const nextDownload = page.waitForEvent('download');
+        await page.getByTestId('share-save').click();
+        const secondFile = await nextDownload;
+        const second = await readDownload(secondFile);
+        assert(second.includes('MeetingRoom_revB') && second.includes("default-src 'none'") &&
+          second.includes('<script>') && second.includes('btnExport') && !/<script[^>]+src=/i.test(second) &&
+          !/https?:\/\/(?!www\.w3\.org)/.test(second), 'B needs an independent offline review document');
+        assert(second.includes('x1="600" y1="0" x2="600" y2="-150"'), 'B lost the left door jamb');
+        assert(!/Flyt bordet|Test Client|Test_Client|<metadata|stroke="#f43f5e"/i.test(second), 'A comment leaked into the second file');
+        assert((await getActiveDoc(page)).traces.at(-1).entities.length === 2, 'Sharing removed original comments');
+        const recipient = await ctx.browser.newContext({ viewport, offline: true });
+        try {
+          const reader = await recipient.newPage();
+          await reader.goto(pathToFileURL(path.join(tmpDir, secondFile.suggestedFilename())).href);
+          assert(await reader.locator('#wrap svg').isVisible(), 'B cannot see the drawing');
+          const jamb = reader.locator('#wrap svg line[x1="600"][y1="0"][x2="600"][y2="-150"]').first();
+          assert(await jamb.evaluate(line => line.getTotalLength()) === 150, 'Wrong wall geometry for B');
+          await reader.getByRole('button', { name: 'Add note' }).click();
+          assert(await reader.locator('#btnNote').evaluate(b => b.classList.contains('active')), 'B cannot annotate');
+        } finally {
+          await recipient.close();
+        }
         // Another drawing: the Wave 1A in-app ConfirmDialog is cancelled → nothing imported, reason logged.
         await importFile(foreign);
         await page.locator('[data-testid="confirm-dialog"]').waitFor({ state: 'visible', timeout: 3000 });
@@ -1183,12 +1263,13 @@ export default {
           assert(Number(await panel.getByTestId(`compare-list-count-${key}`).innerText()) === value, `List count for ${key} is not ${value}`);
         }
         const changedGroup = panel.getByTestId('compare-list-changed');
-        assert(/Radius 1 · Length 1 · Text 2 · Layer 1/.test(await changedGroup.innerText()), 'The changed list does not count each kind');
+        assert(/Diameter \/ radius 1 · Length 1 · Text 2 · Layer 1/.test(await changedGroup.innerText()), 'The changed list does not count each kind');
         // Colour is not the only cue: each group and legend line has its own sign.
         const glyphs = await panel.locator('.compare-legend .compare-glyph, .compare-change-group-head .compare-glyph').allInnerTexts();
         assert(['−', '+', '→', 'Δ'].every((glyph) => glyphs.filter((g) => g.trim() === glyph).length >= 2), `Legend and list signs are missing: ${glyphs.join(' ')}`);
         // Click the changed radius: zoom to it, select it, and mark it.
-        const radiusRow = changedGroup.getByRole('button', { name: /4 → 4\.5/ });
+        // sammenlign-panel-01: a circle by its diameter, in the drawing's unit.
+        const radiusRow = changedGroup.getByRole('button', { name: /Ø8 → Ø9 mm/ });
         await radiusRow.click();
         await waitRaf(page);
         const doc = await getActiveDoc(page);
@@ -1334,6 +1415,66 @@ export default {
         await page.keyboard.press('Escape');
         await noModal();
         return 'COUNT shows STOOL 4 (1 in the drawing, 3 inside other blocks); Select picks the loose stool + island; BOM, table preview and CSV give STOOL 4 / 3';
+      });
+
+      await recordStep('Audit & Fix', 'Open DXF > Tools > Audit & Fix > Laser Studio', 'Selection and whole drawing', async () => {
+        const part = (x) => [
+          [[x, 0], [x + 60, 0]], [[x + 60, 0], [x + 60, 40]], [[x + 60, 40], [x, 40]],
+          [[x, 40], [x, 0.2]], [[x, 0], [x + 60, 0]],
+        ].map(([a, b]) => ({ t: 'LINE', layer: 'CUT', a, b }));
+        const file = path.join(tmpDir, 'TwoPlates.dxf');
+        fs.writeFileSync(file, buildDxf({ layers: [{ name: 'CUT' }], entities: [...part(0), ...part(90)] }));
+        await page.getByTestId('file-open-input').setInputFiles(file);
+        await switchTab(/TwoPlates/);
+        await zoomExtents();
+        await clickRibbonTab(page, 'Tools');
+        const original = JSON.stringify((await getActiveDoc(page)).entities);
+        const cleanup = page.getByTestId('audit-cleanup');
+        const audit = async () => {
+          await clickRibbonTool(page, /^Audit & Fix$/i);
+          await cleanup.waitFor({ state: 'visible', timeout: 10000 });
+        };
+        await audit();
+        await switchTab(/NestedKitchen/);
+        assert(!await cleanup.isVisible(), 'Audit followed a tab switch');
+        await switchTab(/TwoPlates/);
+        assert(!await cleanup.isVisible(), 'An old audit reappeared on return');
+        for (const n of [2, 1]) {
+          if (n === 1) {
+            await waitForMeasuredCanvas(page);
+            await windowSelect(-3, 43, 63, -3);
+            assert((await summary()).selectionIds.length === 5, 'Expected one plate including both copies');
+          }
+          const selection = (await summary()).selectionIds.sort();
+          await audit();
+          const bar = page.getByTestId('command-outcome-bar');
+          const msg = (await bar.innerText()).replace(/\s+/g, ' ');
+          assert(msg.includes('File structure') && msg.includes(`Double paths: ${n} · Small gaps: ${n} · Open ends: 0`), msg);
+          await cleanup.click();
+          const rows = page.getByTestId('bfs-row');
+          await rows.first().waitFor({ state: 'visible', timeout: 10000 });
+          assert(await rows.count() === 1 && (await rows.innerText()).includes(n === 2 ? 'Current drawing' : 'Selection (5)'), 'Expected only the audited source');
+          const check = (await page.getByTestId('ailaser-file-check').innerText({ timeout: 10000 })).replace(/\s+/g, ' ');
+          assert(check === `In the file now: 0 loose line ends · ${n} small gaps · ${n} doubled lines`, check);
+          await capture(`audit-laser-${n}`);
+          await page.keyboard.press('Escape');
+          await page.getByTestId('batch-file-studio').waitFor({ state: 'hidden', timeout: 4000 });
+          assert(JSON.stringify((await getActiveDoc(page)).entities) === original, 'Preview changed the drawing');
+          assert(JSON.stringify((await summary()).selectionIds.sort()) === JSON.stringify(selection), 'Preview changed the selection');
+          if (n === 2) {
+            await clickRibbonTool(page, /^Laser Studio$/i);
+            await page.getByTestId('ailaser-suggest-load').waitFor({ state: 'visible', timeout: 10000 });
+            assert(await rows.count() === 0, 'An ordinary opening reused the audited drawing');
+            await page.keyboard.press('Escape');
+            await noModal();
+          }
+        }
+        await audit();
+        await page.keyboard.press('Delete');
+        await waitRaf(page);
+        assert((await getActiveDoc(page)).entities.length === 5, 'Expected one remaining plate');
+        assert(!await cleanup.isVisible(), 'The edited drawing still offers a stale audit');
+        return 'Two plates, then one selected plate. Matching counts, no change on Escape.';
       });
 
       ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   aciToHex,
+  darkenLightPlotColor,
   bindXrefGroup,
   bindXrefIntoDocument,
   createBlankDocument,
@@ -107,7 +108,8 @@ function sheetPdfText(doc: CadDocument, layoutIndex = 0): string {
 
 function countPdfColorStrokes(doc: CadDocument, aci: number, layoutIndex = 0): number {
   const pdf = sheetPdfText(doc, layoutIndex);
-  const token = pdfStrokeOp(aciToHex(aci));
+  const source = aciToHex(aci);
+  const token = pdfStrokeOp(doc.layouts[layoutIndex].autoDarkenLightColors === false ? source : darkenLightPlotColor(source));
   return pdf.split(token).length - 1;
 }
 
@@ -520,12 +522,12 @@ describe('xbind-visningsfelt-lag-01 · viewport & layer-name consistency', () =>
     expect(merged.settings.dimLayer).toBe('Target');
     expect((merged.entities.find((e) => e.id === 't1') as TableEntity).worksheetBinding?.filterLayer).toBe('Target');
 
-    // 4. LAYISO captures preIsolateLayers on doc and XBIND updates x|Pipe -> x$0$Pipe inside preIsolateLayers
+    // 4. LAYISO captures the layer snapshot and XBIND updates x|Pipe -> x$0$Pipe in it
     const isoDoc = runCmd(base, 'LAYISO', ['h-main']).doc;
-    expect(isoDoc.preIsolateLayers?.some((l) => l.name === 'x|Pipe')).toBe(true);
+    expect(isoDoc.layerIsolation?.layers?.some((l) => l.name === 'x|Pipe')).toBe(true);
     const isoBound = bindXrefGroup(isoDoc, xrefId, 'bind');
-    expect(isoBound.preIsolateLayers?.some((l) => l.name === 'x$0$Pipe')).toBe(true);
-    expect(isoBound.preIsolateLayers?.some((l) => l.name === 'x|Pipe')).toBe(false);
+    expect(isoBound.layerIsolation?.layers?.some((l) => l.name === 'x$0$Pipe')).toBe(true);
+    expect(isoBound.layerIsolation?.layers?.some((l) => l.name === 'x|Pipe')).toBe(false);
 
     // 5. XREF rename updates x|Pipe -> arch|Pipe in viewports and preIsolateLayers
     const renamedXref = renameXrefGroup(withAll, xrefId, 'arch');

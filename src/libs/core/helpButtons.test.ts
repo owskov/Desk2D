@@ -49,6 +49,16 @@ describe('F1 Help: every function with its button and where it sits', () => {
     }
   });
 
+  it('finds the rail button on Annotate in Core and Preview, including the narrow menu', () => {
+    for (const showPreviewFeatures of [false, true]) {
+      const ctx = { ...da, showPreviewFeatures };
+      const rail = searchHelpFunctions('skinne', getHelpFunctions(ctx), ctx).best?.fn;
+      expect(rail?.id).toBe('MAKERAIL');
+      expect(rail?.places[0]).toMatchObject({ at: 'ribbon', tab: 'annotate', narrowSlideId: 'ribbon-rooms-wiring-more' });
+      expect(placeSteps(rail!.places[0], ctx, rail!.name)).toEqual(['Noter', 'Ledninger', 'Gør til skinne']);
+    }
+  });
+
   it('shows the Danish path to Fillet as Start › Redigér › Afrunding', () => {
     const fillet = getHelpFunctions(da).find((f) => f.id === 'FILLET')!;
     expect(placeSteps(fillet.places[0], da, fillet.name)).toEqual(['Start', 'Redigér', 'Afrunding']);

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
-import { formatUi, type TypedCommaMode } from '@core/index';
-import { DECIMAL_POINT_EXAMPLE, prefersDecimalCommaLanguage } from '../libs/core/commandComma';
+import { formatUi, type CadUnit, type TypedCommaMode } from '@core/index';
+import { commaChoiceExamples, prefersDecimalCommaLanguage } from '../libs/core/commandComma';
 import { useUiI18n } from './UiLanguageContext';
 
 export interface CommaChoiceRequest {
@@ -12,6 +12,7 @@ export interface CommaChoiceRequest {
 
 interface CommaChoiceDialogProps {
   request: CommaChoiceRequest | null;
+  units: CadUnit;
   onChoose: (mode: TypedCommaMode) => void;
   /** Esc / ✕: back to the command line with the text kept. */
   onCancel: () => void;
@@ -21,7 +22,7 @@ interface CommaChoiceDialogProps {
  * Asked once (#252), the first time a number with one comma is typed where Desk2D waits for one number:
  * is 12,5 the point x=12, y=5 or the number 12.5? The choice is remembered and can be changed in Settings.
  */
-export const CommaChoiceDialog: React.FC<CommaChoiceDialogProps> = ({ request, onChoose, onCancel }) => {
+export const CommaChoiceDialog: React.FC<CommaChoiceDialogProps> = ({ request, units, onChoose, onCancel }) => {
   const { lang, tr } = useUiI18n();
   const firstRef = useRef<HTMLButtonElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
@@ -55,10 +56,7 @@ export const CommaChoiceDialog: React.FC<CommaChoiceDialogProps> = ({ request, o
   }, [request, onCancel]);
 
   if (!request) return null;
-  const raw = request.raw.trim();
-  const [xs, ys] = raw.split(',');
-  const dot = raw.replace(',', '.');
-  const vars = { raw, x: String(Number(xs)), y: String(Number(ys)), dot: String(Number(dot)), example: DECIMAL_POINT_EXAMPLE };
+  const vars = commaChoiceExamples(request.raw, units);
   const f = (s: string) => formatUi(tr(s), vars);
 
   return (
@@ -69,7 +67,7 @@ export const CommaChoiceDialog: React.FC<CommaChoiceDialogProps> = ({ request, o
         role="dialog"
         aria-modal="true"
         aria-labelledby="comma-choice-title"
-        aria-describedby="comma-choice-message"
+        aria-describedby="comma-choice-message comma-choice-remembered"
         data-testid="comma-choice-dialog"
       >
         <div className="modal-header">
@@ -81,6 +79,10 @@ export const CommaChoiceDialog: React.FC<CommaChoiceDialogProps> = ({ request, o
         <div className="modal-body comma-choice-body">
           <p id="comma-choice-message" className="comma-choice-message">
             {tr('Desk2D is waiting for one number here. A comma can separate x and y, or be the decimal mark.')}
+          </p>
+          {/* Said before the choice, not after it (komma-dialog-tydelig): the answer is kept, so it is asked only once. */}
+          <p id="comma-choice-remembered" className="comma-choice-remembered" data-testid="comma-choice-remembered">
+            {tr('Desk2D remembers your choice, so you answer only once. You can change it later in Settings under Comma on the command line.')}
           </p>
           <div className="comma-choice-options">
             {(() => {
@@ -94,7 +96,13 @@ export const CommaChoiceDialog: React.FC<CommaChoiceDialogProps> = ({ request, o
                   onClick={() => onChoose('decimal')}
                 >
                   <strong>{tr('Decimal mark (12,5)')}</strong>
-                  <span>{f('{raw} becomes the number {dot}. Type a point as {example}, with a semicolon between x and y.')}</span>
+                  <span>{f('{raw} becomes the number {dot}.')}</span>
+                  {/* The point notation on its own line, so it is seen at a glance and not read inside a sentence. */}
+                  <span className="comma-choice-example">
+                    <span>{tr('A point is typed as:')}</span>
+                    <code data-testid="comma-choice-point-example">{vars.example}</code>
+                    <span>{tr('semicolon (;) between x and y')}</span>
+                  </span>
                 </button>
               );
               const separatorBtn = (
@@ -118,7 +126,7 @@ export const CommaChoiceDialog: React.FC<CommaChoiceDialogProps> = ({ request, o
             })()}
           </div>
           <p className="prop-hint comma-choice-note">
-            {tr('Your choice is remembered. You can change it in Settings under Comma on the command line. Esc goes back to the command line.')}
+            {tr('Esc goes back to the command line.')}
           </p>
         </div>
       </div>

@@ -1,5 +1,20 @@
 import { CJK_LAYER_WORDS, canonicalCadToken, layerWordsOf } from './layerNameWords';
 
+/** The layer saved change clouds go on. Reference only: never cut (see `isRevisionCloudLayer`). */
+export const REVISION_CLOUD_LAYER = 'REVISION_CLOUDS';
+
+/** Whether a layer holds saved revision clouds: never part of a cutting file (nesting, CAM, laser, cut SVG). */
+export function isRevisionCloudLayer(name: string | undefined): boolean {
+  return typeof name === 'string' && name.toUpperCase() === REVISION_CLOUD_LAYER;
+}
+
+export const CUT_LIST_LAYER = 'CUTLIST-NOTES';
+
+/** Drawing notes stay printable, but their DXF lines must never become toolpaths. */
+export function isDrawingNoteLayer(name: string | undefined): boolean {
+  return isRevisionCloudLayer(name) || name?.toUpperCase() === CUT_LIST_LAYER;
+}
+
 /** A Chinese run split into the listed words it holds (`切割层` → 切割, 层); other characters stay together. */
 function splitCjk(token: string): string[] {
   if (!/\p{Script=Han}/u.test(token)) return [token];

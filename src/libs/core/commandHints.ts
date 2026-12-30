@@ -2,6 +2,7 @@ import { getTauriInvoke } from './appPreferences';
 import { COMMAND_CATALOG, CommandMeta, resolveCommandName } from './commands';
 import {
   FeatureGroupId,
+  getPreviewGateForCommand,
   isCommandVisibleInUi,
   isFeatureEnabled,
   RibbonTabId,
@@ -52,6 +53,7 @@ const COMMAND_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   MTEXT: 'MText',
   ARCTEXT: 'ArcText',
   MATCHPROP: 'MatchProp',
+  DRAWORDER: 'DrawOrder',
   DIMLINEAR: 'DimLinear',
   SMARTDIM: 'Smart Dimension',
   DIMALIGNED: 'DimAligned',
@@ -84,6 +86,7 @@ const COMMAND_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   STDPART: 'StdPart',
   GEAR: 'Gear',
   REVCLOUD: 'RevCloud',
+  HATCHLEAKS: 'Hatch Leaks',
   BEDIT: 'BEdit',
   BSAVE: 'BSave',
   BCLOSE: 'BClose',
@@ -97,6 +100,7 @@ const COMMAND_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   GCODEOUT: 'GCodeOut',
   ENGRAVETEXT: 'EngraveText',
   LASERCLEAN: 'LaserClean',
+  UNFOLD: 'Unfold',
   FINGERBOX: 'FingerBox',
   GEOMDOCTOR: 'GeomDoctor',
   DOGBONE: 'DogBone',
@@ -119,6 +123,7 @@ const COMMAND_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   TOOLPALETTES: 'ToolPalettes',
   WALLOPENING: 'WallOpening',
   ROOMTAG: 'RoomTag',
+  MAKERAIL: 'MakeRail',
   WIRECONNECT: 'WireConnect',
   WIREREPORT: 'WireReport',
   AUTOWIRENUM: 'AutoWireNum',
@@ -128,6 +133,7 @@ const COMMAND_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   UNISOLATEOBJECTS: 'UnisolateObjects',
   LAYERSTATE: 'LayerState',
   CANNOSCALE: 'CAnnoScale',
+  DIMLUNIT: 'DimLunit',
   DIMSCALE: 'DimScale',
   DATALINK: 'DataLink',
   DIMBREAK: 'DimBreak',
@@ -148,6 +154,7 @@ const COMMAND_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   SUPERHATCH: 'SuperHatch',
   NCOPY: 'NCopy',
   ISOPROJECT: 'IsoProject',
+  ISOLINK: 'IsoLink',
   SPLINECV: 'SplineCV',
   ELLIPSEARC: 'EllipseArc',
   BREAKATPOINT: 'BreakAtPoint',
@@ -187,6 +194,7 @@ const COMMAND_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   VPORTS: 'VPorts',
   ISOPLANE: 'IsoPlane',
   ACADEMY: 'Academy',
+  QUICKBAR: 'Quick Bar',
   TEXTSCR: 'TextScr',
   GRAPHSCR: 'GraphScr',
   UNGROUP: 'Ungroup',
@@ -256,6 +264,9 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   MLINE: [{ location: 'home' }],
   BOUNDARY: [{ location: 'home' }, { location: 'insert' }],
   WIPEOUT: [{ location: 'home' }],
+  DONUT: [{ location: 'home' }],
+  XLINE: [{ location: 'home' }],
+  RAY: [{ location: 'home' }],
 
   // Home — Modify
   MOVE: [{ location: 'home' }],
@@ -264,8 +275,10 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   ROTATE: [{ location: 'home' }],
   MIRROR: [{ location: 'home' }],
   SCALE: [{ location: 'home' }],
+  BREAK: [{ location: 'home' }],
   ALIGN: [{ location: 'home' }],
   DIVIDE: [{ location: 'home' }],
+  MEASURE: [{ location: 'home' }],
   TRIM: [{ location: 'home' }],
   EXTEND: [{ location: 'home' }],
   OFFSET: [{ location: 'home' }],
@@ -278,18 +291,21 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   MATCHPROP: [{ location: 'home' }],
   OVERKILL: [{ location: 'home' }, { location: 'output' }],
   ERASE: [{ location: 'home' }],
+  DRAWORDER: [{ location: 'home' }],
 
   // Home — Annotate / Layers & Blocks / Utilities
   TEXT: [{ location: 'home' }, { location: 'annotate' }],
   DIMLINEAR: [{ location: 'home' }, { location: 'annotate' }],
   SMARTDIM: [{ location: 'annotate' }],
   LEADER: [{ location: 'home' }, { location: 'annotate' }],
+  REVCLOUD: [{ location: 'annotate' }],
   TABLE: [
     { location: 'home', feature: 'advanced_annotate_gdt' },
     { location: 'annotate', feature: 'advanced_annotate_gdt' },
   ],
   FIND: [{ location: 'home' }, { location: 'annotate' }],
   LAYER: [{ location: 'home' }, { location: 'view' }],
+  LINETYPE: [{ location: 'home' }],
   BLOCK: [{ location: 'home' }, { location: 'insert' }],
   INSERT: [{ location: 'home' }, { location: 'insert' }],
   RENAME: [{ location: 'insert' }],
@@ -301,6 +317,8 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   QSELECT: [{ location: 'home' }],
 
   // Insert
+  SCALEBAR: [{ location: 'insert', feature: 'symbol_library' }],
+  NORTHARROW: [{ location: 'insert', feature: 'symbol_library' }],
   TOOLPALETTES: [{ location: 'insert', feature: 'symbol_library' }, { location: 'home', feature: 'symbol_library' }],
   BEDIT: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
   ATTDEF: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
@@ -312,11 +330,11 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   WBLOCK: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
   GRADIENT: [{ location: 'insert', feature: 'regions_boolean_curves' }],
   REGION: [{ location: 'insert', feature: 'regions_boolean_curves' }],
-  UNION: [{ location: 'insert', feature: 'regions_boolean_curves' }],
-  SUBTRACT: [{ location: 'insert', feature: 'regions_boolean_curves' }],
+  UNION: [{ location: 'home', feature: 'regions_boolean_curves' }, { location: 'insert', feature: 'regions_boolean_curves' }],
+  SUBTRACT: [{ location: 'home', feature: 'regions_boolean_curves' }, { location: 'insert', feature: 'regions_boolean_curves' }],
   INTERSECT: [{ location: 'insert', feature: 'regions_boolean_curves' }],
   SUPERHATCH: [{ location: 'insert', feature: 'regions_boolean_curves' }],
-  REVCLOUD: [{ location: 'insert' }],
+  HATCHLEAKS: [{ location: 'insert' }],
   XREF: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
   XATTACH: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
   XCLIP: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
@@ -327,21 +345,19 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   PDFCLIP: [{ location: 'insert' }],
   SVGIMPORT: [{ location: 'insert' }],
   AIIMPORT: [{ location: 'insert' }],
-  AILASER: [{ location: 'tools' }],
+  AILASER: [{ location: 'tools' }, { location: 'output' }],
   LASERHEAL: [{ location: 'output', feature: 'laser_heal' }],
   IMAGECLIP: [{ location: 'insert' }],
   IMAGETRACE: [{ location: 'insert' }],
   IMPORTPOINTS: [{ location: 'insert' }],
   STDPART: [{ location: 'insert' }],
   GEAR: [{ location: 'insert' }],
-  XLINE: [{ location: 'insert' }],
-  RAY: [{ location: 'insert' }],
-  DONUT: [{ location: 'insert' }],
 
   // Annotate
   // Home › Floor Plan (with Wall = MLINE and Door / Window = TOOLPALETTES on Doors & Windows)
   WALLOPENING: [{ location: 'home', feature: 'symbol_library' }],
   ROOMTAG: [{ location: 'home', feature: 'symbol_library' }],
+  MAKERAIL: [{ location: 'annotate', feature: 'symbol_library' }],
   WIRECONNECT: [{ location: 'annotate', feature: 'symbol_library' }],
   WIREREPORT: [{ location: 'annotate', feature: 'symbol_library' }],
   AUTOWIRENUM: [{ location: 'annotate', feature: 'symbol_library' }],
@@ -351,6 +367,7 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   DATALINK: [{ location: 'annotate', feature: 'advanced_annotate_gdt' }],
   ARCTEXT: [{ location: 'annotate', feature: 'advanced_annotate_gdt' }],
   DIMALIGNED: [{ location: 'annotate' }],
+  DIMEDIT: [{ location: 'annotate' }],
   DIMANGULAR: [{ location: 'annotate' }],
   DIMRADIUS: [{ location: 'annotate' }],
   DIMDIAMETER: [{ location: 'annotate' }],
@@ -416,6 +433,7 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   PROPERTIES: [{ location: 'view' }],
   TRACE: [{ location: 'view', feature: 'compare_data_qa' }],
   ACADEMY: [{ location: 'view', feature: 'academy_mode' }],
+  QUICKBAR: [{ location: 'view', feature: 'quick_band' }],
   ISOLATEOBJECTS: [{ location: 'view' }],
   HIDEOBJECTS: [{ location: 'view' }],
   UNISOLATEOBJECTS: [{ location: 'view' }],
@@ -474,6 +492,7 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   FLATTEN: [{ location: 'poweredit', feature: 'power_edit_tools' }],
   NCOPY: [{ location: 'poweredit', feature: 'power_edit_tools' }],
   ISOPROJECT: [{ location: 'poweredit', feature: 'power_edit_tools' }],
+  ISOLINK: [{ location: 'poweredit', feature: 'linked_iso_views' }],
   ALIASEDIT: [{ location: 'tools', feature: 'automation_scripting' }],
 
   // Output
@@ -497,6 +516,7 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   GCODEOUT: [{ location: 'output', feature: 'cam_nesting' }],
   ENGRAVETEXT: [{ location: 'output', feature: 'dxf_engrave_filename' }],
   LASERCLEAN: [{ location: 'output', feature: 'dxf_laser_cleanup' }],
+  UNFOLD: [{ location: 'output', feature: 'sheet_unfold' }],
   FINGERBOX: [{ location: 'output', feature: 'laser_box_maker' }],
   GEOMDOCTOR: [{ location: 'output', feature: 'cam_nesting' }],
   DOGBONE: [{ location: 'output', feature: 'cam_nesting' }],
@@ -1070,4 +1090,157 @@ export function resolveCliRibbonTarget(params: {
     return isEligible(only) ? only : null;
   }
   return null;
+}
+
+export interface ClosestCommandSuggestion {
+  readonly label: string;
+  readonly submitToken: string;
+}
+
+function isAiOnlyCommand(cmdName: string): boolean {
+  const locs = RIBBON_COMMAND_LOCATIONS[cmdName.toUpperCase()];
+  return Boolean(locs && locs.length > 0 && locs.every((e) => e.requiresAi));
+}
+
+/** Optimal string alignment (Damerau-Levenshtein) distance with early exit above `cap`. */
+function damerauLevenshtein(a: string, b: string, cap = 2): number {
+  const m = a.length;
+  const n = b.length;
+  if (Math.abs(m - n) > cap) return cap + 1;
+  const prev2 = new Array<number>(n + 1).fill(0);
+  const prev1 = new Array<number>(n + 1).fill(0);
+  const curr = new Array<number>(n + 1).fill(0);
+  for (let j = 0; j <= n; j++) prev1[j] = j;
+  for (let i = 1; i <= m; i++) {
+    curr[0] = i;
+    let rowMin = curr[0];
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      let val = Math.min(prev1[j] + 1, curr[j - 1] + 1, prev1[j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        val = Math.min(val, prev2[j - 2] + 1);
+      }
+      curr[j] = val;
+      if (val < rowMin) rowMin = val;
+    }
+    if (rowMin > cap) return cap + 1;
+    for (let j = 0; j <= n; j++) {
+      prev2[j] = prev1[j];
+      prev1[j] = curr[j];
+    }
+  }
+  return prev1[n];
+}
+
+/**
+ * Suggest up to `max` (default 3) closest runnable commands for an unknown CLI word.
+ * - Rejects very short (< 3 chars), multi-word, numeric-only, or meaningless inputs.
+ * - Never suggests Preview commands while `showPreviewFeatures` is false (or AI commands when `aiEnabled` is false).
+ * - Never shadows loaded AutoLISP `c:*` commands or user `customAliases`, and suggests them when mistyped.
+ */
+export function suggestClosestCommands(
+  rawInput: string,
+  opts: {
+    showPreviewFeatures?: boolean;
+    customAliases?: Record<string, string>;
+    lispCommands?: Record<string, string>;
+    aiEnabled?: boolean;
+    max?: number;
+  } = {},
+): ClosestCommandSuggestion[] {
+  const q = rawInput.trim().toUpperCase();
+  if (q.length < 3 || /\s/.test(q) || !/^[A-Z0-9_-]+$/.test(q) || !/[A-Z]/.test(q)) {
+    return [];
+  }
+  const showPreviewFeatures = Boolean(opts.showPreviewFeatures);
+  const aiEnabled = Boolean(opts.aiEnabled);
+  const customAliases = opts.customAliases;
+  const lispCommands = opts.lispCommands;
+  const max = Math.max(0, Math.min(3, opts.max ?? 3));
+  if (max === 0) return [];
+  const maxDist = q.length <= 4 ? 1 : 2;
+
+  type Scored = { label: string; submitToken: string; dist: number; prefix: number; lenDiff: number };
+  const bestBySubmit = new Map<string, Scored>();
+
+  const consider = (matchWord: string, label: string, submitToken: string) => {
+    if (matchWord.length < 3) return;
+    const d = damerauLevenshtein(q, matchWord, maxDist);
+    if (d > maxDist) return;
+    const prefix = matchWord.startsWith(q.slice(0, 2)) ? 0 : 1;
+    const lenDiff = Math.abs(matchWord.length - q.length);
+    const prev = bestBySubmit.get(submitToken);
+    if (
+      !prev ||
+      d < prev.dist ||
+      (d === prev.dist && (prefix < prev.prefix || (prefix === prev.prefix && lenDiff < prev.lenDiff)))
+    ) {
+      bestBySubmit.set(submitToken, { label, submitToken, dist: d, prefix, lenDiff });
+    }
+  };
+
+  // 1. Loaded AutoLISP c:* commands (highest dispatch priority — never shadowed)
+  if (lispCommands) {
+    for (const rawKey of Object.keys(lispCommands)) {
+      const clean = rawKey.trim().toUpperCase().replace(/^C:/, '');
+      if (clean.length >= 3 && isTypeableCliToken(clean)) {
+        consider(clean, clean, clean);
+      }
+    }
+  }
+
+  // 2. User customAliases (only if runnable and not targeting a Preview/AI-disabled command)
+  if (customAliases) {
+    for (const [rawAlias, rawTarget] of Object.entries(customAliases)) {
+      if (!isTypeableCliToken(rawAlias)) continue;
+      const alias = rawAlias.trim().toUpperCase();
+      if (alias.length < 3 || isShadowedByLispCommand(alias, lispCommands)) continue;
+      const targetUpper = rawTarget.trim().toUpperCase().replace(/^C:/, '');
+      const targetIsLoadedLisp = Boolean(lispCommands && (lispCommands[targetUpper] ?? lispCommands[`C:${targetUpper}`]));
+      const builtinTarget = resolveCommandName(targetUpper, undefined);
+      if (!targetIsLoadedLisp) {
+        if (!builtinTarget) continue;
+        if (!aiEnabled && isAiOnlyCommand(builtinTarget)) continue;
+        if (getPreviewGateForCommand(builtinTarget, showPreviewFeatures)) continue;
+      }
+      consider(alias, alias, alias);
+    }
+  }
+
+  // 3. Built-in catalog commands (filtered by Preview gate, AI gate, and LISP/customAlias shadowing)
+  const visibleCatalog = COMMAND_CATALOG.filter(
+    (meta) =>
+      (!isAiOnlyCommand(meta.name) || aiEnabled) &&
+      !getPreviewGateForCommand(meta.name, showPreviewFeatures),
+  );
+  const verified = filterCommandAutocompleteSuggestions(visibleCatalog, customAliases, lispCommands);
+  for (const row of verified) {
+    const cmdName = row.meta.name.toUpperCase();
+    const nameIsUnshadowed =
+      !isShadowedByLispCommand(cmdName, lispCommands) &&
+      resolveCommandName(cmdName, customAliases) === cmdName;
+    if (nameIsUnshadowed) {
+      consider(cmdName, cmdName, cmdName);
+      for (const alias of row.validAliases) {
+        const aUp = alias.trim().toUpperCase();
+        if (aUp.length >= 4) {
+          consider(aUp, cmdName, cmdName);
+        }
+      }
+    } else if (row.submitToken.length >= 3) {
+      // Built-in name is shadowed by user alias or LISP; only suggest via its unshadowed valid alias
+      const tok = row.submitToken.toUpperCase();
+      consider(tok, tok, tok);
+    }
+  }
+
+  const ranked = Array.from(bestBySubmit.values());
+  ranked.sort(
+    (a, b) =>
+      a.dist - b.dist ||
+      a.prefix - b.prefix ||
+      a.lenDiff - b.lenDiff ||
+      a.label.localeCompare(b.label),
+  );
+  return ranked.slice(0, max).map(({ label, submitToken }) => ({ label, submitToken }));
 }

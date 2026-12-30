@@ -60,7 +60,7 @@ export const POWER_EDIT_RIBBON_GROUPS: readonly PowerEditRibbonGroup[] = [
         { cmd: 'SPLINEDIT', label: 'Edit Spline', icon: 'SPLINE', when: 'Switch a spline between Fit points (curve passes through) and Control points (curve is pulled towards), close/open or reverse it — the shape stays.' },
       ],
       [
-        { cmd: 'FILLETRAD', label: 'Fillet Radius', icon: 'FILLET', when: 'Change the radius of a rounding made with FILLET between two lines.' },
+        { cmd: 'FILLETRAD', label: 'Fillet Radius', icon: 'FILLET', when: 'Type a radius for the next FILLET, or pick a rounding made with FILLET to change its radius.' },
         { cmd: 'RESTORECORNER', label: 'Restore Corner', icon: 'CHAMFER', when: 'Remove a fillet or chamfer again and get the sharp corner back.' },
       ],
     ],
@@ -100,12 +100,12 @@ export const POWER_EDIT_RIBBON_GROUPS: readonly PowerEditRibbonGroup[] = [
     title: 'Cleanup & Scale',
     columns: [
       [
-        { cmd: 'CALIBRATE', label: 'PowerScale', icon: 'SCALE', when: 'Scale selected objects so the distance between two clicked points becomes a known length (scanned sketch, imported PDF).' },
-        { cmd: 'SIMPLIFYCURVES', label: 'Simplify Curves', icon: 'ARC', when: 'Replace many tiny segments (typical after PDF import) with few points and real arcs.' },
+        { cmd: 'CALIBRATE', label: 'Calibrate Scale', icon: 'SCALE', when: 'Scale selected objects so the distance between two clicked points becomes a known length (scanned sketch, imported PDF).' },
+        { cmd: 'SIMPLIFYCURVES', label: 'Simplify Curves', icon: 'ARC', when: 'Smooth jagged lines with too many points (scans, PDF or supplier files) within a tolerance you choose; the preview shows the result first.' },
         { cmd: 'FLATTEN', label: 'Flatten Z', icon: 'MOVE', when: 'Remove all Z heights so the drawing is truly flat (3D exports from other programs).' },
       ],
       [
-        { cmd: 'PURE2D', label: 'Keep 2D', icon: 'UNITS', when: 'Flatten Z like Flatten Z AND keep future SVG imports flat (setting “Enforce pure 2D”; run again and choose Off to stop).' },
+        { cmd: 'PURE2D', label: 'Keep 2D', icon: 'UNITS', when: 'Flatten this drawing once (Enter) or also flatten future DXF/DWG imports?' },
       ],
     ],
   },

@@ -1,5 +1,5 @@
 import { ALL_LINETYPES, getLayer, LINETYPE_DASHES } from './colors';
-import type { CadDocument, CadEntity, CadUnit, DrawingSettings, Layer, LinetypeName } from './types';
+import type { CadDocument, CadEntity, CadUnit, DrawingSettings, Layer, LinetypeDefinition, LinetypeName } from './types';
 
 // linjetype-skala-03: a drawing from DXF/DWG draws its linetypes with the file's own pattern lengths (LTYPE group 49,
 // in drawing units: positive dash, negative gap, 0 dot). Desk2D still shows them under its built-in names; the name
@@ -52,6 +52,16 @@ export function mapDxfLinetype(raw?: string): LinetypeName {
   return 'CONTINUOUS';
 }
 
+/**
+ * The file's own linetype name (upper case) to keep beside the built-in it is read as, when they differ. A name that
+ * says nothing (read as CONTINUOUS) is kept too; `settleFileLinetypes` keeps it only when the file defines it.
+ */
+export function fileLinetypeNameOf(raw: string | undefined, mapped: LinetypeName): { linetypeName?: string } {
+  if (!raw || mapped === 'BYLAYER' || (mapped as string) === 'BYBLOCK') return {};
+  const u = raw.trim().toUpperCase();
+  return u && u !== mapped && u !== 'CONTINUOUS' ? { linetypeName: u } : {};
+}
+
 const baseCache = new Map<string, LinetypeName>();
 
 /** `mapDxfLinetype` for a stored file name (upper case), cached: it is asked for every object drawn. */
@@ -62,6 +72,60 @@ export function linetypeBase(name: string): LinetypeName {
     if (baseCache.size < 4096) baseCache.set(name, b);
   }
   return b;
+}
+
+/**
+ * The built-in linetype a simple pattern (signed: + dash, − gap, 0 dot) looks most like, for a file linetype whose
+ * name says nothing (`FENCE`, `GRENZE`): Desk2D draws it with the file's own pattern under that name, and it shows
+ * as that built-in in the lists. Only dots: DOT; dashes only: DASHED; two dots or more per dash: DIVIDE; else
+ * DASHDOT. A pattern without a gap is CONTINUOUS.
+ */
+export function classifyLinetypePattern(signed: readonly number[]): BuiltinLinetype {
+  const runs = normalizeLinetypePattern(signed);
+  if (!runs || runs.length === 0) return 'CONTINUOUS';
+  let dashes = 0;
+  let dots = 0;
+  for (let i = 0; i < runs.length; i += 2) {
+    if (runs[i] > 1e-9) dashes++;
+    else dots++;
+  }
+  if (dashes === 0) return 'DOT';
+  if (dots === 0) return 'DASHED';
+  return dots >= 2 * dashes ? 'DIVIDE' : 'DASHDOT';
+}
+
+const classifyCache = new WeakMap<readonly number[], BuiltinLinetype>();
+
+type LinetypeTables = Pick<DrawingSettings, 'linetypeUnits' | 'linetypePatterns' | 'linetypeDefinitions'>;
+
+/** True for a file linetype with text or shapes (LTYPE group 74 not 0). */
+export function isComplexLinetype(settings: Pick<DrawingSettings, 'linetypeDefinitions'>, name: string): boolean {
+  const defs = settings.linetypeDefinitions;
+  return !!defs && Object.prototype.hasOwnProperty.call(defs, name) && !!defs[name].complex;
+}
+
+/** True for a complex file linetype whose definition the drawing keeps as the file wrote it (from a DXF). */
+export function isKeptComplexLinetype(settings: Pick<DrawingSettings, 'linetypeDefinitions'>, name: string): boolean {
+  return isComplexLinetype(settings, name) && (settings.linetypeDefinitions![name].complex!.pairs?.length ?? 0) > 0;
+}
+
+/**
+ * The built-in a linetype name is drawn as in this drawing: `linetypeBase`, but a simple file linetype whose name says
+ * nothing gets the built-in its own pattern looks like (`classifyLinetypePattern`), so it is drawn and saved with that
+ * pattern. Two drawings can give one name two patterns; each decides by its own (linjetyper-bevares-01).
+ */
+export function linetypeBaseIn(settings: LinetypeTables, name: string): LinetypeName {
+  const b = linetypeBase(name);
+  if (b !== 'CONTINUOUS' || name === 'CONTINUOUS' || settings.linetypeUnits !== 'drawing') return b;
+  const table = settings.linetypePatterns;
+  if (!table || !Object.prototype.hasOwnProperty.call(table, name) || isComplexLinetype(settings, name)) return b;
+  const pattern = table[name];
+  let c = classifyCache.get(pattern);
+  if (c === undefined) {
+    c = cleanLinetypePattern(pattern) ? classifyLinetypePattern(pattern) : 'CONTINUOUS';
+    classifyCache.set(pattern, c);
+  }
+  return c;
 }
 
 /**
@@ -159,7 +223,7 @@ export function usesFileLinetypePatterns(settings: Pick<DrawingSettings, 'linety
  * `name`. A Desk2D drawing gets the built-in pattern; a DXF/DWG drawing the file's own, else the built-in in mm.
  */
 export function linetypeDashes(
-  settings: Pick<DrawingSettings, 'linetypeUnits' | 'linetypePatterns' | 'units'>,
+  settings: Pick<DrawingSettings, 'linetypeUnits' | 'linetypePatterns' | 'linetypeDefinitions' | 'units'>,
   lt: BuiltinLinetype,
   name?: string,
 ): readonly number[] {
@@ -167,7 +231,7 @@ export function linetypeDashes(
   if (builtin.length === 0 || settings.linetypeUnits !== 'drawing') return builtin;
   const table = settings.linetypePatterns;
   if (table) {
-    if (name !== undefined && name !== lt && Object.prototype.hasOwnProperty.call(table, name) && linetypeBase(name) === lt) {
+    if (name !== undefined && name !== lt && Object.prototype.hasOwnProperty.call(table, name) && linetypeBaseIn(settings, name) === lt) {
       const own = normalizedOf(table[name]);
       if (own) return own;
     }
@@ -187,6 +251,7 @@ export function entityLinetypeName(entity: CadEntity, doc: Pick<CadDocument, 'la
 
 interface ResolvedLinetypes {
   table: DrawingSettings['linetypePatterns'];
+  defs: DrawingSettings['linetypeDefinitions'];
   units: CadUnit;
   byLt: Record<string, readonly number[]>;
   byName: Map<string, { lt: LinetypeName; pattern: readonly number[] }>;
@@ -197,15 +262,15 @@ const resolvedCache = new WeakMap<DrawingSettings, ResolvedLinetypes>();
 
 function resolvedLinetypes(s: DrawingSettings): ResolvedLinetypes {
   const hit = resolvedCache.get(s);
-  if (hit && hit.table === s.linetypePatterns && hit.units === s.units) return hit;
+  if (hit && hit.table === s.linetypePatterns && hit.defs === s.linetypeDefinitions && hit.units === s.units) return hit;
   const byLt: Record<string, readonly number[]> = Object.create(null);
   for (const lt of ALL_LINETYPES) byLt[lt] = linetypeDashes(s, lt);
   const byName = new Map<string, { lt: LinetypeName; pattern: readonly number[] }>();
   for (const name of Object.keys(s.linetypePatterns ?? {})) {
-    const lt = linetypeBase(name);
+    const lt = linetypeBaseIn(s, name);
     if (lt !== 'BYLAYER' && (lt as string) !== 'BYBLOCK') byName.set(name, { lt, pattern: linetypeDashes(s, lt as BuiltinLinetype, name) });
   }
-  const out = { table: s.linetypePatterns, units: s.units, byLt, byName };
+  const out = { table: s.linetypePatterns, defs: s.linetypeDefinitions, units: s.units, byLt, byName };
   resolvedCache.set(s, out);
   return out;
 }
@@ -257,24 +322,68 @@ export function linetypeDashesLookup(doc: Pick<CadDocument, 'layers' | 'settings
 export function exchangeLinetypePattern(settings: DrawingSettings, name: string): number[] {
   const table = settings.linetypeUnits === 'drawing' ? settings.linetypePatterns : undefined;
   if (table && Object.prototype.hasOwnProperty.call(table, name) && cleanLinetypePattern(table[name])) return [...table[name]];
-  const lt = (Object.prototype.hasOwnProperty.call(LINETYPE_DASHES, name) ? name : linetypeBase(name)) as BuiltinLinetype;
+  const lt = (Object.prototype.hasOwnProperty.call(LINETYPE_DASHES, name) ? name : linetypeBaseIn(settings, name)) as BuiltinLinetype;
   const p = settings.linetypeUnits === 'drawing' ? fallbackLinetypePattern(settings.units, lt) : LINETYPE_DASHES[lt] ?? EMPTY;
   return p.map((v, i) => (i % 2 === 0 ? v : -v));
 }
 
-/** File names (not built-in names) the drawing's table holds patterns for, in table order. */
-export function extraLinetypeNames(settings: DrawingSettings): string[] {
-  const table = settings.linetypeUnits === 'drawing' ? settings.linetypePatterns : undefined;
-  if (!table) return [];
-  return Object.keys(table).filter((n) => !Object.prototype.hasOwnProperty.call(LINETYPE_DASHES, n) && n !== 'BYLAYER' && n !== 'BYBLOCK'
-    && linetypeBase(n) !== 'CONTINUOUS' && cleanLinetypePattern(table[n]) !== undefined);
+/** What a save can write: `complex: false` for a format that cannot keep a linetype with text or shapes (DWG). */
+export interface LinetypeWriteOptions {
+  complex?: boolean;
+}
+
+/**
+ * True when a save writes file linetype `name` as it is: the drawing holds its pattern, and it is not a linetype with
+ * text or shapes the format (or the reader) cannot keep. A complex one that is not kept is written as before: under
+ * its name with its dashes when the name says which built-in it is, else as the built-in.
+ */
+export function writesOwnLinetype(settings: DrawingSettings, name: string, opts?: LinetypeWriteOptions): boolean {
+  const table = settings.linetypePatterns;
+  const own = !!table && Object.prototype.hasOwnProperty.call(table, name) && cleanLinetypePattern(table[name]) !== undefined;
+  if (!isComplexLinetype(settings, name)) return own;
+  if (opts?.complex !== false && isKeptComplexLinetype(settings, name)) return true;
+  return own && linetypeBase(name) !== 'CONTINUOUS';
+}
+
+/** File names (not built-in names) a DXF/DWG save writes with their own definition, in table order. */
+export function extraLinetypeNames(settings: DrawingSettings, opts?: LinetypeWriteOptions): string[] {
+  if (settings.linetypeUnits !== 'drawing') return [];
+  const names = new Set([...Object.keys(settings.linetypePatterns ?? {}), ...Object.keys(settings.linetypeDefinitions ?? {})]);
+  return [...names].filter((n) => !Object.prototype.hasOwnProperty.call(LINETYPE_DASHES, n) && n !== 'BYLAYER' && n !== 'BYBLOCK'
+    && writesOwnLinetype(settings, n, opts));
 }
 
 /** The name a DXF/DWG save writes for an object or layer: its file name when the table still holds it, else the built-in. */
-export function exchangeLinetypeName(settings: DrawingSettings, lt: string, name: string | undefined): string {
+export function exchangeLinetypeName(settings: DrawingSettings, lt: string, name: string | undefined, opts?: LinetypeWriteOptions): string {
   if (!name || name === lt || settings.linetypeUnits !== 'drawing') return lt;
-  const table = settings.linetypePatterns;
-  return table && Object.prototype.hasOwnProperty.call(table, name) && linetypeBase(name) === lt && cleanLinetypePattern(table[name]) ? name : lt;
+  return linetypeBaseIn(settings, name) === lt && writesOwnLinetype(settings, name, opts) ? name : lt;
+}
+
+/**
+ * The kept linetypes with text or shapes that layers or objects use, as the file spelled them (linjetyper-bevares-01):
+ * what a DWG save writes without the text or shapes.
+ */
+export function complexLinetypesInUse(doc: Pick<CadDocument, 'layers' | 'entities' | 'blocks' | 'layouts' | 'settings'>): string[] {
+  const s = doc.settings;
+  if (s.linetypeUnits !== 'drawing' || !s.linetypeDefinitions) return [];
+  const used = new Set<string>();
+  const note = (name: string | undefined) => {
+    if (name && isKeptComplexLinetype(s, name)) used.add(name);
+  };
+  const walk = (list: readonly CadEntity[] | undefined) => {
+    for (const e of list ?? []) note(e.linetypeName);
+  };
+  for (const l of doc.layers) note(l.linetypeName);
+  walk(doc.entities);
+  for (const b of Object.values(doc.blocks ?? {})) walk(b.entities);
+  for (const layout of doc.layouts ?? []) walk(layout.paperEntities);
+  return [...used].map((n) => s.linetypeDefinitions![n].name ?? n);
+}
+
+/** The file's definition of linetype `name` (spelling, description, complex elements), when it has one. */
+export function linetypeDefinitionOf(settings: Pick<DrawingSettings, 'linetypeUnits' | 'linetypeDefinitions'>, name: string): LinetypeDefinition | undefined {
+  const defs = settings.linetypeUnits === 'drawing' ? settings.linetypeDefinitions : undefined;
+  return defs && Object.prototype.hasOwnProperty.call(defs, name) ? defs[name] : undefined;
 }
 
 // ── Copy between drawings ───────────────────────────────────────────────────────────────────────────────────────
@@ -289,20 +398,70 @@ export interface ClipboardLinetypes {
   ltscale: number;
   units: CadUnit;
   patterns?: Record<string, number[]>;
+  /** The source's `linetypeDefinitions` (linjetyper-bevares-01). */
+  definitions?: Record<string, LinetypeDefinition>;
 }
 
 export function clipboardLinetypesOf(settings: DrawingSettings): ClipboardLinetypes {
+  const drawing = settings.linetypeUnits === 'drawing';
   return {
-    drawing: settings.linetypeUnits === 'drawing',
+    drawing,
     ltscale: Number.isFinite(settings.ltscale) && settings.ltscale > 0 ? settings.ltscale : 1,
     units: settings.units,
-    ...(settings.linetypeUnits === 'drawing' && settings.linetypePatterns ? { patterns: settings.linetypePatterns } : {}),
+    ...(drawing && settings.linetypePatterns ? { patterns: settings.linetypePatterns } : {}),
+    ...(drawing && settings.linetypeDefinitions ? { definitions: settings.linetypeDefinitions } : {}),
+  };
+}
+
+/** LTYPE groups that are lengths in drawing units: total (40), element (49), scale (46) and offsets (44, 45). */
+const LENGTH_CODES = new Set([40, 49, 46, 44, 45]);
+
+/** A definition with its lengths multiplied by `factor` (a copy or unit change), or itself for factor 1. */
+export function scaleLinetypeDefinition(def: LinetypeDefinition, factor: number): LinetypeDefinition {
+  const pairs = def.complex?.pairs;
+  if (!pairs || !(Number.isFinite(factor) && factor > 0) || factor === 1) return def;
+  return {
+    ...def,
+    complex: {
+      ...def.complex,
+      pairs: pairs.map(([c, v]): [number, string] => {
+        if (!LENGTH_CODES.has(c)) return [c, v];
+        const n = Number(v);
+        return Number.isFinite(n) ? [c, String(n * factor)] : [c, v];
+      }),
+    },
+  };
+}
+
+/**
+ * What a complex definition means: its elements, and per style its name (a save points to the drawing's own style of
+ * that name) or, for a shape file, its record. Equal for a file and the same file saved again.
+ */
+export function linetypeDefinitionKey(def: LinetypeDefinition | undefined): string {
+  const c = def?.complex;
+  if (!c) return 'null';
+  return JSON.stringify({ pairs: c.pairs ?? null, styles: (c.styles ?? []).map((s) => (s.name.trim() ? s.name.trim().toUpperCase() : s.pairs)) });
+}
+
+function sameDefinition(a: LinetypeDefinition | undefined, b: LinetypeDefinition | undefined): boolean {
+  return linetypeDefinitionKey(a) === linetypeDefinitionKey(b);
+}
+
+/** The tables of a drawing with copied linetypes added; the drawing's own names win (see `planPasteLinetypes`). */
+export function withPastedLinetypes(settings: DrawingSettings, plan: Pick<PasteLinetypesPlan, 'patterns' | 'definitions'>): DrawingSettings {
+  if (!plan.patterns && !plan.definitions) return settings;
+  return {
+    ...settings,
+    ...(plan.patterns ? { linetypePatterns: { ...plan.patterns, ...settings.linetypePatterns } } : {}),
+    ...(plan.definitions ? { linetypeDefinitions: { ...plan.definitions, ...settings.linetypeDefinitions } } : {}),
   };
 }
 
 export interface PasteLinetypesPlan {
   /** Patterns to add to the target's table (already in the target's unit). */
   patterns?: Record<string, number[]>;
+  /** Definitions to add to the target's `linetypeDefinitions` (already in the target's unit). */
+  definitions?: Record<string, LinetypeDefinition>;
   /** Multiply the pasted objects' own linetype scale by this so the dash keeps its length (LTSCALE differs). */
   ltscaleFactor: number;
   /** `conflict`: a name already means another length here; `rule`: one drawing is a Desk2D drawing. */
@@ -321,7 +480,10 @@ export function planPasteLinetypes(
   unitFactor: number,
   names: readonly string[],
 ): PasteLinetypesPlan {
-  const dashed = names.filter((n) => n !== 'CONTINUOUS' && n !== 'BYLAYER' && n !== 'BYBLOCK' && linetypeBase(n) !== 'CONTINUOUS');
+  // A file name the source defines counts too, also when its name says nothing (`FENCE`) or it has text or shapes.
+  const has = (o: object | undefined, n: string) => !!o && Object.prototype.hasOwnProperty.call(o, n);
+  const dashed = names.filter((n) => n !== 'CONTINUOUS' && n !== 'BYLAYER' && n !== 'BYBLOCK'
+    && (linetypeBase(n) !== 'CONTINUOUS' || has(source?.patterns, n) || has(source?.definitions, n)));
   if (!source || dashed.length === 0) return { ltscaleFactor: 1 };
   const targetDrawing = target.linetypeUnits === 'drawing';
   if (source.drawing !== targetDrawing) return { ltscaleFactor: 1, note: 'rule' };
@@ -330,23 +492,28 @@ export function planPasteLinetypes(
   const factor = Number.isFinite(unitFactor) && unitFactor > 0 ? unitFactor : 1;
   // Paper lengths never take the unit factor. Compensate only for a different global scale during conversion.
   if (!targetDrawing) return { ltscaleFactor: factor === 1 || source.units === target.units ? 1 : ltscaleFactor };
-  const srcSettings = { linetypeUnits: 'drawing' as const, linetypePatterns: source.patterns, units: source.units };
+  const srcSettings = { linetypeUnits: 'drawing' as const, linetypePatterns: source.patterns, linetypeDefinitions: source.definitions, units: source.units };
   const tgtTable = target.linetypePatterns ?? {};
+  const tgtDefs = target.linetypeDefinitions;
   let patterns: Record<string, number[]> | undefined;
+  let definitions: Record<string, LinetypeDefinition> | undefined;
   let note: PasteLinetypesPlan['note'];
   let conflicts: Record<string, number[]> | undefined;
   for (const name of new Set(dashed)) {
-    const lt = (Object.prototype.hasOwnProperty.call(LINETYPE_DASHES, name) ? name : linetypeBase(name)) as BuiltinLinetype;
+    const lt = (Object.prototype.hasOwnProperty.call(LINETYPE_DASHES, name) ? name : linetypeBaseIn(srcSettings, name)) as BuiltinLinetype;
     const own = source.patterns && Object.prototype.hasOwnProperty.call(source.patterns, name) ? cleanLinetypePattern(source.patterns[name]) : undefined;
     const want = (own ?? exchangeLinetypePattern(srcSettings as DrawingSettings, name)).map((v) => v * factor);
     const have = Object.prototype.hasOwnProperty.call(tgtTable, name) ? cleanLinetypePattern(tgtTable[name]) : undefined;
-    if (have) {
-      if (!samePattern(have, want)) {
+    const srcDef = has(source.definitions, name) ? scaleLinetypeDefinition(source.definitions![name], factor) : undefined;
+    if (have || has(tgtDefs, name)) {
+      // The name means something here already: the drawing's own wins, and a different one is said, never mixed.
+      if ((have && !samePattern(have, want)) || !sameDefinition(srcDef, has(tgtDefs, name) ? tgtDefs![name] : undefined)) {
         note = 'conflict';
         (conflicts ??= {})[name] = want;
       }
       continue;
     }
+    if (srcDef) (definitions ??= {})[name] = srcDef;
     if (!own && name === lt) {
       // Both sides fall back to the built-in pattern in their own unit: the same real length.
       const tgtFallback = exchangeLinetypePattern({ ...target, linetypePatterns: undefined }, lt);
@@ -354,7 +521,13 @@ export function planPasteLinetypes(
     }
     (patterns ??= {})[name] = want;
   }
-  return { ltscaleFactor, ...(patterns ? { patterns } : {}), ...(note ? { note } : {}), ...(conflicts ? { conflicts } : {}) };
+  return {
+    ltscaleFactor,
+    ...(patterns ? { patterns } : {}),
+    ...(definitions ? { definitions } : {}),
+    ...(note ? { note } : {}),
+    ...(conflicts ? { conflicts } : {}),
+  };
 }
 
 function samePattern(a: readonly number[], b: readonly number[]): boolean {

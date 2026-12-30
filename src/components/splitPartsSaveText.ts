@@ -5,7 +5,8 @@
  * "file(s)". History lines are written in English (stored with the drawing session) and translated for display
  * by `splitPartsHistoryLine`. Folder, file and ZIP names are copied unchanged.
  */
-import { trFmt, type AppLanguage } from '../libs/core/i18n';
+import { trFmt, trUi, type AppLanguage } from '../libs/core/i18n';
+import type { SplitCustomerProfile } from '../libs/export/partSplitter';
 
 export const SPLIT_CTX = 'split';
 
@@ -71,6 +72,19 @@ export function splitLoadedNotice(loaded: number, failed: number, lang: AppLangu
 }
 export function splitExportedNotice(parts: number, zip: string, lang: AppLanguage): string {
   return counted(parts, EXPORTED, lang, { zip });
+}
+
+/** Keep the ZIP feedback and the footer consistent, including default field and layer names. */
+export function splitTextActionSummary(
+  profile: Pick<SplitCustomerProfile, 'textAction' | 'freeFieldName' | 'targetTextLayer'>,
+  lang: AppLanguage,
+): string {
+  switch (profile.textAction) {
+    case 'move-to-property': return trUi('Text → ', lang) + (profile.freeFieldName.trim() || 'PartInfo');
+    case 'move-to-layer': return trUi('Layer: ', lang) + (profile.targetTextLayer.trim() || 'ETCH');
+    case 'delete-only': return trUi('Delete text', lang);
+    case 'keep': return trUi('Keep text', lang);
+  }
 }
 
 /** English history line after a ZIP export. */

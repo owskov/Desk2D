@@ -6,7 +6,8 @@
 /** English instruction template → catalog key. The English catalog value is the template itself. */
 export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: string]> = [
   // TCOUNT
-  ["prompt.tcount.objectsPickNumbering", "({v0} objects): Pick a numbering below, or type prefix,start,step{o0} (x = left→right, y = top→bottom):"],
+  ["prompt.tcount.objectPickNumbering", "(1 object) · {w0} ({t0}): Pick a numbering below, or type prefix,start,step (optional: digits,suffix,x|y):"],
+  ["prompt.tcount.objectsPickNumbering", "({v0} objects) · {w0} ({t0}): Pick a numbering below, or type prefix,start,step (optional: digits,suffix,x|y):"],
   // STROKEFONT
   ["prompt.strokefont.textFontEditable", "({v0} text): font {t0} · editable copy kept on hidden layer \"STROKEFONT-SOURCE\" — press Enter to convert:"],
   ["prompt.strokefont.textFontNo", "({v0} text): font {t0} · no editable copy — press Enter to convert:"],
@@ -41,6 +42,9 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.xclip.clickBlockXrefImage", "Click the block, Xref or image to clip:"],
   // IMAGECLIP
   ["prompt.imageclip.clickImageXref", "Click the image (or Xref) to clip:"],
+  // IMAGEATTACH / PDFATTACH on the cursor (billede-placering-01, engine/underlayPlacement.ts)
+  ["prompt.underlay.corner", "Click the corner of \"{t0}\" (OSNAP on), or type x,y · Enter = middle of the view · Esc cancels:"],
+  ["prompt.underlay.width", "Drag or type the width of \"{t0}\" <{v0}> · Enter keeps it · Esc cancels:"],
   // XBIND
   ["prompt.xbind.clickXrefBind", "Click the Xref to bind into this drawing:"],
   // WBLOCK
@@ -76,7 +80,9 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.boltholes.clickEdgeEach", "Click the edge of each hole or drag a box around the holes, then press Enter:"],
   // CUTLIST
   ["prompt.cutlist.noClosedPanels", "No closed panels found — {w0}. Close them with Geometry Doctor? {o0} <{d0}>:"],
-  ["prompt.cutlist.materialThicknessBirch", "{w0}. Material and thickness ({t0}) <{d0}>, e.g. \"Birch {v0}\":"],
+  ["prompt.cutlist.materialThicknessBirch", "{w0}. Material and thickness ({t0}) <{t1}>, e.g. \"Birch {v0}\":"],
+  // A box keeps its own thickness and leaves the material open, so the default is a number only (<6>).
+  ["prompt.cutlist.thicknessOnlyBirch", "{w0}. Material and thickness ({t0}) <{v1}>, e.g. \"Birch {v0}\":"],
   ["prompt.cutlist.clickWherePlace", "({t0}): Click where to place the table (top-left corner) {o0}:"],
   // DOGBONE
   ["prompt.dogbone.tBoneEnter", "({w0}, T-bone, {w1}): Enter your router bit diameter ({t0}) — a round relief this size is cut into each corner so square parts fit snugly:"],
@@ -164,6 +170,13 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   // ELLIPSE
   ["prompt.ellipse.specifyEndpointMajor", "Specify endpoint of major axis:"],
   ["prompt.ellipse.specifyDistanceOther", "Specify distance to other axis:"],
+  // ELLIPSE Axis end and Arc (tegn-pline-ellipse-01)
+  ["prompt.ellipse.axisEnd", "Specify axis endpoint of ellipse or {o0}:"],
+  ["prompt.ellipse.arcAxisEnd", "Specify axis endpoint of elliptical arc or {o0}:"],
+  ["prompt.ellipse.arcCenter", "Specify center of elliptical arc or {o0}:"],
+  ["prompt.ellipse.otherEnd", "Specify other endpoint of axis:"],
+  ["prompt.ellipse.startAngle", "Specify start angle:"],
+  ["prompt.ellipse.endAngle", "Specify end angle:"],
   // SPLINE
   ["prompt.spline.specifyNextFit", "Specify next fit point or {o0} (Enter to finish):"],
   // XLINE
@@ -198,6 +211,9 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.stretch.objectSSpecify", "({v0} object(s)) Specify second point of displacement:"],
   // BREAK
   ["prompt.break.specifySecondBreak", "Specify second break point (or click same point to split):"],
+  ["prompt.break.specifySecondOrFirst", "Specify second break point or {o0}:"],
+  ["prompt.break.specifyFirstBreak", "Specify first break point:"],
+  ["prompt.break.specifySecondOnly", "Specify second break point:"],
   // MATCHPROP
   ["prompt.matchprop.sourceClickDestination", "Source=\"{t0}\" ({t1}). Click destination objects (Esc to finish):"],
   // ALIGN
@@ -275,6 +291,8 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.xline.enterAngleDegrees", "Enter angle in degrees:"],
   ["prompt.xline.angleSpecifyThrough", "(Angle={v0}°) Specify through point:"],
   // DONUT
+  ["prompt.donut.specifyInsideDiameter", "Specify inside diameter <{v0}>:"],
+  ["prompt.donut.specifyOutsideDiameter", "Specify outside diameter <{v0}>:"],
   ["prompt.donut.enterInsideDiameter", "Enter inside diameter:"],
   ["prompt.donut.enterOutsideDiameter", "Enter outside diameter (current {v0}):"],
   ["prompt.donut.enterOutsideDiameter2", "Enter outside diameter:"],
@@ -282,7 +300,11 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   // HATCH
   ["prompt.hatch.islandPickInternal", "(Island={t0}) Pick internal point:"],
   ["prompt.hatch.enterCustomPat", "Enter custom .PAT pattern name:"],
+  ["prompt.hatch.enterPatternName", "Enter pattern name (SOLID, CROSS, NET, ... or loaded .PAT):"],
   ["prompt.hatch.patternPickInternal", "(Pattern={t0}) Pick internal point:"],
+  // -HATCH P <pattern> in a script or on the command line: the scale and the angle (script-svar-01).
+  ["prompt.hatch.patternScale", "Specify a scale for the pattern <{v0}>:"],
+  ["prompt.hatch.patternAngle", "Specify an angle for the pattern <{v0}>:"],
   // The first HATCH step (commandRunner HATCH start). The [option list] shows the chip words, like every other prompt.
   ["prompt.hatch.pickInternalPatternIsland", "Pick internal point (Pattern={t0}, Island={t1}, GapTol={t2}) or {o0}:"],
   // CHAMFER
@@ -323,7 +345,8 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.isoproject.objectChooseProjection", "({v0} object): Choose projection (Enter = Iso Top):"],
   ["prompt.isoproject.objectsChooseProjection", "({v0} objects): Choose projection (Enter = Iso Top):"],
   // PURE2D
-  ["prompt.pure2d.enforcePureD", "\"Enforce pure {v0}D\" is ON (future SVG imports are flattened). Apply again (Enter) or turn Off:"],
+  ["prompt.pure2d.choose", "Flatten this drawing once (Enter) or also flatten future DXF/DWG imports?"],
+  ["prompt.pure2d.enforcePureD", "\"Enforce pure {v0}D\" is ON (future DXF/DWG imports are flattened). Apply again (Enter) or turn Off:"],
   // ARRAYEDIT
   ["prompt.arrayedit.clickAnyObject", "Click any object of an array made with Array:"],
   // SELECTSIMILAR
@@ -342,14 +365,17 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.calibrate.scaleBy", "Scale {w0} by ×{t0}? {o0}:"],
   // ISOPROJECT
   ["prompt.isoproject.cylinderCylinderRadius", "(Cylinder): Cylinder radius <{v0}>:"],
+  // SIMPLIFYCURVES (simplify-tolerance-01)
+  ["prompt.simplifycurves.pointsWithin", "{v0} → {v1} points within {t0} {t1}. Type another tolerance, or press Enter to apply:"],
+  ["prompt.simplifycurves.nothingWithin", "Nothing to remove within {t0} {t1}. Type a larger tolerance, or press Enter to finish:"],
   // NCOPY
   ["prompt.ncopy.clickObjectsInside", "Click objects inside {t0} ({v0} chosen), Enter when done:"],
   // ISOPROJECT
-  ["prompt.isoproject.clickWherePlace", "({w0}): Click where to place the projection (Enter = beside the original):"],
+  ["prompt.isoproject.clickWherePlace", "({w0}): Click to place the projection or press Esc to cancel:"],
   // MVIEW
-  ["prompt.mview.placedClickFirst", "({w0}, {v0} placed): Click the first corner:"],
+  ["prompt.mview.placedClickFirst", "({w0}, {v0} placed): Click the first corner, or type a scale (50 = 1:50, 5:1 enlarges):"],
   ["prompt.mview.placedClickOpposite", "({w0}, {v0} placed): Click the opposite corner (Esc to finish):"],
-  ["prompt.mview.clickFirstCorner", "({w0}): Click the first corner:"],
+  ["prompt.mview.clickFirstCorner", "({w0}): Click the first corner, or type a scale (50 = 1:50, 5:1 enlarges):"],
   ["prompt.mview.clickOppositeCorner", "({w0}): Click the opposite corner (Esc to finish):"],
   // VPLAYER
   ["prompt.vplayer.viewportChooseLayer", "· Viewport {v0}: Choose a layer to show or hide:"],
@@ -360,6 +386,8 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.wireconnect.noNewAutomatic", "No new automatic connection found. Click a pin on a selected symbol · Enter/Esc = done:"],
   ["prompt.wireconnect.clickFirstPin3", "Click the FIRST pin, or Enter = closest pins ({t0}:{t1} → {t2}:{t3}) · Esc = cancel:"],
   ["prompt.wireconnect.fromClickSecond", "(from {t0}:{t1}): Click the SECOND pin · Enter/Esc = stop (this wire is not drawn):"],
+  // AUTOWIRENUM
+  ["prompt.autowirenum.ownNumbersKept", "Wire numbers you set yourself: {v0} (kept). Enter = renumber the others ({v1}), or choose {o0}:"],
   // WIREREPORT
   ["prompt.wirereport.clickWhereWire", "Click where the wire list table goes (its top-left corner) · Esc = cancel:"],
   // REGION
@@ -409,8 +437,9 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.superhatch.clickInsideArea2", "({t0}): Click inside an area to fill — the preview shows the result. Enter when done:"],
   ["prompt.superhatch.clickObjectsThat", "Click the objects that make up ONE item (e.g. a plant or a tile), Enter to use them:"],
   // CANNOSCALE
-  ["prompt.cannoscale.currentAnnotativeObject", "Current {v0}:{v1}. {v2} annotative object follows this scale. Pick a scale or make text annotative:"],
-  ["prompt.cannoscale.currentAnnotativeObjects", "Current {v0}:{v1}. {v2} annotative objects follow this scale. Pick a scale or make text annotative:"],
+  ["prompt.cannoscale.paperHeight", "Fixed paper height: {v0}. Text following {t0}: {v1}. Choose a scale or set paper height for text and dimensions."],
+  ["prompt.cannoscale.currentAnnotativeObject", "Current {t0}. {v0} annotative object follows this scale. Pick a scale or make text annotative:"],
+  ["prompt.cannoscale.currentAnnotativeObjects", "Current {t0}. {v0} annotative objects follow this scale. Pick a scale or make text annotative:"],
   // AUDIT
   ["prompt.audit.objectCannotBe", "{v0} object cannot be drawn. {o0} <{d0}>:"],
   ["prompt.audit.objectsCannotBe", "{v0} objects cannot be drawn. {o0} <{d0}>:"],
@@ -431,6 +460,8 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.splinecv.controlPointSpline", "(control-point spline: the curve is pulled towards the points but does not pass through them): Click the first control point:"],
   // BREAKATPOINT
   ["prompt.breakatpoint.pickObjectSplit", "Pick object and split point:"],
+  ["prompt.breakatpoint.selectObject", "Select object to split:"],
+  ["prompt.breakatpoint.specifySplitPoint", "Specify split point:"],
   // DIMBREAK
   ["prompt.dimbreak.automaticallyBreakCrossings", "Automatically break crossings on {v0} selected dimension, or click the first dimension line for a manual gap:"],
   ["prompt.dimbreak.automaticallyBreakCrossings2", "Automatically break crossings on {v0} selected dimensions, or click the first dimension line for a manual gap:"],
@@ -460,6 +491,7 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   // FILLETRAD
   ["prompt.filletrad.enterNewFillet", "Enter new fillet radius:"],
   ["prompt.filletrad.pickRememberedSmart", "Pick a remembered smart fillet arc to update its radius:"],
+  ["prompt.filletrad.typeOrPick", "Type a radius for the next FILLET <{v0}>, or pick a fillet arc to change its radius:"],
   // MSTRETCH
   ["prompt.mstretch.specifyFirstCorner", "Specify first corner of crossing window #{v0} (press Enter when done selecting windows):"],
   // ARRAYEDIT
@@ -467,7 +499,7 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.arrayedit.enterCountFill", "({v0}): Enter count,fill angle — e.g. {v1},{v2} (current):"],
   ["prompt.arrayedit.pickAnyMember", "Pick any member of an associative array to edit:"],
   // HPGAPTOL
-  ["prompt.hpgaptol.enterHatchBoundary", "Enter hatch boundary gap tolerance <{d0}>:"],
+  ["prompt.hpgaptol.enterHatchBoundary", "Enter hatch boundary gap tolerance <{v0}>:"],
   // UNITSWITCH
   ["prompt.unitswitch.currentChooseTarget", "(current: {t0}): Choose target unit {o0}:"],
   // VPLAYER
@@ -493,6 +525,7 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.mstretch.windowsObjectS", "({v0} windows, {v1} object(s)): Specify base point:"],
   // WORKSHEET
   ["prompt.worksheet.editEnterRow", "EDIT: Enter row,column,new value — column {v0} = Type, {v1} = Layer (e.g. \"{v2},{v3},WALLS\"):"],
+  ["prompt.worksheet.specifyTextHeight", "Specify text height <{v0}>:"],
   // VPLAYER
   ["prompt.vplayer.layoutVpEnter2", "(Layout {t0}, VP {v0}): Enter layerName,color{o0}:"],
   // SLOT
@@ -582,4 +615,8 @@ export const PROMPT_WORDS: ReadonlyArray<readonly [key: string, template: string
   ["prompt.word.flipGrip", "flip grip"],
   ["prompt.word.rotateGrip", "rotate grip"],
   ["prompt.word.visibilityGrip", "visibility grip"],
+  // TCOUNT placement modes
+  ["prompt.word.tcountBefore", "Before"],
+  ["prompt.word.tcountAfter", "After"],
+  ["prompt.word.tcountReplace", "Replace"],
 ];

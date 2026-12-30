@@ -1,3 +1,4 @@
+import { formatDrawingScale } from './drawingScale';
 /**
  * Plot target resolution (Model vs Paper Space sheets), honest scale labels for logs/notices,
  * selection area recall guards, and 1:1 tiled sheet-count warnings.
@@ -5,7 +6,7 @@
  * Pure functions only (no DOM, no React, no export-layer dependencies).
  */
 import { type AppLanguage, trUi } from './i18n';
-import { docUnitToMm, paperLayoutsForPublishing, paperSheetSizeMm, viewportScalesSummary } from './paperSheet';
+import { docUnitToMm, isPristineDefaultLayout, paperLayoutsForPublishing, paperSheetSizeMm, viewportScalesSummary } from './paperSheet';
 import type { CadDocument, LayoutConfig, PlotAreaChoice } from './types';
 
 export const MODEL_PLOT_SOURCE_ID = 'model' as const;
@@ -142,13 +143,13 @@ export function formatPlotScaleLabel(
 ): string {
   if (layout.tiledPrint) {
     const s = layout.tileScale && layout.tileScale > 0 ? layout.tileScale : layout.scale > 0 ? layout.scale : 1;
-    return `1:${Number(s.toFixed(2))}`;
+    return formatDrawingScale(s);
   }
   if ((layout.viewports?.length ?? 0) > 0) {
     return viewportScalesSummary(layout, lang);
   }
   if (layout.scale > 0) {
-    return `1:${Number(layout.scale.toFixed(2))}`;
+    return formatDrawingScale(layout.scale);
   }
   return trUi('Fit', lang);
 }
@@ -185,4 +186,20 @@ export function assessTiledSheetGrid(
     hardLimit: TILED_SHEET_MAX_LIMIT,
     singleSheetScale,
   };
+}
+
+/** Paper and print sizes in the PDF dialog: inches for inch and feet drawings, otherwise millimetres (pdf-tommer-papir). */
+export function plotPaperUnit(doc: Pick<CadDocument, 'settings'>): 'in' | 'mm' {
+  return doc.settings.units === 'in' || doc.settings.units === 'ft' ? 'in' : 'mm';
+}
+
+/**
+ * True when the PDF dialog may suggest Letter or Tabloid instead of the sheet's paper: an inch or feet drawing
+ * whose sheet is still Desk2D's untouched automatic first sheet on ArchD (also behind Model). A sheet the user
+ * set up keeps its paper; a remembered choice is applied over the suggestion by the dialog.
+ */
+export function takesInchPaperSuggestion(doc: CadDocument, base: LayoutConfig): boolean {
+  if (plotPaperUnit(doc) !== 'in' || base.paperSize !== 'ArchD') return false;
+  const sheet = isPureModelLayout(base) ? paperLayoutsForPublishing(doc)[0] : base;
+  return Boolean(sheet) && sheet.paperSize === 'ArchD' && isPristineDefaultLayout(sheet);
 }

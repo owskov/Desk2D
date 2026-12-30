@@ -190,7 +190,13 @@ it('drops external links, including targets omitted by a layer lock', async () =
   const mgr = new AgentSessionManager(doc);
   const result = await executeAgentTool(mgr, 'cad_modify_entities', { ...transforms[0], copy: true,
     ids: ['fill', 'dim', 'plate', 'wall', 'wire', 'a', 'unknown', 'fill'] });
-  const [fill, dim, wall, wire, a] = mgr.getDocument().entities.slice(doc.entities.length);
+  // The copies come in the order of the ids asked for; a copied fill takes its own place in the draw order
+  // (behind only what it overlaps), so they are found by id, not by their place in the drawing.
+  const created = (result.data as { createdIds: string[] }).createdIds;
+  const added = mgr.getDocument().entities.slice(doc.entities.length);
+  expect(added.map((e) => e.id).sort()).toEqual([...created].sort());
+  const [fill, dim, wall, wire, a] = created.map((id) => added.find((e) => e.id === id)!);
+  expect([fill, dim, wall, wire, a].map((e) => e.type)).toEqual(['hatch', 'dimension', 'mline', 'polyline', 'insert']);
   expect(result.data).toMatchObject({ skippedLockedIds: ['plate'], missingIds: ['unknown'],
     createdIds: [fill.id, dim.id, wall.id, wire.id, a.id] });
   expect.soft((dim as DimensionEntity).assocRef1).toBeUndefined();
@@ -255,8 +261,7 @@ it.each(['F2D', 'DXF', 'DWG'])('reopens the copied plate in %s', async format =>
   const dims = back.entities.filter(e => e.type === 'dimension');
   const fills = back.entities.filter(e => e.type === 'hatch');
   expect(dims).toHaveLength(2);
-  // DWG R2000 writes patterned hatches as linework. DXF keeps the hatch, F2D also keeps its link.
-  expect(fills).toHaveLength(format === 'DWG' ? 0 : 2);
+  expect(fills).toHaveLength(2);
   for (const x of [10, 110]) {
     const outline = back.entities.find(e => e.type === 'polyline' && e.vertices[0].x === x);
     const dim = dims.find(e => e.p1.x === x);
@@ -264,14 +269,7 @@ it.each(['F2D', 'DXF', 'DWG'])('reopens the copied plate in %s', async format =>
     expect(outline).toBeDefined();
     expect.soft(dim?.assocRef1?.entityId).toBe(outline!.id);
     expect.soft(dim?.assocRef2?.entityId).toBe(outline!.id);
-    if (format === 'DWG') {
-      const y = x === 10 ? 10 : 30;
-      const strokes = back.entities.filter(e => e.type === 'line' && [e.p1, e.p2].every(p =>
-        p.x >= x - 1e-6 && p.x <= x + 40 + 1e-6 && p.y >= y - 1e-6 && p.y <= y + 20 + 1e-6));
-      expect(strokes).toHaveLength(9);
-    } else {
-      expect(fill).toBeDefined();
-      expect(fill?.associativeIds).toEqual(format === 'F2D' ? [outline!.id] : undefined);
-    }
+    expect(fill).toBeDefined();
+    expect(fill?.associativeIds).toEqual([outline!.id]);
   }
 });

@@ -1,3 +1,4 @@
+import { markTrimmedUndoStack, undoStepsToKeep } from '@core/undoBudget';
 import { lockedRefusalLine, lockedSkippedLine, splitLocked } from '@core/lockedLayers';
 import {
   arcMidpoint,
@@ -47,6 +48,8 @@ import {
   TextStyle,
   upsertDimStyle,
   withScriptCommaReading,
+  syncIsoLinks,
+  layerMakeCurrent,
 } from '@core/index';
 import {
   computeSolveScope,
@@ -124,6 +127,8 @@ export interface HostActionSnapshot {
   action: string;
   doc: CadDocument;
   keepDirty?: boolean;
+  /** What the host action writes: -PLOT's page and file, -WBLOCK's request (script-svar-01). */
+  payload?: unknown;
 }
 
 export type LispValue =
@@ -977,6 +982,7 @@ export function finalizeScriptDocMutation(prevDoc: CadDocument, rawNextDoc: CadD
   }
   if (!isTraceActive) {
     nextDoc = repairDimensionVertexRefs(prevDoc, nextDoc);
+    nextDoc = syncIsoLinks(prevDoc, nextDoc).doc;
     nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc), prevDoc);
     nextDoc = syncScriptTableFormulas(nextDoc);
   }
@@ -998,7 +1004,6 @@ function isSameDocContent(a: CadDocument, b: CadDocument): boolean {
   );
 }
 
-const SCRIPT_MAX_UNDO_HISTORY = 80;
 const SCRIPT_MAX_OPEN_GROUP_HISTORY = 10000;
 
 function shiftAndPruneScriptIndices(arr: number[], droppedFromFront: number, maxLen: number): void {
@@ -1045,10 +1050,12 @@ function capScriptUndoStack(ctx: RuntimeCtx): void {
     }
     return;
   }
-  const maxLen = ctx.undoControl === 'ONE' ? 1 : SCRIPT_MAX_UNDO_HISTORY;
+  // The same memory-based limit as the app's own Undo (at least 80 steps), so a script never cuts it shorter.
+  const maxLen = ctx.undoControl === 'ONE' ? 1 : undoStepsToKeep(ctx.undoStack);
   if (ctx.undoStack.length > maxLen) {
     const dropped = ctx.undoStack.length - maxLen;
     ctx.undoStack.splice(0, dropped);
+    if (ctx.undoControl !== 'ONE') markTrimmedUndoStack(ctx.undoStack);
     shiftAndPruneScriptIndices(ctx.undoGroupStarts, dropped, ctx.undoStack.length);
     shiftAndPruneScriptIndices(ctx.undoMarks, dropped, ctx.undoStack.length);
   }
@@ -1119,9 +1126,8 @@ function applyUndoOrRedoStep(ctx: RuntimeCtx, dir: 'undo' | 'redo'): boolean {
   stack.pop();
   if (dir === 'undo') {
     ctx.redoStack.push(ctx.doc);
-    if (ctx.redoStack.length > SCRIPT_MAX_UNDO_HISTORY) {
-      ctx.redoStack.splice(0, ctx.redoStack.length - SCRIPT_MAX_UNDO_HISTORY);
-    }
+    const keepRedo = undoStepsToKeep(ctx.redoStack);
+    if (ctx.redoStack.length > keepRedo) ctx.redoStack.splice(0, ctx.redoStack.length - keepRedo);
     shiftAndPruneScriptIndices(ctx.undoGroupStarts, 0, ctx.undoStack.length);
     shiftAndPruneScriptIndices(ctx.undoMarks, 0, ctx.undoStack.length);
   } else {
@@ -1157,7 +1163,7 @@ function applyUndoOrRedoStep(ctx: RuntimeCtx, dir: 'undo' | 'redo'): boolean {
 
 function applyCmdResult(result: CommandActionResult, ctx: RuntimeCtx, sourceCmdName?: string): boolean {
   // A dialog opened in the middle of a command (HATCH S, BLOCK after its objects): LISP cannot answer it either.
-  if (result.openDialog) throw new LispError(scriptDialogStopText((sourceCmdName ?? '').replace(/_PICK$/, '') || 'This command', result.openDialog));
+  if (result.openDialog) throw new LispError(scriptDialogStopText((sourceCmdName ?? '').replace(/_PICK$/, ''), result.openDialog));
   let res = result;
   if (res.exportAction === 'oops') {
     // The host's OOPS cannot see what this run erased: restore it here, or say why there is nothing to restore.
@@ -1456,6 +1462,7 @@ function runLispCommand(args: LispValue[], ctx: RuntimeCtx): LispValue {
       (ctx.activeCmd.mode === 'SELECT' ||
         ctx.activeCmd.name === 'ERASE' ||
         ctx.activeCmd.name === 'EXPLODE' ||
+        (ctx.activeCmd.name === 'BREAK' && !ctx.activeCmd.entityIds?.length) ||
         isObjectPickStep(ctx.activeCmd));
     if (isSelectTargetStep) {
       const entityIdSet = new Set(ctx.doc.entities.map((e) => e.id));
@@ -3580,7 +3587,8 @@ function createBuiltins(): Map<string, LispBuiltin> {
         if (!found) throw new LispError(`setvar: layer "${ln}" does not exist.`);
         pushScriptUndoEntry(ctx, ctx.doc);
         ctx.mutationSeq++;
-        ctx.doc = { ...ctx.doc, currentLayer: found.name };
+        // Same as -LAYER Set: the current layer is never frozen, or new objects would be invisible.
+        ctx.doc = layerMakeCurrent(ctx.doc, found.name);
         return found.name;
       }
       case 'ORTHOMODE': { const n = requireInt(0, 1); patchSettings({ ortho: n !== 0, ...(n !== 0 ? { polar: false } : {}) }); return n; }

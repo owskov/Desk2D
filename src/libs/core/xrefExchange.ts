@@ -3,7 +3,7 @@
 // dxf-xref-tab-01: the DXF writer uses the same naming, layers and data (`xrefsToBlocks`), so both files read back alike.
 import { cloneEntity, transformEntityByMatrix } from './entityOps';
 import { aciToHex, ALL_LINETYPES } from './colors';
-import type { BlockDefinition, CadDocument, CadEntity, InsertEntity, Layer, LayerSymbologyOverride, LinetypeName, PaperViewport, XrefEntity } from './types';
+import type { BlockDefinition, CadDocument, CadEntity, CadUnit, InsertEntity, Layer, LayerSymbologyOverride, LinetypeName, PaperViewport, XrefEntity } from './types';
 import { matBlockTransform, type Point2D } from '@geom/index';
 import { tableNameKey } from './tableNames';
 import { isHostSharedLayer, nestedXrefLayerName } from './xrefLayers';
@@ -14,6 +14,9 @@ import { isHostSharedLayer, nestedXrefLayerName } from './xrefLayers';
  * the AUDIT of other programs reports such a name on an ordinary layer as an error.
  */
 export const XREF_LAYER_SEPARATOR = '$0$';
+
+/** Source coordinates stay in their own units even after moving or scaling an insertion. */
+export type PlacedXref = XrefEntity & { sourceUnit?: CadUnit };
 
 /**
  * The source of an XREF as it is written to a file: a relative path as Desk2D stores it, otherwise only the file
@@ -183,13 +186,15 @@ function decodeBaseLayer(raw: unknown): Layer | undefined {
 }
 
 /** The Desk2D data written on the INSERT of an XREF copy (see {@link XrefFileMeta}). */
-export function xrefFileMeta(e: XrefEntity, block: string, renamed: Record<string, string>): Record<string, unknown> {
+export function xrefFileMeta(e: PlacedXref, block: string, renamed: Record<string, string>): Record<string, unknown> {
   const clip = e.clipPolygon && e.clipPolygon.length >= 3 ? e.clipPolygon : undefined;
   const baseLayers = (e.layers ?? []).filter((l) => !isHostSharedLayer(l.name)).map(encodeBaseLayer);
   return {
     name: e.name,
     block,
     file: xrefFileForFile(e),
+    ...(e.sourceUnit ? { sourceUnit: e.sourceUnit } : {}),
+    ...(e.linetypeUnitFactor ? { linetypeUnitFactor: e.linetypeUnitFactor } : {}),
     ...(e.pathMode ? { pathMode: e.pathMode } : {}),
     opacity: e.opacity,
     ...(e.loaded ? {} : { loaded: false }),
@@ -364,6 +369,8 @@ export function xrefsToBlocks(doc: CadDocument): { doc: CadDocument; count: numb
 
 /** The Desk2D data on the INSERT of an XREF written to a file (`{"v":1,"xref":{…}}`). */
 export interface XrefFileMeta {
+  sourceUnit?: CadUnit;
+  linetypeUnitFactor?: number;
   name: string;
   /** The block name as written to the file. */
   block: string;
@@ -408,6 +415,8 @@ export function parseXrefFileMeta(json: string): XrefFileMeta | undefined {
   const x = outer && outer.v === 1 ? (outer.xref as Record<string, unknown> | undefined) : undefined;
   if (!x || typeof x !== 'object' || typeof x.name !== 'string' || typeof x.block !== 'string' || !x.block) return undefined;
   const meta: XrefFileMeta = { name: x.name || x.block, block: x.block, file: typeof x.file === 'string' ? x.file : '' };
+  if (x.sourceUnit === 'in' || x.sourceUnit === 'ft' || x.sourceUnit === 'mm' || x.sourceUnit === 'cm' || x.sourceUnit === 'm') meta.sourceUnit = x.sourceUnit;
+  if (finite(x.linetypeUnitFactor) && x.linetypeUnitFactor > 0) meta.linetypeUnitFactor = x.linetypeUnitFactor;
   if (x.pathMode === 'relative' || x.pathMode === 'absolute') meta.pathMode = x.pathMode;
   if (finite(x.opacity)) meta.opacity = Math.min(1, Math.max(0, x.opacity));
   if (x.loaded === false) meta.loaded = false;
@@ -567,6 +576,8 @@ export function restoreXrefsFromBlocks(
         ...(e as Omit<InsertEntity, 'type'>),
         type: 'xref',
         name: meta.name,
+        ...(meta.sourceUnit ? { sourceUnit: meta.sourceUnit } : {}),
+        ...(meta.linetypeUnitFactor ? { linetypeUnitFactor: meta.linetypeUnitFactor } : {}),
         fileName: meta.pathMode === 'relative' && file && !file.startsWith('.') ? './' + file : file,
         ...(meta.pathMode ? { pathMode: meta.pathMode } : {}),
         ...(meta.pathMode === 'relative' ? { relativePath: file.startsWith('.') ? file : './' + file } : {}),

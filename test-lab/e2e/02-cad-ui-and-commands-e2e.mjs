@@ -31,6 +31,7 @@ import { verifyDwgRoundTripBidirectional } from '../oracle/dwgOracle.mjs';
 import { calibrateCanvasFiducials } from '../oracle/fiducials.mjs';
 import { arcSweepRad, evaluatePostconditions, independentBulgeArc, pointDistance, verifyFilletTangency } from '../oracle/geomInvariants.mjs';
 import { PACKS_DIR, verifyPackFixtureHash } from '../fixtures/producer.mjs';
+import { checkSelectedLinetype, openSweepLinetype } from './linetypeSweep.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BUILDS = path.join(LAB_ROOT, '.builds');
@@ -219,18 +220,30 @@ export const tier1CadChecks = {
   async checkPaperSpacePickNoOp(page, { canvasBox }) {
     await page.locator('[data-testid^="space-tab-"]:not([data-testid="space-tab-model"])').first().click();
     await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeSpace !== 'model', null, { timeout: 4000 });
-    const revBeforePaper = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().docRevision);
     const countBeforePaper = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().entityCount);
+    const sheetCount = () => page.evaluate(() => {
+      const d = JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document;
+      return d.layouts.find((l) => l.id === d.activeSpace)?.paperEntities?.length ?? 0;
+    });
+    const sheetBefore = await sheetCount();
+    // papirrum-skriv: LINE draws on the sheet itself (paper mm); the model must never change from a sheet.
     await submitCli(page, 'LINE');
     await page.mouse.click(canvasBox.x + 250, canvasBox.y + 200);
     await page.mouse.click(canvasBox.x + 350, canvasBox.y + 260);
-    // Causal two-RAF settle before verifying negative no-op invariant
+    await page.keyboard.press('Escape');
+    // Causal two-RAF settle before verifying the model invariant
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-    const revAfterPaper = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().docRevision);
     const countAfterPaper = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().entityCount);
     assert(countAfterPaper === countBeforePaper, `Paper Space click mutated model entities (${countBeforePaper} -> ${countAfterPaper})`);
-    assert(revAfterPaper === revBeforePaper, `Paper Space click incremented docRevision (${revBeforePaper} -> ${revAfterPaper})`);
-    await page.keyboard.press('Escape');
+    const sheetAfter = await sheetCount();
+    assert(sheetAfter === sheetBefore + 1, `LINE on the sheet must add one sheet object (${sheetBefore} -> ${sheetAfter})`);
+    // The line goes again with one Ctrl+Z, so the checks after this one start from the same drawing.
+    await page.keyboard.press('Control+z');
+    await page.waitForFunction((n) => {
+      const d = JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document;
+      return (d.layouts.find((l) => l.id === d.activeSpace)?.paperEntities?.length ?? 0) === n;
+    }, sheetBefore, { timeout: 3000 });
+    const revBeforePaper = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().docRevision);
     await page.click('[data-testid="space-tab-model"]');
     await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeSpace === 'model', null, { timeout: 4000 });
     return { revBeforePaper };
@@ -891,10 +904,21 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
       let skipped = 0;
       const unknownFailures = [];
       const unresponsiveFailures = [];
+      let linetype;
 
       for (const cmd of subset) {
         if (SKIP_DIRECT_INVOKE.has(cmd.canonicalName)) {
           skipped++;
+          continue;
+        }
+        if (cmd.canonicalName === 'LINETYPE') {
+          const selection = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds);
+          assert(selection.length === 0, 'LINETYPE sweep requires an empty selection');
+          linetype = { unselected: await openSweepLinetype(page) };
+          await page.keyboard.press('Escape');
+          await page.getByTestId('ribbon-linetype-list').waitFor({ state: 'detached', timeout: 1500 });
+          await page.keyboard.press('Escape');
+          executed++;
           continue;
         }
         const beforeSnap = await page.evaluate(() => {
@@ -979,6 +1003,22 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
 
       await context.close();
 
+      // Isolate the two-line fixture from settings changed by other catalog commands.
+      if (tier !== 0) {
+        assert(linetype, 'LINETYPE missing from the full command sweep');
+        const editContext = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+        try {
+          const editPage = await editContext.newPage();
+          const editGuards = await attachDesk2dPageGuards(editPage);
+          await editPage.goto(srvV1Test.baseUrl + '/', { waitUntil: 'load' });
+          await waitForDesk2dReady(editPage, { requireTestHooks: true });
+          linetype.selected = await checkSelectedLinetype(editPage);
+          assert(!editGuards.telemetry.pageErrors.length && !editGuards.telemetry.consoleErrors.length, 'LINETYPE browser errors');
+        } finally {
+          await editContext.close();
+        }
+      }
+
       // Positive v2 check: AICHAT opens AI panel in dist-v2-test!
       const srvV2Test = await startStaticAppServer({ distDir: path.join(BUILDS, 'dist-v2-test') });
       const ctxV2 = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -1009,6 +1049,7 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
         executed,
         skippedForDedicatedFlows: skipped,
         aliasesVerified: ALIAS_CHECKS.length,
+        linetype,
         v2AichatVerified: true,
         totalV1Catalog: v1Cmds.length,
       };

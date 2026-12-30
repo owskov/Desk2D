@@ -1,6 +1,8 @@
 import { getTauriInvoke, type DataTransferItemLike } from './appPreferences';
 import { DXF_BUFFER_LIMIT } from './dxfPreflight';
 import { noteFileWrite } from './savedDrawing';
+import { fileFingerprint } from './duplicateOpen';
+import { COPY_MAX_BYTES, recentDrawingsAvailable, recentKindOf, rememberRecentDrawing } from './recentDrawings';
 
 /** Picker hints are distinct from the last successful, user-selected write. In memory only. */
 export interface SaveOrigin {
@@ -217,7 +219,7 @@ async function readBlobAsUint8Array(blob: Blob): Promise<Uint8Array> {
   });
 }
 
-function triggerBrowserBlobDownload(blob: Blob, filename: string): boolean {
+async function triggerBrowserBlobDownload(blob: Blob, filename: string): Promise<boolean> {
   if (typeof document === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
     return false;
   }
@@ -225,6 +227,9 @@ function triggerBrowserBlobDownload(blob: Blob, filename: string): boolean {
   const a = document.createElement('a');
   a.href = url;
   a.download = filename;
+  // The download event can be followed immediately by a reload. Finish the optional
+  // local copy before exposing that event, even when the previous copy has the same name.
+  if (recentKindOf(filename)) await rememberSavedFile(blob, filename);
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -259,7 +264,27 @@ export async function downloadBlobFile(
   const result = await writeBlobFile(blob, filename, opts);
   // Even a failed write may have reached the file: an open tab with this name can no longer trust its saved copy.
   if (!result.cancelled) noteFileWrite(filename, result.path);
+  if (result.saved && result.via === 'picker') void rememberSavedFile(blob, filename, result);
   return result;
+}
+
+/** Handles of files just written through the browser's own Save dialog (seneste-filer-web). */
+const pickedFiles = new WeakMap<DownloadBlobResult, FileSystemFileHandle>();
+
+/** seneste-filer-web: a drawing or template saved in the browser goes to the top of Recent Drawings. Never throws. */
+async function rememberSavedFile(blob: Blob, filename: string, picked?: DownloadBlobResult): Promise<void> {
+  try {
+    const name = picked?.path ? basenameFromPath(picked.path) : filename;
+    if (!recentKindOf(name) || !recentDrawingsAvailable()) return;
+    const small = blob.size <= COPY_MAX_BYTES;
+    await rememberRecentDrawing({
+      name,
+      how: picked ? 'picked' : 'downloaded',
+      handle: picked && pickedFiles.get(picked),
+      bytes: small ? blob : undefined,
+      hash: small ? await fileFingerprint(blob) : null,
+    });
+  } catch { /* the list is optional */ }
 }
 
 async function writeBlobFile(
@@ -331,7 +356,7 @@ async function writeBlobFile(
         };
       } catch (err) {
         if (isUnsupportedSaveCommandError(err)) {
-          const ok = triggerBrowserBlobDownload(blob, safeName);
+          const ok = await triggerBrowserBlobDownload(blob, safeName);
           return { saved: ok, cancelled: false, via: 'browser' };
         }
         return {
@@ -398,13 +423,15 @@ async function writeBlobFile(
           };
         }
       }
-      return { saved: true, cancelled: false, via: 'picker', path: picked.name };
+      const written: DownloadBlobResult = { saved: true, cancelled: false, via: 'picker', path: picked.name };
+      pickedFiles.set(written, picked);
+      return written;
     } catch (error) {
       if ((error as Error)?.name === 'AbortError') return { saved: false, cancelled: true, via: 'picker' };
       return { saved: false, cancelled: false, via: 'picker', error: String(error) };
     }
   }
-  const ok = triggerBrowserBlobDownload(blob, safeName);
+  const ok = await triggerBrowserBlobDownload(blob, safeName);
   return { saved: ok, cancelled: false, via: 'browser' };
 }
 

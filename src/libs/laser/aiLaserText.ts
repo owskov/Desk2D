@@ -9,6 +9,7 @@
  * 2. Everything else the studio does not use is listed by kind and layer (`text.leftOut`) and stays in the drawing on
  *    Apply (`applyAiLaserKeepingLeftOut`): Apply only removes what went into the laser file.
  */
+import { withoutIsoIllustrations } from '@core/cutGeometry';
 import type { BBox, Point2D } from '@geom/index';
 import {
   arctextGlyphs,
@@ -32,6 +33,7 @@ import { evaluateFieldText } from '../scripting/fieldsAndFormulas';
 import {
   applyAiLaserToDocument,
   prepareAiForLaser,
+  skipLaserLayer,
   type AiLaserOptions,
   type AiLaserPreviewPath,
   type AiLaserProgress,
@@ -165,7 +167,7 @@ interface Item {
   layerVisible: boolean;
   childLayerVisible: boolean;
   parentLayer?: string;
-  parentHiddenLayer?: string;
+  parentExcluded?: boolean;
   hiddenByNestedInsert?: boolean;
   nestedOverrideRole?: AiLaserRole;
 }
@@ -222,10 +224,9 @@ function flatten(doc: CadDocument, scope: ReadonlySet<string> | null | undefined
         if (be.layer !== '0') {
           const bl = getLayer(doc, be.layer);
           const ov = options.layerRoles[be.layer];
-          const hidden = bl ? !bl.visible || bl.frozen : false;
           touch(be.layer);
           const key = `${bName}\0${ei}`;
-          if (ov === 'ignore' || (options.ignoreHiddenLayers && hidden && (!ov || ov === 'auto'))) hiddenKeys.add(key);
+          if (skipLaserLayer(bl, ov, options)) hiddenKeys.add(key);
           else if (ov && ov !== 'auto') {
             const m = overrideByDepth.get(depth) ?? new Map<AiLaserRole, Set<string>>();
             overrideByDepth.set(depth, m);
@@ -267,7 +268,7 @@ function flatten(doc: CadDocument, scope: ReadonlySet<string> | null | undefined
       try {
         const kids = explodeEntity(e, doc);
         if (kids && kids.length > 0) {
-          if (!lVis || e.layer !== '0') touch(e.layer);
+          if (!lVis || l?.printable === false || e.layer !== '0') touch(e.layer);
           const { hiddenKeys, overrideByDepth } = nested(e.blockName);
           const vis = hiddenKeys.size > 0 ? explodeEntity(e, flagged(hiddenKeys)) : null;
           const childOv: Array<AiLaserRole | undefined> = new Array(kids.length).fill(undefined);
@@ -278,6 +279,7 @@ function flatten(doc: CadDocument, scope: ReadonlySet<string> | null | undefined
               for (let i = 0; i < kids.length; i++) if (ov[i].visible === false && kids[i].visible !== false) childOv[i] = role;
             }
           }
+          const parentExcluded = skipLaserLayer(l, options.layerRoles[e.layer], options);
           kids.forEach((child, i) => {
             const childLayer = child.layer === '0' ? e.layer : child.layer;
             const cl = getLayer(doc, childLayer);
@@ -289,7 +291,7 @@ function flatten(doc: CadDocument, scope: ReadonlySet<string> | null | undefined
               layerVisible: lVis && !nestedHidden && own,
               childLayerVisible: own,
               parentLayer: e.layer,
-              parentHiddenLayer: !lVis ? e.layer : undefined,
+              parentExcluded,
               hiddenByNestedInsert: nestedHidden,
               nestedOverrideRole: childOv[i],
             });
@@ -318,14 +320,14 @@ function flatten(doc: CadDocument, scope: ReadonlySet<string> | null | undefined
     const only = st.entityCount > 0 && st.vectorCount === 0 && st.textCount > 0;
     if (only) textOnly.add(name);
     const ov = options.layerRoles[name];
-    roleOf.set(name, ov && ov !== 'auto' ? ov : classifyLayerAutoRole(name, st.visible, dom, only, options));
+    const auto = getLayer(doc, name)?.printable === false ? 'ignore' : classifyLayerAutoRole(name, st.visible, dom, only, options);
+    roleOf.set(name, ov && ov !== 'auto' ? ov : auto);
   }
 
   const resolve = (it: Item, layerRole: (name: string) => AiLaserRole): AiLaserRole => {
     if (it.hiddenByNestedInsert) return 'ignore';
     const parentOv = it.parentLayer ? options.layerRoles[it.parentLayer] : undefined;
-    if (parentOv === 'ignore') return 'ignore';
-    if (it.parentHiddenLayer && options.ignoreHiddenLayers && (!parentOv || parentOv === 'auto')) return 'ignore';
+    if (it.parentExcluded) return 'ignore';
     const childOv = options.layerRoles[it.sourceLayer];
     if (childOv === 'ignore') return 'ignore';
     if (options.ignoreHiddenLayers && !it.childLayerVisible && (!childOv || childOv === 'auto')) return 'ignore';
@@ -366,6 +368,8 @@ export function prepareAiForLaserWithText(
   lang: AppLanguage = 'en',
   onProgress?: (p: AiLaserProgress) => void,
 ): AiLaserTextResult {
+  // Exclude projections before text becomes fresh polylines without member IDs.
+  doc = withoutIsoIllustrations(doc);
   const view = flatten(doc, scopeIds, options);
   const takeLayers = new Set(options.engraveTextLayers ?? []);
   // A layer that holds only text is ignored by Auto, unless its name says engraving (GRAVERING, ENGRAVE …).
@@ -374,12 +378,17 @@ export function prepareAiForLaserWithText(
     const ov = options.layerRoles[name];
     if (r === 'ignore' && view.textOnly.has(name) && (!ov || ov === 'auto')) {
       const l = getLayer(doc, name);
+      if (l?.printable === false) return 'ignore';
       const visible = l ? l.visible && !l.frozen : true;
       if (classifyLayerAutoRole(name, visible, undefined, false, options) === 'engrave') return 'engrave';
     }
     return r;
   };
   const hidden = (it: Item, role: AiLaserRole) => role === 'ignore' && (it.hiddenByNestedInsert || !it.layerVisible);
+  // A text-only choice must never bypass Plot or an ignored enclosing INSERT.
+  const excluded = (it: Item) =>
+    skipLaserLayer(getLayer(doc, it.sourceLayer), options.layerRoles[it.sourceLayer], options) ||
+    it.parentExcluded;
 
   const strokes: PolylineEntity[] = [];
   const converted = new Set<CadEntity>();
@@ -388,7 +397,7 @@ export function prepareAiForLaserWithText(
   for (const it of view.items) {
     if (!TEXT_TYPES.has(it.entity.type)) continue;
     const role = view.resolve(it, textRole);
-    if (hidden(it, role)) continue;
+    if (hidden(it, role) || excluded(it)) continue;
     if (role !== 'engrave' && !takeLayers.has(it.sourceLayer)) continue;
     const { strokes: st, missing } = engraveTextStrokes(it.entity, doc);
     if (st.length === 0) {
@@ -493,7 +502,7 @@ export function prepareAiForLaserWithText(
   const kindFor = (it: Item): AiLaserLeftOutKind => {
     const r = role(it);
     if (hidden(it, r)) return 'hidden';
-    if (isVector(it.entity)) return 'ignored';
+    if (isVector(it.entity) || (r === 'ignore' && getLayer(doc, it.sourceLayer)?.printable === false)) return 'ignored';
     return kindOf(it.entity);
   };
   for (const e of doc.entities) {
@@ -659,7 +668,7 @@ export function applyAiLaserKeepingLeftOut(
   if (opts.append || !info || (info.keepIds.length === 0 && info.keepLoose.length === 0)) return applyAiLaserToDocument(doc, result, opts);
   const keep = new Set(info.keepIds);
   const scope = opts.scopeIds && opts.scopeIds.size > 0 ? opts.scopeIds : null;
-  const kept = doc.entities.filter((e) => (scope && !scope.has(e.id)) || keep.has(e.id));
+  const kept = doc.entities.filter((e) => e.isoLinkId || (scope && !scope.has(e.id)) || keep.has(e.id));
   // Added to what stays, so the drawing keeps its units and the laser output is scaled into them.
   return applyAiLaserToDocument({ ...doc, entities: [...kept, ...info.keepLoose.map((e) => ({ ...e, id: createId() }))] }, result, { append: true });
 }

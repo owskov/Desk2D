@@ -55,6 +55,7 @@ export default {
       });
 
       await recordStep('Window title', 'Title bar / browser tab', 'Active file, unsaved marker and version', async () => {
+        await ctx.startSampleViaQuickSetup(page);
         const title0 = await page.title();
         const m = /^(.+?) — Desk2D v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/.exec(title0);
         assert(m, `Title should be "<file> — Desk2D v<version>", got "${title0}"`);
@@ -89,6 +90,9 @@ export default {
         await select.waitFor({ timeout: 4000 });
         await select.scrollIntoViewIfNeeded();
         assert((await select.inputValue()) === 'auto', `Default update mode should be auto, got ${await select.inputValue()}`);
+        await page.getByText('Only the desktop version of Desk2D can set which CAD files open in Desk2D by default.', { exact: true }).waitFor();
+        assert(await page.getByText('Ask on startup until the chosen CAD file types open in Desk2D').count() === 0,
+          'Browser settings must not offer a Windows startup prompt');
         const firstOption = (await select.locator('option').first().textContent())?.trim() ?? '';
         assert(/Automatic \(recommended\)|Automatisk \(anbefalet\)/.test(firstOption), `First option should be Automatic (recommended), got "${firstOption}"`);
         assert(!(await page.locator('[data-testid="settings-update-telemetry-toggle"]').isChecked()), 'Statistics checkbox should start unchecked');
@@ -133,6 +137,31 @@ export default {
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
         return 'notify → Automatic saved; statistics on/off leaves the mode at auto';
+      });
+
+      await recordStep('Browser file types and failed update check', 'DEFAULTAPPS / CHECKUPDATE', 'Actionable and honest', async () => {
+        await ctx.submitCli(page, 'DEFAULTAPPS');
+        const dialog = page.locator('.modal-card');
+        await dialog.getByRole('button', { name: 'Open file…' }).waitFor();
+        const text = await dialog.innerText();
+        assert(/desktop version/i.test(text) && !/Not now|\.ps1/i.test(text), text);
+        const [picker] = await Promise.all([
+          page.waitForEvent('filechooser', { timeout: 5000 }),
+          dialog.getByRole('button', { name: 'Open file…' }).click(),
+        ]);
+        await picker.setFiles([]);
+        await dialog.waitFor({ state: 'hidden' });
+        // An invalid manifest simulates a failed check without producing a transport error in the console.
+        await page.route('**/version.json', (route) => route.fulfill({ json: {} }), { times: 1 });
+        await ctx.submitCli(page, 'CHECKUPDATE');
+        await page.getByTestId('update-error-card').waitFor();
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().lastLogs
+          .some((line) => line === 'CHECKUPDATE: Could not check for updates'), null, { timeout: 5000 });
+        const logs = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().lastLogs);
+        assert(!logs.some((line) => line.includes('and checked for updates')), logs.join(' '));
+        await page.keyboard.press('Escape');
+        await dialog.waitFor({ state: 'hidden' });
+        return 'Web offers Open file and the failed update check is shown in both dialog and history';
       });
 
       await recordStep('Preference migration', 'App start with a v1 preference', 'notify w/o consent → auto; with consent kept', async () => {

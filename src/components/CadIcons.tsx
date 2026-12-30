@@ -26,6 +26,10 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
           <path d="M7 9h10v6H7z" stroke={accent} />
         </svg>
       );
+    case 'SCALEBAR':
+      return <svg {...s}><path d="M2 9v8h20V9M2 12h20M12 9v8" /><path d="M3 14.5h8" stroke={accent} strokeWidth="3" /></svg>;
+    case 'NORTHARROW':
+      return <svg {...s}><circle cx="12" cy="13" r="8" /><path d="M12 2 7 18l5-4 5 4zM12 2v12" stroke={accent} /></svg>;
     case 'DOORSYMBOL':
       return (
         <svg {...s}>
@@ -49,6 +53,15 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
           <rect x="3" y="3" width="18" height="18" rx="1" />
           <rect x="7" y="9" width="10" height="6" rx="1" stroke={accent} />
           <line x1="9" y1="12" x2="15" y2="12" stroke={accent} />
+        </svg>
+      );
+    case 'MAKERAIL':
+      return (
+        <svg {...s}>
+          <path d="M2 6h20" strokeWidth="3" />
+          <path d="M7 6v14m10-14v9" />
+          <circle cx="7" cy="6" r="2.5" fill={accent} />
+          <circle cx="17" cy="6" r="2.5" fill={accent} />
         </svg>
       );
     case 'WIRECONNECT':
@@ -204,6 +217,16 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
           <polyline points="18,4 22,2 20,6" stroke={accent} />
         </svg>
       );
+    case 'ISOLINK':
+      // A flat part (left) linked to its iso view (right): small square, link arrow, iso rhombus.
+      return (
+        <svg {...s}>
+          <rect x="2" y="13" width="7" height="7" />
+          <polygon points="15,4 22,8 15,12 8,8" />
+          <path d="M6 11 C6 7 8 6 10 6" stroke={accent} />
+          <polyline points="8,4 10,6 8,8" stroke={accent} />
+        </svg>
+      );
     case 'RAY':
       return (
         <svg {...s}>
@@ -274,19 +297,27 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
           <polygon points="21,18 15,18 15,7" stroke={accent} />
         </svg>
       );
+    // Offset: a curve and its parallel copy at a distance (the arrow). Two curves, so it is not read as Join, Arc or
+    // Fillet (User Test r1 and r2)
     case 'OFFSET':
       return (
         <svg {...s}>
-          <path d="M4 19 Q4 5 18 5" opacity="0.6" />
-          <path d="M9 21 Q9 10 20 10" stroke={accent} />
+          <path d="M8 20a4 4 0 0 1 8 0" opacity="0.65" />
+          <path d="M3 20a9 9 0 0 1 18 0" stroke={accent} />
+          <path d="M12 15.2V11.8M10.4 13.4 12 11.8l1.6 1.6" strokeWidth={1.4} />
         </svg>
       );
+    // Trim: scissors cutting off the red dashed end of a line at the blue cutting edge (User Test r1: the bare
+    // cross was not recognised)
     case 'TRIM':
       return (
         <svg {...s}>
-          <line x1="12" y1="3" x2="12" y2="21" stroke={accent} />
-          <line x1="3" y1="12" x2="12" y2="12" />
-          <line x1="12" y1="12" x2="21" y2="12" stroke="#f87171" strokeDasharray="2 2" />
+          <line x1="10" y1="2.5" x2="10" y2="11.5" stroke={accent} />
+          <line x1="2.5" y1="7" x2="10" y2="7" />
+          <line x1="10" y1="7" x2="21.5" y2="7" stroke="#f87171" strokeDasharray="2 2" />
+          <circle cx="11.5" cy="19.3" r="2.4" />
+          <circle cx="19" cy="19.3" r="2.4" />
+          <path d="M13.2 17.6 20.5 10M17.3 17.6 10 10" strokeWidth={1.6} />
         </svg>
       );
     case 'EXTEND':
@@ -337,13 +368,15 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
           <line x1="15" y1="8" x2="15" y2="16" stroke={warn} />
         </svg>
       );
+    // Join: two pieces pushed together (green arrows) meet in one point and become one line. One row, so it is not
+    // read as Offset (User Test r1 and r2)
     case 'JOIN':
       return (
         <svg {...s}>
-          <line x1="3" y1="12" x2="10" y2="12" />
-          <line x1="14" y1="12" x2="21" y2="12" />
-          <polyline points="8,9 11,12 8,15" stroke={hi} />
-          <polyline points="16,9 13,12 16,15" stroke={hi} />
+          <path d="M4 8h5M7 6l2 2-2 2M20 8h-5M17 6l-2 2 2 2" stroke={hi} strokeWidth={1.5} />
+          <line x1="3" y1="16" x2="12" y2="16" />
+          <line x1="12" y1="16" x2="21" y2="16" stroke={accent} />
+          <circle cx="12" cy="16" r="2.3" fill={hi} stroke={hi} />
         </svg>
       );
     case 'EXPLODE':
@@ -360,6 +393,15 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
       return (
         <svg {...s}>
           <path d="M18 6 L6 18 M6 6 L18 18" stroke="#f87171" strokeWidth="2.1" />
+        </svg>
+      );
+    // Draw order: a back sheet (dashed) partly covered by the front sheet (filled), with an up arrow.
+    case 'DRAWORDER':
+      return (
+        <svg {...s}>
+          <rect x="3" y="3" width="11" height="11" rx="1" strokeDasharray="2 2" />
+          <rect x="9" y="9" width="11" height="11" rx="1" stroke={accent} fill={accent} fillOpacity="0.25" />
+          <path d="M5 21v-4M3.5 18.5 5 17l1.5 1.5" stroke={hi} />
         </svg>
       );
     case 'MATCHPROP':
@@ -437,6 +479,15 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
           <polygon points="4,18 7,6 20,8 17,19" fill="rgba(74,222,128,0.22)" stroke={hi} />
         </svg>
       );
+    case 'LAYLCK':
+    case 'LAYULK':
+      return (
+        <svg {...s} aria-hidden="true" strokeWidth={2}>
+          <rect x="4" y="10" width="16" height="12" rx="2" />
+          <path d={name === 'LAYLCK' ? 'M7 10V7a5 5 0 0 1 10 0v3' : 'M7 10V7a5 5 0 0 1 10 0'} />
+          <path d="M12 15v2" />
+        </svg>
+      );
     case 'LAYER':
       return (
         <svg {...s}>
@@ -464,6 +515,20 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
           <rect x="6" y="3" width="12" height="5" />
           <rect x="3" y="8" width="18" height="8" rx="1.5" stroke={accent} />
           <rect x="6" y="13" width="12" height="8" fill="#161b24" />
+        </svg>
+      );
+    // View › Quick Bar: a window whose Ribbon has a row of three tool buttons right below it
+    case 'QUICKBAR':
+      return (
+        <svg {...s}>
+          <rect x="3" y="3.5" width="18" height="17" rx="1.5" />
+          <path d="M3 7.5h18" />
+          <g stroke={accent} fill={accent} strokeWidth={1.2}>
+            <rect x="5.5" y="9.8" width="3.4" height="3.4" rx="0.6" />
+            <rect x="10.3" y="9.8" width="3.4" height="3.4" rx="0.6" />
+            <rect x="15.1" y="9.8" width="3.4" height="3.4" rx="0.6" />
+          </g>
+          <path d="M6 17h12" opacity="0.45" />
         </svg>
       );
     case 'ACADEMY':

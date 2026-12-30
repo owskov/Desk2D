@@ -3,6 +3,7 @@ import {
   createDefaultLayouts,
   DefaultDrawingFormat,
   formatDrawingFileName,
+  isoCutNotice,
   LayoutConfig,
   nothingToPrintText,
   PaperSizeName,
@@ -14,7 +15,7 @@ import { serializeDrawingDwg } from './drawingDwg';
 import { describeBlockMetaDropped, describeLayoutViewportReport } from '@dwg/r2000Writer';
 import type { AppLanguage } from '@core/i18n';
 import { findOwnTitleBlock, titleBlockIsDefault } from '@core/titleBlockDetect';
-import { isPristineDefaultLayout } from '@core/paperSheet';
+import { isPristineDefaultLayout, isUntouchedPublishSheet, resolveSheetTitle } from '@core/paperSheet';
 import type { PlotChoiceFields } from '@core/plotChoices';
 import { noteFileWrite } from '@core/savedDrawing';
 import { inspectDxfExport, summarizeDxfExportSimplifications, writeDxf, writeDxfBlobAsync } from '@dxf/writer';
@@ -22,8 +23,10 @@ import { exportMultiDocumentPdf, PdfExportOptions, summarizePdfExportSimplificat
 import { exportDocumentToPdf } from './pdfExporter';
 import { deserializeProject, isLargeProject, serializeProject, serializeProjectBlob } from './projectIO';
 import { exportDocumentToSvg, svgConstructionLinesNotice } from './svgExporter';
+import { svgCutTextNotice, svgDocWithTextAsLines, svgExportOptions, svgTextInDrawing, type SvgPurpose } from './svgCutFile';
 import { exportTemplateDwt } from './templateIO';
-import { createZipArchive } from './zipPackager';
+import { MAX_DRAWING_ZIP_BYTES } from './drawingZip';
+import { createZipArchive, zipArchiveSize } from './zipPackager';
 
 export type SaveAsFormat = DefaultDrawingFormat | 'svg' | 'dwt';
 export type BatchExportFormat = 'pdf-merged' | 'pdf-zip' | 'dwg-zip' | 'dxf-zip' | 'f2d-zip' | 'svg-zip';
@@ -35,6 +38,12 @@ export interface BatchTabSource {
   readonly dirty?: boolean;
   /** Last completed PDF in this tab, for drawings without sheets only. */
   readonly modelOutput?: PlotChoiceFields;
+  /**
+   * The bytes of the file this tab was opened from, given only while the drawing is unchanged since it was
+   * opened and keeps that file's name. Save All then copies them as they are instead of writing the drawing
+   * again (an unchanged AC1009 DXF stays the same file, skabelon-indgange-01).
+   */
+  readonly unchangedBytes?: Uint8Array | null;
 }
 
 export interface SerializedDrawingFile {
@@ -51,13 +60,22 @@ export interface SerializedDrawingFile {
 export interface SaveAllArtifact extends SerializedDrawingFile {
   readonly tabIndex: number;
   readonly format: DefaultDrawingFormat;
+  /** The drawing had no changes: these are the bytes of the file it was opened from, not written again. */
+  readonly unchanged?: boolean;
 }
+
+const DRAWING_MIME: Record<DefaultDrawingFormat, string> = {
+  dwg: 'application/octet-stream',
+  dxf: 'application/dxf',
+  f2d: 'application/json',
+};
 
 export interface BatchPdfConfig {
   readonly paperSize: PaperSizeName;
   readonly orientation: 'landscape' | 'portrait';
   readonly monochrome: boolean;
   readonly includeTitleBlock: boolean;
+  readonly includeSheetBorder?: boolean;
   readonly includeLayers: boolean;
   readonly pdfA: boolean;
   readonly useDocLayoutSettings: boolean;
@@ -76,6 +94,7 @@ export const BATCH_PDF_DEFAULTS: Omit<BatchPdfConfig, 'archiveBaseName' | 'lang'
   orientation: 'landscape',
   monochrome: false,
   includeTitleBlock: true,
+  includeSheetBorder: true,
   includeLayers: true,
   pdfA: false,
   useDocLayoutSettings: false,
@@ -121,14 +140,50 @@ export function deduplicateBatchFileNames(
   });
 }
 
+/** How an SVG file is written: for viewing (default) or for a cutter or plotter, its text as text or as lines. */
+export interface SvgFileOptions {
+  purpose?: SvgPurpose;
+  textToLines?: boolean;
+  /** Existing callers can override the automatic nesting mode when no purpose is specified. */
+  cutFile?: boolean;
+}
+
+/**
+ * The SVG file and its notices (Save As, Export SVG). After NEST a file for viewing is a cutting file as before: a
+ * white page rectangle and construction lines would be cut. A file for a cutter names the text left as text.
+ */
+export function buildSvgFile(
+  doc: CadDocument,
+  options: SvgFileOptions,
+  lang: AppLanguage,
+): { svg: string; notices: string[]; construction: string | null; text: string | null; omitIso: string | null } {
+  const purpose = options.purpose ?? 'view';
+  const lines = purpose === 'cut' && options.textToLines ? svgDocWithTextAsLines(doc) : null;
+  const fileDoc = lines?.doc ?? doc;
+  const svgOptions = svgExportOptions(purpose, doc, options.purpose === undefined ? options.cutFile : undefined);
+  const svg = exportDocumentToSvg(fileDoc, svgOptions);
+  const construction = svgConstructionLinesNotice(doc, Boolean(svgOptions.cutFile), lang);
+  let inFile = 0;
+  if (purpose === 'cut') {
+    const found = lines ? null : svgTextInDrawing(doc);
+    inFile = lines ? lines.kept : found!.lines + found!.kept;
+  }
+  const text = svgCutTextNotice(inFile, lang);
+  const omitIso = svgOptions.cutFile && doc.isoLinks?.length ? isoCutNotice(lang) : null;
+  return { svg, notices: [construction, text, omitIso].filter((n): n is string => Boolean(n)), construction, text, omitIso };
+}
+
 /** Serialize a single CAD document into any supported Desk2D save/export format. */
 export function serializeDrawingForFormat(
   doc: CadDocument,
   format: SaveAsFormat,
   customBaseName?: string,
   lang: AppLanguage = 'en',
-  /** SVG only: `cutFile` true means a file for a cutter (no page rectangle, no construction lines). */
-  options: { cutFile?: boolean } = {},
+  /**
+   * SVG only. `purpose` 'cut' writes the file for a cutter or plotter (see `svgExportOptions`); `textToLines` turns
+   * its text into strokes in the file only. Without a purpose the file is for viewing (after NEST a cutting file).
+   */
+  options: SvgFileOptions = {},
 ): SerializedDrawingFile {
   const baseName = sanitizeDrawingBaseName(customBaseName ?? doc.name, 'Drawing1');
   if (format === 'dwg') {
@@ -158,17 +213,13 @@ export function serializeDrawingForFormat(
     };
   }
   if (format === 'svg') {
-    // After NEST (packed parts tagged by nestCopy) the SVG is a cutting file: a white page rectangle would be cut too,
-    // and so would construction lines. Leave both out then.
-    const cutFile = options.cutFile ?? doc.entities.some((e) => e.nestCopy?.role === 'part');
-    const svg = exportDocumentToSvg(doc, { theme: 'light', background: !cutFile, constructionLines: !cutFile, cutFile });
-    const construction = svgConstructionLinesNotice(doc, cutFile, lang);
+    const { svg, notices } = buildSvgFile(doc, options, lang);
     return {
       fileName: `${baseName}.svg`,
       bytes: textEncoder.encode(svg),
       mimeType: 'image/svg+xml',
       format: 'svg',
-      notices: construction ? [construction] : [],
+      notices,
     };
   }
   if (format === 'dwt') {
@@ -221,7 +272,7 @@ export async function serializeDrawingBlobForFormat(
   doc: CadDocument,
   format: SaveAsFormat,
   customBaseName?: string,
-  opts: { isMemoryExhausted?: () => boolean; lang?: AppLanguage } = {},
+  opts: { isMemoryExhausted?: () => boolean; lang?: AppLanguage; svg?: SvgFileOptions } = {},
 ): Promise<SerializedDrawingBlob> {
   const baseName = sanitizeDrawingBaseName(customBaseName ?? doc.name, 'Drawing1');
   const named = baseName !== doc.name ? { ...doc, name: baseName } : doc;
@@ -245,7 +296,7 @@ export async function serializeDrawingBlobForFormat(
       notices: [],
     };
   }
-  const file = serializeDrawingForFormat(doc, format, customBaseName, opts.lang);
+  const file = serializeDrawingForFormat(doc, format, customBaseName, opts.lang, opts.svg);
   return {
     fileName: file.fileName,
     blob: new Blob([file.bytes as unknown as BlobPart], { type: file.mimeType }),
@@ -280,6 +331,13 @@ export function buildSaveAllArtifacts(
   );
 
   return selected.map(({ tab, tabIndex, format }, idx) => {
+    // Only a file already in the format it is saved as (a .dxf stays .dxf); an opened PDF or SVG is written as a drawing.
+    if (tab.unchangedBytes && !tab.dirty && tab.sourceFileName?.toLowerCase().endsWith(`.${format}`)) {
+      return {
+        fileName: uniqueNames[idx], bytes: tab.unchangedBytes, mimeType: DRAWING_MIME[format],
+        format, notices: [], info: [], tabIndex, unchanged: true,
+      };
+    }
     const serialized = serializeDrawingForFormat(tab.doc, format, undefined, options?.lang);
     return {
       ...serialized,
@@ -322,7 +380,25 @@ export function withSaveAllF2dCopies(
   return [...artifacts, ...copies];
 }
 
-/** Package multiple Save All artifacts into a single PKZIP archive. */
+/** Save All would make a ZIP larger than Desk2D opens again (MAX_DRAWING_ZIP_BYTES); nothing was built or written. */
+export class SaveAllZipTooLargeError extends Error {
+  constructor(readonly zipBytes: number, readonly count: number) {
+    super(`SAVEALL: The ZIP of ${count} drawings would be ${zipBytes} bytes, more than ${MAX_DRAWING_ZIP_BYTES} bytes.`);
+    this.name = 'SaveAllZipTooLargeError';
+  }
+}
+
+/** Byte size of the Save All ZIP of these drawings; throws `SaveAllZipTooLargeError` if Desk2D could not open it again. */
+export function checkSaveAllZipSize(artifacts: ReadonlyArray<Pick<SaveAllArtifact, 'fileName' | 'bytes'>>): number {
+  const size = zipArchiveSize(artifacts.map((a) => ({ name: a.fileName, size: a.bytes.length })));
+  if (size > MAX_DRAWING_ZIP_BYTES) throw new SaveAllZipTooLargeError(size, artifacts.length);
+  return size;
+}
+
+/**
+ * Package multiple Save All artifacts into a single PKZIP archive. The drawings are stored, not compressed, so a ZIP
+ * larger than Desk2D opens again is refused before it is built (headers and names counted).
+ */
 export function buildSaveAllZip(
   artifacts: ReadonlyArray<SaveAllArtifact>,
   archiveBaseName = 'Desk2D_All_Drawings',
@@ -330,6 +406,7 @@ export function buildSaveAllZip(
   if (artifacts.length === 0) {
     throw new Error('SAVEALL: No drawings to save.');
   }
+  checkSaveAllZipSize(artifacts);
   const zipBytes = createZipArchive(
     artifacts.map((a) => ({ name: a.fileName, data: a.bytes })),
   );
@@ -359,7 +436,7 @@ function batchSheetsOf(doc: CadDocument, includeAllLayouts: boolean): { sheets: 
   if (layouts.length === 0) return { sheets: [createDefaultLayouts(doc.settings.units)[0]], untouchedLeftOut: 0 };
   const active = layouts.find((l) => l.id === doc.activeSpace);
   if (!includeAllLayouts) return { sheets: [active ?? layouts[0]], untouchedLeftOut: 0 };
-  const own = layouts.filter((l) => !isPristineDefaultLayout(l));
+  const own = layouts.filter((l) => !isUntouchedPublishSheet(l));
   const sheets = own.length > 0 ? own : [active ?? layouts[0]];
   return { sheets, untouchedLeftOut: layouts.length - sheets.length };
 }
@@ -381,15 +458,11 @@ export function batchPdfPrintsNothing(tabs: ReadonlyArray<Pick<BatchTabSource, '
   return sheets > 0;
 }
 
-function resolveBatchSheet(tab: BatchTabSource, layout: LayoutConfig, idx: number, count: number, config: BatchPdfConfig): LayoutConfig {
+function resolveBatchSheet(tab: BatchTabSource, layout: LayoutConfig, config: BatchPdfConfig): LayoutConfig {
   const doc = tab.doc;
   const remembered = doc.layouts.length ? undefined : tab.modelOutput;
   const base: LayoutConfig = remembered ? { ...layout, ...remembered } : layout;
-  const title = base.title && base.title !== 'Desk2D Drawing'
-    ? base.title
-    : count > 1
-      ? `${doc.name} — ${base.name || `Sheet ${idx + 1}`}`
-      : doc.name;
+  const title = resolveSheetTitle(base, doc.name);
   // Desk2D's title block only by default (no sheets, an untouched auto sheet): the last explicit choice, else off on a
   // drawing that has its own. The same rule as the PDF dialog and Publish PDF.
   const tbDefault = titleBlockIsDefault(doc, layout);
@@ -417,6 +490,7 @@ function resolveBatchSheet(tab: BatchTabSource, layout: LayoutConfig, idx: numbe
     monochrome: config.monochrome,
     // Off for all, or each sheet's own choice (a sheet with its own title block stays without Desk2D's).
     showTitleBlock: config.includeTitleBlock && titleBlock,
+    showSheetBorder: config.includeSheetBorder === false ? false : base.showSheetBorder,
     includeLayers: config.includeLayers,
     pdfA: config.pdfA,
     title,
@@ -448,8 +522,8 @@ export function planBatchPdf(tabs: ReadonlyArray<BatchTabSource>, config: BatchP
   for (const tab of tabs) {
     const { sheets, untouchedLeftOut: untouched } = batchSheetsOf(tab.doc, config.includeAllLayouts);
     untouchedLeftOut += untouched;
-    sheets.forEach((sheet, idx) => {
-      const layout = resolveBatchSheet(tab, sheet, idx, sheets.length, config);
+    sheets.forEach((sheet) => {
+      const layout = resolveBatchSheet(tab, sheet, config);
       const baseName =
         sheets.length > 1
           ? `${sanitizeDrawingBaseName(tab.doc.name)}_${sanitizeDrawingBaseName(layout.name, 'Sheet')}`
@@ -523,7 +597,6 @@ export function buildBatchPdfExport(
     data: exportDocumentToPdf(s.doc, s.layout, {
       includeLayers: config.includeLayers,
       pdfA: config.pdfA,
-      title: s.layout.title || s.doc.name,
       lang: config.lang,
     }),
   }));

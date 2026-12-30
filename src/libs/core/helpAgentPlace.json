@@ -1,0 +1,14 @@
+{
+ "cmd": "AICONNECT",
+ "at": "ribbon",
+ "tab": "tools",
+ "group": "Automation, Compare & Data",
+ "label": "AI Agent",
+ "icon": "PLUGCONNECT",
+ "large": true,
+ "mode": "preview",
+ "order": [
+  -1,
+  0
+ ]
+}

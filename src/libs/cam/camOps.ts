@@ -1,4 +1,4 @@
-import { isKerfToolpath, nestSourceIds } from './kerfSources';
+import { includedKerf, isKerfToolpath, nestSourceIds } from './kerfSources';
 import {
   KERF_MATCH_TOL_MM,
   kerfMatchTolerance,
@@ -46,6 +46,7 @@ import {
   resolveInsertEntities,
   sampleSplineEntity,
   translateEntity,
+  isDrawingNoteLayer,
 } from '@core/index';
 import { isEngraveLayerName, isMarkLayerName } from '../laser/layerRoles';
 import { nestSheetKey, nestSheetNumbers } from './nestSheetCut';
@@ -55,6 +56,7 @@ import {
   smallConvexHull,
   type ChainedOpenIssue,
   type ChainedOpenIssueKind,
+  type ChainedOpenLoop,
 } from './nestingEngine';
 
 const UNIT_TO_MM: Record<CadUnit, number> = {
@@ -210,7 +212,9 @@ export function camClosedRing(ent: CadEntity, doc: CadDocument): Point2D[] | nul
 export function densifyCurvesForCutFile(doc: CadDocument, entities: readonly CadEntity[]): CadEntity[] {
   // Allow for rounding when the cut file serializes the vertices.
   const tol = camChordTol(doc) * 0.99;
-  return entities.map((e): CadEntity => {
+  // Some curves become new polylines without their source metadata.
+  const paths = doc.isoLinks?.length ? entities.filter(e => !e.isoLinkId) : entities;
+  return paths.map((e): CadEntity => {
     const asPoly = (pts: Point2D[], closed: boolean): CadEntity =>
       ({ ...makeBaseProps(doc), id: e.id, layer: e.layer, color: e.color, type: 'polyline', closed, vertices: pts.map((p) => ({ x: p.x, y: p.y })) }) as CadEntity;
     if (e.type === 'polyline' && e.vertices.some((v) => Math.abs(v.bulge ?? 0) > 1e-9)) {
@@ -528,7 +532,8 @@ export function moveToDefpoints(doc: CadDocument, ids: readonly string[]): CadDo
 
 // Keep the original remnant untouched. Its boundary is stock only while the drawing holds the nest.
 const remnantCache = new WeakMap<CadDocument, Set<string>>();
-function isNestStock(doc: CadDocument, ent: CadEntity): boolean {
+/** Sheet frames, labels and the remnant a nest was laid on: stock, never a part. Shared by CAM and Laser Clean. */
+export function isNestStock(doc: CadDocument, ent: CadEntity): boolean {
   if (ent.nestCopy) return ent.nestCopy.role === 'sheet';
   let stock = remnantCache.get(doc);
   if (!stock) {
@@ -550,7 +555,7 @@ function isNestStock(doc: CadDocument, ent: CadEntity): boolean {
  */
 export function isCamPartCandidate(doc: CadDocument, ent: CadEntity, allowMarking = false): boolean {
   const layer = ent.layer.toUpperCase();
-  if (isKerfToolpath(ent) || CAM_NON_PART_LAYER_RE.test(layer)) return false;
+  if (ent.isoLinkId || isKerfToolpath(ent) || CAM_NON_PART_LAYER_RE.test(layer)) return false;
   // Keep the reserved layer out of raw CAM jobs, but honour a real contour packed on its original layer.
   if (layer === CAM_KERF_LAYER && ent.nestCopy?.role !== 'part') return false;
   // The original remnant's boundary is stock while the drawing holds the nest.
@@ -574,6 +579,7 @@ function canEnclose(outer: CadEntity, inner: CadEntity): boolean {
 }
 
 interface ClassifiedRing {
+  spans?: ChainedOpenLoop['spans'];
   id: string;
   sourceEntityIds: string[];
   chained: boolean;
@@ -617,6 +623,7 @@ export interface ContourNode {
 }
 
 export interface CamContour {
+  spans?: ChainedOpenLoop['spans'];
   /** Stable deterministic contour ID (`ent.id` for single closed entities, `chain:${firstId}` for multi-piece). */
   id: string;
   /** Original entity IDs in `doc.entities` that form this contour (each piece is used in at most one contour). */
@@ -777,17 +784,22 @@ export function analyzeCamContours(doc: CadDocument): CamContourAnalysis {
 
   let rawIssues: ChainedOpenIssue[] = [];
   if (looseEntities.length > 0) {
+    const reliefs = new Map<string, NonNullable<CadEntity['camDogbone']>>();
+    for (const e of looseEntities) if (e.camDogbone) reliefs.set(e.id, e.camDogbone);
     const chained = chainLooseEntitiesStrict(looseEntities, doc, {
       tolerance: defaultChainTolerance(doc.settings.units),
       curveChordTol: camChordTol(doc),
     });
     for (const loop of chained.loops) {
       const bb = bboxFromPoints(loop.ring);
+      // Separate groups may share a relieved loop. Keep the bit check on the virtual outline too.
+      const relief = reliefs.size ? reliefs.get(loop.sourceEntityIds.find(id => reliefs.has(id)) ?? '') : undefined;
       rings.push({
         id: loop.id,
+        spans: loop.spans,
         sourceEntityIds: loop.sourceEntityIds,
         chained: true,
-        entity: loop.polyline,
+        entity: relief ? { ...loop.polyline, camDogbone: relief } : loop.polyline,
         layer: loop.layer,
         color: loop.color,
         ring: loop.ring,
@@ -953,6 +965,7 @@ export function analyzeCamContours(doc: CadDocument): CamContourAnalysis {
     const pIdx = parentIdx[i];
     const contour: CamContour = {
       id: r.id,
+      spans: r.spans,
       sourceEntityIds: r.sourceEntityIds,
       chained: r.chained,
       entity: r.entity,
@@ -1145,6 +1158,8 @@ export function camContourSignature(doc: CadDocument, contour: CamContour, byId?
 }
 
 export interface KerfPathInfo {
+  /** The source itself is the finished cut path. Never substitute, drop or offset it again. */
+  embedded?: boolean;
   kerfId: string;
   /** Cutter width the path was generated for (document units). */
   width: number;
@@ -1178,7 +1193,7 @@ function computeExpectedKerfEntity(doc: CadDocument, contourId: string, width: n
   return null;
 }
 
-/** Kerf toolpaths on {@link CAM_KERF_LAYER}, keyed by the id of the outline they were generated from. */
+/** Current cut paths keyed by source contour, including outlines that already carry their kerf. */
 export function getKerfPaths(doc: CadDocument): Map<string, KerfPathInfo> {
   const hit = kerfInfoMemo.get(doc);
   if (hit) return hit;
@@ -1186,6 +1201,13 @@ export function getKerfPaths(doc: CadDocument): Map<string, KerfPathInfo> {
   const byId = new Map(doc.entities.map((e) => [e.id, e]));
   const out = new Map<string, KerfPathInfo>();
   const claims = new Map<string, number>();
+  for (const c of analysis.contours) {
+    const width = includedKerf(c.sourceEntityIds.map(id => byId.get(id)));
+    if (width === undefined) continue;
+    out.set(c.id, { kerfId: c.id, width, fresh: true, embedded: true });
+    // Any additional generated path for this plate is a conflicting claim and must be replaced.
+    claims.set(c.id, 1);
+  }
   const tol = kerfMatchTolerance(doc.settings.units);
   for (const e of doc.entities) {
     if (!e.camKerf || e.layer.toUpperCase() !== CAM_KERF_LAYER || !isEntityVisible(e, doc)) continue;
@@ -1234,7 +1256,23 @@ export function getKerfPaths(doc: CadDocument): Map<string, KerfPathInfo> {
   return out;
 }
 
-/** Map each closed source outline to its up-to-date kerf toolpath on {@link CAM_KERF_LAYER} (stale paths are left out). */
+/** Readiness in a cut scope, before any job-specific exceptions for drills or narrow cutouts. */
+export function kerfScope(info: ReadonlyMap<string, KerfPathInfo>, ids: readonly string[]) {
+  const fresh: string[] = [], stale: string[] = [], missing: string[] = [], embedded: string[] = [];
+  for (const id of ids) {
+    const path = info.get(id);
+    if (!path) missing.push(id);
+    else if (!path.fresh) stale.push(id);
+    else {
+      fresh.push(id);
+      if (path.embedded) embedded.push(id);
+    }
+  }
+  const active = fresh.length + stale.length > 0;
+  return { fresh, stale, embedded, active, missing: active ? missing : [] };
+}
+
+/** Map each closed source outline to its up-to-date cut path (stale paths are left out). */
 export function findKerfPathsFor(doc: CadDocument, sourceIds: readonly string[]): Map<string, string> {
   const info = getKerfPaths(doc);
   const out = new Map<string, string>();
@@ -2180,13 +2218,30 @@ export interface KerfToolpathPlan {
   issues: CamContourIssue[];
   /** Closed contours held back because an unclosed / branched / duplicate contour surrounds them. */
   blockedContourIds: string[];
+  /**
+   * Outlines that already are the cut path (`cutListMeta.kerf`, Box Maker plates): never offset a second time.
+   * `alreadyKerf` is that kerf when they all share one.
+   */
+  alreadyKerfIds: string[];
+  alreadyKerf?: number;
 }
 
 export function planKerfToolpaths(doc: CadDocument, requestedIds: readonly string[] | undefined, kerfWidth: number): KerfToolpathPlan {
   const analysis = analyzeCamContours(doc);
-  const sourceIds = requestedIds
+  const allSourceIds = requestedIds
     ? resolveCamContourIds(doc, requestedIds)
     : analysis.contours.map((c) => c.id);
+  // A Box Maker plate is drawn as the cut path already (outline + kerf / 2): offsetting it again cuts the kerf twice.
+  const entById = new Map(doc.entities.map((e) => [e.id, e]));
+  const embedded = new Map<string, number>();
+  for (const id of allSourceIds) {
+    const contour = analysis.contourById.get(id)!;
+    const width = includedKerf(contour.sourceEntityIds.map(eid => entById.get(eid)));
+    if (width !== undefined) embedded.set(id, width);
+  }
+  const alreadyKerfIds = [...embedded.keys()];
+  const alreadyKerfs = new Set(embedded.values());
+  const sourceIds = allSourceIds.filter(id => !embedded.has(id));
   const reqSet = requestedIds ? new Set(requestedIds) : null;
   const issues = reqSet
     ? analysis.issues.filter(
@@ -2196,7 +2251,7 @@ export function planKerfToolpaths(doc: CadDocument, requestedIds: readonly strin
       )
     : analysis.issues;
   const blockedContourIds = [...new Set(issues.flatMap((iss) => iss.blockedContourIds))];
-  const srcSet = new Set(sourceIds);
+  const srcSet = new Set(allSourceIds);
   // Every earlier toolpath of these outlines is replaced — also when the new cutter is too big for a hole,
   // so an old path can never be cut by mistake.
   const replacedKerfIds = doc.entities.filter((e) => e.camKerf && srcSet.has(e.camKerf.sourceId)).map((e) => e.id);
@@ -2221,7 +2276,6 @@ export function planKerfToolpaths(doc: CadDocument, requestedIds: readonly strin
       result.doc = { ...result.doc, entities: [...result.doc.entities, ...retry.createdEntities] };
     }
   }
-  const byId = new Map(doc.entities.map((e) => [e.id, e]));
   result.createdEntities.forEach((e, i) => {
     e.color = 'BYLAYER';
     const srcId = result.sourceIdsOfCreated[i];
@@ -2231,12 +2285,15 @@ export function planKerfToolpaths(doc: CadDocument, requestedIds: readonly strin
         sourceId: srcId,
         ...(contour.sourceEntityIds.length > 1 ? { sourceIds: contour.sourceEntityIds } : {}),
         width: kerfWidth,
-        sourceSig: camContourSignature(doc, contour, byId),
+        sourceSig: camContourSignature(doc, contour, entById),
         pathSig: camGeometrySignature(e),
         outer: contour.depth % 2 === 0,
       };
   });
-  return { result, sourceIds, replacedKerfIds, exactFitIds, issues, blockedContourIds };
+  return {
+    result, sourceIds, replacedKerfIds, exactFitIds, issues, blockedContourIds, alreadyKerfIds,
+    ...(alreadyKerfs.size === 1 ? { alreadyKerf: [...alreadyKerfs][0] } : {}),
+  };
 }
 
 /** True when a kerf run changes the drawing (new toolpaths, or old ones dropped because their hole is now too small). */
@@ -2299,7 +2356,7 @@ export function analyzeNestCandidates(
   const unsupportedIds: string[] = [];
   let skippedLockedOrHidden = 0;
   for (const e of doc.entities) {
-    if (!idSet.has(e.id)) continue;
+    if (e.isoLinkId || !idSet.has(e.id)) continue;
     if (e.layer.toUpperCase() === 'DEFPOINTS') continue;
     if (excludeNested && ((e.type === 'polyline' && e.nestedOutput) || e.nestCopy)) continue;
     if (!isEntityVisible(e, doc) || isEntityLocked(e, doc)) {
@@ -2372,7 +2429,7 @@ export function applyDogBoneFillets(
   // A matching cutter contracts the relief to its centre. Oversizing by 1% left
   // a reverse arc of radius 0.03 mm for a 6 mm bit after kerf compensation.
   clearanceTolerance = 0,
-): { entity: PolylineEntity; cornersModified: number } {
+): { entity: PolylineEntity; cornersModified: number; walls?: number[]; blocked?: 'acute' | 'curve' } {
   const r = toolDiameter / 2;
   const rEff = r * (1 + Math.max(0, clearanceTolerance));
   if (!(rEff > 1e-6) || !pl.closed || pl.vertices.length < 3) {
@@ -2380,10 +2437,12 @@ export function applyDogBoneFillets(
   }
   // Deduplicate consecutive coincident vertices while preserving original bulges
   const verts: PolylineVertex[] = [];
+  const original: number[] = [];
   for (const v of pl.vertices) {
     if (verts.length === 0 || dist(verts[verts.length - 1], v) > 1e-6) {
       verts.push({ x: v.x, y: v.y, ...(v.bulge ? { bulge: v.bulge } : {}) });
     }
+    original.push(verts.length - 1);
   }
   while (verts.length > 2 && dist(verts[0], verts[verts.length - 1]) <= 1e-6) verts.pop();
   if (verts.length < 3) return { entity: pl, cornersModified: 0 };
@@ -2406,6 +2465,7 @@ export function applyDogBoneFillets(
     bulge: number;
   }
   const plans: CornerPlan[] = new Array(n);
+  let curvedCorner = false;
 
   for (let i = 0; i < n; i++) {
     const prevIdx = (i - 1 + n) % n;
@@ -2415,6 +2475,11 @@ export function applyDogBoneFillets(
     const next = verts[nextIdx];
     // Preserve any existing arc segments adjacent to this corner
     if (Math.abs(prev.bulge ?? 0) > 1e-6 || Math.abs(curr.bulge ?? 0) > 1e-6) {
+      // Test the actual tangents, not the chords. A smooth line/arc join needs no warning.
+      const incoming = Math.atan2(curr.y - prev.y, curr.x - prev.x) + 2 * Math.atan(prev.bulge ?? 0);
+      const outgoing = Math.atan2(next.y - curr.y, next.x - curr.x) - 2 * Math.atan(curr.bulge ?? 0);
+      const turn = Math.sin(outgoing - incoming) * (ccw ? 1 : -1);
+      if ((cornerMode !== 'convex' && turn < -1e-6) || (cornerMode !== 'concave' && turn > 1e-6)) curvedCorner = true;
       plans[i] = { active: false, inNeed: 0, outNeed: 0, pStart: curr, pEnd: curr, bulge: 0 };
       continue;
     }
@@ -2451,6 +2516,11 @@ export function applyDogBoneFillets(
     const cosPhi = Math.max(0, Math.min(1, airDir.x * -uIn.x + airDir.y * -uIn.y));
 
     if (style === 'tbone') {
+      // Below 90 degrees the opposite wall cuts through the bit at the
+      // semicircle's centre. Kerf compensation would bypass the relief.
+      if (uIn.x * uOut.x + uIn.y * uOut.y < -1e-10) {
+        return { entity: pl, cornersModified: 0, blocked: 'acute' };
+      }
       const need = 2 * rEff;
       if (lOut < need + 1e-4) {
         plans[i] = { active: false, inNeed: 0, outNeed: 0, pStart: curr, pEnd: curr, bulge: 0 };
@@ -2507,6 +2577,7 @@ export function applyDogBoneFillets(
 
   // Pass 3: assemble final polyline preserving unmodified bulges
   const outVerts: PolylineVertex[] = [];
+  const walls: number[] = [];
   let cornersModified = 0;
   for (let i = 0; i < n; i++) {
     const p = plans[i];
@@ -2520,6 +2591,7 @@ export function applyDogBoneFillets(
     } else {
       outVerts.push({ x: verts[i].x, y: verts[i].y, ...(verts[i].bulge ? { bulge: verts[i].bulge } : {}) });
     }
+    walls.push(outVerts.length - 1);
   }
 
   // Final self-intersection safety check on sampled outline
@@ -2535,6 +2607,8 @@ export function applyDogBoneFillets(
       ...(cornersModified > 0 ? { camDogbone: { bitDiameter: toolDiameter, style } } : {}),
     },
     cornersModified,
+    walls: original.map(i => walls[i % n]),
+    ...(curvedCorner ? { blocked: 'curve' as const } : {}),
   };
 }
 
@@ -2826,7 +2900,19 @@ export function checkNestGap(doc: CadDocument, ids: readonly string[], need: num
   };
 }
 
+export const workZeroNames = {
+  bottomLeft: 'lower left', bottomRight: 'lower right', topLeft: 'upper left', topRight: 'upper right',
+  center: 'center', drawing: 'drawing 0,0', sheet: 'sheet lower left',
+} as const;
+export type WorkZero = Point2D & { name: keyof typeof workZeroNames };
+
 export interface GcodeExportOptions {
+  /** XY in document units, before conversion to the post's units. Omit for legacy output. */
+  workZero?: WorkZero;
+  /** Explicitly approved through-cut waste, keyed by the actual path (including kerf offsets). */
+  innerTabs?: ReadonlySet<string>;
+  /** Material thickness from Z0, in output units. Independent of the selected XY datum. */
+  stockThickness?: number;
   cutDepth: number;
   stepDown?: number;
   safeZ?: number;
@@ -3093,6 +3179,7 @@ function subdivideSegsWithTabs(
   segs: readonly GcodeSeg[],
   tabCount: number,
   tabWidth: number,
+  cornerClearance?: number,
 ): GcodeSeg[] {
   let workSteps = 0;
   const nSegs = segs.length;
@@ -3115,10 +3202,40 @@ function subdivideSegsWithTabs(
     return segs.map((s) => ({ ...s, isTab: false }));
   }
 
+  // On new jobs put a whole raised span inside one smooth run. The start of the
+  // loop is also a break: a plunge or the compensation lead must never land on a tab.
+  const breaks = [0];
+  if (cornerClearance !== undefined) {
+    const tangent = (s: GcodeSeg, at: Point2D) => s.kind === 'line'
+      ? sub(s.to, s.from) : scale(perp(sub(at, s.center)), s.cw ? -1 : 1);
+    for (let i = 1; i < nSegs; i++) {
+      const a = tangent(segs[i - 1], segs[i - 1].to);
+      const b = tangent(segs[i], segs[i].from);
+      if (a.x*b.x + a.y*b.y < Math.cos(Math.PI / 18) * len(a) * len(b)) breaks.push(cumLen[i]);
+    }
+    breaks.push(perim);
+  }
   const tabRanges: Array<[number, number]> = [];
   const tabBreaks: number[] = [];
   for (let k = 0; k < tabCount; k++) {
-    const c = ((k + 0.5) * perim) / tabCount;
+    const ideal = ((k + 0.5) * perim) / tabCount;
+    let c = ideal;
+    if (cornerClearance !== undefined) {
+      // Use disjoint sectors so neighbouring tabs (also across the seam) cannot overlap.
+      const margin = effTabWidth / 2 + cornerClearance;
+      let best = Infinity;
+      for (let i = 1; i < breaks.length; i++) {
+        const lo = Math.max(breaks[i-1], k * perim / tabCount) + margin;
+        const hi = Math.min(breaks[i], (k+1) * perim / tabCount) - margin;
+        if (hi < lo) continue;
+        const candidate = Math.max(lo, Math.min(ideal, hi));
+        if (Math.abs(candidate - ideal) < best) {
+          best = Math.abs(candidate - ideal);
+          c = candidate;
+        }
+      }
+      if (!Number.isFinite(best)) return [];
+    }
     const s0 = Math.max(0, c - effTabWidth / 2);
     const s1 = Math.min(perim, c + effTabWidth / 2);
     tabRanges.push([s0, s1]);
@@ -3292,6 +3409,7 @@ export interface GcodeExportResult {
    * Set with `error` when the full-depth cut of one outline would cut away the holding tabs of another
    * (cam-tommer-afstand-01): the ids of both, as given in `entityIds`, so the Studio can name and show them.
    */
+  invalidTabs?: boolean;
   tabClash?: { tabId: string; cutId: string };
 }
 
@@ -3303,7 +3421,8 @@ export function exportDocumentToGcode(
   const outUnits: 'mm' | 'in' = options.units ?? (doc.settings.units === 'in' ? 'in' : 'mm');
   // Physical coordinate conversion from document units -> output G-code units (G21 mm / G20 in)
   const docToOut = UNIT_TO_MM[doc.settings.units] / UNIT_TO_MM[outUnits];
-  const scalePt = (p: Point2D): Point2D => pt(p.x * docToOut, p.y * docToOut);
+  const zero = options.workZero;
+  const scalePt = (p: Point2D): Point2D => pt((p.x - (zero?.x ?? 0)) * docToOut, (p.y - (zero?.y ?? 0)) * docToOut);
 
   const minUnitClamp = outUnits === 'in' ? 0.05 : 0.5;
   if (!Number.isFinite(options.cutDepth) || options.cutDepth <= 0) {
@@ -3345,9 +3464,13 @@ export function exportDocumentToGcode(
   const plunge = Math.max(1, options.plungeRate ?? (outUnits === 'in' ? 10 : 250));
   const rpm = Math.max(0, options.spindleRpm ?? 12000);
   const leadIn = Math.max(0, options.leadInLength ?? 0);
-  const tabCount = Math.max(0, Math.floor(options.holdingTabs ?? 0));
+  const outerCount = Math.max(0, Math.floor(options.holdingTabs ?? 0));
+  // Supplying thickness alone must not change XY placement, tab spans or the original-file header.
+  const strictTabs = !!(zero || options.innerTabs || (options.stockThickness !== undefined &&
+    (options.tabHeight !== undefined || options.tabWidth !== undefined)));
   const tabWidth = Math.max(minUnitClamp, options.tabWidth ?? (outUnits === 'in' ? 0.16 : 4));
-  const tabHeight = Math.min(cutDepth * 0.9, Math.max(0, options.tabHeight ?? (outUnits === 'in' ? 0.06 : 1.5)));
+  const requestedHeight = options.tabHeight ?? (outUnits === 'in' ? 0.06 : 1.5);
+  const tabHeight = options.stockThickness === undefined ? Math.min(cutDepth * 0.9, Math.max(0, requestedHeight)) : requestedHeight;
 
   const idSet = entityIds ? new Set(entityIds) : null;
   const noPrintLayers = new Set(doc.layers.filter((l) => !l.printable).map((l) => l.name.toUpperCase()));
@@ -3451,11 +3574,13 @@ export function exportDocumentToGcode(
   };
 
   for (const e of doc.entities) {
-    if (idSet && !idSet.has(e.id)) continue;
+    if (e.isoLinkId || (idSet && !idSet.has(e.id))) continue;
     if (!isEntityVisible(e, doc)) continue;
     if (!options.includeNonPrintableLayers && noPrintLayers.has(e.layer.toUpperCase())) continue;
     if (!allowMarking && isCamMarkingEntity(e)) continue;
     if (isNestStock(doc, e)) continue;
+    // Drawing notes are never cut, even on explicitly selected layers.
+    if (isDrawingNoteLayer(e.layer)) continue;
 
     // A closed contour enclosed by an unclosed / branched / duplicate contour must never be cut as an outer profile
     if (analysis.blockedContourIds.has(e.id) && options.depthById?.get(e.id) === undefined) {
@@ -3578,7 +3703,7 @@ export function exportDocumentToGcode(
 
   // Classify closed contours by nesting containment depth:
   // - even depth (0, 2, ...) = outer profile (tabs & outside lead-in)
-  // - odd depth (1, 3, ...)  = interior cutout hole (inside lead-in, no tabs)
+  // - odd depth (1, 3, ...)  = interior cutout hole (inside lead-in, opt-in bridges)
   // Cutting strictly deepest-first guarantees parts nested inside a hole are cut BEFORE the enclosing hole detaches them!
   const closedPaths = paths.filter((p) => p.closed);
   for (let i = 0; i < closedPaths.length; i++) {
@@ -3707,12 +3832,21 @@ export function exportDocumentToGcode(
     passes.push(accumMils / 1000);
   }
   const finalPassZMils = -Math.round(passes[passes.length - 1] * 1000);
-  const tabZMils = -Math.max(0, Math.round((cutDepthMils / 1000 - tabHeight) * 1000));
-  const hasOuterClosed = paths.some((p) => p.closed && p.isOuter);
+  // The portion cut into the spoilboard is not material that can hold a bridge.
+  const stockDepth = options.stockThickness ?? cutDepthMils / 1000;
+  const tabZMils = -Math.max(0, Math.round((stockDepth - tabHeight) * 1000));
+  const countFor = (p: typeof paths[number]) => !p.closed ? 0 : p.isOuter ? outerCount : options.innerTabs?.has(p.id) ? 2 : 0;
+  const hasTabs = paths.some(p => countFor(p) > 0);
+  if ((strictTabs || options.stockThickness !== undefined) && hasTabs && (!(stockDepth > 0) || tabHeight >= stockDepth ||
+      (options.tabHeight !== undefined && tabHeight !== options.tabHeight) ||
+      (options.tabWidth !== undefined && tabWidth !== options.tabWidth) || -tabZMils >= stockDepth * 1000)) {
+    return { gcode: '', pathCount: 0, passCount: 0, skippedCount, invalidTabs: true, error: 'Check tab width and height against stock and cut depth.' };
+  }
   if (
-    tabCount > 0 &&
-    hasOuterClosed &&
-    (!Number.isFinite(tabHeight) || !(tabHeight > 0) || !Number.isFinite(tabZMils) || tabZMils <= finalPassZMils)
+    hasTabs &&
+    (!Number.isFinite(tabHeight) || !(tabHeight > 0) || !Number.isFinite(tabZMils) ||
+      // A shallow cut may stop above the bridge altogether. Never plunge farther just to mark a tab.
+      (tabZMils <= finalPassZMils && stockDepth <= -finalPassZMils / 1000))
   ) {
     return {
       gcode: '',
@@ -3757,6 +3891,7 @@ export function exportDocumentToGcode(
       `Desk2D 2D CAM G-Code [${postProcessor.toUpperCase()}] (${paths.length} paths, ${drillHoles.length} drill(s), ${passes.length} pass(es), skipped=${skippedCount + leftOutCount})`,
     ),
   );
+  if (strictTabs) lines.push(comment('XY zero: ' + workZeroNames[zero?.name ?? 'drawing']));
   const sanitizeHeaderText = (txt: string): string =>
     txt
       .replace(/"/g, 'in')
@@ -3964,6 +4099,7 @@ export function exportDocumentToGcode(
       }
     }
 
+    const tabCount = countFor(path);
     const buildRoundedSafeTabSegs = (): { segs: GcodeSeg[]; ok: boolean; error?: string } => {
       let perim = 0;
       for (const s of path.segs) perim += gcodeSegLen(s);
@@ -3990,7 +4126,9 @@ export function exportDocumentToGcode(
       }
       for (let attempt = 0; attempt < 8; attempt++) {
         if (effW < minTabSpan) break;
-        const candSegs = subdivideSegsWithTabs(path.segs, tabCount, effW);
+        if (strictTabs && effW < tabWidth + bitDia) break;
+        const candSegs = subdivideSegsWithTabs(path.segs, tabCount, effW, strictTabs ? Math.max(minSegOut, bitDia / 2) : undefined);
+        if (!candSegs.length) break;
         // Verify ACTUAL emitted quantized XY travel AND count distinct raised tab spans separated by cumulative
         // non-zero full-depth XY runs.
         let prevQ = qPt(startPt);
@@ -4069,7 +4207,7 @@ export function exportDocumentToGcode(
     };
 
     let segs: GcodeSeg[];
-    if (path.closed && path.isOuter && tabCount > 0) {
+    if (tabCount > 0) {
       const tabRes = buildRoundedSafeTabSegs();
       if (!tabRes.ok) {
         return {
@@ -4077,6 +4215,7 @@ export function exportDocumentToGcode(
           pathCount: 0,
           passCount: 0,
           skippedCount,
+          invalidTabs: true,
           error: tabRes.error,
         };
       }
@@ -4150,7 +4289,7 @@ export function exportDocumentToGcode(
   // runs so close to a raised holding tab that its cutter eats the bridge — with a known bit: centre lines closer
   // than the bit diameter over the bridge part of the span (the ends of the span are cut by the ramps anyway);
   // without one: coincident / duplicate contours cutting away each other's tabs.
-  if (tabCount > 0 && (planned.length > 1 || (drillCycle !== 'none' && drillHoles.length > 0))) {
+  if (hasTabs && (planned.length > 1 || (drillCycle !== 'none' && drillHoles.length > 0))) {
     const reach = toolDia ? toolDia * (1 - 1e-3) : 1e-4;
     const trim = toolDia ? toolDia / 2 : 0;
     const pathBoxes = planned.map((pl) => bboxFromPoints(pl.path.pts));
@@ -4509,6 +4648,8 @@ export function exportDocumentToGcode(
 // ============================================================================
 
 export interface GcodeSimSegment {
+  path?: number;
+  tab?: boolean;
   kind: 'rapid' | 'cut' | 'plunge' | 'drill';
   from: Point2D;
   to: Point2D;
@@ -4567,8 +4708,12 @@ export function simulateGcodeToolpath(gcode: string, rapidRate?: number): GcodeS
     if (py > maxY) maxY = py;
   };
 
+  let path: number | undefined;
+  let tab = false;
   const rawLines = gcode.split(/\r?\n/);
   for (let lineIndex = 0; lineIndex < rawLines.length; lineIndex++) {
+    const marker = /^(?:;|\()\s*Path (\d+)\b/.exec(rawLines[lineIndex]);
+    if (marker) path = Number(marker[1]);
     const stripped = rawLines[lineIndex]
       .replace(/;.*$/, '')
       .replace(/\([^)]*\)/g, '')
@@ -4722,13 +4867,23 @@ export function simulateGcodeToolpath(gcode: string, rapidRate?: number): GcodeS
         let px = x;
         let py = y;
         let pz = z;
-        for (let s = 1; s <= steps; s++) {
-          const frac = s / steps;
-          const ang = startAng + sweep * frac;
-          const nx = s === steps ? tx : cx + radius * Math.cos(ang);
-          const ny = s === steps ? ty : cy + radius * Math.sin(ang);
+        // Include each axis extremum on the commanded arc. Chords alone can understate
+        // travel and let an off-sheet cut pass the same check that drives the preview.
+        const quadrant = Math.PI / 2;
+        const direction = cw ? -1 : 1;
+        let nextAxis = (Math.floor(direction * startAng / quadrant) + 1) * direction * quadrant;
+        for (let s = 1; s <= steps; ) {
+          const axisFraction = (nextAxis - startAng) / sweep;
+          const sample = s / steps;
+          const split = axisFraction < sample - 1e-12;
+          const frac = split ? axisFraction : sample;
+          const ang = split ? nextAxis : startAng + sweep * frac;
+          const nx = !split && s === steps ? tx : cx + radius * Math.cos(ang);
+          const ny = !split && s === steps ? ty : cy + radius * Math.sin(ang);
+          if (axisFraction <= sample + 1e-12) nextAxis += direction * quadrant;
+          if (!split) s++;
           const nz = z + (tz - z) * frac;
-          segments.push({ kind: 'cut', from: pt(px, py), to: pt(nx, ny), zFrom: pz, zTo: nz, feedRate: feed, lineIndex });
+          segments.push({ kind: 'cut', path, tab, from: pt(px, py), to: pt(nx, ny), zFrom: pz, zTo: nz, feedRate: feed, lineIndex });
           expand(px, py);
           expand(nx, ny);
           px = nx;
@@ -4749,6 +4904,7 @@ export function simulateGcodeToolpath(gcode: string, rapidRate?: number): GcodeS
     const tx = nextX ?? x;
     const ty = nextY ?? y;
     const tz = nextZ ?? z;
+    if (nextZ !== null) tab = rawLines[lineIndex].includes('Holding tab');
     const d3 = Math.hypot(tx - x, ty - y, tz - z);
     if (d3 > 1e-6) {
       const xyD = Math.hypot(tx - x, ty - y);
@@ -4758,7 +4914,7 @@ export function simulateGcodeToolpath(gcode: string, rapidRate?: number): GcodeS
       const kind: GcodeSimSegment['kind'] = isRapid ? 'rapid' : isDrill ? 'drill' : isPlunge ? 'plunge' : 'cut';
       if (isDrill) drillCount++;
       const rate = isRapid ? rRate : feed;
-      segments.push({ kind, from: pt(x, y), to: pt(tx, ty), zFrom: z, zTo: tz, feedRate: rate, lineIndex });
+      segments.push({ kind, path, tab: tab && xyD > 1e-6, from: pt(x, y), to: pt(tx, ty), zFrom: z, zTo: tz, feedRate: rate, lineIndex });
       if (isRapid) totalRapidDistance += d3;
       else totalCutDistance += d3;
       estimatedTimeSec += (d3 / Math.max(1, rate)) * 60;

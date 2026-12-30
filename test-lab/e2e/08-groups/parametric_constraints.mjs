@@ -1809,7 +1809,16 @@ export default {
         await pick('GCFIX', [[0, 20]]);
         await clickWorld(30, 0);
         for (const s of ['MOVE', '0,0', '5,0']) await submitCli(page, s);
-        await visibleLog(/could not be placed exactly where you put them|kunne ikke placeres præcist, hvor du satte dem/);
+        // MOVE's warning is appended after the document commit. Enter alone does not await that render.
+        const nearest = /could not be placed exactly where you put them|kunne ikke placeres præcist, hvor du satte dem/;
+        const feedback = page.getByTestId('cli-history').locator('.cli-log-line').filter({ hasText: nearest }).last();
+        try {
+          await feedback.waitFor({ state: 'visible', timeout: 4000 });
+        } catch {
+          const recent = (await page.getByTestId('cli-history').innerText()).split('\n').slice(-5);
+          throw new Error(`Missing nearest-position notice after MOVE. Last messages: ${JSON.stringify(recent)}`);
+        }
+        await visibleLog(nearest);
         await escapeAll();
         doc = await getActiveDoc(page);
         assert(at(ent(doc, l).p1, 0, 40) && at(ent(doc, l).p2, 0, 0) && near(len(ent(doc, b)), 60, 1e-6),

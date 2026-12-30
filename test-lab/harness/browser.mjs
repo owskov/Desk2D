@@ -55,6 +55,10 @@ export async function launchEdgeBrowser({ headless = true, extraArgs = [] } = {}
   const launchOpts = {
     headless,
     args: [
+      '--no-first-run',
+      '--disable-sync',
+      '--disable-features=msEdgeSignIn',
+      '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost',
       '--disable-background-timer-throttling',
       '--disable-renderer-backgrounding',
       '--disable-backgrounding-occluded-windows',
@@ -304,6 +308,36 @@ export async function submitCliAllowPreview(page, text) {
   if (await enable.isVisible().catch(() => false)) await enable.click();
 }
 
+const NO_ANSWER = Symbol('no answer');
+/**
+ * Waits until `fn` returns a truthy value in the page and returns that value. `fn` may be async (OPFS, the
+ * Service Worker). Playwright's page.waitForFunction cannot poll an async function: the Promise it returns counts
+ * as true, so it resolves after the first call whatever the Promise holds. superhatch_dxf_group read a DWG file
+ * before it was written that way, when the PC was busy. `label` names the state in the timeout message.
+ */
+export async function waitForPageCondition(page, fn, arg, { timeout = 10000, polling = 100, label = 'a page condition' } = {}) {
+  const end = Date.now() + timeout;
+  let last;
+  for (;;) {
+    let timer;
+    const late = new Promise((resolve) => { timer = setTimeout(() => resolve(NO_ANSWER), Math.max(1, end - Date.now())); });
+    const answer = page.evaluate(fn, arg);
+    // A call still running at the deadline may fail later (page closed); that must not become an unhandled rejection.
+    answer.catch(() => {});
+    try {
+      last = await Promise.race([answer, late]);
+    } finally {
+      clearTimeout(timer);
+    }
+    if (last && last !== NO_ANSWER) return last;
+    if (Date.now() >= end) {
+      const seen = last === NO_ANSWER ? 'no answer from the page' : `last value ${JSON.stringify(last)}`;
+      throw new Error(`waitForPageCondition: Timeout ${timeout}ms exceeded waiting for ${label} (${seen})`);
+    }
+    await page.waitForTimeout(polling);
+  }
+}
+
 export async function waitForDocRevision(page, minRev, timeoutMs = 10000) {
   await page.waitForFunction(
     (target) => (window.__DESK2D_TEST__?.getStateSummary().docRevision ?? 0) >= target,
@@ -423,4 +457,158 @@ export function buildIsolatedWindowsEnv(overrides = {}) {
     out[k] = v;
   }
   return out;
+}
+
+/**
+ * Own the context before the first fallible setup step. Even a failed navigation,
+ * evidence capture or close must leave a final count and the original failure.
+ */
+export async function withAcademyPage(browser, baseUrl, options, run, capture) {
+  const { origin, hostname } = new URL(baseUrl);
+  if (!['127.0.0.1', 'localhost', '[::1]'].includes(hostname)) {
+    throw new Error('Academy requires a loopback server');
+  }
+  const external = (url) => /^https?:$/.test(url.protocol) && url.origin !== origin;
+  const errors = [];
+  let requests = 0;
+  let result;
+  const context = await browser.newContext({ ...options, serviceWorkers: 'block' });
+  try {
+    context.on('request', (req) => {
+      if (external(new URL(req.url()))) requests++;
+    });
+    await context.route(external, (route) => route.abort());
+    await context.routeWebSocket('**/*', (socket) => {
+      requests++;
+      return socket.close();
+    });
+    const page = await context.newPage();
+    const guards = await attachDesk2dPageGuards(page);
+    const network = await academyNetwork(page, origin);
+    await page.goto(baseUrl + '/', { waitUntil: 'load' });
+    await waitForDesk2dReady(page, { requireTestHooks: true });
+    result = await run({ context, page, guards, network });
+  } catch (error) {
+    errors.push(error);
+  }
+  try {
+    await capture?.(context);
+  } catch (error) {
+    errors.push(error);
+  }
+  let closed = false;
+  try {
+    await context.close();
+    closed = true;
+  } catch (error) {
+    errors.push(new Error(`Academy context closure unconfirmed: ${error}`, { cause: error }));
+  }
+  console.log(`Academy: external requests=${requests}, context closure=${closed ? 'confirmed' : 'unconfirmed'}`);
+  if (requests) errors.push(new Error(`Academy must not contact external services (${requests} requests)`));
+  if (errors.length === 1) throw errors[0];
+  if (errors.length) throw new AggregateError(errors, errors.map(String).join(' | '), { cause: errors[0] });
+  return result;
+}
+
+// A working loopback server does not imply navigator.onLine. Change only this page's
+// reported network state, and require Chromium itself to notify the app.
+async function academyNetwork(page, origin) {
+  const session = await page.context().newCDPSession(page);
+  const expected = [];
+  let events;
+  async function change(online) {
+    const type = online ? 'online' : 'offline';
+    expected.push(type);
+    const timeout = 5000;
+    await events.evaluate((observer, ms) => observer.arm(ms), timeout);
+    // Zero latency and unlimited throughput clear the override on an isolated host.
+    await session.send('Network.overrideNetworkState', {
+      offline: !online, connectionType: online ? 'wifi' : 'none',
+      latency: 1, downloadThroughput: 10_000_000, uploadThroughput: 10_000_000,
+    });
+    // The host timer only bounds an unresponsive renderer. The page measures the event.
+    let timer;
+    const actual = await Promise.race([
+      events.evaluate(async (observer) => ({
+        timely: await observer.result, log: observer.log, online: navigator.onLine,
+      })),
+      new Promise((resolve) => { timer = setTimeout(() => resolve(null), timeout); }),
+    ]).finally(() => clearTimeout(timer));
+    if (!actual?.timely) throw new Error(`Timeout ${timeout}ms waiting for Academy browser event: ${type}`);
+    if (actual.online !== online || actual.log.join() !== expected.join()) {
+      throw new Error(`Academy expected ${expected}, observed ${JSON.stringify(actual)}`);
+    }
+    console.log(`Academy: browser ${type}, navigator.onLine=${actual.online}`);
+  }
+
+  async function checkPoster() {
+    await page.waitForFunction(() => {
+      const img = document.querySelector('[data-testid="academy-play"] img');
+      return img && img.complete && img.naturalWidth > 0;
+    }, null, { timeout: 6000 });
+    const img = await page.locator('[data-testid="academy-play"] img').evaluate((el) => ({
+      src: el.src, w: el.naturalWidth, h: el.naturalHeight,
+    }));
+    if (!img.src || new URL(img.src).origin !== origin || new URL(page.url()).origin !== origin) throw new Error('Poster must be self-hosted');
+    if (img.w < 320 || img.h < 180) throw new Error('Poster must be a real image');
+    if (await page.locator('iframe').count()) throw new Error('No embedded player before a click');
+  }
+
+  return {
+    async start() {
+      // Install after the last reload. Even a machine starting online must prove a real transition.
+      events = await page.evaluateHandle(() => {
+        const log = [];
+        let notify;
+        for (const type of ['offline', 'online']) {
+          window.addEventListener(type, (event) => {
+            if (!event.isTrusted || navigator.onLine !== (type === 'online')) return;
+            log.push(type);
+            notify?.();
+          });
+        }
+        return {
+          log,
+          arm(ms) {
+            // Arm before CDP so a synchronous transition counts. A delayed timeout
+            // callback must never let a late event win the race.
+            const deadline = performance.now() + ms;
+            this.result = new Promise((resolve) => {
+              const timer = setTimeout(() => {
+                notify = null;
+                resolve(false);
+              }, ms);
+              notify = () => {
+                clearTimeout(timer);
+                notify = null;
+                resolve(performance.now() < deadline);
+              };
+            });
+          },
+        };
+      });
+      if (await page.evaluate(() => navigator.onLine)) await change(false);
+      await change(true);
+    },
+    async checkLine() {
+      await page.getByTestId('academy-play').waitFor({ state: 'visible', timeout: 5000 });
+      if (await page.getByTestId('academy-offline').count()) throw new Error('Unexpected offline message online');
+      await checkPoster();
+      const title = await page.getByTestId('academy-film-title').innerText();
+      if (!/LINE/.test(title)) throw new Error('Expected the LINE film');
+      await change(false);
+      await page.getByTestId('academy-offline').waitFor();
+      if (!(await page.getByTestId('academy-exercise').isVisible()) ||
+          !(await page.getByTestId('academy-film-title').isVisible()) ||
+          (await page.getByTestId('academy-film-title').innerText()) !== title ||
+          await page.getByTestId('academy-play').count() ||
+          await page.locator('.academy-poster img').count()) {
+        throw new Error('Offline LINE must keep its title and exercise without Play or a poster');
+      }
+      await change(true);
+      await page.getByTestId('academy-offline').waitFor({ state: 'detached', timeout: 5000 });
+      await page.getByTestId('academy-play').waitFor();
+      await checkPoster();
+    },
+  };
 }

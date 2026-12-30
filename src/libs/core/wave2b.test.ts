@@ -504,9 +504,7 @@ describe('Wave 2B #13 & #14 — Lossy DWG/DXF detection & BEDIT autosave merge r
       ],
       showFrame: true,
     };
-    expect(summarizeDxfExportSimplifications(makeDoc([wipeout]))).toContain(
-      'WIPEOUTs exported as boundary polylines',
-    );
+    expect(summarizeDxfExportSimplifications(makeDoc([wipeout]))).toEqual([]);
   });
 
   it('merges dirty BEDIT drafts into a recoverable project snapshot across serialize/deserialize', () => {

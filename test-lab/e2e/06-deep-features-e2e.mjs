@@ -344,8 +344,9 @@ export async function runDeepFeaturesSuite({ recordHistory = false, releaseCandi
       await submitCli(page, 'FILLET');
       await submitCli(page, 'R');
       await submitCli(page, '10');
-      await submitCli(page, '50,0');
-      await submitCli(page, '0,50');
+      // The first prompt also takes a radius. Use unambiguous points in this geometry check.
+      await submitCli(page, '50;0');
+      await submitCli(page, '0;50');
       doc = await getActiveDoc(page);
       const lines = doc.entities.filter((e) => e.type === 'line');
       const arc = doc.entities.find((e) => e.type === 'arc');
@@ -563,14 +564,19 @@ export async function runDeepFeaturesSuite({ recordHistory = false, releaseCandi
       const { context, page, guards } = await newCleanPage(browser, srv.baseUrl);
       await startBlank(page);
 
-      // Create layer WALLS via LayerManager UI and verify it appears in doc
+      // Create layer WALLS via LayerManager UI: it keeps the current layer (nyt-lag-aktuelt-01), then ○ makes it current
       await submitCli(page, 'LAYER');
       await page.waitForSelector('[data-testid="layer-manager"]', { timeout: 4000 });
       await page.fill('[data-testid="layer-add-input"]', 'WALLS');
       await page.click('[data-testid="layer-add-btn"]');
       await page.waitForFunction(() => {
         const d = JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document;
-        return (d.layers || []).some((l) => l.name === 'WALLS') && d.currentLayer === 'WALLS';
+        return (d.layers || []).some((l) => l.name === 'WALLS') && d.currentLayer === '0';
+      }, null, { timeout: 4000 });
+      await page.click('.layer-card[data-layer-name="WALLS"] .layer-cur-btn');
+      await page.waitForFunction(() => {
+        const d = JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document;
+        return d.currentLayer === 'WALLS';
       }, null, { timeout: 4000 });
 
       // Draw 2 lines on WALLS, GROUP them, verify shared groupId, then UNGROUP
@@ -641,10 +647,15 @@ export async function runDeepFeaturesSuite({ recordHistory = false, releaseCandi
         'Exploded BRACKET_L line at (100,50)->(120,50) missing',
       );
 
-      // Lock WALLS layer via LAYLCK (operates on currentLayer WALLS) and confirm ERASE preserves EXACT wall entity count!
-      const wallsBefore = doc.entities.filter((e) => e.layer === 'WALLS').length;
+      // Lock WALLS layer via verb-first LAYLCK (picking a WALLS object) and confirm ERASE preserves EXACT wall entity count!
+      const wallEntities = doc.entities.filter((e) => e.layer === 'WALLS');
+      const wallsBefore = wallEntities.length;
       assert(wallsBefore >= 2, `Expected >=2 WALLS entities before LAYLCK, got ${wallsBefore}`);
+      const wallSeed = wallEntities.find((e) => e.type === 'line');
+      assert(wallSeed, 'Expected a line on WALLS to pick for LAYLCK/LAYULK');
+      const wallPickPt = `${(wallSeed.p1.x + wallSeed.p2.x) / 2},${(wallSeed.p1.y + wallSeed.p2.y) / 2}`;
       await submitCli(page, 'LAYLCK');
+      await submitCli(page, wallPickPt);
       doc = await getActiveDoc(page);
       assert(doc.layers.find((l) => l.name === 'WALLS')?.locked === true, 'LAYLCK did not lock layer WALLS');
       await submitCli(page, 'SELECTALL');
@@ -654,6 +665,7 @@ export async function runDeepFeaturesSuite({ recordHistory = false, releaseCandi
       const wallsAfter = docAfterLockedErase.entities.filter((e) => e.layer === 'WALLS').length;
       assert(wallsAfter === wallsBefore, `LAYLCK failed: expected exact ${wallsBefore} WALLS entities, got ${wallsAfter}`);
       await submitCli(page, 'LAYULK');
+      await submitCli(page, wallPickPt);
       doc = await getActiveDoc(page);
       assert(doc.layers.find((l) => l.name === 'WALLS')?.locked === false, 'LAYULK did not unlock layer WALLS');
 
@@ -922,7 +934,12 @@ export async function runDeepFeaturesSuite({ recordHistory = false, releaseCandi
         assert(dwgBuf.length > 200 && dwgBuf.subarray(0, 6).toString('ascii') === 'AC1015', `Invalid DWGOUT header/size: ${dwgBuf.length}`);
 
         // 3. SVG export
-        const [svgDl] = await Promise.all([page.waitForEvent('download', { timeout: 12000 }), submitCli(page, 'SVGOUT')]);
+        // SVGOUT asks what the file is for (svg-folie-uden-ark-01); Enter exports for viewing.
+        const [svgDl] = await Promise.all([page.waitForEvent('download', { timeout: 12000 }), (async () => {
+          await submitCli(page, 'SVGOUT');
+          await page.getByTestId('svg-purpose-view').click();
+          await page.getByTestId('svg-export-confirm').click();
+        })()]);
         const svgText = fs.readFileSync(await svgDl.path(), 'utf8');
         assert(svgText.includes('<svg') && svgText.includes('<circle') && !svgText.includes('NaN'), 'Invalid SVG export');
 
@@ -1264,6 +1281,11 @@ export async function runDeepFeaturesSuite({ recordHistory = false, releaseCandi
         assert(before.entities.length === 3, `Expected 3 drawn entities, got ${before.entities.length}`);
         await submitCli(page, 'LASERHEAL');
         await page.locator('[data-testid="batch-file-studio"]').waitFor({ state: 'visible', timeout: 6000 });
+        // The studio starts empty and offers the open drawing only when it has something to clean (laser-heal-ux-01).
+        const suggest = page.locator('[data-testid="ailaser-suggest"][data-state="done"]');
+        await suggest.waitFor({ state: 'visible', timeout: 10000 });
+        assert(Number(await suggest.getAttribute('data-count')) >= 1, 'The open drawing with a too-small hole must be offered for cleaning');
+        await page.locator('[data-testid="ailaser-suggest-load"]').click();
         await page.waitForFunction(() => {
           const st = document.querySelector('[data-testid="ailaser-heal-status"]');
           const c = document.querySelector('[data-testid="ailaser-heal-found-microHoles"]');
@@ -1277,6 +1299,8 @@ export async function runDeepFeaturesSuite({ recordHistory = false, releaseCandi
         assert(mid.entities.length === 3, 'The Laser-Heal analysis must not change the drawing');
         const undo0 = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().undoDepth);
         await page.locator('[data-testid="ailaser-heal-apply"]').click();
+        // One file: Laser-Heal steps aside with a bar (laser-heal-ux-01); close the studio from it.
+        await page.locator('[data-testid="bfs-peek-close"]').click({ timeout: 6000 });
         await page.locator('[data-testid="batch-file-studio"]').waitFor({ state: 'detached', timeout: 6000 });
         const after = await getActiveDoc(page);
         const undo1 = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().undoDepth);

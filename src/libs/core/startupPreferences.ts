@@ -1,5 +1,5 @@
 import { createBlankDocument, type CadDocument, type CadUnit } from './types';
-import { createEmptyFloorPlanSheetMm, createWorkshopPartMm } from './drawingTemplates';
+import { createEmptyFloorPlanSheetMm, createWorkshopPartMm, type DrawingTemplateId } from './drawingTemplates';
 import { createFloorPlanSample, createMechanicalFlangeSample } from './samples';
 import {
   APP_LANGUAGE_STORAGE_KEY,
@@ -46,6 +46,21 @@ export function normalizeStartupDrawing(raw: unknown): StartupDrawingOption {
   return 'sample';
 }
 
+/** The start drawing of a user who never saved one: a blank sheet in the start units. */
+export function newUserStartDrawing(units: CadUnit): StartupDrawingOption {
+  return units === 'mm' ? 'blank-mm' : units === 'in' ? 'blank-in' : 'blank';
+}
+
+/**
+ * The built-in template the start-drawing choice opens. Every template menu (+ ▾ and File → New from Template)
+ * marks this one, so the user sees the same selected template in each. null: a blank drawing in other units.
+ */
+export function startupTemplateId(drawing: StartupDrawingOption, units: CadUnit): DrawingTemplateId | null {
+  if (drawing === 'sample') return 'floorplan';
+  if (drawing === 'blank') return units === 'mm' ? 'blank-mm' : units === 'in' ? 'blank-in' : null;
+  return drawing;
+}
+
 export function isStartupSampleDrawing(drawing: StartupDrawingOption): boolean {
   return drawing === 'sample' || drawing === 'flange';
 }
@@ -87,9 +102,12 @@ export function readStartupPreferences(): StartupPreferences {
       language = detectBrowserAppLanguage();
     }
   } catch { /* Settings are optional on restricted devices. */ }
+  const units = startupUnits.find(u => u === prefs.units) ?? 'mm';
   return {
-    drawing: normalizeStartupDrawing(prefs.drawing),
-    units: startupUnits.find(u => u === prefs.units) ?? 'mm',
+    // nybegynder-emne-02: a new user starts on a blank sheet (the sample floor plan is one click away in Quick setup).
+    // A start drawing that was ever saved, the sample included, stays as it was.
+    drawing: prefs.drawing === undefined ? newUserStartDrawing(units) : normalizeStartupDrawing(prefs.drawing),
+    units,
     theme: prefs.theme === 'light' ? 'light' : 'dark',
     language,
     configured: prefs.configured === true,

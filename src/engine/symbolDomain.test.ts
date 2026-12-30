@@ -39,7 +39,7 @@ import {
 } from '@niche/index';
 import { parseDwg, writeDwg, writeDwgR2000 } from '@dwg/index';
 import { expectGrowth } from '../test-support/growth';
-import { bboxIntersects } from '@geom/index';
+import { bboxIntersects, bboxFromPoints, distPointToSegment } from '@geom/index';
 import { parseDxf } from '@dxf/parser';
 import { summarizeDxfExportSimplifications, writeDxf } from '@dxf/writer';
 import { createPlaceBlockCommandState, handleCommandInput, handleCommandPoint, isCommandTextStep, rescalePlaceBlockState, startCommand, type CommandPointMeta } from './commandRunner';
@@ -359,18 +359,23 @@ describe('Symbol library & smart domain tools', () => {
       const [a, b] = branchLabels(drawing);
       return bboxIntersects(entityBBoxOf(a, drawing), entityBBoxOf(b, drawing));
     };
+    // Each number reads as its own wire's: nearer to it than to any other wire, and never on top of a wire.
     const expectLabelsOutsideBranches = (drawing: CadDocument) => {
-      const branches = drawing.wireNets!.slice(1).map((net) => {
-        const wire = drawing.entities.find((e) => e.id === net.entityId) as PolylineEntity;
-        const vertical = wire.vertices.find((a, i) => {
-          const b = wire.vertices[i + 1];
-          return b && a.x === b.x && Math.abs(a.y - b.y) >= 80;
-        })!;
-        const label = drawing.entities.find((e) => e.id === net.labelEntityId) as TextEntity;
-        return { x: vertical.x, bounds: entityBBoxOf(label, drawing) };
-      }).sort((a, b) => a.x - b.x);
-      expect(branches[0].bounds.maxX).toBeLessThan(branches[0].x);
-      expect(branches[1].bounds.minX).toBeGreaterThan(branches[1].x);
+      const wires = drawing.wireNets!.map((net) => (drawing.entities.find((e) => e.id === net.entityId) as PolylineEntity).vertices);
+      const toWire = (p: { x: number; y: number }, pts: readonly { x: number; y: number }[]) => Math.min(...pts.slice(1).map((b, i) => distPointToSegment(p, pts[i], b)));
+      drawing.wireNets!.forEach((net, i) => {
+        if (i === 0) return;
+        const box = entityBBoxOf(drawing.entities.find((e) => e.id === net.labelEntityId) as TextEntity, drawing);
+        const centre = { x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2 };
+        const own = toWire(centre, wires[i]);
+        wires.forEach((other, j) => { if (j !== i) expect(toWire(centre, other), `${net.wireNumber} vs wire ${j + 1}`).toBeGreaterThan(own); });
+        for (const pts of wires) {
+          for (let k = 1; k < pts.length; k++) {
+            const seg = bboxFromPoints([pts[k - 1], pts[k]]);
+            expect(bboxIntersects(seg, box), `${net.wireNumber} on a wire`).toBe(false);
+          }
+        }
+      });
     };
     expect(branchLabels(doc).map((label) => label.text)).toEqual(['W002', 'W003']);
     expect(branchesOverlap(doc)).toBe(false);
@@ -496,7 +501,7 @@ describe('Symbol library & smart domain tools', () => {
     }
     const without = (id: string) => ({ ...doc, entities: doc.entities.filter(e => e.id !== id) });
     expect(selectedWireNumbers(without(first.entityId), multiple)).toEqual([]);
-    for (const id of [second.entityId, second.labelEntityId!, second.from.insertId, second.to.insertId]) {
+    for (const id of [second.entityId, second.labelEntityId!, second.from.insertId!, second.to.insertId]) {
       expect(selectedWireConnection(without(id), selection)).toBeNull();
     }
     expect(selectedWireConnection({ ...doc, wireNets: [] }, selection)).toBeNull();
@@ -538,7 +543,7 @@ describe('Symbol library & smart domain tools', () => {
     expect((d2.entities[1] as InsertEntity).rotation).toBeCloseTo(Math.PI / 2, 6);
   });
 
-  it('ROOMTAG text height follows the room size and drawing units; name + area on layer A-ROOM; Danish comma', () => {
+  it('ROOMTAG text height follows the drawing scale and units consistently across large and small rooms; name + area on layer A-ROOM; Danish comma', () => {
     for (const [unit, f] of [['mm', 1], ['cm', 0.1], ['m', 0.001]] as Array<[CadUnit, number]>) {
       const doc = createBlankDocument('Room', unit);
       doc.entities.push({
@@ -555,11 +560,11 @@ describe('Symbol library & smart domain tools', () => {
       const res = createRoomAreaTag(doc, { x: 1000 * f, y: 1000 * f }, 'Stue', { decimalComma: true });
       expect(res.tagEntity?.text).toBe('Stue');
       expect(res.areaEntity?.text).toBe('23,64 m²');
-      // ~220 mm high in a 4.85 m room: readable at normal zoom (was a fixed 12 units)
-      expect(res.tagEntity!.height / f).toBeCloseTo(4850 / 22, 3);
+      // 3.5 mm on paper at the default 1:50 scale = 175 mm in model units (consistent across units and rooms)
+      expect(res.tagEntity!.height / f).toBeCloseTo(175, 3);
       expect(res.tagEntity!.layer).toBe('A-ROOM');
     }
-    // small room stays inside: min 100 mm unless the room is tiny
+    // Small room keeps the exact same readable paper height (175 mm at 1:50) instead of shrinking
     const small = createBlankDocument('Small', 'mm');
     small.entities.push({
       ...makeBaseProps(small),
@@ -572,7 +577,7 @@ describe('Symbol library & smart domain tools', () => {
         { x: 0, y: 900 },
       ],
     } as CadEntity);
-    expect(createRoomAreaTag(small, { x: 600, y: 450 }).tagEntity!.height).toBeCloseTo(100, 6);
+    expect(createRoomAreaTag(small, { x: 600, y: 450 }).tagEntity!.height).toBeCloseTo(175, 6);
   });
 
   it('PLACEBLOCK never stacks an identical copy on the same point (OSNAP pulled the click onto the previous stamp)', () => {
@@ -953,6 +958,8 @@ describe('Symbol library & smart domain tools', () => {
     const wire = doc.entities.find((e) => e.id === doc.wireNets![0].entityId) as { vertices: Array<{ x: number; y: number }> };
     const v = wire.vertices;
     expect(Math.hypot(v[1].x - v[0].x, v[1].y - v[0].y)).toBeLessThanOrEqual(0.012 + 1e-12);
+    expect(Math.hypot(v[1].x - v[0].x, v[1].y - v[0].y)).toBeGreaterThanOrEqual(0.002 - 1e-12);
+    expect(v[1].x).toBeGreaterThan(v[0].x);
     const xs = v.map((p) => p.x);
     expect(Math.min(...xs)).toBeGreaterThan(-0.02);
     expect(Math.max(...xs)).toBeLessThan(0.14);
@@ -1725,12 +1732,14 @@ describe('Symbol library & smart domain tools', () => {
     const st = startCommand('WIRECONNECT', e, new Set([door.id, h1.id, h2.id])).nextState!;
     expect(st.mode).toBe('PAIR');
     expect(handleCommandInput(st, '', e, null, 2).docPatch).toBeDefined();
-    // a wide-glyph name in a 500 mm wing is sized so its rendered width fits
+    // a wide-glyph name clicked in a 500 mm vertical wing moves to the wide horizontal wing at full readable height (never shrunk)
     const l = createBlankDocument('L', 'mm');
     const v = [{ x: 0, y: 0 }, { x: 12000, y: 0 }, { x: 12000, y: 500 }, { x: 500, y: 500 }, { x: 500, y: 10000 }, { x: 0, y: 10000 }];
     for (let i = 0; i < v.length; i++) lineAt(l, v[i].x, v[i].y, v[(i + 1) % v.length].x, v[(i + 1) % v.length].y);
     const res = createRoomAreaTag(l, { x: 250, y: 9000 }, 'WWW Workshop');
-    expect(res.tagEntity!.height).toBeLessThanOrEqual(50);
+    expect(res.tagEntity!.height).toBeCloseTo(175, 4);
+    expect(res.tagEntity!.position.x).toBeGreaterThan(500);
+    expect(res.tagEntity!.position.y).toBeLessThan(500);
     // Paper Space: a window of 8 units or less is refused (the canvas would ignore it)
     const p = createBlankDocument('Paper', 'mm');
     p.activeSpace = 'sheet-custom';

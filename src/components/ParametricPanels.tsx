@@ -13,6 +13,8 @@ import {
   isEntityVisible,
 } from '@core/index';
 import { isMutantActive } from '@core/testHooks';
+import { trUi } from '@core/i18n';
+import { convertSketchDimsToDimensions, planSketchDimConversion, sketchDimConversionMessage, sketchDimSkipNote } from '../libs/parametric/sketchDimExport';
 import { ConfirmDialog, type ConfirmDialogRequest } from './ConfirmDialog';
 import {
   getCachedParametricDof,
@@ -726,6 +728,16 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
   };
 
   const dof = useMemo(() => (constraints.length > 0 ? getCachedParametricDof(doc) : null), [doc, constraints.length]);
+  // Sketch dimensions that only show on screen (skitsemaal-eksport-01): one click shows them as drawing dimensions.
+  const sketchPlan = useMemo(() => planSketchDimConversion(doc), [doc]);
+  const showSketchDims = () => {
+    let line = '';
+    onCommitDoc((d) => {
+      const res = convertSketchDimsToDimensions(d);
+      line = sketchDimConversionMessage(res, uiLang);
+      return res.doc;
+    }, true, { skipConstraintSolve: true, onOutcome: (applied) => { if (applied && line) onLog([line]); } });
+  };
   const visibleConstraints = onlySelection
     ? constraints.filter((c) =>
         focusIds ? focusIds.has(c.id) : c.id === selectedConstraintId || c.entityIds.some((id) => selectedIds.has(id)),
@@ -899,6 +911,21 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
             )}{' '}
             {paramMsg('dofLegend', undefined, uiLang)}
           </p>
+        )}
+        {sketchPlan.convertible + sketchPlan.skipped.length > 0 && (
+          <div className="warning-box param-sketch-dims" data-testid="param-sketch-dims" role="status">
+            <span>
+              {sketchPlan.convertible + sketchPlan.skipped.length === 1
+                ? trUi('1 sketch dimension only shows on screen and is left out of PDF, DXF and DWG.', uiLang)
+                : trFmt('{count} sketch dimensions only show on screen and are left out of PDF, DXF and DWG.', { count: sketchPlan.convertible + sketchPlan.skipped.length }, uiLang)}
+              {sketchPlan.skipped.length > 0 && ' ' + sketchDimSkipNote(sketchPlan.skipped, uiLang)}
+            </span>
+            {sketchPlan.convertible > 0 && (
+              <button type="button" className="mini-btn accent" data-testid="param-show-sketch-dims" onClick={showSketchDims}>
+                {trUi('Show sketch dimensions as dimensions', uiLang)} ({sketchPlan.convertible})
+              </button>
+            )}
+          </div>
         )}
         {constraints.length === 0 ? (
           <p className="param-help">

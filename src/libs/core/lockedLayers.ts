@@ -109,5 +109,5 @@ export function unlockLayers(doc: CadDocument, layers: readonly string[]): CadDo
  * copies only the unlocked object, and OFFSET refuses a locked source.
  */
 export const LOCK_CHECKED_COMMANDS: ReadonlySet<string> = new Set([
-  'MOVE', 'COPY', 'ROTATE', 'SCALE', 'MIRROR', 'ERASE', 'EXPLODE', 'ARRAY', 'JOIN', 'ALIGN',
+  'MOVE', 'COPY', 'ROTATE', 'SCALE', 'MIRROR', 'ERASE', 'EXPLODE', 'ARRAY', 'JOIN', 'ALIGN', 'DIMEDIT', 'DRAWORDER',
 ]);

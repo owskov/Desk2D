@@ -33,6 +33,17 @@ function counted(n: number, [one, many]: Pair, lang: AppLanguage, vars: Record<s
 
 export const ENGRAVE_TITLE = key('Engrave File Name / Text');
 export const ENGRAVE_SUBTITLE = key('Single-line text inside each part on its own layer & pen');
+export const SIGN_EXAMPLE = key('Example');
+export const SIGN_LIST = key('One text per part');
+export const SIGN_ONE = key('Single text');
+export const SIGN_HINT = key('Type a name in each row or paste one column. Click a part in the preview to edit its name. The arrows change the order.');
+export const SIGN_COUNT = key('{n} lines for {count} parts. Nothing pasted.');
+export const SIGN_MISSING = key('Enter text for parts {parts}.');
+export const SIGN_HEIGHT = key('Common height (mm)');
+export const SIGN_MAX = key('Largest fit');
+export const SIGN_BAD = key('Does not fit on parts {parts}.');
+export const SIGN_UP = key('Move part {n} up');
+export const SIGN_DOWN = key('Move part {n} down');
 export const COL_TEXT = key('Engrave text');
 export const COL_TEXT_TITLE = key('The text that is engraved. Edit it for one file; ↺ goes back to the template.');
 export const COL_SUB = key('Sub line (free text)');
@@ -163,6 +174,18 @@ export const FRAME_FIND_INSIDE = key('Only a frame — find part inside');
 export const FRAME_ENGRAVE_INSIDE = key('Only a frame — engrave inside');
 
 export const OUTSIDE_PART = key('outside part / in hole');
+// graveringsramme-konflikt-01: the pen follows the layer, the real height with its reason, and what Save writes.
+export const PEN_FROM_LAYER = key('Layer colour');
+export const PEN_FROM_LAYER_TITLE = key('An existing layer keeps its colour and the engraving takes it, so the layer has one colour in the laser program. Typing a pen number turns this off.');
+export const HEIGHT_SHRUNK = key('No room for {wanted} mm here, so the text is {actual} mm.');
+export const SAVED_AS_TEXT = key('Will be saved as text: TEXT with an SHX font.');
+const SAVED_AS_LINES = pair('Will be saved as lines: 1 line, no TEXT.', 'Will be saved as lines: {count} lines, no TEXT.');
+
+/** "Will be saved as lines: 42 lines, no TEXT." in the details, before Save. */
+export function engraveSavedAsLinesText(count: number, lang: AppLanguage): string {
+  return counted(count, SAVED_AS_LINES, lang);
+}
+
 export const OVERLAPS_EDGE = key('overlaps an edge/hole');
 export const CLICK_TO_PLACE = key('· click or drag preview to place');
 const HOLES_AVOIDED = pair('· 1 hole avoided', '· {count} holes avoided');
@@ -215,6 +238,14 @@ const T_MARKS_KEPT = pair(
   '1 closed shape on layer "{layer}" kept as a mark (confirmed) — the text keeps clear of it.',
   '{count} closed shapes on layer "{layer}" kept as marks (confirmed) — the text keeps clear of them.',
 );
+const T_FRAMES_KEPT = pair(
+  '1 frame on engraving layer "{layer}" is a mark, not a cut — the text keeps clear of it.',
+  '{count} frames on engraving layer "{layer}" are marks, not cuts — the text keeps clear of them.',
+);
+/** "1 frame on engraving layer ENGRAVE is a mark, not a cut …" in the row details (graveringsramme-konflikt-01). */
+export function engraveFramesKeptText(count: number, layer: string, lang: AppLanguage): string {
+  return counted(count, T_FRAMES_KEPT, lang, { layer });
+}
 const T_PEN = key('Layer "{layer}" already exists with colour {colour}: the engraving objects get pen {pen} themselves, the layer keeps colour {colour}. If your CAM program reads the pen from the layer, choose pen {colour} or another layer.');
 const T_LOOKALIKES = pair(
   '1 line on layer "{layer}" in this part looks like old engraving but lacks a Desk2D engraving mark, so it is kept. Check the After view and remove it in the drawing only if it is old engraving.',

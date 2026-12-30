@@ -1,3 +1,4 @@
+import { isRail } from '@core/wireRails';
 import { mirrorPoint, rotatePoint, TWO_PI, type Point2D } from '@geom/index';
 import {
   type ArrayCopyItem,
@@ -7,6 +8,7 @@ import {
   type ParametricConstraint,
   type UserParameter,
   type WireNet,
+  asPlainIsoCopy,
   cloneEntity,
   cloneEntitySetWithRemap,
   createBlankDocument,
@@ -14,6 +16,10 @@ import {
   hasOverlappingContainerFillInDocument,
   insertFillInDrawOrder,
   mirrorEntity,
+  getDesignatorPrefix,
+  nextFreeDesignator,
+  isAuxiliaryContact,
+  relayReferences,
   remapWireNetsForCopy,
   rotateEntity,
   scaleEntity,
@@ -350,6 +356,48 @@ function withoutSheetBox<T extends CadEntity>(e: T): T {
   return { ...e, nestCopy: tag };
 }
 
+// Allocate once per prefix per COPY. A contact copied with its coil follows the new coil,
+// even if the contact was selected first. User-defined tags and unrelated blocks stay untouched.
+function numberElectricalCopies(doc: CadDocument, copies: CadEntity[]): void {
+  const next = new Map<string, number>();
+  const paired = new Map<string, string>();
+  const owners = new Set(relayReferences({ entities: copies }).map(tag => tag.toUpperCase()));
+  for (const e of copies) {
+    if (e.type !== 'insert' || !e.blockName.startsWith('ELEC-')) continue;
+    const prefix = getDesignatorPrefix(doc.blocks[e.blockName]);
+    const old = e.attributes?.TAG?.trim().toUpperCase();
+    if (!prefix || !old || !old.startsWith(prefix) || !/^\d+$/.test(old.slice(prefix.length))) continue;
+    if (isAuxiliaryContact(e.blockName) && owners.has(old)) continue;
+    const n = next.get(prefix) ?? Number(nextFreeDesignator(doc, prefix).slice(prefix.length));
+    const TAG = prefix + n;
+    next.set(prefix, n + 1);
+    e.attributes = { ...e.attributes, TAG };
+    if (owners.has(old)) paired.set(old, TAG);
+  }
+  if (paired.size) for (const e of copies) {
+    if (e.type !== 'insert' || !isAuxiliaryContact(e.blockName)) continue;
+    const TAG = paired.get(e.attributes?.TAG?.trim().toUpperCase() ?? '');
+    if (TAG) e.attributes = { ...e.attributes, TAG };
+  }
+}
+
+// Only a complete copy can point at the new rail. Never reconnect a loose copied path by name.
+function copyRails(doc: CadDocument, copies: readonly CadEntity[], used = new Set<string>()) {
+  const keys = new Map<string, string>();
+  if (!copies.some(isRail)) return keys;
+  if (!used.size) for (const e of doc.entities) if (isRail(e)) used.add(e.rail.name.toUpperCase());
+  for (const e of copies) {
+    if (!isRail(e)) continue;
+    const key = e.id;
+    keys.set(e.rail.key, key);
+    let name = e.rail.name;
+    for (let i = 2; used.has(name.toUpperCase()); i++) name = e.rail.name.slice(0, 70) + '-' + i;
+    used.add(name.toUpperCase());
+    e.rail = { key, name };
+  }
+  return keys;
+}
+
 export function prepareSelectionCopy(doc: CadDocument, sources: readonly CadEntity[], op: CopyTransform) {
   const transform =
     op.action === 'move'
@@ -361,6 +409,9 @@ export function prepareSelectionCopy(doc: CadDocument, sources: readonly CadEnti
           : (e: CadEntity) => withoutSheetBox(mirrorEntity(e, op.p1, op.p2));
   const idMap = new Map<string, string>();
   let copies = cloneEntitySetWithRemap(sources, transform, undefined, idMap);
+  if (op.action === 'move' && copies.some(e => e.type === 'insert' && e.blockName.startsWith('ELEC-'))) {
+    numberElectricalCopies(doc, copies);
+  }
   if (op.action === 'mirror') {
     const arcs = new Set(copies.filter((e) => e.type === 'arc').map((e) => e.id));
     if (arcs.size) copies = copies.map((e) => (e.type === 'dimension' ? swapMirroredArcDimRefs(e, arcs) : e));
@@ -382,7 +433,7 @@ export function prepareSelectionCopy(doc: CadDocument, sources: readonly CadEnti
     idMap,
     attachTransform,
   );
-  const copiedWireNets = remapWireNetsForCopy(doc.wireNets, idMap);
+  const copiedWireNets = remapWireNetsForCopy(doc.wireNets, idMap, copyRails(doc, copies));
 
   return {
     copies,
@@ -424,7 +475,7 @@ export function prepareSelectionCopy(doc: CadDocument, sources: readonly CadEnti
         if (!copiedWireNets.length) return healed;
         const movedInserts = new Set<string>();
         for (const net of copiedWireNets) {
-          movedInserts.add(net.from.insertId);
+          if (net.from.kind !== 'rail') movedInserts.add(net.from.insertId);
           movedInserts.add(net.to.insertId);
         }
         return rerouteConnectedWires(healed, movedInserts).doc;
@@ -456,12 +507,13 @@ export function buildArrayCreationWithLinks(
       (!c.dimensionId || srcIds.has(c.dimensionId)),
   );
   const srcWireNets = (doc.wireNets ?? []).filter(
-    (n) => srcIds.has(n.entityId) && srcIds.has(n.from.insertId) && srcIds.has(n.to.insertId),
+    (n) => srcIds.has(n.entityId) && (n.from.kind === 'rail' || srcIds.has(n.from.insertId)) && srcIds.has(n.to.insertId),
   );
   const extraConstraints: ParametricConstraint[] = [];
   const extraWireNets: WireNet[] = [];
+  const railNames = new Set<string>();
   const onItem =
-    srcConstraints.length > 0 || srcWireNets.length > 0
+    srcConstraints.length > 0 || srcWireNets.length > 0 || doc.entities.some(e => isRail(e) && srcIds.has(e.id))
       ? (step: ArrayCopyItem) => {
           if (srcConstraints.length > 0) {
             const tr: CopyAttachmentTransform =
@@ -472,8 +524,9 @@ export function buildArrayCreationWithLinks(
               ...remapConstraintsForCopy(srcConstraints, doc.parameters, step.copies, step.idMap, tr).constraints,
             );
           }
+          const railKeys = copyRails(doc, step.copies, railNames);
           if (srcWireNets.length > 0) {
-            extraWireNets.push(...remapWireNetsForCopy(srcWireNets, step.idMap));
+            extraWireNets.push(...remapWireNetsForCopy(srcWireNets, step.idMap, railKeys));
           }
         }
       : undefined;
@@ -520,9 +573,10 @@ export function collectClipboardLinks(doc: CadDocument, selection: readonly CadE
       });
     }
   }
+  const keys = new Set(selection.filter(isRail).map(e => e.rail.key));
   const wireNets: WireNet[] = [];
   for (const net of doc.wireNets ?? []) {
-    if (ids.has(net.entityId) && ids.has(net.from.insertId) && ids.has(net.to.insertId)) {
+    if (ids.has(net.entityId) && (net.from.kind === 'rail' ? keys.has(net.from.railKey) : ids.has(net.from.insertId)) && ids.has(net.to.insertId)) {
       wireNets.push({
         ...net,
         from: { ...net.from },
@@ -553,7 +607,7 @@ export function remapClipboardAttachments(
     { kind: 'paste', unitFactor, dx, dy },
     targetDoc.parameters,
   );
-  const wireNets = remapWireNetsForCopy(clip.wireNets, idMap);
+  const wireNets = remapWireNetsForCopy(clip.wireNets, idMap, copyRails(targetDoc, pastedEntities));
   return { constraints, wireNets, addedParameters };
 }
 
@@ -569,7 +623,7 @@ export function pasteCopiedLinks(
 ): { entities: CadEntity[]; constraints: ParametricConstraint[]; wireNets: WireNet[]; parameters: UserParameter[] } {
   const scaled = unitFactor === 1 ? copiedEntities : copiedEntities.map((e) => scaleEntityForUnits(e, unitFactor));
   const idMap = new Map<string, string>();
-  const entities = cloneEntitySetWithRemap(scaled, (e) => translateEntity(cloneEntity(e, false), dx, dy), undefined, idMap);
+  const entities = cloneEntitySetWithRemap(scaled, (e) => asPlainIsoCopy(translateEntity(cloneEntity(e, false), dx, dy)), undefined, idMap);
   const { constraints, wireNets, addedParameters } = remapClipboardAttachments(
     targetDoc,
     clip,
