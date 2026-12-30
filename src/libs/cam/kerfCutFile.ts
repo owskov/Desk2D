@@ -168,6 +168,30 @@ export function unsafeNestSheetKerf(doc: CadDocument): boolean {
     kerfSourceEntityIds(e).some(id => !originals.has(id)));
 }
 
+/**
+ * Laser Studio, whole-drawing Laser Clean and agent part files can lose the
+ * source or carry both paths even when every offset is fresh. Check the input
+ * before filtering layers or replacing outlines. As in the sheet guard, a
+ * legacy CAM_KERF path may have lost its source metadata in transit.
+ */
+export function laserCamOutputBlocker(doc: CadDocument, lang: AppLanguage): string | null {
+  const pending = [doc.entities];
+  const visited = new Set<string>();
+  while (pending.length) {
+    for (const e of pending.pop()!) {
+      if (e.camKerf || e.layer.toUpperCase() === CAM_KERF_LAYER) {
+        return trUi('CAM toolpaths in this drawing could cause missing cuts or cut an edge twice. This operation is blocked. No file was written and the drawing is unchanged.', lang);
+      }
+      if (e.type !== 'insert' || visited.has(e.blockName)) continue;
+      visited.add(e.blockName);
+      if (Object.prototype.hasOwnProperty.call(doc.blocks, e.blockName)) {
+        pending.push(doc.blocks[e.blockName].entities);
+      }
+    }
+  }
+  return null;
+}
+
 export const nestSheetKerfWarning = (lang: AppLanguage): string =>
   trUi('Sheet export blocked. CAM paths can cut an edge twice or miss a cut. Recalculating does not unlock export. Before cutting older files, check each layer for missing or duplicate paths and markings.', lang);
 

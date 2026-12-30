@@ -2,6 +2,7 @@ import { COMMAND_CATALOG, resolveCommandName, searchCommands } from '../core/com
 import { documentBBox, type CadDocument } from '@core/index';
 import { startCommand } from '../../engine/commandRunner';
 import { nestParts2D } from '../cam/nestingEngine';
+import { laserCamOutputBlocker } from '../cam/kerfCutFile';
 import { isKerfToolpath } from '../cam/kerfSources';
 import { analyzeSplitParts, buildSplitPartsExportBatch, createDefaultSplitProfile, resolveSplitPartsForExport } from '../export/partSplitter';
 import type { AgentHostIO, AgentToolResult } from './types';
@@ -81,6 +82,10 @@ export async function runWorkshopTool(name: string, args: Record<string, unknown
         + (result.grainLockedPartIds?.length ? ' ' + result.grainLockedPartIds.length + ' parts have a fixed grain and lie with it along the sheet width (turned 180° at most).' : ''),
       data: { placedCount, sheetsUsed, utilizationPct, unplacedIds, unplacedReasons, skippedEntities, timedOut, leftOut, doubtfulLayers,
         ...(result.grainLockedPartIds?.length ? { grainLockedParts: result.grainLockedPartIds.length } : {}) } } };
+  }
+  if (args.outputDir !== undefined) {
+    const error = laserCamOutputBlocker(doc, 'en');
+    if (error) return { reply: { ok: false, mutated: false, summary: error, error } };
   }
   const profile = createDefaultSplitProfile();
   profile.exportFormat = 'dxf';

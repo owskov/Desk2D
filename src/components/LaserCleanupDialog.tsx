@@ -41,6 +41,7 @@ import { readerUnitsMessage } from '../libs/dxf/unitsText';
 import { LC_STUDIO, laserCleanMessage, laserCountsSummary, laserRuleText, lcCount, lcText } from '../libs/laser/laserCleanText';
 import { laserLayerPlanView } from '../libs/laser/laserLayerPlanView';
 import { LayerRoleButtons } from './LaserLayerRoleButtons';
+import { laserCamOutputBlocker } from '../libs/cam/kerfCutFile';
 import { laserDrawingScope, laserNestScope, laserNestSelectionDoubles, laserNestTagsMissing, type LaserNestScope } from '../libs/laser/laserNestScope';
 import { nestExportQuestionText } from '../libs/cam/nestExport';
 import type { Point2D } from '@geom/index';
@@ -717,6 +718,12 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
     const drawing = item.source.kind === 'custom' ? (item.source.data as DrawingSourceData) : null;
     const scopeIds = drawing ? laserDrawingScope(drawing.doc, drawing.selected, nestSheetsOnlyRef.current) : null;
     const scope = scopeIds ? new Set(scopeIds) : null;
+    // Whole drawing can also arrive as Select All or as an uploaded file.
+    // The packed sheets and a genuine partial selection keep their own rules.
+    if (!scope || drawing?.selected.size === parsed.doc.entities.length) {
+      const error = laserCamOutputBlocker(parsed.doc, l);
+      if (error) return { error };
+    }
     if (badUnits && !correctUnits) {
       return {
         result: { sourceLayers: collectLaserSourceLayers(parsed.doc, scope) } satisfies LaserItemResult,

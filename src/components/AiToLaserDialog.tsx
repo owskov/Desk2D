@@ -72,6 +72,7 @@ import {
 } from '../libs/laser/laserHeal';
 import {
   kerfSourceEntityIds,
+  laserCamOutputBlocker,
   laserKerfUsedText,
   refreshStaleKerfToolpaths,
   staleKerfFileText,
@@ -817,7 +818,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   const drawingData = drawingSource?.kind === 'custom' ? (drawingSource.data as DrawingSourceData) : undefined;
   const [kerfRev, setKerfRev] = useState(0);
   const staleKerfCount = useMemo(
-    () => (drawingData ? substituteKerfToolpaths(drawingData.doc, drawingData.scopeIds).stale.length : 0),
+    () => (drawingData && !laserCamOutputBlocker(drawingData.doc, uiLang) ? substituteKerfToolpaths(drawingData.doc, drawingData.scopeIds).stale.length : 0),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [kerfRev],
   );
@@ -882,6 +883,8 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       if (!('error' in parsed)) parsedCache.current.set(item.id, parsed);
     }
     if ('error' in parsed) return { error: parsed.error };
+    const error = laserCamOutputBlocker(parsed.doc, uiLangRef.current);
+    if (error) return { error };
 
     const curPlan = planRef.current;
     const healOn = healRef.current;

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { CadDocument, CadEntity, computeDimensionGeometry, createBlankDocument, DimensionEntity } from '@core/index';
 import { COMMAND_CATALOG } from '../core/commands';
 import { calloutCount } from './autoDimension';
+import { applyKerfToolpathPlan, planKerfToolpaths } from '../cam/camOps';
 import { AgentSessionManager } from './sessionManager';
 import { executeAgentTool } from './toolExecutor';
 import { AgentDirectoryEntry, AgentHostIO, AgentToolResult } from './types';
@@ -752,6 +753,32 @@ describe('desktop agent tools', () => {
     const none = await executeAgentTool(empty, 'cad_auto_dimension', {});
     expect(none.ok).toBe(false);
     expect(none.mutated).not.toBe(true);
+  });
+
+  it('blocks laser changes and every split output before the first write, but permits inspection', async () => {
+    const doc = (await plateSession(true)).getDocument();
+    const toolpaths = applyKerfToolpathPlan(doc, planKerfToolpaths(doc, [doc.entities[0].id], 1));
+    expect(toolpaths.entities.some(e => e.camKerf)).toBe(true);
+    const mgr = new AgentSessionManager(toolpaths);
+    const disk = makeDisk({ 'existing.dxf': 'original' });
+    const before = structuredClone(mgr.getDocument());
+    for (const [tool, args] of [
+      ['cad_laser_cleanup', { exportPath: 'existing.dxf', overwrite: true, apply: false }],
+      ['cad_laser_cleanup', {}],
+      ['cad_split_parts', { outputDir: 'parts', bom: true }],
+    ] as const) {
+      const result = await executeAgentTool(mgr, tool, args, disk.io);
+      expect(result.ok).toBe(false);
+      expect(result.error).toMatch(/CAM.*twice/);
+      expect(result.mutated).not.toBe(true);
+      expect(disk.writes).toEqual([]);
+      expect(disk.text('existing.dxf')).toBe('original');
+      expect(mgr.getDocument()).toEqual(before);
+    }
+    expect((await executeAgentTool(mgr, 'cad_split_parts', {}, disk.io)).ok).toBe(true);
+    expect((await executeAgentTool(mgr, 'cad_laser_cleanup', { apply: false }, disk.io)).ok).toBe(true);
+    expect(disk.writes).toEqual([]);
+    expect(mgr.getDocument()).toEqual(before);
   });
 
   it('cad_laser_cleanup removes text and dimensions, keeps the cut contours and writes a cutter-ready DXF', async () => {

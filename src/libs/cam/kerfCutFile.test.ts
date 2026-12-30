@@ -13,7 +13,7 @@ import { scaleEntityForUnits } from '../core/pasteUnits';
 import { deserializeProject, serializeProject } from '@export/projectIO';
 import { applyKerfToolpathPlan, getKerfPaths, planKerfToolpaths } from './camOps';
 import { kerfWidthMatches } from './kerfValidation';
-import { unsafeNestSheetKerf, nestSheetsStaleKerf, refreshStaleKerfToolpaths, staleKerfToolpaths } from './kerfCutFile';
+import { laserCamOutputBlocker, unsafeNestSheetKerf, nestSheetsStaleKerf, refreshStaleKerfToolpaths, staleKerfToolpaths } from './kerfCutFile';
 import { nestSheetsOnlyDoc } from './nestExport';
 import { nestParts2D } from './nestingEngine';
 
@@ -46,6 +46,37 @@ function holeOffsetMm(d: CadDocument, holeId = 'H'): number {
   if (hole.type !== 'circle' || path.type !== 'circle') throw new Error('circle expected');
   return (hole.radius - path.radius + dist(hole.center, path.center)) * MM[d.settings.units];
 }
+
+describe('laser and agent exports with CAM paths', () => {
+  it('blocks current, partial, moved and orphaned paths even after reopening', () => {
+    const full = withKerf(plate(), 3);
+    const partial = withKerf(plate(), 3, ['H']);
+    const stale = moveEntity(full, 'P', 2);
+    const orphan = { ...full, entities: full.entities.filter(e => e.id !== 'H') };
+    for (const original of [full, partial, stale, orphan]) {
+      const doc = deserializeProject(serializeProject(original));
+      const before = serializeProject(doc);
+      expect(laserCamOutputBlocker(doc, 'en')).toMatch(/CAM.*twice/);
+      expect(serializeProject(doc)).toEqual(before);
+    }
+  });
+
+  it('detects moved and legacy paths without blocking an unused layer or block', () => {
+    const doc = withKerf(plate(), 3);
+    const path = doc.entities.find(e => e.camKerf)!;
+    doc.entities = doc.entities.filter(e => !e.camKerf);
+    const insert: CadEntity = { ...makeBaseProps(doc), id: 'B', type: 'insert', blockName: 'part',
+      position: pt(0, 0), scaleX: 1, scaleY: 1, rotation: 0 };
+    doc.blocks.part = { name: 'part', basePoint: pt(0, 0), entities: [insert, { ...path, layer: '0', visible: false }] };
+    expect(laserCamOutputBlocker(doc, 'en')).toBeNull();
+    doc.entities.push(insert);
+    expect(laserCamOutputBlocker(doc, 'en')).toMatch(/CAM/);
+    doc.blocks.part.entities = [insert];
+    expect(laserCamOutputBlocker(doc, 'en')).toBeNull();
+    doc.entities.push({ ...path, camKerf: undefined, layer: 'cam_kerf' });
+    expect(laserCamOutputBlocker(doc, 'en')).toMatch(/CAM/);
+  });
+});
 
 describe('kerf-foraeldet-skaerefil-01: a cut file never uses an out-of-date kerf toolpath', () => {
   for (const units of ['mm', 'in'] as const) {

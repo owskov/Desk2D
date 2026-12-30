@@ -1,3 +1,4 @@
+import { laserCamOutputBlocker } from '../cam/kerfCutFile';
 import { planExportCleanup } from '@core/exportCleanup';
 import { annotationLayerFor } from '@core/annotationLayer';
 import { lockedRefusalLine, lockedSkippedLine, splitLocked } from '@core/lockedLayers';
@@ -2983,6 +2984,10 @@ export async function executeAgentTool(
             summary: 'The drawing is empty — open a drawing first (cad_open).',
             error: 'Nothing to clean: the drawing has no objects.',
           };
+        }
+        if (exportPath || args.apply !== false) {
+          const error = laserCamOutputBlocker(session.doc, 'en');
+          if (error) return { ok: false, mutated: false, summary: error, error };
         }
         const result = cleanDocumentForLaser(session.doc, profile);
         const warnings = result.warnings.slice(0, 20);
