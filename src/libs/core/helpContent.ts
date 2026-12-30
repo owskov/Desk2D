@@ -693,7 +693,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Toggle Live Constraints (CONSTR) on the Status Bar, the Parametric Ribbon tab, or press F6 (or type CONSTRAINTINFER).',
       'Draw with LINE, PLINE, RECTANG, CIRCLE, or ARC — live inference badges (H, V, ⊥, ∥, T, ●, ◎) preview and magnetically align geometry as you move the cursor.',
       'Hold Ctrl while drawing to temporarily suspend constraint inference for a single pick.',
-      'Type an exact length, radius, diameter, or rectangle dimensions to auto-attach a driving dimension (Auto-Dim toggle). Auto Constrain is different: it adds the shape rules existing geometry already follows, without duplicates.',
+      'Type an exact length, radius, diameter, or rectangle dimensions to auto-attach a driving dimension (Auto-Dim toggle). Auto Constrain is different: it adds the shape rules existing geometry already follows, without duplicates. Ends that almost meet, less than 5% of the shorter edge apart, are joined too.',
       'Click a constraint badge on canvas to select it and press Delete to remove just that one; click a dimension badge again to edit its value. Many rules on one spot fold into a "+N" badge.',
       'Parameters (Parametric tab) lists variables and every constraint with the object it sits on: edit a variable in the table and the drawing updates beside the panel; click a row to select that constraint on the canvas.',
       'A dimension value can be a number, a variable (width) or a formula (width/2 + 10). When a new rule conflicts, the message names the rule in the way and offers to remove it in one click.',
@@ -701,7 +701,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     ],
     tips: [
       'Constrained geometry is color-coded by degrees of freedom: light blue = can still move, green = fully defined, red = over-defined/conflict (toggle with Badges).',
-      'New dimensions keep the first picked object in place, so changing a width does not move the opposite side or the height.',
+      'New dimensions and shape rules keep the first picked object in place, and the prompt says which one stays. Concentric never pulls an arc out of its outline: the free circle moves instead.',
       'Drag grips on constrained shapes to watch connected lines and arcs flex in real time.',
       'Dimensions made with Dim Constraint, DCHORIZ, DCVERT, DCDISTANCE or Auto-Dim only show on screen. To print and export them, click Show sketch dimensions as dimensions in Parameters & constraints or in Check Drawing Before Export: each one becomes a drawing dimension that still drives the shape, and one Ctrl+Z undoes it.',
     ],

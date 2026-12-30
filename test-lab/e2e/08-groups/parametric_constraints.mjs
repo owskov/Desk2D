@@ -1374,6 +1374,64 @@ export default {
         return 'The Builder kept one length rule and its physical reference through edits from 10 to 12 and then 14';
       });
 
+      await recordStep('A value field chosen in the list opens in front of the panel, and a corner under a symbol stays reachable', 'Parameters list → value field; select → corner grip under a symbol', 'Docked panel + canvas grip', async () => {
+        const [base] = await sketch([line('0,0', '40,0')]);
+        const dim = cons(await pick('DCDISTANCE', [[20, 0]], '40')).find((c) => c.kind === 'distance');
+        assert(dim, 'No distance rule on the line');
+        // From the list: the field is in front of the panel, has the cursor and changes the line.
+        await ribbon('PARAMETERS');
+        const row = page.locator('[data-testid="param-constraint-row"]').first();
+        await row.click();
+        const popover = page.getByTestId('constraint-inline-popover');
+        await popover.waitFor({ state: 'visible', timeout: 4000 });
+        await page.waitForFunction(() => document.activeElement?.closest('[data-testid="constraint-inline-popover"]'), null, { timeout: 4000 });
+        const box = await popover.boundingBox();
+        const onTop = await page.evaluate(({ x, y }) => Boolean(document.elementFromPoint(x, y)?.closest('[data-testid="constraint-inline-popover"]')), { x: box.x + box.width / 2, y: box.y + box.height / 2 });
+        assert(onTop, 'The value field opened from the list is hidden behind another window');
+        const depth = (await summary()).undoDepth;
+        await page.keyboard.press('Control+a');
+        await page.keyboard.type('55');
+        await page.keyboard.press('Enter');
+        await waitRaf(page);
+        let doc = await getActiveDoc(page);
+        assert(near(len(ent(doc, base)), 55) && (await summary()).undoDepth === depth + 1, `The value from the list did not set the length in one step: ${len(ent(doc, base))}`);
+        await page.locator('.modal-docked .modal-header h3').first().click();
+        await escapeAll();
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        // A corner placed right under the symbol: selecting the corner's line and clicking the corner takes its grip.
+        const badge = (await constraintBadges()).find((b) => b.constraintId === dim.id && !b.overflowCount);
+        assert(badge, 'No symbol for the distance rule');
+        const vp = await page.getByTestId('cad-viewport').boundingBox();
+        const under = await page.evaluate(({ x, y }) => window.__DESK2D_TEST__.screenToWorld(x, y, 0), { x: badge.x + badge.w / 2, y: badge.y + badge.h / 2 });
+        const cx = Math.round(under.x * 100) / 100, cy = Math.round(under.y * 100) / 100;
+        for (const token of line(`${cx},${cy}`, `${cx},${cy + 40}`)) await submitCli(page, token);
+        await escapeAll();
+        doc = await getActiveDoc(page);
+        const post = doc.entities.find((e) => e.id !== base && e.type === 'line');
+        const corner = await page.evaluate(({ x, y }) => window.__DESK2D_TEST__.worldToScreen(x, y, 0), { x: cx, y: cy });
+        const again = (await constraintBadges()).find((b) => b.constraintId === dim.id && !b.overflowCount);
+        assert(again && corner.x > again.x && corner.x < again.x + again.w && corner.y > again.y && corner.y < again.y + again.h,
+          `Fixture: the corner (${corner.x},${corner.y}) is not under the symbol ${JSON.stringify(again)}`);
+        await clickWorld(cx, cy + 30);
+        assert(JSON.stringify((await summary()).selectionIds) === JSON.stringify([post.id]), 'The upright line was not selected');
+        const before = (await summary()).undoDepth;
+        await page.mouse.click(vp.x + corner.x, vp.y + corner.y);
+        await waitRaf(page);
+        const grip = await page.evaluate(() => window.__DESK2D_TEST__.getOverlayState().activeGrip);
+        assert(grip && grip.entityId === post.id, `The symbol took the click on the corner instead of its grip: ${JSON.stringify(grip)}`);
+        assert(!(await popover.isVisible()), 'The click on the corner opened the value field');
+        await clickWorld(cx + 10, cy - 10);
+        doc = await getActiveDoc(page);
+        const moved = ent(doc, post.id);
+        assert(near(moved.p1.x, cx + 10, 0.5) && near(moved.p1.y, cy - 10, 0.5) && near(len(ent(doc, base)), 55),
+          `The corner did not move to the click: ${JSON.stringify(moved.p1)}`);
+        assert((await summary()).undoDepth === before + 1, 'Moving the corner took more than one Undo step');
+        await capture('corner-grip-under-symbol');
+        await escapeAll();
+        return `Field in front of the panel set 40 → 55 in one step; the corner under the symbol moved to (${moved.p1.x.toFixed(2)}, ${moved.p1.y.toFixed(2)})`;
+      });
+
       await recordStep('A reversed arc keeps its editable length badge on the visible curve', 'Distance → zoom to arc → REVERSE → edit the badge', 'Zoom window + canvas badge', async () => {
         const [id] = await sketch([['ARC', '10,0', '5,5', '0,0']], ['-5,-8', '18,14']);
         const dim = cons(await pick('DCDISTANCE', [[5, 5]], '10')).find((c) => c.kind === 'distance');

@@ -1047,7 +1047,7 @@
         "Activez ou désactivez les Contraintes dynamiques (CONSTR) dans la barre d'état, l'onglet Paramétrique du ruban, ou appuyez sur F6 (ou tapez CONSTRAINTINFER).",
         "Dessinez avec LINE, PLINE, RECTANG, CIRCLE ou ARC — les badges d'inférence en direct (H, V, ⊥, ∥, T, ●, ◎) prévisualisent et alignent magnétiquement la géométrie au fil du déplacement du curseur.",
         "Maintenez la touche Ctrl enfoncée pendant le dessin pour suspendre temporairement l'inférence des contraintes le temps d'un point.",
-        "Saisissez une longueur, un rayon, un diamètre ou des dimensions de rectangle exacts pour associer automatiquement une cote pilotante (option Cote auto). Contrainte auto est différent : il ajoute les règles de forme que la géométrie existante respecte déjà, sans doublons.",
+        "Saisissez une longueur, un rayon, un diamètre ou des dimensions de rectangle exacts pour associer automatiquement une cote pilotante (option Cote auto). Contrainte auto est différent : il ajoute les règles de forme que la géométrie existante respecte déjà, sans doublons. Les extrémités qui se touchent presque, à moins de 5 % de l'arête la plus courte, sont aussi jointes.",
         "Cliquez sur un badge de contrainte sur le canevas pour le sélectionner et appuyez sur Delete pour supprimer uniquement cette contrainte ; cliquez à nouveau sur un badge de cote pour modifier sa valeur. Plusieurs règles au même endroit se regroupent sous un badge « +N ».",
         "Paramètres (onglet Paramétrique) liste les variables et chaque contrainte avec l'objet associé : modifiez une variable dans le tableau et le dessin se met à jour à côté du panneau ; cliquez sur une ligne pour sélectionner cette contrainte sur le canevas.",
         "La valeur d'une cote peut être un nombre, une variable (largeur) ou une formule (largeur/2 + 10). Lorsqu'une nouvelle règle entre en conflit, le message indique la règle bloquante et propose de la supprimer en un clic.",
@@ -1055,7 +1055,7 @@
       ],
       "tips": [
         "La géométrie contrainte est codée par couleur selon ses degrés de liberté : bleu clair = encore mobile, vert = entièrement défini, rouge = sur-contraint/conflit (affichable via Badges).",
-        "Les nouvelles cotes maintiennent le premier objet sélectionné en place : modifier une largeur ne déplace ni le côté opposé ni la hauteur.",
+        "Les nouvelles cotes et règles de forme gardent en place le premier objet choisi, et l'invite indique celui qui reste. Concentrique n'arrache jamais un arc de son contour : c'est le cercle libre qui se déplace.",
         "Faites glisser les poignées sur des formes contraintes pour voir les lignes et arcs reliés s'ajuster en temps réel.",
         "Les cotes créées avec Contrainte de cote, DCHORIZ, DCVERT, DCDISTANCE ou Cotation auto n'apparaissent qu'à l'écran. Pour les imprimer et les exporter, cliquez sur Afficher les cotes d'esquisse comme cotes dans Paramètres et contraintes ou dans Vérifier le dessin avant export : chacune devient une cote du dessin qui pilote toujours la forme, et un seul Ctrl+Z l'annule."
       ]

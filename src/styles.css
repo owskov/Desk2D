@@ -16082,6 +16082,11 @@ div.ribbon-smart-wide {
   pointer-events: auto;
 }
 
+/* The value field of a rule is drawn on the page, in front of docked panels (bindinger-valg-01). */
+.constraint-inline-popover.is-floating {
+  position: fixed;
+  z-index: 130;
+}
 /* Templates flyout beside File → New from Template (skabelon-indgange-01): same list as + ▾, on screen at 1366×768. */
 .cad-file-menu.file-menu-flyout {
   z-index: 1201;

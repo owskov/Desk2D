@@ -1029,7 +1029,7 @@
         "Schakel Live beperkingen (CONSTR) in via de Statusbalk, het Lint-tabblad Parametrisch of druk op F6 (of typ CONSTRAINTINFER).",
         "Teken met LINE, PLINE, RECTANG, CIRCLE of ARC — live afleidingsbadges (H, V, ⊥, ∥, T, ●, ◎) geven een voorbeeld en lijnen geometrie magnetisch uit terwijl je de cursor beweegt.",
         "Houd Ctrl ingedrukt tijdens het tekenen om het afleiden van beperkingen voor één klik tijdelijk te onderbreken.",
-        "Typ een exacte lengte, straal, diameter of rechthoekmaten om automatisch een sturende maatvoering toe te voegen (schakelaar Auto-Dim). Auto-beperken werkt anders: dat voegt de vormregels toe waaraan bestaande geometrie al voldoet, zonder duplicaten.",
+        "Typ een exacte lengte, straal, diameter of rechthoekmaten om automatisch een sturende maatvoering toe te voegen (schakelaar Auto-Dim). Auto-beperken werkt anders: dat voegt de vormregels toe waaraan bestaande geometrie al voldoet, zonder duplicaten. Uiteinden die elkaar bijna raken, minder dan 5% van de kortste rand uit elkaar, worden ook verbonden.",
         "Klik op een beperkingsbadge op het tekenveld om deze te selecteren en druk op Delete om alleen die ene te verwijderen; klik nogmaals op een maatbadge om de waarde te wijzigen. Meerdere regels op één punt worden samengevouwen tot een \"+N\"-badge.",
         "Parameters (tabblad Parametrisch) toont alle variabelen en elke beperking met het bijbehorende object: bewerk een variabele in de tabel en de tekening werkt direct naast het paneel bij; klik op een rij om die beperking op het tekenveld te selecteren.",
         "Een maatwaarde kan een getal, een variabele (breedte) of een formule (breedte/2 + 10) zijn. Bij een conflict met een nieuwe regel noemt de melding de regel die in de weg zit en kun je die met één klik verwijderen.",
@@ -1037,7 +1037,7 @@
       ],
       "tips": [
         "Geometrie met beperkingen krijgt een kleur volgens de vrijheidsgraden: lichtblauw = kan nog bewegen, groen = volledig bepaald, rood = overbepaald/conflict (aan/uit via Badges).",
-        "Nieuwe maatvoeringen houden het eerst gekozen object op zijn plaats, zodat het aanpassen van een breedte de tegenoverliggende zijde of hoogte niet verschuift.",
+        "Nieuwe maten en vormregels houden het eerst gekozen object op zijn plaats, en de prompt zegt welk object blijft staan. Concentrisch trekt nooit een boog uit zijn contour: de vrije cirkel wordt in plaats daarvan verplaatst.",
         "Sleep grips van vormen met beperkingen om verbonden lijnen en bogen in realtime te zien meebewegen.",
         "Maten gemaakt met Maatbeperking, DCHORIZ, DCVERT, DCDISTANCE of Auto-maat staan alleen op het scherm. Klik op Schetsmaten als maten tonen in Parameters & beperkingen of in Tekening controleren vóór export om ze af te drukken en te exporteren: elke maat wordt een tekeningmaat die de vorm nog steeds stuurt, en één Ctrl+Z maakt het ongedaan."
       ]

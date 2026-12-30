@@ -966,7 +966,7 @@
         "Attiva o disattiva Vincoli dinamici (CONSTR) nella Barra di stato, nella scheda Parametrico oppure premi F6 (o digita CONSTRAINTINFER).",
         "Disegna con LINE, PLINE, RECTANG, CIRCLE o ARC: i badge di deduzione live (H, V, ⊥, ∥, T, ●, ◎) mostrano l'anteprima e allineano magneticamente la geometria mentre muovi il cursore.",
         "Tieni premuto Ctrl mentre disegni per sospendere temporaneamente la deduzione dei vincoli per un singolo punto.",
-        "Digita una lunghezza, un raggio, un diametro o le dimensioni di un rettangolo esatti per applicare automaticamente una quota guida (opzione Quota auto). Vincolo auto funziona diversamente: aggiunge le regole geometriche già soddisfatte dalla geometria esistente, senza duplicati.",
+        "Digita una lunghezza, un raggio, un diametro o le dimensioni di un rettangolo esatti per applicare automaticamente una quota guida (opzione Quota auto). Vincolo auto funziona diversamente: aggiunge le regole geometriche già soddisfatte dalla geometria esistente, senza duplicati. Anche le estremità che quasi si toccano, a meno del 5% del lato più corto, vengono unite.",
         "Fai clic su un badge di vincolo nell'area grafica per selezionarlo e premi Canc per rimuovere solo quello; fai clic di nuovo su un badge di quota per modificarne il valore. Più vincoli nello stesso punto si raggruppano in un badge \"+N\".",
         "Parametri (scheda Parametrico) elenca le variabili e tutti i vincoli con l'oggetto associato: modifica una variabile nella tabella e il disegno si aggiorna accanto al pannello; fai clic su una riga per selezionare quel vincolo sull'area grafica.",
         "Un valore di quota può essere un numero, una variabile (width) o una formula (width/2 + 10). Quando una nuova regola entra in conflitto, il messaggio indica la regola in contrasto e permette di rimuoverla con un clic.",
@@ -974,7 +974,7 @@
       ],
       "tips": [
         "La geometria vincolata è colorata in base ai gradi di libertà: azzurro = ancora libera di muoversi, verde = completamente definita, rosso = sovravincolata/conflitto (attivabile con Badge).",
-        "Le nuove quote mantengono fisso il primo oggetto selezionato, così modificare una larghezza non sposta il lato opposto né l'altezza.",
+        "Le nuove quote e regole di forma tengono fermo il primo oggetto scelto, e il messaggio dice quale resta fermo. Concentrico non stacca mai un arco dal suo contorno: si sposta invece il cerchio libero.",
         "Trascina i grip sulle forme vincolate per osservare linee e archi collegati adattarsi in tempo reale.",
         "Le quote create con Vincolo di quota, DCHORIZ, DCVERT, DCDISTANCE o Auto-Quota appaiono solo a schermo. Per stamparle ed esportarle, fai clic su Mostra quote di schizzo come quote in Parametri e vincoli o in Controlla disegno prima dell'esportazione: ognuna diventa una quota del disegno che continua a guidare la forma, e un solo Ctrl+Z annulla."
       ]

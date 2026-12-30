@@ -976,7 +976,7 @@
         "Activa Restricciones en vivo (CONSTR) en la Barra de estado, en la pestaña Paramétrico de la cinta o pulsando F6 (o escribiendo CONSTRAINTINFER).",
         "Dibuja con LINE, PLINE, RECTANG, CIRCLE o ARC: las insignias de inferencia en vivo (H, V, ⊥, ∥, T, ●, ◎) previsualizan y alinean magnéticamente la geometría mientras mueves el cursor.",
         "Mantén pulsada la tecla Ctrl al dibujar para suspender temporalmente la inferencia de restricciones en un punto.",
-        "Escribe una longitud, radio, diámetro o dimensiones de rectángulo exactas para adjuntar automáticamente una cota directora (opción Autocota). Autorrestringir es distinto: añade las reglas geométricas que la geometría existente ya cumple, sin duplicados.",
+        "Escribe una longitud, radio, diámetro o dimensiones de rectángulo exactas para adjuntar automáticamente una cota directora (opción Autocota). Autorrestringir es distinto: añade las reglas geométricas que la geometría existente ya cumple, sin duplicados. Los extremos que casi se tocan, a menos del 5 % de la arista más corta, también se unen.",
         "Haz clic en una insignia de restricción en el lienzo para seleccionarla y pulsa Suprimir para eliminar solo esa; haz clic de nuevo en una insignia de cota para editar su valor. Varias reglas en el mismo punto se agrupan en una insignia «+N».",
         "Parámetros (pestaña Paramétrico) muestra las variables y cada restricción con el objeto al que pertenece: edita una variable en la tabla y el dibujo se actualiza junto al panel; haz clic en una fila para seleccionar esa restricción en el lienzo.",
         "Un valor de cota puede ser un número, una variable (ancho) o una fórmula (ancho/2 + 10). Cuando una regla nueva entra en conflicto, el mensaje indica qué regla estorba y ofrece quitarla con un clic.",
@@ -984,7 +984,7 @@
       ],
       "tips": [
         "La geometría restringida se colorea según sus grados de libertad: azul claro = aún puede moverse, verde = totalmente definida, rojo = sobrerrestringida/conflicto (alterna con Insignias).",
-        "Las cotas nuevas mantienen fijo el primer objeto designado, de modo que cambiar un ancho no mueve el lado opuesto ni la altura.",
+        "Las nuevas cotas y reglas de forma mantienen en su sitio el primer objeto elegido, y el mensaje indica cuál se queda quieto. Concéntrico nunca separa un arco de su contorno: en su lugar se mueve el círculo libre.",
         "Arrastra pinzamientos en formas restringidas para ver cómo líneas y arcos conectados se adaptan en tiempo real.",
         "Las cotas creadas con Restricción de cota, DCHORIZ, DCVERT, DCDISTANCE o Autocota solo se ven en pantalla. Para imprimirlas y exportarlas, haga clic en Mostrar cotas de croquis como cotas en Parámetros y restricciones o en Comprobar dibujo antes de exportar: cada una pasa a ser una cota del dibujo que sigue controlando la forma, y un solo Ctrl+Z lo deshace."
       ]

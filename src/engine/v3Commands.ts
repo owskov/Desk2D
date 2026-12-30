@@ -164,6 +164,7 @@ import {
   pickCurveTarget,
   polylineSegmentRefs,
   redundantRuleFeedback,
+  opensOutlineJoint,
 } from '@parametric/index';
 import type { ActiveCommandState, CommandActionResult, CommandPointMeta, CommandPreview } from './commandRunner';
 import { lockedRefusalLine, splitLocked } from '@core/lockedLayers';
@@ -1439,6 +1440,23 @@ function circleCentreJoinLogs(cmd: string, c: ParametricConstraint, e1: CadEntit
   return hit ? [paramMsg('gcCircleCentre', { cmd })] : [];
 }
 
+/**
+ * Concentric between two round objects. The first one picked stays; but when that would pull an arc loose from the
+ * outline it sits in, the other object moves instead. When both orders pull an outline apart the rule is refused and
+ * nothing changes (bindinger-valg-01).
+ */
+function applyConcentricKeepingOutlines(
+  doc: CadDocument,
+  c: ParametricConstraint,
+): { res: ReturnType<typeof applyDirectConstraintPatch>; c: ParametricConstraint; swapped: boolean } {
+  const res = applyDirectConstraintPatch(doc, [c]);
+  if (c.kind !== 'concentric' || res.rolledBack || !opensOutlineJoint(doc, res.doc)) return { res, c, swapped: false };
+  const other: ParametricConstraint = { ...c, entityIds: [c.entityIds[1], c.entityIds[0]] };
+  const res2 = applyDirectConstraintPatch(doc, [other]);
+  if (!res2.rolledBack && !opensOutlineJoint(doc, res2.doc)) return { res: res2, c: other, swapped: true };
+  return { res: { doc, rolledBack: true, warning: paramMsg('gcConcentricTear') }, c, swapped: false };
+}
+
 /** Resolve selected entities in user selection order (not document creation order!). */
 function orderedSelectedEntities(doc: CadDocument, selectedIds: ReadonlySet<string>): CadEntity[] {
   if (selectedIds.size === 0) return [];
@@ -1573,6 +1591,29 @@ function figureSpanTarget(
     value: span,
     part: vertical ? 'height' : 'width',
   };
+}
+
+/** The click is on the centre of this circle or arc (within the pick distance). */
+function isRoundCentreClick(e: CadEntity, pt: Point2D, tol: number): boolean {
+  return (e.type === 'circle' || e.type === 'arc') && Math.hypot(pt.x - e.center.x, pt.y - e.center.y) <= tol;
+}
+
+/**
+ * The visible, unlocked circle or arc whose centre was clicked, nearest first (bindinger-valg-01): a hole is placed
+ * from its centre, and there is nothing drawn there to hit.
+ */
+function roundCentreAt(doc: CadDocument, pt: Point2D, tol: number, ok: (e: CadEntity) => boolean): CadEntity | null {
+  let best: CadEntity | null = null;
+  let bestD = Infinity;
+  for (const e of doc.entities) {
+    if ((e.type !== 'circle' && e.type !== 'arc') || !isEntityVisible(e, doc) || isEntityLocked(e, doc)) continue;
+    const d = Math.hypot(pt.x - e.center.x, pt.y - e.center.y);
+    if (d <= tol && d < bestD && ok(e)) {
+      best = e;
+      bestD = d;
+    }
+  }
+  return best;
 }
 
 /** "Vertical distance · height, left edge": the tool name plus the part of the figure it binds. */
@@ -2263,8 +2304,8 @@ export function tryStartV3Command(
         isEntityCompatibleForConstraint(gcSpec.kind, e1, 0) &&
         isEntityCompatibleForConstraint(gcSpec.kind, e2, 1, [e1])
       ) {
-        const c = buildGeomConstraintForPair(gcSpec.kind, e1, e2);
-        const res = applyDirectConstraintPatch(doc, [c]);
+        const picked = applyConcentricKeepingOutlines(doc, buildGeomConstraintForPair(gcSpec.kind, e1, e2));
+        const { res, c } = picked;
         if (res.rolledBack) {
           const resolve = conflictResolveState(cmd, doc, { constraints: [c] }, res.removableIds);
           return { nextState: resolve, logs: [`${cmd}: ${res.warning ?? paramMsg('gcConflictSkipped')}`] };
@@ -2275,6 +2316,7 @@ export function tryStartV3Command(
           pushUndo: true,
           logs: [
             paramMsg('pickApplied', { label: `${cmd}: ${constraintKindName(gcSpec.kind)}`, n: 2 }),
+            ...(picked.swapped ? [paramMsg('gcConcentricKept', { cmd })] : []),
             ...circleCentreJoinLogs(cmd, c, e1, e2),
           ],
         };
@@ -4000,8 +4042,8 @@ export function tryHandleV3CommandPoint(
         const e1 = doc.entities.find((e) => e.id === ids[0]);
         const e2 = doc.entities.find((e) => e.id === ids[1]);
         if (!e1 || !e2) return { nextState: null };
-        const c = buildGeomConstraintForPair(gcSpec.kind, e1, e2, clicks[0], clicks[1], ids[2]);
-        const res = applyDirectConstraintPatch(doc, [c]);
+        const picked = applyConcentricKeepingOutlines(doc, buildGeomConstraintForPair(gcSpec.kind, e1, e2, clicks[0], clicks[1], ids[2]));
+        const { res, c } = picked;
         if (res.rolledBack) {
           const restart: ActiveCommandState = { ...state, step: 0, entityIds: [], clickPoints: [], options: [], prompt: paramMsg('gcFirst', { cmd: state.name, label: constraintKindName(gcSpec.kind) }) };
           const resolve = conflictResolveState(state.name, doc, { constraints: [c] }, res.removableIds, { next: restart });
@@ -4023,6 +4065,7 @@ export function tryHandleV3CommandPoint(
           pushUndo: true,
           logs: [
             paramMsg('gcApplied', { cmd: state.name, label: constraintKindName(gcSpec.kind) }),
+            ...(picked.swapped ? [paramMsg('gcConcentricKept', { cmd: state.name })] : []),
             ...circleCentreJoinLogs(state.name, c, e1, e2),
           ],
         };
@@ -4054,7 +4097,24 @@ export function tryHandleV3CommandPoint(
           (e) => !isEntityLocked(e, doc) &&
             (isEntityCompatibleForConstraint(dcSpec.kind, e, slotIdx, prevEnts) || (radial && hasArcSegment(e))),
           false, radial,
-        );
+        ) ?? (dcSpec.kind === 'horizontalDist' || dcSpec.kind === 'verticalDist'
+          ? roundCentreAt(doc, pt, pickTol, (e) => isEntityCompatibleForConstraint(dcSpec.kind, e, slotIdx, prevEnts))
+          : null);
+        if (hit && !radial && !prevIds.length && hit.type === 'arc' && isRoundCentreClick(hit, pt, pickTol)) {
+          // The centre of an arc is a point, not the arc's own width or height: measure from it to a second object.
+          return {
+            nextState: {
+              ...state,
+              step: 1,
+              mode: 'PICK',
+              entityIds: [hit.id],
+              clickPoints: [hit.center],
+              numbers: [],
+              options: [],
+              prompt: paramMsg('dcSecond', { cmd: state.name, label: constraintKindName(dcSpec.kind) }),
+            },
+          };
+        }
         if (hit && radial && hit.type === 'polyline') {
           // Only the curved segment of a polyline has a radius: a straight one gets a clear way on, nothing else.
           const pair = closestPolylineEdgeIndices(hit, pt);

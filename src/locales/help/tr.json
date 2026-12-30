@@ -963,7 +963,7 @@
         "Canlı kısıtlamaları (CONSTR) durum çubuğundan veya Parametrik şerit sekmesinden açıp kapatın ya da F6'ya basın (veya CONSTRAINTINFER yazın).",
         "LINE, PLINE, RECTANG, CIRCLE veya ARC ile çizin — canlı çıkarım rozetleri (H, V, ⊥, ∥, T, ●, ◎) imleci hareket ettirdikçe geometriyi önizler ve mıknatıs gibi hizalar.",
         "Tek bir seçim için kısıtlama çıkarımını geçici olarak askıya almak üzere çizim sırasında Ctrl'yi basılı tutun.",
-        "Yönlendirici bir ölçüyü otomatik eklemek için tam bir uzunluk, yarıçap, çap veya dikdörtgen ölçüleri yazın (Otomatik ölçü anahtarı). Otomatik kısıtla farklıdır: mevcut geometrinin zaten uyduğu şekil kurallarını yinelenen kural oluşturmadan ekler.",
+        "Yönlendirici bir ölçüyü otomatik eklemek için tam bir uzunluk, yarıçap, çap veya dikdörtgen ölçüleri yazın (Otomatik ölçü anahtarı). Otomatik kısıtla farklıdır: mevcut geometrinin zaten uyduğu şekil kurallarını yinelenen kural oluşturmadan ekler. Neredeyse birleşen uçlar, aralarında kısa kenarın %5'inden az mesafe varsa, onlar da birleştirilir.",
         "Bir kısıtlama rozetini seçmek için çizim alanında ona tıklayın ve yalnızca o kısıtlamayı kaldırmak için Delete'e basın; değerini düzenlemek için bir ölçü rozetine yeniden tıklayın. Tek noktadaki çok sayıda kural bir \"+N\" rozetinde toplanır.",
         "Parametreler (Parametrik sekmesi) değişkenleri ve her kısıtlamayı üzerinde bulunduğu nesneyle birlikte listeler: tablodaki bir değişkeni düzenleyin, çizim panelin yanında güncellenir; o kısıtlamayı çizim alanında seçmek için bir satıra tıklayın.",
         "Bir ölçü değeri bir sayı, bir değişken (width) veya bir formül (width/2 + 10) olabilir. Yeni bir kural çakıştığında mesaj, engel olan kuralı adıyla belirtir ve onu tek tıkla kaldırmayı önerir.",
@@ -971,7 +971,7 @@
       ],
       "tips": [
         "Kısıtlanmış geometri serbestlik derecesine göre renk kodludur: açık mavi = hâlâ hareket edebilir, yeşil = tamamen tanımlı, kırmızı = aşırı tanımlı/çakışma (Rozetler ile açıp kapatın).",
-        "Yeni ölçüler ilk seçilen nesneyi yerinde tutar; böylece bir genişliği değiştirmek karşı kenarı veya yüksekliği taşımaz.",
+        "Yeni ölçüler ve şekil kuralları ilk seçilen nesneyi yerinde tutar ve istem hangisinin yerinde kaldığını söyler. Eş merkezli, bir yayı asla konturundan koparmaz: bunun yerine serbest daire taşınır.",
         "Bağlı çizgilerin ve yayların gerçek zamanlı olarak esnemesini izlemek için kısıtlanmış şekillerdeki tutamaçları sürükleyin.",
         "Ölçü kısıtlaması, DCHORIZ, DCVERT, DCDISTANCE veya Otomatik ölçü ile yapılan ölçüler yalnızca ekranda görünür. Yazdırmak ve dışa aktarmak için Parametreler ve kısıtlamalar ya da Dışa aktarmadan önce çizimi denetle içinde Taslak ölçülerini ölçü olarak göster'e tıklayın: her biri şekli yönlendirmeye devam eden bir çizim ölçüsü olur ve tek bir Ctrl+Z bunu geri alır."
       ]

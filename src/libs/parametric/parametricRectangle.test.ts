@@ -622,7 +622,9 @@ describe('parametrisk-rektangel-01: Rejected clicks in DCVERT, DCHORIZ and DCDIS
       // 2nd click inside the circle (missed rim — exact DE K1 repro!), then user types "Hoehe/2" + Enter
       const missed = runCmd(doc, cmd, [
         { pt: firstClick },
-        { pt: { x: 80, y: 50 } }, // center of R=15 circle -> outside pickTol of rim
+        // Inside the R=15 circle, off its centre and its rim. A click on the centre itself is a pick of the hole's
+        // centre for Horizontal / Vertical distance (bindinger-valg-01).
+        { pt: { x: 86, y: 54 } },
         { text: 'Hoehe/2' },
       ]);
       expect(missed.undoSteps).toBe(0);

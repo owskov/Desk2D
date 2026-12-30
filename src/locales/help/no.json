@@ -994,7 +994,7 @@
         "Slå på Sanntidsbetingelser (CONSTR) på statuslinjen, på Parametrisk-fanen på båndet, eller trykk F6 (eller skriv CONSTRAINTINFER).",
         "Tegn med LINE, PLINE, RECTANG, CIRCLE eller ARC – merker for automatisk utledning (H, V, ⊥, ∥, T, ●, ◎) forhåndsviser og retter inn geometrien magnetisk mens du beveger markøren.",
         "Hold inne Ctrl mens du tegner for å sette utledning av betingelser midlertidig på pause for ett enkelt klikk.",
-        "Skriv inn en eksakt lengde, radius, diameter eller rektangelmål for å legge til en styrende målsetting automatisk (bryteren Auto-Dim). Auto-betingelse er noe annet: den legger til formreglene som eksisterende geometri allerede oppfyller, uten duplikater.",
+        "Skriv inn en eksakt lengde, radius, diameter eller rektangelmål for å legge til en styrende målsetting automatisk (bryteren Auto-Dim). Auto-betingelse er noe annet: den legger til formreglene som eksisterende geometri allerede oppfyller, uten duplikater. Ender som nesten møtes, mindre enn 5 % av den korteste kanten fra hverandre, samles også.",
         "Klikk på et betingelsesmerke på tegneflaten for å velge det og trykk Delete for å fjerne bare den; klikk en gang til på et målsettingsmerke for å redigere verdien. Flere regler på samme sted samles i et «+N»-merke.",
         "Parametere (Parametrisk-fanen) viser variabler og hver betingelse med objektet den hører til: rediger en variabel i tabellen, så oppdateres tegningen ved siden av panelet; klikk på en rad for å velge betingelsen på tegneflaten.",
         "En målverdi kan være et tall, en variabel (width) eller en formel (width/2 + 10). Når en ny regel er i konflikt, oppgir meldingen hvilken regel som står i veien og tilbyr å fjerne den med ett klikk.",
@@ -1002,7 +1002,7 @@
       ],
       "tips": [
         "Geometri med betingelser er fargekodet etter frihetsgrader: lyseblå = kan fortsatt beveges, grønn = fullt bestemt, rød = overbestemt/konflikt (slås av/på med Merker).",
-        "Nye målsettinger holder det først valgte objektet på plass, slik at endring av bredden ikke flytter motsatt side eller høyden.",
+        "Nye mål og formregler holder det først valgte objektet på plass, og ledeteksten sier hvilket som blir stående. Konsentrisk river aldri en bue ut av konturen sin: den frie sirkelen flyttes i stedet.",
         "Dra i grepene på former med betingelser for å se tilkoblede linjer og buer følge med i sanntid.",
         "Mål laget med Målbetingelse, DCHORIZ, DCVERT, DCDISTANCE eller Auto-mål vises bare på skjermen. Klikk på Vis skissemål som mål i Parametere og betingelser eller i Kontroller tegning før eksport for å få dem med i utskrift og eksport: hvert blir et ekte mål som fortsatt styrer formen, og ett Ctrl+Z angrer det."
       ]
