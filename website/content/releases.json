@@ -2,6 +2,57 @@
   "$comment": "Chronological changelog (newest first). Prepend a new release object here and run `npm run build` to publish it on /changelog/ and /da/changelog/. Set per-release `status` ('pre-release' | 'released') and optional `featureId` on highlights to deep-link into /features/.",
   "releases": [
     {
+      "version": "1.0.0-beta.40",
+      "storeNotesEn": "Choose which sheets to print with a border, fetch blocks from other drawings and export full-size SVG files. Check the known issues with hole dimensions, large tables and cut lists before saving.",
+      "storeNotesDa": "Vælg, hvilke ark der skal have ramme ved udskrift, hent blokke fra andre tegninger, og eksportér SVG i fuld størrelse. Læs om kendte fejl ved hulmål, store tabeller og skærelister før gemning.",
+      "date": "2026-12-30",
+      "status": "released",
+      "headlineEn": "Sheet setup, SVG export and drawing tools",
+      "headlineDa": "Arkopsætning, SVG-eksport og tegneværktøjer",
+      "summaryEn": "Choose which sheets to print with a border, fetch blocks from other drawings and export full-size SVG files. Check the known issues with hole dimensions, large tables and cut lists before saving.",
+      "summaryDa": "Vælg, hvilke ark der skal have ramme ved udskrift, hent blokke fra andre tegninger, og eksportér SVG i fuld størrelse. Læs om kendte fejl ved hulmål, store tabeller og skærelister før gemning.",
+      "highlights": [
+        {
+          "tagEn": "Known issues",
+          "tagDa": "Kendte fejl",
+          "commands": [
+            "SMARTDIM",
+            "TABLE",
+            "CUTLIST"
+          ],
+          "en": "Check hole dimensions after moving or resizing holes. Keep tables within 5,000 rows including headings and 1,000 columns. Larger tables can make a saved drawing impossible to reopen. Save a separate copy and reopen it before replacing the original. Check each cut list row against the original before cutting.",
+          "da": "Kontrollér hulmål, når du har flyttet et hul eller ændret dets størrelse. Hold tabeller inden for 5.000 rækker inklusive overskrifter og 1.000 kolonner. Større tabeller kan gøre en gemt tegning ulæselig. Gem en kopi, og åbn den igen, før du erstatter originalen. Kontrollér hver række i skærelisten mod originalen før skæring."
+        },
+        {
+          "tagEn": "Sheets",
+          "tagDa": "Ark",
+          "commands": [
+            "PLOT"
+          ],
+          "en": "Hide the sheet border when printing or making a PDF. Place a sheet index in the drawing and show sheet numbers in the title block.",
+          "da": "Skjul arkrammen ved udskrift eller i PDF. Placér en arkoversigt i tegningen, og vis arknumre i tegningshovedet."
+        },
+        {
+          "tagEn": "SVG",
+          "tagDa": "SVG",
+          "commands": [
+            "SVGOUT"
+          ],
+          "en": "Choose a viewing copy or a full-size SVG for a cutter or plotter without a page rectangle or margins.",
+          "da": "Vælg en visningskopi eller en SVG i fuld størrelse til skæring eller plotning uden sideramme og margener."
+        },
+        {
+          "tagEn": "Blocks",
+          "tagDa": "Blokke",
+          "commands": [
+            "INSERT"
+          ],
+          "en": "Fetch named blocks from a DWG, DXF or Desk2D drawing and choose where to place them.",
+          "da": "Hent navngivne blokke fra en DWG-, DXF- eller Desk2D-tegning, og vælg, hvor de skal placeres."
+        }
+      ]
+    },
+    {
       "version": "1.0.0-beta.39",
       "storeNotesEn": "Fixes inch layout sizing, zero-gap 2D Nesting overlaps, Laser Cleanup engraving layers, EXTEND on polyline arcs, and comma numbers like 80,5 on the command line. Adds Paste on the cursor, double-click text editing, multi-object Properties, true capital text height, F1 Buttons & functions with 33 new videos, and safer DWG/DXF/PDF exports.",
       "storeNotesDa": "Retter ark i tommer, 2D-nesting med gab 0, gravering på skærelaget i Laser Clean, EXTEND på polylinjer med buer og kommatal som 80,5 på kommandolinjen. Tilføjer Indsæt ved markøren, dobbeltklik på tekst, redigering af flere objekter i Egenskaber, sand bogstavhøjde, F1 Knapper & funktioner med 33 nye videoer og sikrere DWG-, DXF- og PDF-eksport.",
