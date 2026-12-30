@@ -89,7 +89,9 @@ interface Declaration {
   important: boolean;
 }
 
-export const CASCADED = /^(display|visibility|opacity|fill-opacity|stroke-opacity|fill|stroke|color|stroke-width|transform|transform-origin|transform-box)$/;
+export const CASCADED = /^(display|visibility|opacity|fill-opacity|stroke-opacity|fill|stroke|color|stroke-width|transform|transform-origin|transform-box|r|cx|cy)$/;
+const CIRCLE_LENGTH = /^(r|cx|cy)$/;
+const AFFECTS_CIRCLE = /\b(?:r|cx|cy)\s*(?:\/\*\*\/\s*)*:/i;
 const AFFECTS_PAINT = /(?:display|visibility|opacity|fill|stroke(?:-width)?|color|transform(?:-origin|-box)?|\ball)\s*(?:\/\*\*\/\s*)*:|\\/i;
 
 export function visibilityValue(value: string): string {
@@ -98,10 +100,28 @@ export function visibilityValue(value: string): string {
   return decoded;
 }
 
+// Keep invalid declarations out of the cascade. An unsupported computed
+// length should stop import only when it wins on an actual circle.
+const UNRESOLVED_LENGTH = 'unresolved';
+function circleLength(property: string, value: string, source: string): string | undefined {
+  if (/^(initial|unset|revert)$/i.test(value)) return '0';
+  if (/^(?:inherit|revert-layer)$|^(?:var|env|attr|calc|min|max|clamp)\(/i.test(value)) return UNRESOLVED_LENGTH;
+  if (/\\0{0,4}3[0-9]/i.test(source)) return; // Escaped digits start identifiers.
+  const token = /^([+-]?(?:\d+|\d*\.\d+)(?:e[+-]?\d+)?)(%|[a-z]+)?$/i.exec(value);
+  if (!token) return;
+  const n = Number(token[1]), unit = token[2]?.toLowerCase();
+  // Only presentation attributes allow nonzero bare numbers.
+  if (!Number.isFinite(n) || (n !== 0 && !unit) || (property === 'r' && n < 0)) return;
+  if (unit === 'q') return String(n / 4) + 'mm';
+  if (unit && /^(?:r?(?:em|ex|cap|ch|ic|lh)|[sld]?v(?:w|h|i|b|min|max)|cq(?:w|h|i|b|min|max))$/.test(unit)
+    && unit !== 'em' && unit !== 'ex') return UNRESOLVED_LENGTH;
+  if (!unit || /^(%|mm|cm|in|pt|pc|px|em|ex)$/.test(unit)) return value;
+}
+
 // Validate before comparing priorities. Invalid declarations never displace a
 // valid earlier one. Keep computed opacity expressions for exact evaluation
 // only if they win, including the existing error for an unresolved expression.
-function declarations(style: string): Declaration[] {
+function declarations(style: string, circles: boolean): Declaration[] {
   const values = new Map<string, Declaration>();
   let transforms: Declaration[] | undefined;
   for (const decl of cssStatements(style)) {
@@ -122,6 +142,13 @@ function declarations(style: string): Declaration[] {
       continue;
     }
     const keyword = /^(inherit|initial|unset|revert)$/i.test(value);
+    if (CIRCLE_LENGTH.test(property)) {
+      if (!circles) continue;
+      const length = circleLength(property, value, source);
+      if (length === undefined) continue;
+      values.set(property, { property, value: length, important });
+      continue;
+    }
     if (/^revert-layer$/i.test(value)) throw UNRESOLVED_DISPLAY;
     if (property === 'transform-box') {
       if (!keyword && !/^(?:fill|view|stroke|border|content)-box$/i.test(value)) continue;
@@ -176,6 +203,8 @@ function selector(text: string) {
 }
 
 export class SvgStyleRules {
+  constructor(private readonly circles: boolean) {}
+
   private rules = new Map<string, Rule[]>();
   private classes = new WeakMap<Element, Set<string>>();
   private order = 0;
@@ -185,7 +214,7 @@ export class SvgStyleRules {
   add(css: string, media = '', depth = 0) {
     if (/^print$/i.test(media)) return;
     if (depth > 8 || (media && !/^(?:all|screen)$/i.test(media))) {
-      if (AFFECTS_PAINT.test(css)) throw UNRESOLVED_DISPLAY;
+      if (AFFECTS_PAINT.test(css) || (this.circles && AFFECTS_CIRCLE.test(css))) throw UNRESOLVED_DISPLAY;
       return;
     }
     for (const block of cssStatements(css, true)) {
@@ -203,10 +232,10 @@ export class SvgStyleRules {
         continue;
       }
       if (/^@/.test(head) || !block.endsWith('}') || body.includes('{')) {
-        if (AFFECTS_PAINT.test(block)) throw UNRESOLVED_DISPLAY;
+        if (AFFECTS_PAINT.test(block) || (this.circles && AFFECTS_CIRCLE.test(block))) throw UNRESOLVED_DISPLAY;
         continue;
       }
-      const values = declarations(body);
+      const values = declarations(body, this.circles);
       if (!values.length) continue;
       if (values.some(d => d.property.startsWith('transform'))) this.hasTransforms = true;
       if (head.length > 100_000) throw UNRESOLVED_DISPLAY;
@@ -281,10 +310,16 @@ export class SvgStyleRules {
       if (attrs.id) match('#' + attrs.id);
       if (attrs.class) for (const name of this.classNames(node)) match('.' + name);
     }
-    if (attrs.style) apply(declarations(attrs.style), INLINE, this.order + 1);
+    if (attrs.style) apply(declarations(attrs.style, node.tag === 'circle'), INLINE, this.order + 1);
     if (!best) return base;
     const style = Object.assign(Object.create(null), base);
-    for (const [property, winner] of best) style[property] = winner.value;
+    for (const [property, winner] of best) {
+      if (CIRCLE_LENGTH.test(property)) {
+        if (node.tag !== 'circle') continue;
+        if (winner.value === UNRESOLVED_LENGTH) throw UNRESOLVED_DISPLAY;
+      }
+      style[property] = winner.value;
+    }
     return style;
   }
 
