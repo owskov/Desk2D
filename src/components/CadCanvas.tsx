@@ -4037,6 +4037,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       }}
       onMouseDownCapture={() => syncViewport.current?.()}
       onMouseUpCapture={e => {
+        // Linux Chromium pastes the primary selection into the focused field
+        // on middle-button release. Cancelling mousedown or auxclick alone is too early or too late.
+        if (e.button === 1 && (e.target === e.currentTarget || e.target instanceof HTMLCanvasElement)) {
+          e.preventDefault();
+        }
         syncViewport.current?.();
         // A release over the scale card never bubbles back to the canvas.
         if (viewDrag.current) {
