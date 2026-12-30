@@ -42,6 +42,7 @@ import {
   batchReportSummary,
   countUnsavedOutput,
   hasUnsavedOutput,
+  requeueBatchItem,
   uniquifyBatchFileNames,
   type BatchItem,
   type BatchOutputNaming,
@@ -695,6 +696,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           const warnings = outcome.warnings ?? [];
           return {
             ...it,
+            pendingUnsaved: undefined,
             result: outcome.result,
             warnings,
             error: outcome.error,
@@ -725,8 +727,13 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     setItems((prev) =>
       prev.map((it) => {
         bumpRev(it.id);
-        const row = drawing && it.source.kind === 'custom' ? { ...it, source: drawing, fileName: drawing.label } : it;
-        return { ...row, status: 'queued', reviewed: false, savedAs: undefined };
+        const row = requeueBatchItem(it, editRev > lastSaveRev, canSave);
+        row.reviewed = false;
+        if (drawing && it.source.kind === 'custom') {
+          row.source = drawing;
+          row.fileName = drawing.label;
+        }
+        return row;
       }),
     );
     setEditRev((r) => r + 1);
@@ -1295,7 +1302,9 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     }
     setItems((prev) =>
       prev.map((it) =>
-        it.id === id ? { ...it, ...patch, ...(reprocess ? { status: 'queued' as const, reviewed: false, savedAs: undefined } : {}) } : it,
+        it.id !== id ? it : reprocess
+          ? { ...requeueBatchItem(it, editRev > lastSaveRev, canSave), ...patch, reviewed: false }
+          : { ...it, ...patch },
       ),
     );
     setEditRev((r) => r + 1);
@@ -1336,7 +1345,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           if (v === undefined) delete fields[k];
           else fields[k] = v;
         }
-        return { ...it, fields, status: 'queued' as const, savedAs: undefined };
+        return { ...requeueBatchItem(it, editRev > lastSaveRev, canSave), fields };
       }),
     );
     if (!opts?.quiet) setEditRev((r) => r + 1);

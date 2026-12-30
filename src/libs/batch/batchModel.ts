@@ -49,6 +49,8 @@ export interface BatchItem<R = unknown> {
   reviewed: boolean;
   /** Set after a successful Save. */
   savedAs?: string;
+  /** This row had unsaved output just before it was requeued. */
+  pendingUnsaved?: boolean;
 }
 
 export type BatchStatusFilter = 'all' | 'warnings' | 'errors' | 'unreviewed' | 'excluded' | 'noted';
@@ -288,11 +290,20 @@ export function batchReportSummary({ reviewable: _reviewable, ...summary }: Batc
   return summary;
 }
 
-/** A requeued row retains its last result. Protect it on Close, but never offer that stale result to Save. */
+/** Keep the close warning across recalculation, without turning an untouched preview into unsaved work. */
+export function requeueBatchItem<R>(item: BatchItem<R>, hadEdits: boolean, canSave?: (item: BatchItem<R>) => boolean): BatchItem<R> {
+  return {
+    ...item,
+    status: 'queued',
+    savedAs: undefined,
+    pendingUnsaved: hadEdits && hasUnsavedOutput(item, canSave),
+  };
+}
+
 export function hasUnsavedOutput<R>(item: BatchItem<R>, canSave?: (item: BatchItem<R>) => boolean): boolean {
   if (item.savedAs || !item.include) return false;
   if (item.status === 'queued' || item.status === 'processing') {
-    return item.result !== undefined && !item.error && (!canSave || canSave(item));
+    return Boolean(item.pendingUnsaved);
   }
   return isBatchItemSaveable(item, canSave);
 }

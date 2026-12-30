@@ -7,6 +7,7 @@ import {
   buildBatchCsv,
   buildBatchOutputFileName,
   countUnsavedOutput,
+  requeueBatchItem,
   createBatchItem,
   nextBatchIndex,
   sortBatchItems,
@@ -130,15 +131,17 @@ describe('batchModel', () => {
 
   it.each(['queued', 'processing'] as const)('protects the previous result while %s without enabling Save', (status) => {
     const file = { ...createBatchItem(fileSrc('plate.svg')), status: 'warning' as const, result: { cuts: 2 } };
-    const pending = { ...file, status };
     const canSave = (item: { result?: { cuts: number } }) => Boolean(item.result?.cuts);
+    const pending = { ...requeueBatchItem(file, true, canSave), status };
     expect(countUnsavedOutput([file], canSave)).toBe(1);
     expect(summarizeBatch([pending], canSave)).toMatchObject({ pending: 1, saveable: 0 });
     expect(countUnsavedOutput([pending], canSave)).toBe(1);
+    expect(countUnsavedOutput([requeueBatchItem(pending, true, canSave)])).toBe(1);
     expect(countUnsavedOutput([
-      { ...pending, savedAs: 'plate.dxf' },
+      requeueBatchItem(file, false, canSave),
+      requeueBatchItem({ ...file, savedAs: 'plate.dxf' }, true, canSave),
       { ...pending, include: false },
-      { ...pending, result: { cuts: 0 } },
+      requeueBatchItem({ ...file, result: { cuts: 0 } }, true, canSave),
       { ...pending, status: 'error' },
     ], canSave)).toBe(0);
     expect(countUnsavedOutput([{ ...pending, status: 'ready' }], canSave)).toBe(1);
