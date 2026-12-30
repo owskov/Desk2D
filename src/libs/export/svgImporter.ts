@@ -1,4 +1,5 @@
-import { CASCADED, cssStatements, SvgStyleRules, visibilityValue, DISPLAY_WARNING, UNRESOLVED_DISPLAY } from './svgDisplay';
+import { PATH_NUMBER as NUM_RE, UNRESOLVED_PATH } from './svgPathData';
+import { CASCADED, cssFontSize, cssStatements, INITIAL_EM, SvgStyleRules, visibilityValue, DISPLAY_WARNING, UNRESOLVED_DISPLAY } from './svgDisplay';
 import { clipOpenPolylineToLoops, paintedLoops } from './pdfImporter';
 import { solid } from './solidImport';
 import { parseOpacity, unresolvedOpacity } from './svgOpacity';
@@ -228,7 +229,7 @@ function parseAttrs(tagContent: string): Record<string, string> {
   return attrs;
 }
 
-function parseInlineStyle(styleStr: string | undefined): Record<string, string> {
+function parseInlineStyle(styleStr: string | undefined, standalone = false): Record<string, string> {
   const out: Record<string, string> = Object.create(null) as Record<string, string>;
   if (!styleStr) return out;
   let fontImportant = false;
@@ -237,26 +238,16 @@ function parseInlineStyle(styleStr: string | undefined): Record<string, string> 
     if (colon <= 0) continue;
     const k = decl.slice(0, colon).trim().toLowerCase();
     const v = decl.slice(colon + 1).trim();
-    // Resolve these properties against embedded rules at traversal time.
-    if (CASCADED.test(k)) continue;
-    if (k === 'font-size') {
-      // Relative translations use the winning size on this element or its
-      // ancestors. Ignore invalid overrides before applying CSS priority.
+    // Page inspection and text spans have no stylesheet traversal.
+    if (standalone && (k === 'font-size' || k === 'font')) {
       const plain = v.replace(/!\s*important$/i, '').trimEnd();
       const important = plain !== v;
       if (fontImportant && !important) continue;
-      const size = plain.toLowerCase();
-      if (size === 'inherit' || size === 'unset') out[k] = 'inherit';
-      else if (size === 'initial') out[k] = INITIAL_EM + 'px';
-      else {
-        const length = /^([+-]?(?:\d+|\d*\.\d+)(?:e[+-]?\d+)?)(%|mm|cm|in|pt|pc|px|em|ex)?$/.exec(size);
-        if (!length) continue;
-        const n = Number(length[1]);
-        if (!Number.isFinite(n) || n < 0 || (n !== 0 && !length[2])) continue;
-        out[k] = size;
-      }
+      const size = cssFontSize(plain, false, k === 'font');
+      if (!size) continue;
+      out['font-size'] = size;
       fontImportant = important;
-    } else if (k && v && k !== '__proto__' && k !== 'constructor' && k !== 'prototype') out[k] = v;
+    } else if (k && v && !CASCADED.test(k) && k !== '__proto__' && k !== 'constructor' && k !== 'prototype') out[k] = v;
   }
   return out;
 }
@@ -281,7 +272,6 @@ interface ResolvedLength {
 
 // CSS Values §6: font metrics are unavailable in this importer, so use the specified 0.5em fallback for ex.
 const INVALID_LENGTH = Symbol('invalid SVG length');
-const INITIAL_EM = 16;
 
 function resolveLength(
   raw: string | undefined,
@@ -319,6 +309,11 @@ function resolveLength(
   if (!Number.isFinite(n)) throw INVALID_LENGTH;
   if (n === 0) physical = true;
   return { value: n, physical };
+}
+
+// A rectangle has no intrinsic size. An explicit CSS auto resets the attribute.
+function rectSize(value: string | undefined) {
+  return value === 'auto' ? undefined : value;
 }
 
 /** The outer page has no containing viewport in a standalone file. A percentage there
@@ -470,7 +465,12 @@ function parseSvgTree(text: string, skipped: SvgSkippedCounts) {
   const root: SvgNode = { tag: '#root', attrs: Object.create(null) as Record<string, string>, children: [] };
   const stack: SvgNode[] = [root];
   const ids = new Map<string, SvgNode>();
-  const styleRules = new SvgStyleRules(/<(?:svg:)?circle\b/i.test(text));
+  const styleRules = new SvgStyleRules(
+    /<(?:svg:)?circle\b/i.test(text), /<(?:svg:)?ellipse\b/i.test(text), /<(?:svg:)?rect\b/i.test(text),
+    // Leave font-only stylesheets alone on drawings without relative lengths.
+    /[\d.]\s*(?:em|ex)\b|&#|\\/i.test(text),
+    /<(?:svg:)?path\b/i.test(text),
+  );
   let inertDepth = 0;
   const n = text.length;
   let cursor = 0;
@@ -567,8 +567,6 @@ interface SubPath {
   segs: PathSeg[];
   closed: boolean;
 }
-
-const NUM_RE = /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/y;
 
 /**
  * Spec-compliant cursor-based SVG 2 path parser into exact segments (no sampling):
@@ -858,7 +856,7 @@ function inlinePageSize(style: string) {
 }
 
 /** SVG 2 viewport transform: physical width/height, viewBox and preserveAspectRatio (default xMidYMid meet) → mm. */
-function svgViewport(svgAttrs: Record<string, string> | null, dpi: number, explicitScale = false): Viewport {
+function svgViewport(svgAttrs: Record<string, string> | null, dpi: number, explicitScale = false, rootStyle?: Record<string, string>): Viewport {
   const v: Viewport = {
     fontSizePhysical: false,
     vbMinX: 0, vbMinY: 0, vbW: 0, vbH: 0,
@@ -870,7 +868,7 @@ function svgViewport(svgAttrs: Record<string, string> | null, dpi: number, expli
   };
   if (!svgAttrs) return v;
   const pageDpiCoupled = !explicitScale;
-  const style = parseInlineStyle(svgAttrs.style);
+  const style = rootStyle ?? parseInlineStyle(svgAttrs.style, true);
   const rawFontSize = style['font-size'] ?? svgAttrs['font-size'];
   const vb = viewBox(svgAttrs);
   const page = svgAttrs.style ? inlinePageSize(svgAttrs.style) : undefined;
@@ -1055,7 +1053,7 @@ function svgTextLines(
       cur.text += decodeXmlEntities(m[3]);
     } else if (m[1] !== undefined && !m[2]) {
       const a = parseAttrs(m[1]);
-      const st = parseInlineStyle(a.style);
+      const st = parseInlineStyle(a.style, true);
       try {
         const parentFont = fonts[fonts.length - 1];
         const font = computedFontSize(st['font-size'] ?? a['font-size'], parentFont.value, parentFont.physical, ctx.dpiCoupled, dpi);
@@ -1348,12 +1346,15 @@ function diagonal(ctx: WalkCtx): number {
 
 function cssTransform(node: SvgNode, base: Record<string, string>, rules: SvgStyleRules, ctx: WalkCtx, dpi: number) {
   const { attrs } = node;
-  let fontSize: string | undefined = base['font-size'] ?? attrs['font-size'];
+  let fontResolved = false;
   const resolveFont = (value: string) => {
-    if (!fontSize || !/(?:em|ex)\b/i.test(value)) return;
+    if (fontResolved || !/(?:em|ex)\b/i.test(value)) return;
+    // Transform declarations can precede the winning font-size in the sheet.
+    const fontSize = rules.resolve(node, base)['font-size'] ?? attrs['font-size'];
+    fontResolved = true;
+    if (!fontSize) return;
     const font = computedFontSize(fontSize, ctx.fontSize, ctx.fontSizePhysical, ctx.dpiCoupled, dpi);
     ctx = { ...ctx, fontSize: font.value, fontSizePhysical: font.physical };
-    fontSize = undefined;
   };
   let origin: Point2D | undefined;
   let matrix: Matrix2D | undefined;
@@ -1584,7 +1585,11 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
   const { root, ids, unitless, styleRules } = parseSvgTree(svgText, skipped);
   const svgNode = findRootSvg(root);
   const svgAttrs = svgNode?.attrs ?? null;
-  const vp = svgViewport(svgAttrs, dpi, options.scale !== undefined);
+  const emptyStyle = parseInlineStyle(undefined);
+  const resolvedStyle = (node: SvgNode) =>
+    styleRules.resolve(node, node.attrs.style ? parseInlineStyle(node.attrs.style) : emptyStyle);
+  const rootStyle = svgNode ? resolvedStyle(svgNode) : emptyStyle;
+  const vp = svgViewport(svgAttrs, dpi, options.scale !== undefined, rootStyle);
   // Desk2D's own SVG keeps the drawing's coordinates (x, −y) so it comes back where it was drawn.
   const ownSvg = Boolean(svgAttrs && svgAttrs['data-desk2d-units'] !== undefined);
   let usedDpi = false;
@@ -1630,9 +1635,6 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
   };
 
   const plainNumber = (v: string) => /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(v) && Number.isFinite(Number(v));
-  const emptyStyle = parseInlineStyle(undefined);
-  const resolvedStyle = (node: SvgNode) =>
-    styleRules.resolve(node, node.attrs.style ? parseInlineStyle(node.attrs.style) : emptyStyle);
   const drawing = new Bounds();
   let bounds = drawing;
   let fillCount = 0;
@@ -1944,6 +1946,8 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
   // Bound repeated work from nested references to the same long path.
   // Measuring must not consume the drawing's own vertex or entity budget.
   let measureBudget = MAX_SVG_LENGTH;
+  // One short selector can repeat a long path on many elements.
+  let cssPathBudget = MAX_SVG_LENGTH;
   const measureGroup = (node: SvgNode, parent: WalkCtx, style: Record<string, string>) => {
     const cached = boxes.get(node);
     const prev = cached?.parent;
@@ -1968,7 +1972,7 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
     if (stopped) return;
     if (parent.measure) {
       if (++measured > MAX_MEASURED_ELEMENTS) throw UNRESOLVED_DISPLAY;
-      measureBudget -= (node.attrs.d?.length ?? 0) + (node.attrs.points?.length ?? 0);
+      measureBudget -= node.attrs.points?.length ?? 0;
       if (measureBudget < 0) throw UNRESOLVED_DISPLAY;
     } else if (++visits > MAX_ELEMENT_VISITS) {
       throw new SvgLimitError({ kind: 'elements', max: MAX_ELEMENT_VISITS });
@@ -2091,10 +2095,11 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
     if (ctx.clipTarget && (attrs['clip-rule'] ?? style['clip-rule']) === 'evenodd') ctx.rule = 'evenodd';
     if (ctx.clipTarget && (tag === 'text' || tag === 'image')) return;
     if (!ctx.clipTarget && tag === 'rect' && !options.outlinesOnly && isNone(paint.stroke) &&
-        paintColor(paint.fill, paint.current) === '#ffffff' && !attrs.rx && !attrs.ry) {
-      const p = toCad(pt(xLength(attrs.x).value, yLength(attrs.y).value), mat);
-      const q = toCad(pt(xLength(attrs.x).value + xLength(attrs.width).value,
-        yLength(attrs.y).value + yLength(attrs.height).value), mat);
+        paintColor(paint.fill, paint.current) === '#ffffff' && !attrs.rx && !attrs.ry && !style.rx && !style.ry) {
+      const x = xLength(style.x ?? attrs.x).value, y = yLength(style.y ?? attrs.y).value;
+      const p = toCad(pt(x, y), mat);
+      const q = toCad(pt(x + xLength(rectSize(style.width ?? attrs.width)).value,
+        y + yLength(rectSize(style.height ?? attrs.height)).value), mat);
       const top = toCad(pt(vp.vbMinX, vp.vbMinY), matIdentity());
       const bottom = toCad(pt(vp.vbMinX + vp.vbW, vp.vbMinY + vp.vbH), matIdentity());
       const text = next?.tag === 'text' && !next.attrs.transform && !attrs.transform
@@ -2354,9 +2359,9 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
         return;
       }
       case 'rect': {
-        const xr = xLength(attrs.x), yr = yLength(attrs.y);
-        const wr = xLength(attrs.width === 'auto' ? undefined : attrs.width);
-        const hr = yLength(attrs.height === 'auto' ? undefined : attrs.height);
+        const xr = xLength(style.x ?? attrs.x), yr = yLength(style.y ?? attrs.y);
+        const wr = xLength(rectSize(style.width ?? attrs.width));
+        const hr = yLength(rectSize(style.height ?? attrs.height));
         const x = xr.value, y = yr.value, w = wr.value, h = hr.value;
         if (!(w > 0 && h > 0)) return;
         // Desk2D's page background is not part of the drawing.
@@ -2366,11 +2371,12 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
           skipped.backgrounds++;
           return;
         }
-        const givenX = attrs.rx === undefined || attrs.rx === 'auto' ? undefined : xLength(attrs.rx);
-        const givenY = attrs.ry === undefined || attrs.ry === 'auto' ? undefined : yLength(attrs.ry);
+        const rawX = rectSize(style.rx ?? attrs.rx), rawY = rectSize(style.ry ?? attrs.ry);
+        const givenX = rawX === undefined ? undefined : xLength(rawX);
+        const givenY = rawY === undefined ? undefined : yLength(rawY);
         let rx = givenX?.value ?? givenY?.value ?? 0;
         let ry = givenY?.value ?? givenX?.value ?? 0;
-        if (ctx.unitless) {
+        if (ctx.unitless && style.rx === undefined && style.ry === undefined) {
           if (!(rx > 0)) rx = ry > 0 ? ry : 0;
           if (!(ry > 0)) ry = rx;
         } else if (!(rx > 0 && ry > 0)) rx = ry = 0;
@@ -2402,15 +2408,18 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
         const em = ctx.fontSize ?? INITIAL_EM;
         const emPhysical = ctx.fontSize !== undefined ? ctx.fontSizePhysical : !ctx.dpiCoupled;
         const circle = tag === 'circle';
-        const cxr = xLength(circle ? style.cx ?? attrs.cx : attrs.cx);
-        const cyr = yLength(circle ? style.cy ?? attrs.cy : attrs.cy);
+        const cxr = xLength(style.cx ?? attrs.cx);
+        const cyr = yLength(style.cy ?? attrs.cy);
         const radius = circle
           ? resolveLength(style.r ?? attrs.r, diagonal(ctx), ctx.widthPhysical && ctx.heightPhysical, em, emPhysical, ctx.dpiCoupled, dpi)
           : undefined;
-        const rxr = radius ?? (attrs.rx === undefined || attrs.rx === 'auto' ? undefined : xLength(attrs.rx));
-        const ryr = radius ?? (attrs.ry === undefined || attrs.ry === 'auto' ? undefined : yLength(attrs.ry));
-        const rx0 = rxr?.value ?? (ctx.unitless ? 0 : ryr?.value ?? 0);
-        const ry0 = ryr?.value ?? (ctx.unitless ? 0 : rxr?.value ?? 0);
+        const rx = style.rx ?? attrs.rx, ry = style.ry ?? attrs.ry;
+        const rxr = radius ?? (rx === undefined || rx === 'auto' ? undefined : xLength(rx));
+        const ryr = radius ?? (ry === undefined || ry === 'auto' ? undefined : yLength(ry));
+        // A CSS radius also supplies the other auto axis on otherwise unitless pages.
+        const legacyRadii = ctx.unitless && style.rx === undefined && style.ry === undefined;
+        const rx0 = rxr?.value ?? (legacyRadii ? 0 : ryr?.value ?? 0);
+        const ry0 = ryr?.value ?? (legacyRadii ? 0 : rxr?.value ?? 0);
         if (!(rx0 > 0 && ry0 > 0)) return;
         if (ctx.measure) {
           const c = matApply(mat, pt(cxr.value, cyr.value));
@@ -2472,14 +2481,19 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
         return;
       }
       case 'path': {
-        if (!attrs.d) return;
+        const data = style.d ?? attrs.d;
+        if (!data) return;
+        if (style.d === UNRESOLVED_PATH) throw UNRESOLVED_DISPLAY;
+        if (ctx.measure) measureBudget -= data.length;
+        else if (style.d) cssPathBudget -= data.length;
+        if (measureBudget < 0 || cssPathBudget < 0) throw UNRESOLVED_DISPLAY;
         checkEntityBudget();
         if (maxTotalVertices - totalVertices < 2) {
           vertexTruncated = true;
           stopped = true;
           return;
         }
-        const parsed = parseSvgPathSegments(attrs.d);
+        const parsed = parseSvgPathSegments(data);
         if (parsed.truncated && ctx.measure) throw UNRESOLVED_DISPLAY;
         if (parsed.truncated) {
           vertexTruncated = true;
@@ -2521,7 +2535,6 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
     useChain: [],
   };
   if (svgNode) {
-    const rootStyle = resolvedStyle(svgNode);
     try {
       if (vp.invalid) throw INVALID_LENGTH;
       rootCtx.fontSize = vp.fontSize;

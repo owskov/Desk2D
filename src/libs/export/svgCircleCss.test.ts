@@ -10,6 +10,14 @@ const circle = (x: number, y: number, radius: number) => ({ type: 'circle', cent
 const control = { type: 'line', p1: { x: 10, y: 10 }, p2: { x: 20, y: 10 } };
 
 describe('SVG circle geometry properties', () => {
+  it('uses unitless lengths from inline styles and classes in local coordinates', () => {
+    const result = drawing(`<style>.hole { cx:30; cy:26; r:9 }</style>
+      <circle cx="22" cy="21" r="5" style="cx:30;cy:26;r:9"/>
+      <circle class="hole" cx="22" cy="21" r="5" transform="translate(60 0)" style="r:-2!important"/>`);
+    expect(result.warnings).toEqual([]);
+    expect(result.doc.entities).toMatchObject([circle(30, 54, 9), circle(90, 54, 9), control]);
+  });
+
   it.each([
     ['attributes', 'r="2"', 'cx="30"', 'cy="10"'],
     ['radius', 'r="1" style="r:2px"', 'cx="30"', 'cy="10"'],
@@ -35,7 +43,7 @@ describe('SVG circle geometry properties', () => {
     <circle id="hole" class="hole" cx="1" cy="2" r="1" style="cy:5px;cx:2; r:4px!important;r:6px;r:bad!important"/>
     <circle style="cx:50%;cy:25%"/>
     <circle cx="15" cy="18" r="5" style="r:0"/>`);
-    expect(result.doc.entities).toMatchObject([circle(40, 68, 4), circle(80, 60, 2), control]);
+    expect(result.doc.entities).toMatchObject([circle(2, 68, 4), circle(80, 60, 2), control]);
   });
 
   it('uses the normalized diagonal for percentages and the local font for em', () => {
@@ -72,11 +80,11 @@ describe('SVG circle geometry properties', () => {
     expect(drawing('<style>ellipse:hover { cx:10px }</style>').doc.entities).toMatchObject([control]);
   });
 
-  it('does not inherit geometry from a group or change ellipses', () => {
+  it('does not inherit geometry from a group or apply the circle radius to ellipses', () => {
     const result = drawing(`<g style="r:12px;cx:1px;cy:1px"><circle cx="20" cy="20" r="2"/></g>
       <ellipse cx="70" cy="25" rx="8" ry="3" style="cx:20px;cy:5px;r:10px"/>`);
     expect(result.doc.entities).toMatchObject([
-      circle(20, 60, 2), { type: 'ellipse', center: { x: 70, y: 55 } }, control,
+      circle(20, 60, 2), { type: 'ellipse', center: { x: 20, y: 75 }, rx: 8, ry: 3 }, control,
     ]);
   });
 });
