@@ -470,7 +470,7 @@ function parseSvgTree(text: string, skipped: SvgSkippedCounts) {
   const root: SvgNode = { tag: '#root', attrs: Object.create(null) as Record<string, string>, children: [] };
   const stack: SvgNode[] = [root];
   const ids = new Map<string, SvgNode>();
-  const styleRules = new SvgStyleRules();
+  const styleRules = new SvgStyleRules(/<(?:svg:)?circle\b/i.test(text));
   let inertDepth = 0;
   const n = text.length;
   let cursor = 0;
@@ -2079,7 +2079,7 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
       // Only display:none removes a shape from the geometry box. Paint,
       // visibility and clipping are handled later, during actual import.
       if (['path', 'polygon', 'polyline', 'rect', 'circle', 'ellipse', 'line'].includes(tag)) {
-        drawShape(node, mat, props, ctx, xLength, yLength);
+        drawShape(node, style, mat, props, ctx, xLength, yLength);
         return;
       }
       // An anchor is not a glyph box. Never use a partial box as the pivot.
@@ -2114,14 +2114,14 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
       const strokeOnly = !ctx.clip && !ctx.clipTarget && (options.outlinesOnly ||
         (isNone(paint.fill) && !isNone(paint.stroke) && strokeAlpha && parseFloat(paint.paintWidth) !== 0));
       if (strokeOnly && !ctx.viewport) {
-        drawShape(node, mat, props, ctx, xLength, yLength);
+        drawShape(node, style, mat, props, ctx, xLength, yLength);
         return;
       }
       const shapes: CadEntity[] = [];
       output = shapes;
       const box = bounds = new Bounds();
       try {
-        drawShape(node, mat, props, ctx, xLength, yLength);
+        drawShape(node, style, mat, props, ctx, xLength, yLength);
       } finally {
         output = doc.entities;
         bounds = drawing;
@@ -2330,7 +2330,7 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
   };
 
   const drawShape = (
-    node: SvgNode, mat: Matrix2D, props: Props, ctx: WalkCtx,
+    node: SvgNode, style: SvgNode['attrs'], mat: Matrix2D, props: Props, ctx: WalkCtx,
     xLength: (v?: string) => ResolvedLength, yLength: (v?: string) => ResolvedLength,
   ) => {
     const { attrs, tag } = node;
@@ -2401,9 +2401,11 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
       case 'ellipse': {
         const em = ctx.fontSize ?? INITIAL_EM;
         const emPhysical = ctx.fontSize !== undefined ? ctx.fontSizePhysical : !ctx.dpiCoupled;
-        const cxr = xLength(attrs.cx), cyr = yLength(attrs.cy);
-        const radius = tag === 'circle'
-          ? resolveLength(attrs.r, diagonal(ctx), ctx.widthPhysical && ctx.heightPhysical, em, emPhysical, ctx.dpiCoupled, dpi)
+        const circle = tag === 'circle';
+        const cxr = xLength(circle ? style.cx ?? attrs.cx : attrs.cx);
+        const cyr = yLength(circle ? style.cy ?? attrs.cy : attrs.cy);
+        const radius = circle
+          ? resolveLength(style.r ?? attrs.r, diagonal(ctx), ctx.widthPhysical && ctx.heightPhysical, em, emPhysical, ctx.dpiCoupled, dpi)
           : undefined;
         const rxr = radius ?? (attrs.rx === undefined || attrs.rx === 'auto' ? undefined : xLength(attrs.rx));
         const ryr = radius ?? (attrs.ry === undefined || attrs.ry === 'auto' ? undefined : yLength(attrs.ry));
