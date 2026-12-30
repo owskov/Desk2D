@@ -166,7 +166,15 @@ export function buildSvgFile(
   doc: CadDocument,
   options: SvgFileOptions,
   lang: AppLanguage,
-): { svg: string; notices: string[]; construction: string | null; text: string | null; omitIso: string | null } {
+): {
+  svg: string;
+  notices: string[];
+  construction: string | null;
+  text: string | null;
+  omitIso: string | null;
+  /** For a cutter: what was left out and the dashed lines that stay, for the notice after the export. */
+  leftOut: string | null;
+} {
   const purpose = options.purpose ?? 'view';
   // For a cutter: without what is not for cutting (svg-skaerefil-maal-01). Viewing is unchanged.
   const plan = purpose === 'cut' ? svgCutDoc(doc) : null;
@@ -183,15 +191,16 @@ export function buildSvgFile(
   }
   const text = svgCutTextNotice(inFile, lang);
   const omitIso = svgOptions.cutFile && doc.isoLinks?.length ? isoCutNotice(lang) : null;
-  const leftOut = plan
+  const leftOut = (plan
     ? [plan.nothingLeft ? svgCutNothingText(lang) : null, svgCutLeftOutText(plan.left, lang), svgCutDashedText(plan.dashed, lang)]
-    : [];
+    : []).filter((n): n is string => Boolean(n));
   return {
     svg,
     notices: [...leftOut, construction, text, omitIso].filter((n): n is string => Boolean(n)),
     construction,
     text,
     omitIso,
+    leftOut: leftOut.length ? leftOut.join(' ') : null,
   };
 }
 

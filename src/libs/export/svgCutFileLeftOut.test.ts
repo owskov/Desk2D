@@ -68,8 +68,11 @@ function byLayer(svg: string): Record<string, number> {
 describe('svg-skaerefil-maal-01: the file for a cutter leaves out what is not for cutting', () => {
   it('R1 plate: no dimension lines, arrows, text or centre lines; the outline and the hole stay, at true size', () => {
     const doc = plate();
-    const { svg, notices } = svgCut(doc);
+    const { svg, notices, leftOut } = svgCut(doc);
     expect(byLayer(svg)).toEqual({ '0': 2 });
+    // Export SVG shows this line in the notice after the export too, not only in the history.
+    expect(leftOut).toBe('Left out of the file because a cutter would cut them: 4 dimensions, 2 helper lines.');
+    expect(buildSvgFile(doc, { purpose: 'view' }, 'en').leftOut).toBeNull();
     expect(count(svg, /<text/g)).toBe(0);
     expect(count(svg, /<polygon/g)).toBe(0);
     expect(svg).toContain('<circle cx="50" cy="-40" r="5"');

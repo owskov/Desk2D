@@ -7356,7 +7356,7 @@ export const App: React.FC = () => {
           ? overrideDoc
           : exportableDoc;
       const choice = svgChoice ?? { purpose: readSvgPurpose(), textToLines: readSvgTextToLines() };
-      const { svg, notices, text, omitIso } = buildSvgFile(targetDoc, choice, uiLang);
+      const { svg, notices, text, omitIso, leftOut } = buildSvgFile(targetDoc, choice, uiLang);
       const cutFile = choice.purpose === 'cut' || hasNestedParts(targetDoc);
       const name = suggestQuickExportFileName({
         docName: targetDoc.name,
@@ -7387,8 +7387,9 @@ export const App: React.FC = () => {
       const underlays = pdfUnderlaysInDrawing(targetDoc);
       const underlayLine = underlays.count ? formatUi(tUi(underlays.count === 1 ? 'pdfUnderlayLoss.svg.one' : 'pdfUnderlayLoss.svg.many', uiLang),
         { n: underlays.count, names: underlays.names.join(', ') }) : '';
-      // Text a cutter will not cut is said where the user looks, not only in the history.
-      const noticeLine = [omitIso, underlayLine, text].filter(Boolean).join(' ');
+      // What was left out for a cutter and text a cutter will not cut are said where the user looks, not only in the
+      // history (svg-skaerefil-maal-01).
+      const noticeLine = [leftOut, omitIso, underlayLine, text].filter(Boolean).join(' ');
       if (noticeLine) setFileNotice(noticeLine);
       const fb = buildSvgExportFeedback({
         fileName,
@@ -7398,7 +7399,7 @@ export const App: React.FC = () => {
           ...notices.map((notice) => 'SVGOUT: ' + notice),
           ...(underlayLine ? [underlayLine] : []),
         ],
-        warn: Boolean(underlayLine || text),
+        warn: Boolean(underlayLine || text || leftOut),
         lang: uiLang,
       });
       appendLogs(fb.logLines);
