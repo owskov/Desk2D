@@ -7,7 +7,7 @@ export default {
   title: 'Unlinked received dimensions: notice, Show, no link offer, PDF precheck, suppression and Ctrl+Z',
   commands: ['OPEN', 'MOVE', 'PLOT', 'UNDO'],
   async run(ctx) {
-    const { assert, submitCli, recordStep, waitRaf, worldToPagePoint, getActiveDoc } = ctx;
+    const { assert, submitCli, recordStep, waitRaf, worldToPagePoint, getActiveDoc, clickRibbonTool } = ctx;
     const syntheticDxf = [
       '0', 'SECTION', '2', 'HEADER',
       '9', '$ACADVER', '1', 'AC1015',
@@ -71,6 +71,21 @@ export default {
         await waitRaf(page);
       };
 
+      // Pre-Export Check: the left-behind row is tracked for edits in this session only, so it is shown only with
+      // findings (no green tick that could be read as "all dimensions are fine" in an opened drawing).
+      const preExportRow = async () => {
+        await page.keyboard.press('Escape');
+        await clickRibbonTool(page, /^Pre-Export Check$/i);
+        await page.locator('[data-tool-panel="preflight"]').waitFor({ state: 'visible', timeout: 4000 });
+        await page.getByTestId('preflight-summary').waitFor({ timeout: 4000 });
+        const row = page.getByTestId('preflight-unlinkedDims');
+        const visible = await row.isVisible().catch(() => false);
+        const text = visible ? (await row.textContent()) ?? '' : '';
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        return { visible, text };
+      };
+
       const readLinearX = async () => {
         const doc = await getActiveDoc(page);
         const lin = doc.entities.find((e) => e.type === 'dimension' && e.dimType === 'linear');
@@ -86,7 +101,9 @@ export default {
         assert(!(await page.getByTestId('plot-precheck-item-unlinkedDims').isVisible().catch(() => false)), 'Untouched DXF must not warn about unlinkedDims');
         await page.keyboard.press('Escape');
         await waitRaf(page);
-        return 'Untouched DXF has 0 unlinkedDims warnings in Plot dialog';
+        const pre = await preExportRow();
+        assert(!pre.visible, `Pre-Export Check must not show an empty "Dimensions left behind" row: ${pre.text}`);
+        return 'Untouched DXF has 0 unlinkedDims warnings in Plot dialog and no unlinkedDims row in Pre-Export Check';
       });
 
       await recordStep('Move hole 1: notice appears without a link offer, PDF precheck warns, dimension stays as in beta.39, Ctrl+Z undoes cleanly', 'MOVE > Show > PLOT > Ctrl+Z', 'Warning only', async () => {
@@ -124,13 +141,17 @@ export default {
         cur = await readLinearX();
         assert(Math.abs(cur.p2x - 30) < 1e-3 && !cur.linked, 'Plot check must not change the dimension');
 
+        const pre = await preExportRow();
+        assert(pre.visible && /Check them before exporting/.test(pre.text) && !/link them|Link dimensions|Linked \d/.test(pre.text),
+          `Pre-Export Check must show the left-behind dimension without a link promise: ${pre.text}`);
+
         // Ctrl+Z undoes Move (hole back to 30, dimension unchanged)
         await page.keyboard.press('Control+z');
         await waitRaf(page);
         cur = await readLinearX();
         assert(Math.abs(cur.hole1X - 30) < 1e-3 && Math.abs(cur.p2x - 30) < 1e-3 && !cur.linked, 'Ctrl+Z must undo Move');
 
-        return 'Move -> warning without link offer -> PDF check warns -> dimension still 30 and unlinked -> Ctrl+Z (hole 30)';
+        return 'Move -> warning without link offer -> PDF and Pre-Export checks warn -> dimension still 30 and unlinked -> Ctrl+Z (hole 30)';
       });
 
       await recordStep('Consecutive moves do not repeat the banner once ignored', 'MOVE hole1 > dismiss > MOVE hole2', 'No repeat spam', async () => {

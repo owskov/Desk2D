@@ -1051,7 +1051,9 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
   const problems = cats.filter(isPreExportIssue);
   // A plan or diagram (not cut work): its open ends and double paths are one short note, not a list of items (K4).
   const laserNotes = cats.filter((c) => c.laser && c.informational && c.count > 0);
-  const findings = cats.filter((c) => !laserNotes.includes(c));
+  // Dimensions left behind are only tracked for edits in the open session, not in a saved or opened drawing, so an
+  // empty result proves nothing about the drawing: show that row only when it has findings (no green tick).
+  const findings = cats.filter((c) => !laserNotes.includes(c) && !(c.key === 'unlinkedDims' && c.count === 0));
   // Keep the PDF return button in view and put the requested finding first without scrolling past other titles.
   const requested = plotItem ? findings.indexOf(plotItem) : -1;
   if (requested > 0) findings.unshift(...findings.splice(requested, 1));
