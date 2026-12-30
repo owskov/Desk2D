@@ -1076,7 +1076,9 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
               ))}
             </div>
 
-            {format === 'svg' && <div style={{ marginTop: 10 }}><SvgViewingNotice /></div>
+            {format === 'svg' && (
+              <div style={{ marginTop: 10 }}><SvgViewingNotice /></div>
+            )}
             {offer2018 && (
               <label className="check-row" style={{ marginTop: 10 }}>
                 <input type="checkbox" checked={r2018} disabled={busy} onChange={e => setR2018(e.target.checked)} />
