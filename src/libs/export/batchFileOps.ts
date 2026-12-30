@@ -23,7 +23,17 @@ import { exportMultiDocumentPdf, PdfExportOptions, summarizePdfExportSimplificat
 import { exportDocumentToPdf } from './pdfExporter';
 import { deserializeProject, isLargeProject, serializeProject, serializeProjectBlob } from './projectIO';
 import { exportDocumentToSvg, svgConstructionLinesNotice } from './svgExporter';
-import { svgCutTextNotice, svgDocWithTextAsLines, svgExportOptions, svgTextInDrawing, type SvgPurpose } from './svgCutFile';
+import {
+  svgCutDashedText,
+  svgCutDoc,
+  svgCutLeftOutText,
+  svgCutNothingText,
+  svgCutTextNotice,
+  svgDocWithTextAsLines,
+  svgExportOptions,
+  svgTextInDrawing,
+  type SvgPurpose,
+} from './svgCutFile';
 import { exportTemplateDwt } from './templateIO';
 import { MAX_DRAWING_ZIP_BYTES } from './drawingZip';
 import { createZipArchive, zipArchiveSize } from './zipPackager';
@@ -158,19 +168,31 @@ export function buildSvgFile(
   lang: AppLanguage,
 ): { svg: string; notices: string[]; construction: string | null; text: string | null; omitIso: string | null } {
   const purpose = options.purpose ?? 'view';
-  const lines = purpose === 'cut' && options.textToLines ? svgDocWithTextAsLines(doc) : null;
-  const fileDoc = lines?.doc ?? doc;
+  // For a cutter: without what is not for cutting (svg-skaerefil-maal-01). Viewing is unchanged.
+  const plan = purpose === 'cut' ? svgCutDoc(doc) : null;
+  const cutDoc = plan?.doc ?? doc;
+  const lines = purpose === 'cut' && options.textToLines ? svgDocWithTextAsLines(cutDoc) : null;
+  const fileDoc = lines?.doc ?? cutDoc;
   const svgOptions = svgExportOptions(purpose, doc, options.purpose === undefined ? options.cutFile : undefined);
   const svg = exportDocumentToSvg(fileDoc, svgOptions);
   const construction = svgConstructionLinesNotice(doc, Boolean(svgOptions.cutFile), lang);
   let inFile = 0;
   if (purpose === 'cut') {
-    const found = lines ? null : svgTextInDrawing(doc);
+    const found = lines ? null : svgTextInDrawing(cutDoc);
     inFile = lines ? lines.kept : found!.lines + found!.kept;
   }
   const text = svgCutTextNotice(inFile, lang);
   const omitIso = svgOptions.cutFile && doc.isoLinks?.length ? isoCutNotice(lang) : null;
-  return { svg, notices: [construction, text, omitIso].filter((n): n is string => Boolean(n)), construction, text, omitIso };
+  const leftOut = plan
+    ? [plan.nothingLeft ? svgCutNothingText(lang) : null, svgCutLeftOutText(plan.left, lang), svgCutDashedText(plan.dashed, lang)]
+    : [];
+  return {
+    svg,
+    notices: [...leftOut, construction, text, omitIso].filter((n): n is string => Boolean(n)),
+    construction,
+    text,
+    omitIso,
+  };
 }
 
 /** Serialize a single CAD document into any supported Desk2D save/export format. */

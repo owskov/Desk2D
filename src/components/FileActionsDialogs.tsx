@@ -31,7 +31,7 @@ import {
 import { useUiI18n } from './UiLanguageContext';
 import { trFmt } from '@core/i18n';
 import { PdfExportButton } from './PdfExportButton';
-import { SvgPurposeChoice, useRememberedSvgChoice, type SvgTextCount } from './SvgPurposeChoice';
+import { SvgPurposeChoice, svgCutBlocked, useRememberedSvgChoice, type SvgTextCount } from './SvgPurposeChoice';
 import type { BatchSource } from './batchSelection';
 import { buildSaveAsDxfDialogNotice } from '@export/exportFeedback';
 
@@ -1017,9 +1017,11 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
   const isNativeEditable = format === 'dwg' || format === 'dxf' || format === 'f2d';
   const safePreview = `${sanitizeDrawingBaseName(name, 'Drawing1')}.${format}`;
 
+  // Nothing left to cut (svg-skaerefil-maal-01): no empty file; For viewing, another format and Cancel stay available.
+  const svgBlocked = format === 'svg' && svgCutBlocked(svgChoice.purpose, svgCount);
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (busy) return;
+    if (busy || svgBlocked) return;
     onConfirm(sanitizeDrawingBaseName(name, 'Drawing1'), format, isNativeEditable && renameTab && !copy2018 && !arrayCopy, copy2018,
       format === 'svg' ? svgChoice : undefined);
   };
@@ -1141,7 +1143,7 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
               <button type="button" className="btn-secondary" onClick={onClose}>
                 {tr("Cancel")}
               </button>
-              <button type="submit" className="btn-primary" data-testid="save-as-confirm-btn" disabled={busy} aria-busy={busy}>
+              <button type="submit" className="btn-primary" data-testid="save-as-confirm-btn" disabled={busy || svgBlocked} aria-busy={busy}>
                 {busy ? (tr("Saving …")) : trFmt("Save {v0}", { v0: safePreview }, uiLang)}
               </button>
             </div>

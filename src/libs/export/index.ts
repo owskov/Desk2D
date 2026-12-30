@@ -2,7 +2,13 @@ export { exportDocumentToSvg, type SvgExportOptions } from './svgExporter';
 export {
   readSvgPurpose,
   readSvgTextToLines,
+  svgCutDashedText,
+  svgCutDoc,
+  svgCutLeftOutText,
+  svgCutNothingText,
+  svgCutSummary,
   svgCutTextNotice,
+  type SvgCutPlan,
   svgDocWithTextAsLines,
   svgExportOptions,
   svgTextInDrawing,

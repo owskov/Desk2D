@@ -6,12 +6,15 @@ import {
   isEngravableText,
   isDrawingNoteLayer,
   isEntityVisible,
+  resolveEntityLinetype,
   textToEngravingStrokes,
   type CadDocument,
   type CadEntity,
   type EngravableText,
 } from '@core/index';
 import { trFmt, type AppLanguage } from '@core/i18n';
+import { notForCuttingItems, notForCuttingRule, type NestNotForCutting } from '@cam/nestExport';
+import { isMarkLayerName } from '../laser/layerRoles';
 import { evaluateFieldText } from '@scripting/index';
 import type { SvgExportOptions } from './svgExporter';
 
@@ -141,6 +144,124 @@ export function svgDocWithTextAsLines(doc: CadDocument): { doc: CadDocument; con
   });
   const kept = svgTextInDrawing({ ...doc, entities }).kept;
   return { doc: converted ? { ...doc, entities } : doc, converted, kept };
+}
+
+// svg-skaerefil-maal-01 (V3): a cutter cuts every line in the file, so the file for a cutter leaves out what the
+// shared rule of 2D Nesting, CNC and Laser Studio calls not for cutting (`notForCuttingRule`): dimensions with their
+// arrows and text, leaders, tolerances, and what lies on DEFPOINTS, on a layer with Plot off or on a helper layer
+// (centre lines, construction …). Marking layers (engrave, bend) and part layers such as 0 stay: lines there are never
+// guessed at. Dashed or centre lines that stay are named instead, because the file cuts them as solid lines.
+
+/** What the file for a cutter leaves out and what it keeps that may not be meant for cutting. */
+export interface SvgCutPlan {
+  /** The drawing for the file only; the drawing itself is not changed. */
+  doc: CadDocument;
+  /** Left out by the shared rule, counted per object as 2D Nesting counts them (block contents per insert). */
+  left: NestNotForCutting;
+  /** Visible dashed or centre lines that stay in the file (not on a marking layer): cut as solid lines. */
+  dashed: number;
+  /** Something was left out and nothing visible is left to cut. */
+  nothingLeft: boolean;
+}
+
+const CURVE_TYPES: ReadonlySet<CadEntity['type']> = new Set([
+  'line', 'polyline', 'arc', 'circle', 'ellipse', 'spline', 'ray', 'xline',
+] as CadEntity['type'][]);
+
+const leftTotal = (n: NestNotForCutting) => n.dimensions + n.helperLines + n.helperTexts;
+
+/** The file for a cutter: the drawing without what is not for cutting, top level and inside blocks. */
+export function svgCutDoc(doc: CadDocument): SvgCutPlan {
+  const kindOf = notForCuttingRule(doc);
+  const left: NestNotForCutting = { dimensions: 0, helperLines: 0, helperTexts: 0 };
+  // Block contents: children on layer 0 follow the insert, so only their own type or their own helper layer counts.
+  const blocks: CadDocument['blocks'] = {};
+  const perInsert = new Map<string, NestNotForCutting>();
+  let blocksChanged = false;
+  const blockLeft = (name: string, depth: number): NestNotForCutting => {
+    const hit = perInsert.get(name);
+    if (hit) return hit;
+    const out: NestNotForCutting = { dimensions: 0, helperLines: 0, helperTexts: 0 };
+    perInsert.set(name, out);
+    const block = doc.blocks?.[name];
+    if (!block || depth > 8) return out;
+    const kept: CadEntity[] = [];
+    for (const c of block.entities) {
+      const kind = isEntityVisible(c, doc) ? kindOf(c) : null;
+      if (kind) {
+        out[kind]++;
+        continue;
+      }
+      kept.push(c);
+      if (c.type === 'insert' && isEntityVisible(c, doc)) {
+        const inner = blockLeft(c.blockName, depth + 1);
+        out.dimensions += inner.dimensions;
+        out.helperLines += inner.helperLines;
+        out.helperTexts += inner.helperTexts;
+      }
+    }
+    if (kept.length !== block.entities.length) {
+      blocks[name] = { ...block, entities: kept };
+      blocksChanged = true;
+    }
+    return out;
+  };
+  let dashed = 0;
+  let visibleKept = 0;
+  const entities: CadEntity[] = [];
+  for (const e of doc.entities) {
+    const visible = isEntityVisible(e, doc);
+    const kind = visible ? kindOf(e) : null;
+    if (kind) {
+      left[kind]++;
+      continue;
+    }
+    entities.push(e);
+    if (!visible) continue;
+    visibleKept++;
+    if (e.type === 'insert') {
+      const inner = blockLeft(e.blockName, 0);
+      left.dimensions += inner.dimensions;
+      left.helperLines += inner.helperLines;
+      left.helperTexts += inner.helperTexts;
+    } else if (CURVE_TYPES.has(e.type) && !isMarkLayerName(e.layer) && resolveEntityLinetype(e, doc) !== 'CONTINUOUS') {
+      dashed++;
+    }
+  }
+  const changed = entities.length !== doc.entities.length || blocksChanged;
+  const fileDoc = changed
+    ? { ...doc, entities, ...(blocksChanged ? { blocks: { ...doc.blocks, ...blocks } } : {}) }
+    : doc;
+  return { doc: fileDoc, left, dashed, nothingLeft: leftTotal(left) > 0 && visibleKept === 0 };
+}
+
+/**
+ * What the Export SVG and Save As dialogs name under For a cutter or plotter, before the export: the text of the file
+ * for a cutter (`svgTextInDrawing` after the left-out objects are gone), what is left out and the dashed lines kept.
+ */
+export function svgCutSummary(doc: CadDocument): { lines: number; kept: number; left: NestNotForCutting; dashed: number; nothingLeft: boolean } {
+  const plan = svgCutDoc(doc);
+  return { ...svgTextInDrawing(plan.doc), left: plan.left, dashed: plan.dashed, nothingLeft: plan.nothingLeft };
+}
+
+/** "Left out of the file because a cutter would cut them: 2 dimensions, 3 helper lines." or null. */
+export function svgCutLeftOutText(left: NestNotForCutting | undefined, lang: AppLanguage): string | null {
+  const items = notForCuttingItems(left, lang);
+  if (items.length === 0) return null;
+  return trFmt('Left out of the file because a cutter would cut them: {list}.', { list: items.join(', ') }, lang);
+}
+
+/** The dashed or centre lines that stay in the file and are cut as solid lines, or null. */
+export function svgCutDashedText(dashed: number, lang: AppLanguage): string | null {
+  if (dashed <= 0) return null;
+  return dashed === 1
+    ? trFmt('1 dashed or centre line stays in the file. A cutter cuts it as a solid line.', {}, lang)
+    : trFmt('{v0} dashed or centre lines stay in the file. A cutter cuts them as solid lines.', { v0: dashed }, lang);
+}
+
+/** Said instead of writing an empty file for a cutter. */
+export function svgCutNothingText(lang: AppLanguage): string {
+  return trFmt('Nothing is left to cut: the drawing holds only dimensions and helper lines. Choose For viewing, or put the parts on a layer that is not a helper layer.', {}, lang);
 }
 
 /** Notice after an SVG for a cutter: the text that is still text in the file, or null when there is none. */

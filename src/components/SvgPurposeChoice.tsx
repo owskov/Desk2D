@@ -1,13 +1,33 @@
 import React, { useEffect, useState } from 'react';
 import type { AppLanguage } from '@core/index';
 import { trFmt } from '@core/i18n';
-import { readSvgPurpose, readSvgTextToLines, type SvgFileOptions, type SvgPurpose } from '@export/index';
+import {
+  readSvgPurpose,
+  readSvgTextToLines,
+  svgCutDashedText,
+  svgCutLeftOutText,
+  svgCutNothingText,
+  type SvgFileOptions,
+  type SvgPurpose,
+} from '@export/index';
 import { useUiI18n } from './UiLanguageContext';
 
-/** Text in the drawing (see `svgTextInDrawing`): `lines` can become lines in the file, `kept` stays text. */
+/**
+ * Text in the file for a cutter (see `svgCutSummary`): `lines` can become lines in the file, `kept` stays text. `left`
+ * is what that file leaves out as not for cutting, `dashed` the dashed or centre lines it keeps and cuts solid, and
+ * `nothingLeft` that nothing would be left to cut.
+ */
 export interface SvgTextCount {
   lines: number;
   kept: number;
+  left?: { dimensions: number; helperLines: number; helperTexts: number };
+  dashed?: number;
+  nothingLeft?: boolean;
+}
+
+/** Export is offered for a cutter only when something is left to cut; For viewing and Cancel stay available. */
+export function svgCutBlocked(purpose: SvgPurpose, text: SvgTextCount): boolean {
+  return purpose === 'cut' && Boolean(text.nothingLeft);
 }
 
 export interface SvgPurposeChoiceProps {
@@ -31,6 +51,8 @@ export const SvgPurposeChoice: React.FC<SvgPurposeChoiceProps> = ({ purpose, tex
   ];
   const hasText = text.lines + text.kept > 0;
   const stays = textToLines ? text.kept : text.lines + text.kept;
+  const leftOut = purpose === 'cut' ? svgCutLeftOutText(text.left, uiLang) : null;
+  const dashed = purpose === 'cut' ? svgCutDashedText(text.dashed ?? 0, uiLang) : null;
   return (
     <div data-testid="svg-purpose" style={{ marginTop: 10 }}>
       <div className="file-format-grid" role="radiogroup" aria-label={tr('What is the SVG for?')}>
@@ -49,6 +71,17 @@ export const SvgPurposeChoice: React.FC<SvgPurposeChoiceProps> = ({ purpose, tex
           </button>
         ))}
       </div>
+      {purpose === 'cut' && text.nothingLeft && (
+        <div className="file-action-notice stacked" role="alert" data-testid="svg-cut-nothing" style={{ marginTop: 10 }}>
+          {svgCutNothingText(uiLang)}
+        </div>
+      )}
+      {(leftOut || dashed) && (
+        <div className="file-action-notice stacked" role="status" data-testid="svg-cut-left-out" style={{ marginTop: 10 }}>
+          {leftOut && <div data-testid="svg-cut-left-out-count">{leftOut}</div>}
+          {dashed && <div data-testid="svg-cut-dashed">{dashed}</div>}
+        </div>
+      )}
       {purpose === 'cut' && hasText && (
         <div className="file-action-notice stacked" role="status" data-testid="svg-cut-text" style={{ marginTop: 10 }}>
           <div>{tr('The drawing has text. A cutter does not cut text as letters.')}</div>
@@ -134,6 +167,7 @@ export const SvgExportDialog: React.FC<SvgExportDialogProps> = ({ open, text, ui
         <form
           onSubmit={(e) => {
             e.preventDefault();
+            if (svgCutBlocked(choice.purpose, text)) return;
             onConfirm(choice);
           }}
         >
@@ -153,7 +187,13 @@ export const SvgExportDialog: React.FC<SvgExportDialogProps> = ({ open, text, ui
               <button type="button" className="btn-secondary" onClick={onClose}>
                 {tr('Cancel')}
               </button>
-              <button type="submit" ref={confirmRef} className="btn-primary" data-testid="svg-export-confirm">
+              <button
+                type="submit"
+                ref={confirmRef}
+                className="btn-primary"
+                data-testid="svg-export-confirm"
+                disabled={svgCutBlocked(choice.purpose, text)}
+              >
                 {tr('Export SVG')}
               </button>
             </div>

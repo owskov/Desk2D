@@ -487,7 +487,7 @@ import {
   buildSvgFile,
   readSvgPurpose,
   readSvgTextToLines,
-  svgTextInDrawing,
+  svgCutSummary,
   writeSvgPurpose,
   writeSvgTextToLines,
   type SvgFileOptions,
@@ -7496,7 +7496,7 @@ export const App: React.FC = () => {
   const closeSvgExport = useCallback(() => setSvgExportAsk(null), []);
   // Counted only while a dialog shows it: Text to Lines runs over every text object.
   const svgAskDoc = svgExportAsk ? (currentTab.beditSession ? currentTab.beditSession.savedDoc : currentTab.doc) : null;
-  const svgExportText = useMemo(() => (svgAskDoc ? svgTextInDrawing(svgAskDoc) : { lines: 0, kept: 0 }), [svgAskDoc]);
+  const svgExportText = useMemo(() => (svgAskDoc ? svgCutSummary(svgAskDoc) : { lines: 0, kept: 0 }), [svgAskDoc]);
 
   /** One click after NEST: the packed parts only, as DXF. No question: the choice is the button. */
   const exportNestSheetsDxf = useCallback(async () => {
@@ -7710,7 +7710,7 @@ export const App: React.FC = () => {
   const saveAsTab = dialog === 'saveAs' ? tabs.find((tab) => tab.tabId === saveAsTabId) : undefined;
   const saveAsSvgDoc = saveAsTab ? (saveAsTab.beditSession ? saveAsTab.beditSession.savedDoc : saveAsTab.doc) : null;
   // The text named under SVG for a cutter or plotter (svg-folie-uden-ark-01), counted while the dialog is open.
-  const saveAsSvgText = useCallback(() => (saveAsSvgDoc ? svgTextInDrawing(saveAsSvgDoc) : { lines: 0, kept: 0 }), [saveAsSvgDoc]);
+  const saveAsSvgText = useCallback(() => (saveAsSvgDoc ? svgCutSummary(saveAsSvgDoc) : { lines: 0, kept: 0 }), [saveAsSvgDoc]);
   const saveAsDoc = saveAsTab?.beditSession?.savedDoc ?? saveAsTab?.doc;
   const saveAsArrayNotice = useMemo(() => saveAsDoc && inspectDxfExport(saveAsDoc, uiLang).arrayNotice, [saveAsDoc, uiLang]);
   const saveAsFormat = resolveDrawingFileFormat(saveAsTab?.sourceFileName, defaultDrawingFormat);

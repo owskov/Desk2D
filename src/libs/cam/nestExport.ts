@@ -70,17 +70,31 @@ function helperLayerRule(doc: { layers?: CadDocument['layers'] }): (raw: string)
   };
 }
 
-function countNotForCutting(doc: Pick<CadDocument, 'entities'> & { layers?: CadDocument['layers'] }): NestNotForCutting {
+/** Which `NestNotForCutting` count an object adds to, or null when it may be cut (packed parts and kerf paths never count). */
+export type NotForCuttingKind = keyof NestNotForCutting;
+
+/**
+ * The shared rule of `NestNotForCutting` as one question per object, for every file that is only for cutting: 2D
+ * Nesting's Whole drawing question and the SVG for a cutter or plotter (svg-skaerefil-maal-01). Layer 0 and other
+ * part layers are never guessed at; only dimensions, leaders, tolerances and the helper-layer rule count.
+ */
+export function notForCuttingRule(doc: { layers?: CadDocument['layers'] }): (e: CadEntity) => NotForCuttingKind | null {
   const isHelperLayer = helperLayerRule(doc);
+  return (e) => {
+    if (e.nestCopy || e.camKerf) return null;
+    if (DIMENSION_TYPES.has(e.type)) return 'dimensions';
+    if (!isHelperLayer(e.layer)) return null;
+    return e.type === 'text' || e.type === 'mtext' ? 'helperTexts' : 'helperLines';
+  };
+}
+
+function countNotForCutting(doc: Pick<CadDocument, 'entities'> & { layers?: CadDocument['layers'] }): NestNotForCutting {
+  const kindOf = notForCuttingRule(doc);
   const out = { ...NOTHING_NOT_FOR_CUTTING };
   for (const e of doc.entities) {
-    if (e.nestCopy || e.camKerf) continue;
     if (doc.layers && !isEntityVisible(e, doc as CadDocument)) continue;
-    if (DIMENSION_TYPES.has(e.type)) out.dimensions++;
-    else if (isHelperLayer(e.layer)) {
-      if (e.type === 'text' || e.type === 'mtext') out.helperTexts++;
-      else out.helperLines++;
-    }
+    const kind = kindOf(e);
+    if (kind) out[kind]++;
   }
   return out;
 }
@@ -398,7 +412,7 @@ export function nestNotForCuttingText(n: NestNotForCutting | undefined, lang: Ap
 }
 
 /** "2 dimensions", "3 helper lines" … as the question counts them. */
-function notForCuttingItems(n: NestNotForCutting | undefined, lang: AppLanguage): string[] {
+export function notForCuttingItems(n: NestNotForCutting | undefined, lang: AppLanguage): string[] {
   if (!n) return [];
   return [
     n.dimensions > 0 ? trFmt(n.dimensions === 1 ? '1 dimension' : '{count} dimensions', { count: n.dimensions }, lang, 'nestWhole') : '',

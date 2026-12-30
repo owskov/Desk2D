@@ -168,6 +168,73 @@ export default {
         return 'EXPLODE points to Text to Lines';
       });
 
+      // svg-skaerefil-maal-01 (V3): a plate with X/Y and Ø dimensions and centre lines, on their own layers and on 0.
+      // The file for a cutter leaves out the dimensions with arrows and text, leaders and helper layers by the shared
+      // rule of 2D Nesting, says so before and after, and never writes an empty file without a word.
+      const layerDef = (name, extra = {}) => ({ name, color: '#ffffff', linetype: 'CONTINUOUS', lineweight: -1,
+        visible: true, frozen: false, locked: false, printable: true, ...extra });
+      const plate = (dimLayer, centreLayer) => [
+        { ...base, id: 'plade', type: 'polyline', closed: true, vertices: [{ x: 0, y: 0 }, { x: 140, y: 0 }, { x: 140, y: 60 }, { x: 0, y: 60 }] },
+        { ...base, id: 'hul', type: 'circle', center: { x: 50, y: 40 }, radius: 5 },
+        { ...base, id: 'mx', layer: dimLayer, type: 'dimension', dimType: 'linear', linearDir: 'horizontal', p1: { x: 0, y: 0 }, p2: { x: 50, y: 40 }, textPos: { x: 25, y: -15 } },
+        { ...base, id: 'my', layer: dimLayer, type: 'dimension', dimType: 'linear', linearDir: 'vertical', p1: { x: 0, y: 0 }, p2: { x: 50, y: 40 }, textPos: { x: -15, y: 20 } },
+        { ...base, id: 'md', layer: dimLayer, type: 'dimension', dimType: 'diameter', p1: { x: 50, y: 40 }, p2: { x: 53.54, y: 43.54 }, textPos: { x: 70, y: 50 } },
+        { ...base, id: 'c1', layer: centreLayer, type: 'line', p1: { x: 42, y: 40 }, p2: { x: 58, y: 40 } },
+        { ...base, id: 'c2', layer: centreLayer, type: 'line', p1: { x: 50, y: 32 }, p2: { x: 50, y: 48 } },
+      ];
+      const openPlate = async (name, entities) => {
+        const fixture = await page.evaluate(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()));
+        fixture.document.name = name;
+        fixture.document.activeSpace = 'model';
+        fixture.document.settings.units = 'mm';
+        const names = new Set(fixture.document.layers.map((l) => l.name));
+        for (const l of [layerDef('MÅL'), layerDef('CENTER', { linetype: 'CENTER' })]) if (!names.has(l.name)) fixture.document.layers.push(l);
+        fixture.document.entities = entities;
+        await page.getByTestId('file-open-input').setInputFiles({
+          name: `${name}.f2d`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(fixture)),
+        });
+        await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().activeTabName === n, name);
+      };
+      const notice = page.getByTestId('file-notice');
+      for (const [name, dimLayer] of [['Plade-maal', 'MÅL'], ['Plade-lag0', '0']]) {
+        await recordStep(`For a cutter leaves out the dimensions and centre lines (${dimLayer})`, 'Export SVG › For a cutter or plotter › Export SVG', 'Dialog → file', async () => {
+          await openPlate(name, plate(dimLayer, 'CENTER'));
+          await (await exportButton()).click();
+          await page.getByTestId('svg-purpose-cut').click();
+          const before = await page.getByTestId('svg-cut-left-out-count').innerText();
+          assert.equal(before, 'Left out of the file because a cutter would cut them: 3 dimensions, 2 helper lines.');
+          const svg = await download(() => page.getByTestId('svg-export-confirm').click());
+          assert.equal(count(svg, /<text /g), 0, 'no dimension text');
+          assert.equal(count(svg, /<polygon /g), 0, 'no arrowheads');
+          assert.equal(count(svg, /<line /g), 0, 'no dimension or centre lines');
+          assert.equal(count(svg, /<circle /g), 1, 'the hole stays');
+          assert.equal(count(svg, /<path /g), 1, 'the outline stays');
+          assert.equal(root(svg).width, '140mm');
+          await notice.waitFor({ state: 'visible' });
+          assert.match(await notice.innerText(), /Left out of the file because a cutter would cut them: 3 dimensions, 2 helper lines\./);
+          const ok = notice.getByRole('button', { name: /^OK$/ });
+          if (await ok.isVisible().catch(() => false)) await ok.click();
+          const ents = (await getActiveDoc(page)).entities;
+          assert.equal(ents.filter((e) => e.type === 'dimension').length, 3, 'the drawing keeps its dimensions');
+          return `${before} → 1 <path>, 1 <circle>, 0 <line>/<polygon>/<text>, ${root(svg).width}`;
+        });
+      }
+
+      await recordStep('Nothing left to cut: Export is held back, For viewing still exports', 'Export SVG › For a cutter or plotter', 'Actionable error', async () => {
+        await openPlate('Kun-maal', plate('MÅL', 'CENTER').filter((e) => e.type === 'dimension'));
+        await (await exportButton()).click();
+        await page.getByTestId('svg-purpose-cut').click();
+        const why = await page.getByTestId('svg-cut-nothing').innerText();
+        assert.match(why, /Nothing is left to cut: the drawing holds only dimensions and helper lines\. Choose For viewing/);
+        assert.equal(await page.getByTestId('svg-export-confirm').isDisabled(), true, 'no empty file for a cutter');
+        await page.getByTestId('svg-purpose-view').click();
+        assert.equal(await page.getByTestId('svg-export-confirm').isDisabled(), false, 'For viewing is the way out');
+        const svg = await download(() => page.getByTestId('svg-export-confirm').click());
+        assert.equal(count(svg, /<rect [^>]*fill="#ffffff"/g), 1, 'viewing file as before');
+        assert.equal(count(svg, /<text /g), 3, 'the dimensions are in the viewing file');
+        return why.replace(/\s+/g, ' ').slice(0, 120);
+      });
+
       assert.deepEqual(guards.telemetry.pageErrors, []);
       assert.deepEqual(guards.telemetry.consoleErrors, []);
     } finally {
