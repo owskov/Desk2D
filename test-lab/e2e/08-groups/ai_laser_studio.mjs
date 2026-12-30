@@ -1627,8 +1627,18 @@ export default {
           await showSettings();
           await waitLook({ ...start, gaps: '0' }, 'Reopened: Gaps still off');
           assert(await page.getByTestId('ailaser-heal-remembered').isVisible(), 'A reopened studio must say it uses the settings from last time');
+          await waitHealReady();
+          await page.keyboard.press('Escape');
+          const choice = page.getByTestId('bfs-confirm-close');
+          await choice.waitFor({ state: 'visible', timeout: 4000 });
           await page.getByTestId('ailaser-heal-defaults').click();
           await waitLook(start, 'Default settings');
+          await waitHealReady();
+          assert(await choice.isVisible(), 'Resetting the settings must keep the unsaved file question open');
+          await page.getByTestId('batch-file-studio').locator('button[title="Close (Esc)"]').click();
+          assert(await choice.isVisible(), 'A second Close must not discard the file');
+          await choice.getByRole('button', { name: 'Keep working' }).click();
+          assert(await page.getByTestId('bfs-row').filter({ hasText: 'laser-heal-demo' }).isVisible(), 'Keep working retains the SVG');
           assert((await page.getByTestId('ailaser-heal-defaults').count()) === 0, 'Default settings disappears once everything is default');
           await close();
           // Back to a blank drawing for the next step: now Ctrl+Z belongs to the drawing again and removes the rectangle.

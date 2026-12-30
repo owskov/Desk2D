@@ -7,6 +7,7 @@ import {
   buildBatchCsv,
   buildBatchOutputFileName,
   countUnsavedOutput,
+  requeueBatchItem,
   createBatchItem,
   nextBatchIndex,
   sortBatchItems,
@@ -117,7 +118,7 @@ describe('batchModel', () => {
     const fresh = done('f.dxf');
     expect(countUnsavedOutput([...saved, fresh])).toBe(1);
     expect(countUnsavedOutput(saved)).toBe(0);
-    // Left out, failed, still processing or refused by the operation: nothing to save, nothing to warn about.
+    // Left out, failed, first processing pass or refused by the operation: nothing to warn about.
     const other = [
       done('g.dxf', { include: false }),
       done('h.dxf', { status: 'error' as const }),
@@ -126,6 +127,24 @@ describe('batchModel', () => {
     ];
     expect(countUnsavedOutput(other)).toBe(1);
     expect(countUnsavedOutput(other, (it) => it.fileName !== 'j.dxf')).toBe(0);
+  });
+
+  it.each(['queued', 'processing'] as const)('protects the previous result while %s without enabling Save', (status) => {
+    const file = { ...createBatchItem(fileSrc('plate.svg')), status: 'warning' as const, result: { cuts: 2 } };
+    const canSave = (item: { result?: { cuts: number } }) => Boolean(item.result?.cuts);
+    const pending = { ...requeueBatchItem(file, true, canSave), status };
+    expect(countUnsavedOutput([file], canSave)).toBe(1);
+    expect(summarizeBatch([pending], canSave)).toMatchObject({ pending: 1, saveable: 0 });
+    expect(countUnsavedOutput([pending], canSave)).toBe(1);
+    expect(countUnsavedOutput([requeueBatchItem(pending, true, canSave)])).toBe(1);
+    expect(countUnsavedOutput([
+      requeueBatchItem(file, false, canSave),
+      requeueBatchItem({ ...file, savedAs: 'plate.dxf' }, true, canSave),
+      { ...pending, include: false },
+      requeueBatchItem({ ...file, result: { cuts: 0 } }, true, canSave),
+      { ...pending, status: 'error' },
+    ], canSave)).toBe(0);
+    expect(countUnsavedOutput([{ ...pending, status: 'ready' }], canSave)).toBe(1);
   });
 
   it('names the open drawing\'s file after the drawing, not after the list label (laser-keep-felt-01)', () => {

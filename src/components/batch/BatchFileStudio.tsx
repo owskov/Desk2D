@@ -41,6 +41,8 @@ import {
   summarizeBatch,
   batchReportSummary,
   countUnsavedOutput,
+  hasUnsavedOutput,
+  requeueBatchItem,
   uniquifyBatchFileNames,
   type BatchItem,
   type BatchOutputNaming,
@@ -694,6 +696,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           const warnings = outcome.warnings ?? [];
           return {
             ...it,
+            pendingUnsaved: undefined,
             result: outcome.result,
             warnings,
             error: outcome.error,
@@ -724,8 +727,13 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     setItems((prev) =>
       prev.map((it) => {
         bumpRev(it.id);
-        const row = drawing && it.source.kind === 'custom' ? { ...it, source: drawing, fileName: drawing.label } : it;
-        return { ...row, status: 'queued', reviewed: false, savedAs: undefined };
+        const row = requeueBatchItem(it, editRev > lastSaveRev, canSave);
+        row.reviewed = false;
+        if (drawing && it.source.kind === 'custom') {
+          row.source = drawing;
+          row.fileName = drawing.label;
+        }
+        return row;
       }),
     );
     setEditRev((r) => r + 1);
@@ -1141,7 +1149,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     [items, canSave],
   );
   const itemVerb = operation.itemVerb ?? 'processed';
-  // Unsaved work = saveable output, or notes typed on rows that are still processing.
+  // Notes are tracked independently of the files they describe.
   const notedCount = items.filter((it) => Boolean(it.note?.trim())).length;
   // Only files without a current save count: a file marked "✓ saved" is not unsaved work.
   const unsavedOutputCount = useMemo(() => countUnsavedOutput(items, canSave), [items, canSave]);
@@ -1294,7 +1302,9 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     }
     setItems((prev) =>
       prev.map((it) =>
-        it.id === id ? { ...it, ...patch, ...(reprocess ? { status: 'queued' as const, reviewed: false, savedAs: undefined } : {}) } : it,
+        it.id !== id ? it : reprocess
+          ? { ...requeueBatchItem(it, editRev > lastSaveRev, canSave), ...patch, reviewed: false }
+          : { ...it, ...patch },
       ),
     );
     setEditRev((r) => r + 1);
@@ -1335,7 +1345,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           if (v === undefined) delete fields[k];
           else fields[k] = v;
         }
-        return { ...it, fields, status: 'queued' as const, savedAs: undefined };
+        return { ...requeueBatchItem(it, editRev > lastSaveRev, canSave), fields };
       }),
     );
     if (!opts?.quiet) setEditRev((r) => r + 1);
@@ -1764,13 +1774,13 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
 
   // ---- close / keyboard ----
   const requestClose = useCallback(() => {
-    // A running save also asks first (closing stops it).
-    if ((unsaved || saving) && !confirmClose) {
+    // Repeated close requests must leave the choice to the explicit Discard button.
+    if (unsaved || saving) {
       setConfirmClose(true);
       return;
     }
     onClose();
-  }, [unsaved, saving, confirmClose, onClose]);
+  }, [unsaved, saving, onClose]);
   // The question goes away once nothing is unsaved any more (e.g. the last unsaved file was unticked
   // while it was open): it never shows a stale "0 files" text, and the next Close asks again if needed.
   useEffect(() => {
@@ -2318,7 +2328,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
               const onlyApplied =
                 !saving &&
                 !notesUnsaved &&
-                items.every((it) => applied.has(it.id) || it.savedAs || !isBatchItemSaveable(it, canSave));
+                items.every((it) => applied.has(it.id) || !hasUnsavedOutput(it, canSave));
               if (onlyApplied) {
                 onClose();
                 return;
