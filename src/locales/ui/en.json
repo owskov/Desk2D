@@ -10481,6 +10481,7 @@
   "Copy {v0} removed objects from “{v1}” back into “{v2}” (this drawing)…": "Copy {v0} removed objects from “{v1}” back into “{v2}” (this drawing)…",
   "Copy {v0} added object from “{v1}” into “{v2}” (this drawing)…": "Copy {v0} added object from “{v1}” into “{v2}” (this drawing)…",
   "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…",
+  "For viewing": "For viewing",
   "This SVG is for viewing. It may include dimensions and leaders. Do not send it directly to a cutter.": "This SVG is for viewing. It may include dimensions and leaders. Do not send it directly to a cutter.",
   "Export SVG (SVGOUT)": "Export SVG (SVGOUT)",
   "EXPLODE: Arc text cannot be exploded. Use Text to Lines (TXTEXP) to turn it into lines.": "EXPLODE: Arc text cannot be exploded. Use Text to Lines (TXTEXP) to turn it into lines.",

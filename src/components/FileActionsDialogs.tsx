@@ -947,8 +947,8 @@ const SAVE_AS_FORMAT_OPTIONS: ReadonlyArray<{
     ext: '.svg',
     titleEn: 'Vector SVG',
     titleDa: 'Vektor SVG',
-    descEn: 'Scalable vector graphics for web/laser',
-    descDa: 'Skalerbar vektorgrafik til web/laser',
+    descEn: 'For viewing',
+    descDa: 'Til visning',
   },
   {
     format: 'dwt',
@@ -1071,12 +1071,12 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
                 >
                   <strong>{opt.ext.toUpperCase()}</strong>
                   <span>{da ? opt.titleDa : opt.titleEn}</span>
-                  <small>{da ? opt.descDa : opt.descEn}</small>
+                  <small>{opt.format === 'svg' ? tr('For viewing') : da ? opt.descDa : opt.descEn}</small>
                 </button>
               ))}
             </div>
 
-            {format === 'svg' && <SvgViewingNotice />}
+            {format === 'svg' && <div style={{ marginTop: 10 }}><SvgViewingNotice /></div>
             {offer2018 && (
               <label className="check-row" style={{ marginTop: 10 }}>
                 <input type="checkbox" checked={r2018} disabled={busy} onChange={e => setR2018(e.target.checked)} />

@@ -10530,6 +10530,7 @@
   "Copy {v0} removed objects from “{v1}” back into “{v2}” (this drawing)…": "将 {v0} 个已删除的对象从“{v1}”复制回“{v2}”（此图纸）…",
   "Copy {v0} added object from “{v1}” into “{v2}” (this drawing)…": "将 {v0} 个新增的对象从“{v1}”复制到“{v2}”（此图纸）…",
   "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "将 {v0} 个新增的对象从“{v1}”复制到“{v2}”（此图纸）…",
+  "For viewing": "用于查看",
   "This SVG is for viewing. It may include dimensions and leaders. Do not send it directly to a cutter.": "此 SVG 用于查看图纸，可能包含标注和引线。请勿直接发送到切割机。",
   "Export SVG (SVGOUT)": "导出 SVG (SVGOUT)",
   "EXPLODE: Arc text cannot be exploded. Use Text to Lines (TXTEXP) to turn it into lines.": "EXPLODE：弧形文字无法分解。请使用“文字转线条”(TXTEXP) 将其转为线条。",

@@ -10481,6 +10481,7 @@
   "Copy {v0} removed objects from “{v1}” back into “{v2}” (this drawing)…": "Kopiera {v0} borttagna objekt från ”{v1}” tillbaka till ”{v2}” (den här ritningen)…",
   "Copy {v0} added object from “{v1}” into “{v2}” (this drawing)…": "Kopiera {v0} tillagt objekt från ”{v1}” till ”{v2}” (den här ritningen)…",
   "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "Kopiera {v0} tillagda objekt från ”{v1}” till ”{v2}” (den här ritningen)…",
+  "For viewing": "För visning",
   "This SVG is for viewing. It may include dimensions and leaders. Do not send it directly to a cutter.": "Denna SVG-fil är avsedd för visning. Den kan innehålla mått och hänvisningslinjer. Skicka den inte direkt till en skärmaskin.",
   "Export SVG (SVGOUT)": "Exportera SVG (SVGOUT)",
   "EXPLODE: Arc text cannot be exploded. Use Text to Lines (TXTEXP) to turn it into lines.": "EXPLODE: Bågtext kan inte delas upp. Använd Text till linjer (TXTEXP) för att göra om den till linjer.",

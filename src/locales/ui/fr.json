@@ -10481,6 +10481,7 @@
   "Copy {v0} removed objects from “{v1}” back into “{v2}” (this drawing)…": "Recopier {v0} objets supprimés de « {v1} » dans « {v2} » (ce dessin)…",
   "Copy {v0} added object from “{v1}” into “{v2}” (this drawing)…": "Copier {v0} objet ajouté de « {v1} » dans « {v2} » (ce dessin)…",
   "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "Copier {v0} objets ajoutés de « {v1} » dans « {v2} » (ce dessin)…",
+  "For viewing": "Pour l’affichage",
   "This SVG is for viewing. It may include dimensions and leaders. Do not send it directly to a cutter.": "Ce SVG sert à visualiser le dessin. Il peut contenir des cotes et des lignes de repère. Ne l’envoyez pas directement à une machine de découpe.",
   "Export SVG (SVGOUT)": "Exporter SVG (SVGOUT)",
   "EXPLODE: Arc text cannot be exploded. Use Text to Lines (TXTEXP) to turn it into lines.": "EXPLODE : le texte en arc ne peut pas être décomposé. Utilisez Texte en lignes (TXTEXP) pour le transformer en lignes.",

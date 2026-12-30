@@ -10529,6 +10529,7 @@
   "Copy {v0} removed objects from “{v1}” back into “{v2}” (this drawing)…": "Kaldırılan {v0} nesneyi “{v1}” çiziminden “{v2}” çizimine (bu çizim) geri kopyala…",
   "Copy {v0} added object from “{v1}” into “{v2}” (this drawing)…": "Eklenen {v0} nesneyi “{v1}” çiziminden “{v2}” çizimine (bu çizim) kopyala…",
   "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "Eklenen {v0} nesneyi “{v1}” çiziminden “{v2}” çizimine (bu çizim) kopyala…",
+  "For viewing": "Görüntüleme için",
   "This SVG is for viewing. It may include dimensions and leaders. Do not send it directly to a cutter.": "Bu SVG görüntüleme içindir. Ölçüler ve açıklama çizgileri içerebilir. Doğrudan kesim makinesine göndermeyin.",
   "Export SVG (SVGOUT)": "SVG dışa aktar (SVGOUT)",
   "EXPLODE: Arc text cannot be exploded. Use Text to Lines (TXTEXP) to turn it into lines.": "EXPLODE: Yay metni parçalanamaz. Çizgilere dönüştürmek için Metni çizgilere dönüştür (TXTEXP) komutunu kullanın.",

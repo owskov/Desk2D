@@ -83,7 +83,11 @@ export default {
       await recordStep('Save As ignores obsolete SVG preferences', 'Ctrl+Shift+S › SVG', 'Dialog → file', async () => {
         await page.getByTestId('cli-input').press('Control+Shift+s');
         await page.getByTestId('save-as-filename-input').fill('Skilt-folie');
-        await page.getByTestId('save-as-fmt-svg').click();
+        const option = page.getByTestId('save-as-fmt-svg');
+        await option.click();
+        assert.equal(await option.getAttribute('aria-checked'), 'true');
+        assert.match(await option.innerText(), /For viewing/i);
+        assert.doesNotMatch(await option.innerText(), /laser/i);
         assert.equal(await page.getByTestId('svg-viewing-notice').isVisible(), true);
         assert.equal(await page.getByTestId('svg-text-to-lines').count(), 0);
         // Without a save picker the browser build gives the file as a download.

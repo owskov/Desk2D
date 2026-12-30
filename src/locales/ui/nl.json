@@ -10481,6 +10481,7 @@
   "Copy {v0} removed objects from “{v1}” back into “{v2}” (this drawing)…": "{v0} verwijderde objecten uit ‘{v1}’ terugkopiëren naar ‘{v2}’ (deze tekening)…",
   "Copy {v0} added object from “{v1}” into “{v2}” (this drawing)…": "{v0} toegevoegd object uit ‘{v1}’ kopiëren naar ‘{v2}’ (deze tekening)…",
   "Copy {v0} added objects from “{v1}” into “{v2}” (this drawing)…": "{v0} toegevoegde objecten uit ‘{v1}’ kopiëren naar ‘{v2}’ (deze tekening)…",
+  "For viewing": "Om te bekijken",
   "This SVG is for viewing. It may include dimensions and leaders. Do not send it directly to a cutter.": "Deze SVG is bedoeld voor weergave. Het bestand kan maatlijnen en verwijslijnen bevatten. Stuur het niet rechtstreeks naar een snijmachine.",
   "Export SVG (SVGOUT)": "SVG exporteren (SVGOUT)",
   "EXPLODE: Arc text cannot be exploded. Use Text to Lines (TXTEXP) to turn it into lines.": "EXPLODE: boogtekst kan niet worden opgesplitst. Gebruik Tekst naar lijnen (TXTEXP) om er lijnen van te maken.",
