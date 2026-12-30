@@ -3443,6 +3443,8 @@
   "app.history::PDF-compatible .ai": ".ai compatible con PDF",
   "app.history::Legacy PostScript .ai": ".ai PostScript heredado",
   "app.history::SAVEALL: {file} already exists. Choose an empty folder.": "SAVEALL: {file} ya existe. Elija una carpeta vacía.",
+  "app.history::SAVEALL: Nothing was saved. Together the {count} drawings would make a ZIP file of {size} MB, and Desk2D opens ZIP files of at most {max} MB. Save them in smaller groups: close some tabs and use Save All again, or save each drawing with Save As….": "SAVEALL: No se guardó nada. Juntos, los {count} dibujos formarían un archivo ZIP de {size} MB, y Desk2D abre archivos ZIP de {max} MB como máximo. Guárdelos en grupos más pequeños: cierre algunas pestañas y use Guardar todo de nuevo, o guarde cada dibujo con Guardar como….",
+  "app.history::SAVEALL: Nothing was saved. Together the {count} drawings would make a ZIP file of {size} MB, and Desk2D opens ZIP files of at most {max} MB. Save them as separate files with Save All to Folder…, or in smaller groups: close some tabs and use Save All again.": "SAVEALL: No se guardó nada. Juntos, los {count} dibujos formarían un archivo ZIP de {size} MB, y Desk2D abre archivos ZIP de {max} MB como máximo. Guárdelos como archivos separados con Guardar todo en carpeta…, o en grupos más pequeños: cierre algunas pestañas y use Guardar todo de nuevo.",
   "app.history::The file is larger than 5 MB.": "El archivo supera los 5 MB.",
   "app.history::The file is not valid JSON (it may be damaged or not a markup file).": "El archivo no es un JSON válido (puede estar dañado o no ser un archivo de marcas).",
   "app.history::The file does not contain a markup object.": "El archivo no contiene un objeto de marcas.",

@@ -3443,6 +3443,8 @@
   "app.history::PDF-compatible .ai": "PDF-compatibele .ai",
   "app.history::Legacy PostScript .ai": "Verouderde PostScript-.ai",
   "app.history::SAVEALL: {file} already exists. Choose an empty folder.": "SAVEALL: {file} bestaat al. Kies een lege map.",
+  "app.history::SAVEALL: Nothing was saved. Together the {count} drawings would make a ZIP file of {size} MB, and Desk2D opens ZIP files of at most {max} MB. Save them in smaller groups: close some tabs and use Save All again, or save each drawing with Save As….": "SAVEALL: Er is niets opgeslagen. Samen zouden de {count} tekeningen een ZIP-bestand van {size} MB vormen, en Desk2D opent ZIP-bestanden van hoogstens {max} MB. Sla ze op in kleinere groepen: sluit enkele tabbladen en gebruik Alles opslaan opnieuw, of sla elke tekening op met Opslaan als….",
+  "app.history::SAVEALL: Nothing was saved. Together the {count} drawings would make a ZIP file of {size} MB, and Desk2D opens ZIP files of at most {max} MB. Save them as separate files with Save All to Folder…, or in smaller groups: close some tabs and use Save All again.": "SAVEALL: Er is niets opgeslagen. Samen zouden de {count} tekeningen een ZIP-bestand van {size} MB vormen, en Desk2D opent ZIP-bestanden van hoogstens {max} MB. Sla ze op als afzonderlijke bestanden met Alles opslaan in map…, of in kleinere groepen: sluit enkele tabbladen en gebruik Alles opslaan opnieuw.",
   "app.history::The file is larger than 5 MB.": "Het bestand is groter dan 5 MB.",
   "app.history::The file is not valid JSON (it may be damaged or not a markup file).": "Het bestand is geen geldige JSON (het is mogelijk beschadigd of geen markeringsbestand).",
   "app.history::The file does not contain a markup object.": "Het bestand bevat geen markeringsobject.",

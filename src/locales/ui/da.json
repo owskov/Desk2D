@@ -2770,6 +2770,8 @@
   "app.history::PDF-compatible .ai": "PDF-kompatibel .ai",
   "app.history::Legacy PostScript .ai": "Ældre PostScript .ai",
   "app.history::SAVEALL: {file} already exists. Choose an empty folder.": "SAVEALL: {file} findes allerede. Vælg en tom mappe.",
+  "app.history::SAVEALL: Nothing was saved. Together the {count} drawings would make a ZIP file of {size} MB, and Desk2D opens ZIP files of at most {max} MB. Save them in smaller groups: close some tabs and use Save All again, or save each drawing with Save As….": "SAVEALL: Intet blev gemt. De {count} tegninger ville tilsammen give en ZIP-fil på {size} MB, og Desk2D åbner ZIP-filer på højst {max} MB. Gem dem i mindre grupper: Luk nogle faner, og brug Gem alle igen, eller gem hver tegning med Gem som….",
+  "app.history::SAVEALL: Nothing was saved. Together the {count} drawings would make a ZIP file of {size} MB, and Desk2D opens ZIP files of at most {max} MB. Save them as separate files with Save All to Folder…, or in smaller groups: close some tabs and use Save All again.": "SAVEALL: Intet blev gemt. De {count} tegninger ville tilsammen give en ZIP-fil på {size} MB, og Desk2D åbner ZIP-filer på højst {max} MB. Gem dem som separate filer med Gem alle til mappe…, eller i mindre grupper: Luk nogle faner, og brug Gem alle igen.",
   "app.history::The file is larger than 5 MB.": "Filen er større end 5 MB.",
   "app.history::The file is not valid JSON (it may be damaged or not a markup file).": "Filen er ikke gyldig JSON (den kan være beskadiget eller ikke en notefil).",
   "app.history::The file does not contain a markup object.": "Filen indeholder ikke et noteobjekt.",

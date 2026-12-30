@@ -3404,6 +3404,8 @@
   "app.history::PDF-compatible .ai": "PDF 兼容的 .ai",
   "app.history::Legacy PostScript .ai": "旧版 PostScript .ai",
   "app.history::SAVEALL: {file} already exists. Choose an empty folder.": "SAVEALL: {file} 已存在。请选择一个空文件夹。",
+  "app.history::SAVEALL: Nothing was saved. Together the {count} drawings would make a ZIP file of {size} MB, and Desk2D opens ZIP files of at most {max} MB. Save them in smaller groups: close some tabs and use Save All again, or save each drawing with Save As….": "SAVEALL：未保存任何内容。这 {count} 张图纸合起来会生成 {size} MB 的 ZIP 文件，而 Desk2D 最多只能打开 {max} MB 的 ZIP 文件。请分成较小的组保存：关闭一些标签页后再次使用“全部保存”，或用“另存为…”逐个保存每张图纸。",
+  "app.history::SAVEALL: Nothing was saved. Together the {count} drawings would make a ZIP file of {size} MB, and Desk2D opens ZIP files of at most {max} MB. Save them as separate files with Save All to Folder…, or in smaller groups: close some tabs and use Save All again.": "SAVEALL：未保存任何内容。这 {count} 张图纸合起来会生成 {size} MB 的 ZIP 文件，而 Desk2D 最多只能打开 {max} MB 的 ZIP 文件。请用“全部保存到文件夹…”保存为单独的文件，或分成较小的组保存：关闭一些标签页后再次使用“全部保存”。",
   "app.history::The file is larger than 5 MB.": "文件大于 5 MB。",
   "app.history::The file is not valid JSON (it may be damaged or not a markup file).": "该文件不是有效的 JSON（可能已损坏，或不是标记文件）。",
   "app.history::The file does not contain a markup object.": "该文件不包含标记对象。",

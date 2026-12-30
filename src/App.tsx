@@ -8118,7 +8118,7 @@ export const App: React.FC = () => {
     } catch (err) {
       progressExport({saved:false,cancelled:(err as Error).name==='AbortError',via:''},'other',false);
       const message = (err as Error).name === 'AbortError' ? (trBi("SAVEALL cancelled.", "Gem alle annulleret.", uiLang))
-        : saveAllError(err, uiLang);
+        : saveAllError(err, uiLang, { folder: supportsSaveToDirectoryPicker() });
       setFileNotice(message);
       appendLogs([message]);
       return false;
