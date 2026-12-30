@@ -10,10 +10,11 @@ import { extractZipEntry, indexZipDirectory, type ZipDirectoryEntry } from './da
 /** Largest ZIP file read at all. */
 export const MAX_DRAWING_ZIP_BYTES = 256 * 1024 * 1024;
 /**
- * Largest unpacked size of all drawings in one ZIP together (and of one drawing): 524,288,000 bytes (#315). A
- * compressed ZIP of at most MAX_DRAWING_ZIP_BYTES can hold this much; each drawing then opens through its own path.
+ * Largest unpacked size of all drawings in one ZIP together (and of one drawing): 402,653,184 bytes (#315). Every
+ * drawing opens in its own tab at once, so this is the largest sum measured to open, save and reopen with room to
+ * spare in a browser tab; the target of 524,288,000 bytes left too little memory for dense drawings.
  */
-export const MAX_DRAWING_ZIP_UNPACKED_BYTES = 500 * 1024 * 1024;
+export const MAX_DRAWING_ZIP_UNPACKED_BYTES = 384 * 1024 * 1024;
 
 /** `too-large`: the ZIP file itself; `unpacked-too-large`: its drawings together once unpacked. */
 export type DrawingZipProblem = 'corrupt' | 'encrypted' | 'too-large' | 'unpacked-too-large' | 'unsafe-path' | 'no-drawings';

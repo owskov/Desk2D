@@ -88,8 +88,8 @@ describe('opening a ZIP of drawings (skabelon-indgange-01)', () => {
     expect(problemOf(createZipArchive([{ name: 'readme.txt', data: enc.encode('x') }]))).toBe('no-drawings');
   });
 
-  it('adds up the unpacked size of all drawings in bytes: 524,288,000 together is read, one byte more is refused (#315)', () => {
-    expect(MAX_DRAWING_ZIP_UNPACKED_BYTES).toBe(524_288_000);
+  it('adds up the unpacked size of all drawings in bytes: 402,653,184 together is read, one byte more is refused (#315)', () => {
+    expect(MAX_DRAWING_ZIP_UNPACKED_BYTES).toBe(402_653_184);
     const two = createZipArchive([
       { name: 'a.dxf', data: enc.encode('0\nEOF\n') },
       { name: 'notes.txt', data: enc.encode('not counted') },
