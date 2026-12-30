@@ -16,7 +16,7 @@ import { serializeDrawingDwg } from '@export/drawingDwg';
 import { dwgLossQuestion, dxfLossQuestion } from '@export/saveNotice';
 import { tUi } from '@core/i18n';
 import { dxfLosses, inspectDxfExport } from '@dxf/index';
-import { inspectNestExport, nestExportQuestionText, nestExportWarning, nestExportWarningLine, nestSheetsExportedLog, nestSheetsOnlyDoc, nestSheetsStaleKerf, staleKerfFileText, staleKerfRefreshLabel } from '@cam/index';
+import { inspectNestExport, nestExportQuestionText, nestExportWarning, nestExportWarningLine, nestSheetsExportedLog, nestSheetsOnlyDoc, nestSheetsStaleKerf, unsafeNestSheetKerf, nestSheetKerfWarning, staleKerfRefreshLabel } from '@cam/index';
 import { NestExportChoice } from './NestExportChoice';
 import type { DwgR2000WriteReport } from '@dwg/r2000Writer';
 import { PdfExportButton } from './PdfExportButton';
@@ -197,12 +197,10 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
   const run = async (chooseFile = false) => {
     setError(null);
     setStaleKerf(false);
-    // A sheet file never carries an out-of-date kerf toolpath: nothing is written (the same rule as the G-code).
-    const staleSheets = (mode === 'etransmit' || mode === 'dwg') && nestInfo.ask && nestSheetsOnly ? nestSheetsStaleKerf(doc).length : 0;
-    if (staleSheets > 0) {
-      const text = staleKerfFileText(staleSheets, uiLang);
+    if ((mode === 'etransmit' || mode === 'dwg') && (!nestInfo.ask || nestSheetsOnly) && unsafeNestSheetKerf(doc)) {
+      const text = nestSheetKerfWarning(uiLang);
       setError(text);
-      setStaleKerf(true);
+      setStaleKerf(nestSheetsStaleKerf(doc).length > 0);
       onLog([text]);
       return;
     }

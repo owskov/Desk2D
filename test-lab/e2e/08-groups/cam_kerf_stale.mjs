@@ -343,7 +343,7 @@ export default {
         return `${a.text} → blocked → ${b.text}`;
       });
 
-      await recordStep('D · sheets after NEST', 'Open plate › 2D Nesting 2 × 300 × 200 › CNC / CAM Sheets only › Kerf 3 › MOVE a packed hole @0.01,0 › Export DXF › Sheets only · Batch ZIP › one click › Export DXF', 'Not written, then the new hole path in the sheet file', async () => {
+      await recordStep('D · sheets after NEST', 'Open plate › 2D Nesting 2 × 300 × 200 › CNC / CAM Sheets only › Kerf 3 › MOVE a packed hole @0.01,0 › Export DXF › Sheets only · Batch ZIP › one click › Export DXF', 'Sheet export stays blocked after refreshing the moved hole', async () => {
         await openDxf('kerf-sheets.dxf', plateDxf(100, 50, 20, 4));
         await clickRibbonTab(page, 'Output');
         await clickRibbonTool(page, /^2D Nesting$/i);
@@ -383,7 +383,7 @@ export default {
         };
         await noDownload(exportDxf, 'sheets-only DXF with the old hole path');
         const notice = await page.getByTestId('file-notice').innerText();
-        assert(/1 kerf toolpath is out of date/.test(notice), `the notice says what is old: "${notice}"`);
+        assert(/Sheet export blocked/.test(notice), `the notice says what is old: "${notice}"`);
         const refresh = page.getByTestId('file-notice-refresh-kerf');
         assert(/Make the toolpaths again/.test(await refresh.innerText()), 'one click in the notice');
         // pdf-import-side-02: other notices hide after 7 s; this one keeps its one click until the user acts.
@@ -405,23 +405,15 @@ export default {
         await modalGone().catch(() => undefined);
         await page.getByTestId('file-notice-refresh-kerf').click();
         await waitRaf(page);
-        const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), exportDxf()]);
-        const shapes = readDxfShapes((await readFile(await dl.path())).toString('utf8'));
-        // Sheets only is a cut file. Measure the actual DXF entities, without reconstructing any toolpaths.
-        const paths = shapes.filter((s) => s.kind === 'circle').sort((a, b) => a.cx - b.cx);
-        const outer = shapes.filter((s) => s.kind === 'poly');
-        assert(outer.length === 2 && outer.every((p) => close(p.maxX - p.minX, 103) && close(p.maxY - p.minY, 53)),
-          `sheet file: expected two 103 × 53 toolpaths: ${JSON.stringify(outer)}`);
-        assert(paths.length === 2 && paths.every((c) => close(c.r, 8.5)), `expected two r8.5 toolpaths only: ${JSON.stringify(paths)}`);
+        await noDownload(exportDxf, 'sheets-only DXF after the toolpath refresh');
+        const blocked = await page.getByTestId('file-notice').innerText();
+        assert(/Sheet export blocked/.test(blocked), blocked);
         const current = await getActiveDoc(page);
-        const outlines = current.entities.filter((e) => packed.some((p) => p.id === e.id))
-          .map((e) => ({ cx: e.center.x - e.nestCopy.sheetBox.x, cy: e.center.y - e.nestCopy.sheetBox.y }))
-          .sort((a, b) => a.cx - b.cx);
-        assert(outlines.length === 2 && paths.every((c, i) => close(c.cx, outlines[i].cx) && close(c.cy, outlines[i].cy)),
-          `every path is centred on its hole in the drawing: ${JSON.stringify({ paths, outlines })}`);
-        assert(paths.filter((c) => close(c.cx - Math.round(c.cx), 0.01, 1e-6)).length === 1, 'Expected one hole moved by 0.01');
-        const holes = paths;
-        return `blocked "${notice.slice(0, 150)}" (DXF and Batch ZIP) → ${dl.suggestedFilename()}: holes ${holes.map((c) => `r ${c.r} @ ${c.cx.toFixed(3)}`).join(', ')}`;
+        const moved = current.entities.find(e => e.id === target.id);
+        const path = current.entities.find(e => e.camKerf?.sourceId === target.id);
+        assert(close(moved.center.x, target.center.x + 0.01) && close(path.center.x, moved.center.x) &&
+          close(path.center.y, moved.center.y) && close(path.radius, 8.5), 'the drawing retains the refreshed hole path');
+        return blocked;
       });
 
       await recordStep('E · Laser Studio', 'Open plate › CNC / CAM Kerf 3 › Tools › Laser Studio › Cut CAM_KERF › Save · MOVE hole @0.01,0 › Laser Studio › Refresh › Cut CAM_KERF › Save', '103 × 53 and r 8.5 once each, no bridges; stale blocked with one click', async () => {

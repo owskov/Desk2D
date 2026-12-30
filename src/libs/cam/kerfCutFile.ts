@@ -154,6 +154,23 @@ export function substituteKerfToolpaths(doc: CadDocument, scopeIds: readonly str
   };
 }
 
+/**
+ * Check the source before splitting or moving sheets. A partial set of paths,
+ * including a hidden one, can disappear during that conversion. Only paths
+ * positively linked to unplaced geometry are outside the sheet job.
+ */
+export function unsafeNestSheetKerf(doc: CadDocument): boolean {
+  if (!doc.entities.some(e => e.nestCopy?.role === 'part')) return false;
+  const paths = doc.entities.filter(e => e.camKerf || e.layer.toUpperCase() === CAM_KERF_LAYER);
+  if (!paths.length) return false;
+  const originals = new Set(doc.entities.filter(e => !e.nestCopy && !e.camKerf && e.layer.toUpperCase() !== CAM_KERF_LAYER).map(e => e.id));
+  return paths.some(e => !e.camKerf || e.nestCopy?.role === 'part' || e.camKerf.sheetOffset ||
+    kerfSourceEntityIds(e).some(id => !originals.has(id)));
+}
+
+export const nestSheetKerfWarning = (lang: AppLanguage): string =>
+  trUi('Sheet export blocked. CAM paths can cut an edge twice or miss a cut. Recalculating does not unlock export. Before cutting older files, check each layer for missing or duplicate paths and markings.', lang);
+
 /** Out-of-date toolpaths that a sheet file after NEST would carry (both its outlines are packed parts). */
 export function nestSheetsStaleKerf(doc: CadDocument): StaleKerfToolpath[] {
   const packed = new Set(doc.entities.filter((e) => !e.camKerf && e.nestCopy?.role === 'part').map((e) => e.id));

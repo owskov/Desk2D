@@ -11590,6 +11590,7 @@
   "powerEditWhen::Type a radius for the next FILLET, or pick a rounding made with FILLET to change its radius.": "输入下次 FILLET 的半径，或选择用 FILLET 创建的圆角以更改其半径。",
   "ribbon::Measure": "定距等分",
   "Make the toolpaths again for {v0} {v1}": "按 {v0} {v1} 重新生成刀具路径",
+  "Sheet export blocked. CAM paths can cut an edge twice or miss a cut. Recalculating does not unlock export. Before cutting older files, check each layer for missing or duplicate paths and markings.": "已阻止导出板材。CAM 刀路可能造成重复切割或漏切。重新计算不会解除限制。使用旧文件切割前，请逐层检查刀路和标记是否有遗漏或重复。",
   "Not saved: 1 kerf toolpath is out of date. Its outline changed after the toolpath was made, so the file would cut the old path. Make the toolpaths again, then save the file.": "未保存：1 条切缝刀具路径已过期。生成路径后轮廓已更改，文件会按旧路径切割。请重新生成刀具路径，然后再保存文件。",
   "Not saved: {v0} kerf toolpaths are out of date. Their outlines changed after the toolpaths were made, so the file would cut the old paths. Make the toolpaths again, then save the file.": "未保存：{v0} 条切缝刀具路径已过期。生成路径后轮廓已更改，文件会按旧路径切割。请重新生成刀具路径，然后再保存文件。",
   "Make the toolpaths again": "重新生成刀具路径",

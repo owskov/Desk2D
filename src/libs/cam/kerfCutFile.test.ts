@@ -11,10 +11,9 @@ import {
 import { dist, pt } from '@geom/index';
 import { scaleEntityForUnits } from '../core/pasteUnits';
 import { deserializeProject, serializeProject } from '@export/projectIO';
-import { writeDxf } from '@dxf/index';
 import { applyKerfToolpathPlan, getKerfPaths, planKerfToolpaths } from './camOps';
 import { kerfWidthMatches } from './kerfValidation';
-import { nestSheetsStaleKerf, refreshStaleKerfToolpaths, staleKerfToolpaths } from './kerfCutFile';
+import { unsafeNestSheetKerf, nestSheetsStaleKerf, refreshStaleKerfToolpaths, staleKerfToolpaths } from './kerfCutFile';
 import { nestSheetsOnlyDoc } from './nestExport';
 import { nestParts2D } from './nestingEngine';
 
@@ -127,18 +126,39 @@ describe('kerf-foraeldet-skaerefil-01: sheet files after NEST', () => {
   };
   const packedHole = (d: CadDocument) => d.entities.find((e) => e.type === 'circle' && e.nestCopy?.role === 'part')!;
 
-  it('unchanged: nothing blocks and the file is byte for byte as before', () => {
+  it('blocks current, partial, hidden, and unlinked sheet paths before conversion', () => {
     const d = nested();
-    expect(nestSheetsStaleKerf(d)).toEqual([]);
-    expect(writeDxf(nestSheetsOnlyDoc(d, '_sheets', { stripLayouts: true }))).toBe(writeDxf(nestSheetsOnlyDoc(d, '_sheets', { stripLayouts: true })));
+    expect(unsafeNestSheetKerf(d)).toBe(true);
+    const plain = { ...d, entities: d.entities.filter(e => !e.camKerf) };
+    const path = d.entities.find(e => e.camKerf)!;
+    for (const e of [path, { ...path, visible: false }, { ...path, camKerf: undefined },
+      { ...path, camKerf: { ...path.camKerf!, sourceId: 'missing', sourceIds: ['missing'] } }]) {
+      expect(unsafeNestSheetKerf({ ...plain, entities: [...plain.entities, e] })).toBe(true);
+    }
+    expect(unsafeNestSheetKerf(plain)).toBe(false);
+    expect(unsafeNestSheetKerf(withKerf(plain, 3, ['P']))).toBe(false);
+    expect(unsafeNestSheetKerf(nestSheetsOnlyDoc(d))).toBe(true);
   });
 
-  it('a packed hole moved 0.01 mm blocks the sheet file; after the one click the file has the new toolpath', () => {
+  it('preserves ordinary packed parts and markings', () => {
+    const d = nested();
+    const entities = d.entities.filter(e => !e.camKerf);
+    const hole = packedHole(d);
+    const mark = { ...hole, id: 'mark', nestCopy: { ...hole.nestCopy!, mark: true } };
+    const plain = { ...d, entities: [...entities, mark] };
+    expect(unsafeNestSheetKerf(plain)).toBe(false);
+    const sheets = nestSheetsOnlyDoc(plain);
+    expect(sheets.entities.map(e => e.id).sort()).toEqual([hole.id, 'mark',
+      entities.find(e => e.type === 'polyline' && e.nestCopy?.role === 'part')!.id].sort());
+  });
+
+  it('refreshes the moved hole in the drawing while sheet export remains blocked', () => {
     const d = nested();
     const hole = packedHole(d);
     const edited = moveEntity(d, hole.id, 0.01);
     const stale = nestSheetsStaleKerf(edited);
     expect(stale).toHaveLength(1);
+    expect(unsafeNestSheetKerf(edited)).toBe(true);
     // Before the fix the sheet file carried the old toolpath, 0.01 mm off the hole.
     const oldFile = nestSheetsOnlyDoc(edited, '_sheets', { stripLayouts: true });
     const oldPath = oldFile.entities.find((e) => e.camKerf?.sourceId === hole.id) as CadEntity & { center: { x: number } };
@@ -146,6 +166,7 @@ describe('kerf-foraeldet-skaerefil-01: sheet files after NEST', () => {
     expect(Math.abs(oldHole.center.x - oldPath.center.x)).toBeCloseTo(0.01, 9);
     const fixed = refreshStaleKerfToolpaths(edited, stale).doc;
     expect(nestSheetsStaleKerf(fixed)).toEqual([]);
+    expect(unsafeNestSheetKerf(fixed)).toBe(true);
     const file = nestSheetsOnlyDoc(fixed, '_sheets', { stripLayouts: true });
     const path = file.entities.find((e) => e.camKerf?.sourceId === hole.id) as CadEntity & { center: { x: number }; radius: number };
     const h = file.entities.find((e) => e.id === hole.id) as CadEntity & { center: { x: number }; radius: number };

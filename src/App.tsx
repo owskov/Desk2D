@@ -617,6 +617,8 @@ import { camAddedHolesText, camMissingKerfText } from './components/camStudioTex
 import { nestRunsInDrawing } from './libs/cam/nestReplace';
 import {
   nestSheetsStaleKerf,
+  unsafeNestSheetKerf,
+  nestSheetKerfWarning,
   sheetCutFile,
   refreshStaleKerfToolpaths,
   staleKerfFileText,
@@ -6410,13 +6412,13 @@ export const App: React.FC = () => {
    * kerf-foraeldet-skaerefil-01: a sheet file after NEST never carries an out-of-date kerf toolpath (the same rule as
    * the G-code). The file is not written; the notice says what is old and offers the one click that makes it again.
    */
-  const staleKerfNotice = useRef<{ notice: string; tabId: string } | null>(null);
-  const blockStaleSheetKerf = useCallback((tabId: string, target: CadDocument, drawingName?: string): boolean => {
-    const stale = nestSheetsStaleKerf(target);
-    if (stale.length === 0) return false;
-    const text = staleKerfFileText(stale.length, uiLang);
+  const staleKerfNotice = useRef<{ notice: string; tabId: string; refresh: boolean } | null>(null);
+  const blockUnsafeSheetKerf = useCallback((tabId: string, target: CadDocument, drawingName?: string): boolean => {
+    if (!unsafeNestSheetKerf(target)) return false;
+    const refresh = nestSheetsStaleKerf(target).length > 0;
+    const text = nestSheetKerfWarning(uiLang);
     const notice = drawingName ? `“${drawingName}”: ${text}` : text;
-    staleKerfNotice.current = { notice, tabId };
+    staleKerfNotice.current = { notice, tabId, refresh };
     setFileNotice(notice);
     appendLogs([notice]);
     return true;
@@ -7422,6 +7424,8 @@ export const App: React.FC = () => {
       const tab = currentTab;
       const info = tab.beditSession ? undefined : inspectNestExport(tab.doc);
       if (!info?.ask) {
+        // Reopened sheet drawings can have packed parts but no frames or originals.
+        if (info && ext !== 'pdf' && blockUnsafeSheetKerf(tab.tabId, tab.doc)) return;
         if (cmd && info?.doubled) appendLogs([`${cmd}: ${nestExportWarning(uiLang)}`]);
         await run();
         return;
@@ -7442,7 +7446,7 @@ export const App: React.FC = () => {
         if (info.doubled) appendLogs([`${cmd ? `${cmd}: ` : ''}${nestExportWarning(uiLang)}`]);
         return;
       }
-      if (ext !== 'pdf' && blockStaleSheetKerf(tab.tabId, live.doc)) return;
+      if (ext !== 'pdf' && blockUnsafeSheetKerf(tab.tabId, live.doc)) return;
       const sheets = nestSheetsOnlyDoc(live.doc, '_sheets', { forPlot: ext === 'pdf' });
       const file = ext === 'pdf' ? sheets : checkedSheetFile(sheets, ext === 'dxf' || ext === 'dwg');
       if (!file) return;
@@ -7456,7 +7460,7 @@ export const App: React.FC = () => {
         setFileNotice(leftOut);
       }
     },
-    [currentTab, chooseNestExport, appendLogs, uiLang, blockStaleSheetKerf, checkedSheetFile],
+    [currentTab, chooseNestExport, appendLogs, uiLang, blockUnsafeSheetKerf, checkedSheetFile],
   );
 
   // Read the live drawing after Apply has committed. Retain the usual nesting and laser-file choices.
@@ -7490,7 +7494,7 @@ export const App: React.FC = () => {
     if (tab.beditSession) return;
     const info = inspectNestExport(tab.doc);
     if (info.packedParts === 0) return;
-    if (blockStaleSheetKerf(tab.tabId, tab.doc)) return;
+    if (blockUnsafeSheetKerf(tab.tabId, tab.doc)) return;
     const sheets = checkedSheetFile(nestSheetsOnlyDoc(tab.doc, '_sheets', { stripLayouts: true }), true);
     if (!sheets) return;
     if (!(await handleExportDxf(sheets))) return;
@@ -7500,7 +7504,7 @@ export const App: React.FC = () => {
       nestLeftOutNotice.current = leftOut;
       setFileNotice(leftOut);
     }
-  }, [currentTab, handleExportDxf, appendLogs, uiLang, blockStaleSheetKerf, checkedSheetFile]);
+  }, [currentTab, handleExportDxf, appendLogs, uiLang, blockUnsafeSheetKerf, checkedSheetFile]);
 
   const saveLayout = (cfg: LayoutConfig) => {
     // An explicit sheet change is its own undo step and is named in the
@@ -8128,16 +8132,15 @@ export const App: React.FC = () => {
         );
         if (!resolved) return true;
         if (!batchSelectionIsCurrent(selected, tabsRef.current)) return false;
-        // A sheet file never carries an out-of-date kerf toolpath (PDF has none): nothing is written then.
-        const staleSheets = format === 'pdf-merged' || format === 'pdf-zip'
-          ? undefined
-          : resolved.answers.find((a) => a.choice === 'sheets' && nestSheetsStaleKerf(a.source.doc).length > 0);
-        if (staleSheets && blockStaleSheetKerf(staleSheets.source.tabId, staleSheets.source.doc,
-          selected.length > 1 ? staleSheets.source.sourceFileName ?? staleSheets.source.doc.name : undefined)) {
-          setDialog(null);
-          return true;
-        }
         if (format === 'dxf-zip' || format === 'dwg-zip' || format === 'svg-zip') {
+          // Check every original before writing any entry. An explicit whole
+          // drawing is a drawing copy, never a fallback for a blocked sheet.
+          const whole = new Set(resolved.answers.filter(a => a.choice === 'whole').map(a => a.source.tabId));
+          if (selected.some(s => !whole.has(s.tabId) && blockUnsafeSheetKerf(s.tabId, s.doc,
+            selected.length > 1 ? s.sourceFileName ?? s.doc.name : undefined))) {
+            setDialog(null);
+            return true;
+          }
           const sheets = new Set(resolved.answers.filter(a => a.choice === 'sheets').map(a => a.source.tabId));
           for (const [i, source] of resolved.sources.entries()) {
             if (!sheets.has(source.tabId)) continue;
@@ -8223,7 +8226,7 @@ export const App: React.FC = () => {
         return false;
       }
     },
-    [appendLogs, confirmArrayCopy, uiLang, downloadBlobWithUsage, chooseNestExport, askDwgLossFiles, askDxfLossFiles, blockStaleSheetKerf, checkedSheetFile],
+    [appendLogs, confirmArrayCopy, uiLang, downloadBlobWithUsage, chooseNestExport, askDwgLossFiles, askDxfLossFiles, blockUnsafeSheetKerf, checkedSheetFile],
   );
 
   const handleOpenRenameDrawing = useCallback(
@@ -8642,6 +8645,9 @@ export const App: React.FC = () => {
         void exportWithNestChoice('dwg', (sheets) => wblockRef.current?.(request, Boolean(sheets), overrideDoc) ?? false);
         return undefined;
       }
+      // WBLOCK rebuilds the sheet from its own snapshot (including script
+      // overrides). Check that source too, even if the sheet has no frame.
+      if (request.source === 'drawing' && nestSheets !== false && blockUnsafeSheetKerf(currentTab.tabId, srcDoc)) return false;
       const base = request.basePoint ?? { x: 0, y: 0 };
       // A block export never falls back to "the whole drawing": that would share far more than the user picked.
       if (request.source === 'block' && (!request.blockName || !Object.prototype.hasOwnProperty.call(srcDoc.blocks, request.blockName))) {
@@ -8737,7 +8743,7 @@ export const App: React.FC = () => {
       appendLogs([`WBLOCK error: ${(err as Error).message}`]);
       return false;
     }
-  }, [doc, currentTab, selectedIds, appendLogs, exportWithNestChoice, uiLang, downloadBlobWithUsage]);
+  }, [doc, currentTab, selectedIds, appendLogs, exportWithNestChoice, blockUnsafeSheetKerf, uiLang, downloadBlobWithUsage]);
   const wblockRef = useRef(handleExportWBlock);
   wblockRef.current = handleExportWBlock;
 
@@ -17857,7 +17863,7 @@ export const App: React.FC = () => {
                           handleUndo();
                         }}>{trUi('Undo', uiLang, 'nestPrior')}</button>
                     )}
-                    {fileNotice === staleKerfNotice.current?.notice && staleKerfNotice.current.tabId === currentTab.tabId && (
+                    {fileNotice === staleKerfNotice.current?.notice && staleKerfNotice.current.refresh && staleKerfNotice.current.tabId === currentTab.tabId && (
                       <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="file-notice-refresh-kerf"
                         onClick={() => {
                           staleKerfNotice.current = null;

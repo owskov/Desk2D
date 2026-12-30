@@ -6,6 +6,7 @@
 
 ## Known issues
 
+- **Sheet exports after nesting.** Sheets only is blocked after nesting when CAM paths could cause double cuts or their coverage is unclear. Recalculating does not unlock export. Before cutting older files, check every layer for missing or duplicate outlines, holes and markings. Older sheets can contain both a part outline and its offset toolpath. Do not cut the whole drawing as a substitute.
 - **Hole dimensions.** After moving or resizing a hole, its position, diameter or centre marks can still refer to the old hole, even after saving and reopening. A position dimension can keep its old value from a moved start point. SMARTDIM on the changed part adds new dimensions and leaves the old ones in place. Check Drawing Before Export only covers changes made since the drawing was opened, so after reopening it can report no issues while these dimensions are out of date. Check the geometry directly. Delete outdated or duplicate dimensions and centre marks, and recreate them before making a part.
 - **Large tables.** Keep tables within 5,000 rows including headings and 1,000 columns. Larger tables can make a saved .f2d file impossible to reopen. Keep the original file unchanged. Save a separate copy and check that it reopens.
 - **Cut lists.** A layer name alone does not set the material or thickness, and older nesting DXF files may lack both. Fields Desk2D cannot confirm stay empty until you type a material and thickness. When the parts have different materials, the message after placing the cut list names only the material you chose, while each row shows its own material and thickness. Check each row against the original drawing before exporting or cutting.
@@ -16,7 +17,7 @@
 ## What’s new
 
 - **Sheets.** Hide the sheet border when printing or making a PDF. Place a sheet index in the drawing and show sheet numbers in the title block.
-- **SVG.** Export SVG (SVGOUT) and Save As › SVG keep ordinary drawings as viewing copies with a page and margin. Text stays text. After nesting, choose Sheets only in Export SVG to leave out the originals. Save As keeps the whole drawing.
+- **SVG.** Export SVG (SVGOUT) and Save As › SVG keep ordinary drawings as viewing copies with a page and margin. Text stays text. Save As keeps the whole drawing.
 - **Blocks.** Fetch named blocks from a DWG, DXF or Desk2D drawing and choose where to place them.
 - **Drafting.** Radius and diameter dimensions can show an extension arc to the arrow. TRIM and EXTEND provide more guidance when a click misses.
 

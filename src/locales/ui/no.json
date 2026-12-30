@@ -11522,6 +11522,7 @@
   "powerEditWhen::Type a radius for the next FILLET, or pick a rounding made with FILLET to change its radius.": "Skriv en radius for de neste FILLET, eller velg en avrunding laget med FILLET for å endre radiusen.",
   "ribbon::Measure": "Mål ut",
   "Make the toolpaths again for {v0} {v1}": "Beregn banene på nytt for {v0} {v1}",
+  "Sheet export blocked. CAM paths can cut an edge twice or miss a cut. Recalculating does not unlock export. Before cutting older files, check each layer for missing or duplicate paths and markings.": "Arkeksporten er blokkert. CAM-baner kan gi doble eller manglende kutt. Ny beregning åpner ikke for eksport. Før du skjærer fra eldre filer, sjekk hvert lag for manglende eller doble baner og merkinger.",
   "Not saved: 1 kerf toolpath is out of date. Its outline changed after the toolpath was made, so the file would cut the old path. Make the toolpaths again, then save the file.": "Ikke lagret: 1 snittbredde-verktøybane er utdatert. Konturen ble endret etter at banen ble laget, så filen ville skjære den gamle banen. Beregn banene på nytt, og lagre deretter filen.",
   "Not saved: {v0} kerf toolpaths are out of date. Their outlines changed after the toolpaths were made, so the file would cut the old paths. Make the toolpaths again, then save the file.": "Ikke lagret: {v0} snittbredde-verktøybaner er utdatert. Konturene ble endret etter at banene ble laget, så filen ville skjære de gamle banene. Beregn banene på nytt, og lagre deretter filen.",
   "Make the toolpaths again": "Beregn banene på nytt",
