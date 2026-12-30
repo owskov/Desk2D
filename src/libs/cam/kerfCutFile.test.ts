@@ -55,9 +55,9 @@ describe('laser and agent exports with CAM paths', () => {
     const orphan = { ...full, entities: full.entities.filter(e => e.id !== 'H') };
     for (const original of [full, partial, stale, orphan]) {
       const doc = deserializeProject(serializeProject(original));
-      const before = serializeProject(doc);
+      const before = structuredClone(doc);
       expect(laserCamOutputBlocker(doc, 'en')).toMatch(/CAM.*twice/);
-      expect(serializeProject(doc)).toEqual(before);
+      expect(doc).toEqual(before);
     }
   });
 
