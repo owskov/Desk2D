@@ -1,6 +1,6 @@
 import { applyEntityGripMove, stretchEntity } from '@core/entityOps';
 import { applyDynamicGripAction } from '@core/blockOps';
-import { applyUnlinkedDimensionLinks, detectUnlinkedDimensionsAfterEdit } from '@core/unlinkedDimensionGuard';
+import { detectUnlinkedDimensionsAfterEdit } from '@core/unlinkedDimensionGuard';
 import { dimensionAssociationsLostOnSave } from '@core/dimensionAssociation';
 import { inspectDxfExport } from '@dxf/writer';
 import { serializeDrawingDwg } from '@export/drawingDwg';
@@ -358,7 +358,7 @@ describe('Floor plan placement', () => {
     expect(dims(syncAssociativeDimensions(erased,doc)).map(e => e.textOverride)).toEqual(Array(5).fill('?'));
   });
 
-  it('offers the existing action for legacy dimensions and preserves other loss guards on mixed references', () => {
+  it('only warns for legacy dimensions without linking them and preserves other loss guards on mixed references', () => {
     const measured = measuredDoor();
     const legacy = { ...measured, entities: measured.entities.map(e => e.type === 'dimension'
       ? { ...e, assocRef1: undefined, assocRef2: undefined } : e) };
@@ -366,7 +366,6 @@ describe('Floor plan placement', () => {
     const notice = detectUnlinkedDimensionsAfterEdit(legacy, next, 'MOVE')!;
     expect(notice.unambiguousCount).toBe(5);
     expect(dims(next)[0].p2.x).toBe(550);
-    expect(dims(applyUnlinkedDimensionLinks(next,notice,syncAssociativeDimensions).doc)[0].p2.x).toBe(1050);
     const dim = dims(measured)[0];
     const mixed = { ...measured, entities: measured.entities.map(e => e === dim
       ? { ...dim, assocRef1: { entityId: 'missing', pointRole: 'vertex' as const } } : e) };
@@ -443,7 +442,7 @@ describe('Floor plan placement', () => {
     expect(dims(moved)[0].p2.x).toBe(550);
   });
 
-  it.each(['dxf','dwg'])('saves ordinary %s dimensions and offers to link them again after moving the door', async format => {
+  it.each(['dxf','dwg'])('saves ordinary %s dimensions and only warns after moving the door, as in beta.39', async format => {
     const doc = movedDoor(measuredDoor());
     const unlinked = { ...doc, entities: doc.entities.map(e => e.type === 'dimension'
       ? { ...e, assocRef1: undefined, assocRef2: undefined } : e) };
@@ -457,10 +456,8 @@ describe('Floor plan placement', () => {
     const next = movedDoor(reopened);
     const analysis = detectUnlinkedDimensionsAfterEdit(reopened, next, 'MOVE');
     expect(analysis?.unambiguousCount).toBe(5);
-    const linked = applyUnlinkedDimensionLinks(next, analysis!, syncAssociativeDimensions).doc;
-    expect(dims(linked).map(e => Math.round(e.p2.x))).toEqual([1550,2450,2490,2450,2450]);
-    expect(inspectDxfExport(linked).arrayNotice).toBeUndefined();
-    expect(dimensionAssociationsLostOnSave(linked)).toBe(0);
+    expect(dims(next).map(e => Math.round(e.p2.x))).toEqual(dims(reopened).map(e => Math.round(e.p2.x)));
+    expect(dims(next).every(e => !e.assocRef1 && !e.assocRef2)).toBe(true);
   });
 
   it('an older room opens unchanged: a door centred on its point and its dimensions stay put in F2D, DXF, DWG and PDF (vaeg-doer-maal-01)', async () => {

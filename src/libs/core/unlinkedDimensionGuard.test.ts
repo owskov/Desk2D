@@ -13,8 +13,8 @@ import {
   type CadEntity,
   type DimensionEntity,
 } from '@core/index';
+import * as guard from './unlinkedDimensionGuard';
 import {
-  applyUnlinkedDimensionLinks,
   clearUnlinkedDimBannerSuppression,
   detectUnlinkedDimensionsAfterEdit,
   findLeftBehindDimensions,
@@ -23,11 +23,7 @@ import {
   markUnlinkedDimBannerSuppressed,
   shouldShowUnlinkedDimBanner,
   trackUnlinkedDimensionsInPatch,
-  unlinkedDimsLinkedHistoryLine,
 } from './unlinkedDimensionGuard';
-import { commandHistoryLine } from './commandDisplay';
-import { loadAppLanguage } from './i18n';
-import { syncAssociativeDimensions } from '@parametric/associative';
 import { handleCommandInput, handleCommandPoint, startCommand } from '../../engine/commandRunner';
 import { parseDxf } from '@dxf/parser';
 import { writeDxf } from '@dxf/writer';
@@ -96,8 +92,8 @@ const dimById = (doc: CadDocument, id: string): DimensionEntity =>
 const dimVal = (doc: CadDocument, id: string): number =>
   Number(computeDimensionGeometry(dimById(doc, id), doc).value.toFixed(3));
 
-describe('unlinkedDimensionGuard — received drawings & link recovery', () => {
-  it('detects unlinked linear dim left behind on MOVE and links via existing assocRef on user choice', () => {
+describe('unlinkedDimensionGuard — received drawings warn without linking', () => {
+  it('detects unlinked linear dim left behind on MOVE and never offers or applies a link', () => {
     const before = makePlateWithUnlinkedDims();
     const rawAfter: CadDocument = {
       ...before,
@@ -120,16 +116,11 @@ describe('unlinkedDimensionGuard — received drawings & link recovery', () => {
     const preBeforeLink = getPreExportCheck(after).filter((c) => isPlotPrecheckIssue(c, after));
     expect(preBeforeLink.some((c) => c.key === 'unlinkedDims' && c.count === 1)).toBe(true);
 
-    // User clicks "Link dimensions"
-    const linked = applyUnlinkedDimensionLinks(after, analysis!, syncAssociativeDimensions);
-    expect(linked.linkedIds).toEqual(['dim_x']);
-    expect(linked.ambiguousIds).toEqual([]);
-    expect(dimById(linked.doc, 'dim_x').assocRef2).toEqual({ entityId: 'hole1', pointRole: 'center' });
-    expect(dimVal(linked.doc, 'dim_x')).toBe(45);
-
-    // Pre-PDF warning clears after linking
-    const preAfterLink = getPreExportCheck(linked.doc).filter((c) => isPlotPrecheckIssue(c, linked.doc));
-    expect(preAfterLink.some((c) => c.key === 'unlinkedDims')).toBe(false);
+    // No one-click linking; the dimension keeps the value it had in beta.39.
+    for (const name of ['applyUnlinkedDimensionLinks', 'linkDimensionsActionLabel', 'unlinkedDimsLinkedText', 'unlinkedDimsLinkedHistoryLine']) {
+      expect(Object.keys(guard)).not.toContain(name);
+    }
+    expect(dimById(after, 'dim_x')).toEqual(dimById(before, 'dim_x'));
   });
 
   it('works end-to-end through commandRunner MOVE, ROTATE, SCALE, and STRETCH', () => {
@@ -156,8 +147,7 @@ describe('unlinkedDimensionGuard — received drawings & link recovery', () => {
     const scRes = handleCommandInput(sc1, '1.5', before, { x: 130, y: 45 }, 1);
     const afterScale = scRes.docPatch!(before);
     expect(getLastUnlinkedDimEdit(afterScale)?.dimIds).toEqual(['dim_r2']);
-    const linkedScale = applyUnlinkedDimensionLinks(afterScale, getLastUnlinkedDimEdit(afterScale)!, syncAssociativeDimensions);
-    expect(dimVal(linkedScale.doc, 'dim_r2')).toBe(12);
+    expect(dimVal(afterScale, 'dim_r2')).toBe(8);
 
     // STRETCH crossing window around hole1 ALSO stretches dim_x.p2 -> NO warning
     const st0 = startCommand('STRETCH', before, new Set()).nextState!;
@@ -170,7 +160,7 @@ describe('unlinkedDimensionGuard — received drawings & link recovery', () => {
     expect(findLeftBehindDimensions(afterStretch).entityIds).toEqual([]);
   });
 
-  it('detects and links radius/diameter dims on MOVE, ROTATE, and SCALE (including in-place scale)', () => {
+  it('detects radius/diameter dims on MOVE, ROTATE, and SCALE (including in-place scale) and leaves them unchanged', () => {
     const before = makePlateWithUnlinkedDims();
 
     // MOVE hole2
@@ -178,9 +168,8 @@ describe('unlinkedDimensionGuard — received drawings & link recovery', () => {
     const moved = trackUnlinkedDimensionsInPatch(before, movedRaw, 'MOVE');
     const aMove = getLastUnlinkedDimEdit(moved)!;
     expect(aMove.dimIds).toEqual(['dim_r2']);
-    const linkedMove = applyUnlinkedDimensionLinks(moved, aMove, syncAssociativeDimensions);
-    expect(dimById(linkedMove.doc, 'dim_r2').p1).toEqual({ x: 120, y: 50 });
-    expect(dimVal(linkedMove.doc, 'dim_r2')).toBe(8);
+    expect(dimById(moved, 'dim_r2').p1).toEqual({ x: 130, y: 45 });
+    expect(dimVal(moved, 'dim_r2')).toBe(8);
 
     // SCALE hole2 in place around its own center (center unchanged, radius 8 -> 12)
     const scaledRaw = { ...before, entities: before.entities.map((e) => (e.id === 'hole2' ? scaleEntity(e, { x: 130, y: 45 }, 1.5) : e)) };
@@ -188,16 +177,14 @@ describe('unlinkedDimensionGuard — received drawings & link recovery', () => {
     const aScale = getLastUnlinkedDimEdit(scaled)!;
     expect(aScale.dimIds).toEqual(['dim_r2']);
     expect(findLeftBehindDimensions(scaled).entityIds).toEqual(['dim_r2']);
-    const linkedScale = applyUnlinkedDimensionLinks(scaled, aScale, syncAssociativeDimensions);
-    expect(dimVal(linkedScale.doc, 'dim_r2')).toBe(12);
+    expect(dimVal(scaled, 'dim_r2')).toBe(8);
 
     // ROTATE hole1 around origin by 90 deg -> (-45, 30)
     const rotatedRaw = { ...before, entities: before.entities.map((e) => (e.id === 'hole1' ? rotateEntity(e, { x: 0, y: 0 }, Math.PI / 2) : e)) };
     const rotated = trackUnlinkedDimensionsInPatch(before, rotatedRaw, 'ROTATE');
     const aRot = getLastUnlinkedDimEdit(rotated)!;
     expect(aRot.dimIds).toEqual(['dim_x']);
-    const linkedRot = applyUnlinkedDimensionLinks(rotated, aRot, syncAssociativeDimensions);
-    expect(dimVal(linkedRot.doc, 'dim_x')).toBe(45);
+    expect(dimVal(rotated, 'dim_x')).toBe(30);
   });
 
   it('handles multi-line outline corner ownership cleanly (moves only the measured edge dim)', () => {
@@ -221,13 +208,11 @@ describe('unlinkedDimensionGuard — received drawings & link recovery', () => {
     const analysis = getLastUnlinkedDimEdit(after)!;
     expect(analysis.dimIds).toEqual(['dim_180']);
     expect(analysis.ambiguousCount).toBe(0);
-    const linked = applyUnlinkedDimensionLinks(after, analysis, syncAssociativeDimensions);
-    expect(linked.linkedIds).toEqual(['dim_180']);
-    expect(dimById(linked.doc, 'dim_180').p1).toEqual({ x: 0, y: -10 });
-    expect(dimById(linked.doc, 'dim_180').p2).toEqual({ x: 180, y: -10 });
+    expect(dimById(after, 'dim_180').p1).toEqual({ x: 0, y: 0 });
+    expect(dimById(after, 'dim_180').p2).toEqual({ x: 180, y: 0 });
   });
 
-  it('refuses to link when two equally good possibilities match and reports ambiguity', () => {
+  it('reports ambiguity when two equally good possibilities match and leaves the dimension unchanged', () => {
     const doc = makePlateWithUnlinkedDims();
     const bp = () => ({ ...makeBaseProps(doc), layer: '0' });
     const withTwin: CadDocument = {
@@ -245,11 +230,8 @@ describe('unlinkedDimensionGuard — received drawings & link recovery', () => {
     expect(analysis.dimIds).toEqual(['dim_x']);
     expect(analysis.ambiguousCount).toBe(1);
 
-    const res = applyUnlinkedDimensionLinks(after, analysis, syncAssociativeDimensions);
-    expect(res.linkedIds).toEqual([]);
-    expect(res.ambiguousIds).toEqual(['dim_x']);
-    expect(dimById(res.doc, 'dim_x').assocRef2).toBeUndefined();
-    expect(dimVal(res.doc, 'dim_x')).toBe(30);
+    expect(dimById(after, 'dim_x').assocRef2).toBeUndefined();
+    expect(dimVal(after, 'dim_x')).toBe(30);
   });
 
   it('produces NO notice when dim is moved along, STRETCH already moves point, dim is on locked layer, or manual non-measurement text', () => {
@@ -313,7 +295,7 @@ describe('unlinkedDimensionGuard — received drawings & link recovery', () => {
     expect(detectUnlinkedDimensionsAfterEdit(templDoc, afterTempl, 'MOVE')?.dimIds).toEqual(['dim_x']);
   });
 
-  it('suppresses repeated banners across consecutive ignored moves, but re-enables after user links', () => {
+  it('suppresses repeated banners across consecutive ignored moves, but re-enables when cleared (undo)', () => {
     const shown = new Set<string>();
     expect(shouldShowUnlinkedDimBanner(shown, 'doc-1')).toBe(true);
     markUnlinkedDimBannerSuppressed(shown, 'doc-1');
@@ -323,58 +305,54 @@ describe('unlinkedDimensionGuard — received drawings & link recovery', () => {
     expect(shouldShowUnlinkedDimBanner(shown, 'doc-1')).toBe(true);
   });
 
-  it('preserves clear step-by-step Undo/Redo state (Link -> Move -> Original)', () => {
+  it('preserves clear Undo state (Move -> Original) without changing the dimension', () => {
     const step0 = makePlateWithUnlinkedDims();
     const step1 = trackUnlinkedDimensionsInPatch(
       step0,
       { ...step0, entities: step0.entities.map((e) => (e.id === 'hole1' ? translateEntity(e, 15, 0) : e)) },
       'MOVE',
     );
-    const step2 = applyUnlinkedDimensionLinks(step1, getLastUnlinkedDimEdit(step1)!, syncAssociativeDimensions).doc;
 
-    // Step 2 (linked): hole at 45, dim=45, 0 preflight warnings
-    expect(dimVal(step2, 'dim_x')).toBe(45);
-    expect(findLeftBehindDimensions(step2).entityIds).toEqual([]);
-
-    // Undo 1 -> step 1 (unlinked, hole still at 45, dim back to 30, preflight warning back)
+    // Step 1 (moved): hole at 45, dim still 30 and unlinked, preflight warning shown
     expect(dimVal(step1, 'dim_x')).toBe(30);
     expect(dimById(step1, 'dim_x').assocRef2).toBeUndefined();
     expect(findLeftBehindDimensions(step1).entityIds).toEqual(['dim_x']);
 
-    // Undo 2 -> step 0 (original, hole at 30, dim at 30, 0 preflight warnings)
+    // Undo -> step 0 (original, hole at 30, dim at 30, 0 preflight warnings)
     expect(dimVal(step0, 'dim_x')).toBe(30);
     expect(findLeftBehindDimensions(step0).entityIds).toEqual([]);
   });
 
-  it('persists identical updated values across F2D, DXF, DWG, and PDF after linking', async () => {
+  it('keeps the unchanged values across F2D, DXF, DWG, and PDF after the warning, which is not saved', async () => {
     const before = makePlateWithUnlinkedDims();
     const after = trackUnlinkedDimensionsInPatch(
       before,
       { ...before, entities: before.entities.map((e) => (e.id === 'hole1' ? translateEntity(e, 15, 0) : e)) },
       'MOVE',
     );
-    const linked = applyUnlinkedDimensionLinks(after, getLastUnlinkedDimEdit(after)!, syncAssociativeDimensions).doc;
-    expect(dimVal(linked, 'dim_x')).toBe(45);
+    expect(dimVal(after, 'dim_x')).toBe(30);
+    expect(findLeftBehindDimensions(after).entityIds).toEqual(['dim_x']);
 
-    // F2D roundtrip
-    const f2dBack = deserializeProject(serializeProject(linked));
-    expect(dimVal(f2dBack, 'dim_x')).toBe(45);
-    expect(dimById(f2dBack, 'dim_x').assocRef2?.pointRole).toBe('center');
+    // F2D roundtrip: same unlinked value, and the in-session warning is not written to the file
+    const f2dBack = deserializeProject(serializeProject(after));
+    expect(dimVal(f2dBack, 'dim_x')).toBe(30);
+    expect(dimById(f2dBack, 'dim_x').assocRef2).toBeUndefined();
+    expect(findLeftBehindDimensions(f2dBack).entityIds).toEqual([]);
 
     // DXF roundtrip
-    const dxfBack = parseDxf(writeDxf(linked));
+    const dxfBack = parseDxf(writeDxf(after));
     const dxfLin = dxfBack.entities.find((e): e is DimensionEntity => e.type === 'dimension' && e.dimType === 'linear')!;
-    expect(Number(computeDimensionGeometry(dxfLin, dxfBack).value.toFixed(3))).toBe(45);
-    expect(dxfLin.assocRef2?.pointRole).toBe('center');
+    expect(Number(computeDimensionGeometry(dxfLin, dxfBack).value.toFixed(3))).toBe(30);
+    expect(dxfLin.assocRef2).toBeUndefined();
 
     // DWG roundtrip
-    const dwgBack = (await parseDwg(writeDwgR2000(linked), 'plate.dwg')).doc;
+    const dwgBack = (await parseDwg(writeDwgR2000(after), 'plate.dwg')).doc;
     const dwgLin = dwgBack.entities.find((e): e is DimensionEntity => e.type === 'dimension' && e.dimType === 'linear')!;
-    expect(Number(computeDimensionGeometry(dwgLin, dwgBack).value.toFixed(3))).toBe(45);
-    expect(dwgLin.assocRef2?.pointRole).toBe('center');
+    expect(Number(computeDimensionGeometry(dwgLin, dwgBack).value.toFixed(3))).toBe(30);
+    expect(dwgLin.assocRef2).toBeUndefined();
 
-    // PDF contains updated value 45
-    const pdfBytes = exportDocumentToPdf(linked, {
+    // PDF contains the unchanged value 30
+    const pdfBytes = exportDocumentToPdf(after, {
       id: 'model',
       name: 'Model',
       paperSize: 'A4',
@@ -389,7 +367,7 @@ describe('unlinkedDimensionGuard — received drawings & link recovery', () => {
     });
     const pdfText = new TextDecoder('latin1').decode(pdfBytes);
     expect(pdfText.length).toBeGreaterThan(500);
-    expect(pdfText).toContain('45');
+    expect(pdfText).toContain('30');
   });
 
   it('gives ZERO false unlinkedDims warnings on untouched public DXF/DWG files (at least 10)', async () => {
@@ -418,8 +396,7 @@ describe('unlinkedDimensionGuard — received drawings & link recovery', () => {
     }
   });
 
-  it('detects and links a DXF-parsed diameter dimension (70=35) and translates history log in Danish and German', async () => {
-    await Promise.all([loadAppLanguage('da'), loadAppLanguage('de')]);
+  it('detects a DXF-parsed diameter dimension (70=35) and leaves it unchanged', async () => {
     const dxfText = [
       '0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1015', '0', 'ENDSEC',
       '0', 'SECTION', '2', 'ENTITIES',
@@ -444,19 +421,9 @@ describe('unlinkedDimensionGuard — received drawings & link recovery', () => {
     expect(analysis?.dimIds).toEqual([dimBefore.id]);
     expect(findLeftBehindDimensions(after).entityIds).toEqual([dimBefore.id]);
 
-    const linked = applyUnlinkedDimensionLinks(after, analysis!, syncAssociativeDimensions);
-    expect(linked.linkedIds).toEqual([dimBefore.id]);
-    const dimAfter = linked.doc.entities.find((e): e is DimensionEntity => e.type === 'dimension')!;
-    expect(dimAfter.p1.x).toBeCloseTo(130, 3);
-    expect(Number(computeDimensionGeometry(dimAfter, linked.doc).value.toFixed(1))).toBe(20);
-    expect(findLeftBehindDimensions(linked.doc).entityIds).toEqual([]);
-
-    // Translated history log lines
-    const line2 = unlinkedDimsLinkedHistoryLine('MOVE', 2, 0);
-    expect(commandHistoryLine(line2, 'da')).toBe('MOVE: Koblede 2 mål.');
-    expect(commandHistoryLine(line2, 'de')).toBe('MOVE: 2 Bemaßungen verknüpft.');
-    const line1 = unlinkedDimsLinkedHistoryLine('MOVE', 1, 0);
-    expect(commandHistoryLine(line1, 'da')).toBe('MOVE: Koblede 1 mål.');
+    const dimAfter = after.entities.find((e): e is DimensionEntity => e.type === 'dimension')!;
+    expect(dimAfter).toEqual(dimBefore);
+    expect(Number(computeDimensionGeometry(dimAfter, after).value.toFixed(1))).toBe(20);
   });
 
   it('scales linearly on MOVE up to 10,000 objects and 500 unlinked dimensions (load-independent growth check)', () => {

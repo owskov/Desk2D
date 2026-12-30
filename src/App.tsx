@@ -457,18 +457,13 @@ import { dialogTabCheck, discardMatchesQuestion, type DialogOwner } from '@core/
 import { changesSavedContentWithoutUndo, fileWriteSeq, matchesSavedCopy, withConfirmedCopy, withSavedCopies, type SavedDrawingCopy } from '@core/savedDrawing';
 import { duplicatePendingBlockText } from '@core/saveExportText';
 import {
-  applyUnlinkedDimensionLinks,
   clearLastUnlinkedDimEdit,
   clearUnlinkedDimBannerSuppression,
   getLastUnlinkedDimEdit,
   trackUnlinkedDimensionsInPatch,
-  linkDimensionsActionLabel,
   markUnlinkedDimBannerSuppressed,
   shouldShowUnlinkedDimBanner,
   unlinkedDimsBannerText,
-  unlinkedDimsLinkedHistoryLine,
-  unlinkedDimsLinkedText,
-  type UnlinkedDimEditAnalysis,
 } from '@core/unlinkedDimensionGuard';
 import {
   BatchExportFormat,
@@ -10211,71 +10206,8 @@ export const App: React.FC = () => {
   );
 
   // maal-modtaget-kobling-01: warn once per drawing when MOVE/STRETCH/ROTATE/SCALE leaves unlinked dimensions behind,
-  // with 1-click "Show" and "Link dimensions". Reset suppression when the user clicks "Link dimensions".
+  // with 1-click "Show". The warning never changes or links the dimensions.
   const unlinkedDimNoticeSuppressedRef = useRef(new Set<string>());
-  const unlinkedDimLinkAction = useCallback(
-    (analysis: UnlinkedDimEditAnalysis, docId: string, tabId: string): CommandOutcomeAction => ({
-      label: linkDimensionsActionLabel(uiLang),
-      labelForLang: linkDimensionsActionLabel,
-      tone: 'primary',
-      testId: 'outcome-link-dims-btn',
-      onClick: () => {
-        clearUnlinkedDimBannerSuppression(unlinkedDimNoticeSuppressedRef.current, docId);
-        let res: ReturnType<typeof applyUnlinkedDimensionLinks> | null = null;
-        commitDocChange(
-          (d) => {
-            res = applyUnlinkedDimensionLinks(d, analysis, syncAssociativeDimensions);
-            return res.linkedIds.length > 0 ? res.doc : d;
-          },
-          true,
-          {
-            undoLabel: 'Link dimensions',
-            onOutcome: (applied, rejected, finalDoc) => {
-              if (rejected || !res) return;
-              const linked = res.linkedIds.length;
-              const ambiguous = res.ambiguousIds.length;
-              appendLogs([unlinkedDimsLinkedHistoryLine(analysis.cmd, linked, ambiguous)]);
-              if (applied && linked > 0) {
-                const activeTabNow = tabsRef.current.find((t) => t.tabId === tabId);
-                const depthNow = activeTabNow
-                  ? (activeTabNow.beditSession ? activeTabNow.beditSession.undoStack.length : activeTabNow.undoStack.length)
-                  : undefined;
-                publishOutcome(
-                  {
-                    cmd: analysis.cmd,
-                    summary: unlinkedDimsLinkedText(linked, ambiguous, 'en'),
-                    summaryForLang: (l) => unlinkedDimsLinkedText(linked, ambiguous, l),
-                    tone: ambiguous > 0 ? 'warn' : 'success',
-                    changedIds: ambiguous > 0 ? res.ambiguousIds : res.linkedIds,
-                    undoDepth: depthNow,
-                    tabId,
-                  },
-                  finalDoc ?? doc,
-                );
-              } else if (ambiguous > 0) {
-                publishOutcome(
-                  {
-                    cmd: analysis.cmd,
-                    summary: unlinkedDimsLinkedText(0, ambiguous, 'en'),
-                    summaryForLang: (l) => unlinkedDimsLinkedText(0, ambiguous, l),
-                    tone: 'warn',
-                    persistent: true,
-                    changedIds: res.ambiguousIds,
-                    tabId,
-                  },
-                  finalDoc ?? doc,
-                );
-              } else {
-                setCommandOutcome(null);
-              }
-            },
-          },
-        );
-      },
-    }),
-    [uiLang, commitDocChange, appendLogs, publishOutcome, doc],
-  );
-
   const showUnlinkedDimensions = useCallback((finalDoc: CadDocument, undoable: boolean) => {
     const analysis = getLastUnlinkedDimEdit(finalDoc);
     const key = finalDoc.id ?? currentTab.tabId;
@@ -10290,11 +10222,11 @@ export const App: React.FC = () => {
       persistent: true,
       changedIds: analysis.dimIds,
       undoDepth: undoable && tab ? (tab.beditSession ?? tab).undoStack.length : undefined,
-      extraAction: unlinkedDimLinkAction(analysis, key, currentTab.tabId),
+      unlinkedDimNotice: true,
       tabId: currentTab.tabId,
     }, finalDoc);
     return true;
-  }, [currentTab.tabId, publishOutcome, unlinkedDimLinkAction]);
+  }, [currentTab.tabId, publishOutcome]);
 
   // ROOMTAG closed a narrow door opening to keep the next room out.
   // One click replaces the tag with the combined area across that opening (undoable with Ctrl+Z).
@@ -11107,7 +11039,7 @@ export const App: React.FC = () => {
               const unlinkedEdit = finalDoc ? getLastUnlinkedDimEdit(finalDoc) : undefined;
               if (!finalDoc || !showUnlinkedDimensions(finalDoc, !!res.pushUndo)) {
                 setCommandOutcome((prev) =>
-                  (prev?.cmd === 'ROOMTAG' && restoredPrevCmd?.name === 'ROOMTAG') || prev?.extraAction?.testId === 'outcome-link-dims-btn'
+                  (prev?.cmd === 'ROOMTAG' && restoredPrevCmd?.name === 'ROOMTAG') || prev?.unlinkedDimNotice
                     ? null
                     : outcomeAfterCommandSuccess(prev, restoredPrevCmd?.name),
                 );

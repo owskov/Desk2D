@@ -4,13 +4,12 @@ import { jambVisitor, resolveJamb } from './jambDimensions';
 import { getLayerMap, isEntityLocked, isEntityVisible } from './colors';
 import { getCachedRegionSnapData } from './regionSnap';
 import { trFmt, trUi, type AppLanguage } from './i18n';
-import { historyLine, historyLineCount } from './historyMessage';
 
 // maal-modtaget-kobling-01: when geometry is moved, stretched, rotated or scaled in a received drawing whose
 // dimensions have no file link (DIMASSOC), an unlinked dimension whose measurement point lay precisely on that
-// geometry is left behind. Never link automatically — notify once via the existing result bar with "Show" and
-// "Link dimensions", refuse ambiguous targets with an explanation, and warn in Pre-Export / PDF Check while the
-// measurement point still misses geometry (zero false warnings on untouched received drawings).
+// geometry is left behind. Never link or change the dimensions — notify once via the existing result bar with "Show",
+// and warn in Pre-Export / PDF Check while the measurement point still misses geometry (zero false warnings on
+// untouched received drawings). There is no one-click linking, so the dimensions behave as in beta.39.
 
 export type UnlinkedDimEditCmd = 'MOVE' | 'STRETCH' | 'ROTATE' | 'SCALE';
 export type UnlinkedDimSlot = 'assocRef1' | 'assocRef2' | 'assocRef3';
@@ -30,7 +29,7 @@ export interface UnlinkedDimMatch {
   missedPoints: Point2D[];
   /** Unlinked slot(s) affected by this edit. */
   slots: UnlinkedDimSlot[];
-  /** Unambiguous assocRef bindings to apply when the user clicks "Link dimensions", or null if ambiguous. */
+  /** Unambiguous assocRef bindings that matched the moved geometry, or null if ambiguous (analysis only, never applied). */
   bindings: UnlinkedDimSlotBinding[] | null;
   /** True when two or more equally good objects matched a moved measurement point. */
   ambiguous: boolean;
@@ -42,13 +41,6 @@ export interface UnlinkedDimEditAnalysis {
   dimIds: string[];
   unambiguousCount: number;
   ambiguousCount: number;
-}
-
-export interface ApplyUnlinkedLinksResult {
-  doc: CadDocument;
-  linkedIds: string[];
-  ambiguousIds: string[];
-  skippedIds: string[];
 }
 
 interface LeftBehindRecord {
@@ -989,106 +981,6 @@ export function clearLastUnlinkedDimEdit(doc: CadDocument): CadDocument {
 }
 
 /**
- * Apply the user-requested "Link dimensions" action using Desk2D's existing `assocRef1/2/3` fields,
- * then sync associative dimensions so values immediately reflect the moved geometry.
- */
-export function applyUnlinkedDimensionLinks(
-  doc: CadDocument,
-  analysis: UnlinkedDimEditAnalysis,
-  syncDims?: (d: CadDocument) => CadDocument,
-): ApplyUnlinkedLinksResult {
-  const linkedIds: string[] = [];
-  const ambiguousIds: string[] = [];
-  const skippedIds: string[] = [];
-
-  const bySpace = new Map<string, UnlinkedDimMatch[]>();
-  for (const entry of analysis.entries) {
-    if (entry.ambiguous || !entry.bindings || entry.bindings.length === 0) {
-      ambiguousIds.push(entry.dimId);
-      continue;
-    }
-    const list = bySpace.get(entry.spaceId) ?? [];
-    list.push(entry);
-    bySpace.set(entry.spaceId, list);
-  }
-
-  const linkInList = (list: CadEntity[], matches: readonly UnlinkedDimMatch[]): CadEntity[] => {
-    const entityIds = new Set(list.map((e) => e.id));
-    const matchByDimId = new Map(matches.map((m) => [m.dimId, m]));
-    let next: CadEntity[] | null = null;
-    for (let i = 0; i < list.length; i++) {
-      const e = list[i];
-      if (e.type !== 'dimension') continue;
-      const m = matchByDimId.get(e.id);
-      if (!m || !m.bindings) continue;
-      if (isEntityLocked(e, doc) || !isEntityVisible(e, doc) || isManualNonMeasurementOverride(e.textOverride)) {
-        skippedIds.push(e.id);
-        continue;
-      }
-      // Verify all target geometry still exists in this space and slots are still unlinked.
-      const valid = m.bindings.every((b) => entityIds.has(b.ref.entityId) && !e[b.slot]);
-      if (!valid) {
-        skippedIds.push(e.id);
-        continue;
-      }
-      const patched: DimensionEntity = { ...e };
-      for (const b of m.bindings) {
-        patched[b.slot] = { ...b.ref };
-        if (b.rimRef) patched.assocRef2 = { ...b.rimRef };
-      }
-      next ??= list.slice();
-      next[i] = patched;
-      linkedIds.push(e.id);
-    }
-    return next ?? list;
-  };
-
-  let entities = doc.entities;
-  const modelMatches = bySpace.get('model');
-  if (modelMatches?.length) entities = linkInList(entities, modelMatches);
-
-  let layouts = doc.layouts;
-  for (let i = 0; i < layouts.length; i++) {
-    const l = layouts[i];
-    const lm = bySpace.get(l.id);
-    if (!lm?.length || !l.paperEntities?.length) continue;
-    const nextPaper = linkInList(l.paperEntities, lm);
-    if (nextPaper !== l.paperEntities) {
-      if (layouts === doc.layouts) layouts = layouts.slice();
-      layouts[i] = { ...l, paperEntities: nextPaper };
-    }
-  }
-
-  if (linkedIds.length === 0) {
-    return { doc, linkedIds, ambiguousIds, skippedIds };
-  }
-
-  let out: TrackedDoc = { ...doc, entities, layouts };
-  // Remove linked dimensions from left-behind tracking.
-  const prevTracked = (doc as TrackedDoc)[LEFT_BEHIND_DIMS_SYM];
-  if (prevTracked?.size) {
-    const linkedSet = new Set(linkedIds);
-    const remaining = new Map<string, LeftBehindRecord>();
-    for (const [k, v] of prevTracked) {
-      if (!linkedSet.has(k)) remaining.set(k, v);
-    }
-    if (remaining.size > 0) out[LEFT_BEHIND_DIMS_SYM] = remaining;
-    else delete out[LEFT_BEHIND_DIMS_SYM];
-  }
-  delete out[LAST_UNLINKED_EDIT_SYM];
-
-  if (syncDims) {
-    const synced = syncDims(out) as TrackedDoc;
-    if (out[LEFT_BEHIND_DIMS_SYM] && !synced[LEFT_BEHIND_DIMS_SYM]) {
-      synced[LEFT_BEHIND_DIMS_SYM] = out[LEFT_BEHIND_DIMS_SYM];
-    }
-    out = synced;
-  }
-
-  return { doc: out, linkedIds, ambiguousIds, skippedIds };
-}
-
-/**
  * For Pre-Export / PDF Check: returns unlinked dimensions left behind by an edit in this session whose tracked
  * measurement point(s) STILL do not hit any visible geometry. Untouched received drawings always return empty.
  */
@@ -1142,43 +1034,4 @@ export function unlinkedDimsBannerText(count: number, lang: AppLanguage): string
   return count === 1
     ? trUi('1 dimension did not follow.', lang)
     : trFmt('{count} dimensions did not follow.', { count }, lang);
-}
-
-export function linkDimensionsActionLabel(lang: AppLanguage): string {
-  return trUi('Link dimensions', lang);
-}
-
-export function unlinkedDimsLinkedText(linked: number, ambiguous: number, lang: AppLanguage): string {
-  if (linked > 0 && ambiguous === 0) {
-    return linked === 1
-      ? trUi('Linked 1 dimension.', lang)
-      : trFmt('Linked {count} dimensions.', { count: linked }, lang);
-  }
-  if (linked > 0 && ambiguous > 0) {
-    return trFmt('Linked {linked}, skipped {ambiguous} (more than one object matched).', { linked, ambiguous }, lang);
-  }
-  if (ambiguous > 0) {
-    return ambiguous === 1
-      ? trUi('Could not link 1 dimension: more than one object matched the same point.', lang)
-      : trFmt('Could not link {count} dimensions: more than one object matched the same point.', { count: ambiguous }, lang);
-  }
-  return trUi('No dimensions needed linking.', lang);
-}
-
-export function unlinkedDimsLinkedHistoryLine(cmd: UnlinkedDimEditCmd, linked: number, ambiguous: number): string {
-  if (linked > 0 && ambiguous === 0) {
-    return historyLineCount(linked, '{cmd}: Linked 1 dimension.', '{cmd}: Linked {count} dimensions.', { cmd });
-  }
-  if (linked > 0 && ambiguous > 0) {
-    return historyLine('{cmd}: Linked {linked}, skipped {ambiguous} (more than one object matched).', { cmd, linked, ambiguous });
-  }
-  if (ambiguous > 0) {
-    return historyLineCount(
-      ambiguous,
-      '{cmd}: Could not link 1 dimension: more than one object matched the same point.',
-      '{cmd}: Could not link {count} dimensions: more than one object matched the same point.',
-      { cmd },
-    );
-  }
-  return historyLine('{cmd}: No dimensions needed linking.', { cmd });
 }

@@ -52,6 +52,8 @@ export interface CommandOutcomeBanner {
   hideCmdBadge?: boolean;
   /** A still-visible dimension layer notice is refreshed when the next dimension is placed. */
   dimLayerNotice?: boolean;
+  /** Warning that dimensions did not follow an edit; the next successful command clears it. */
+  unlinkedDimNotice?: boolean;
   /** Objects "Show" selects again after zooming, so the person can keep working on them (stregtype-indgang-01). */
   selectOnShow?: readonly string[];
   /** DIST / AREA: Copy puts exactly this text (the number as shown) on the clipboard. */

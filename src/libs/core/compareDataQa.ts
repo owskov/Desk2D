@@ -481,7 +481,7 @@ export function runPreExportCheck(doc: CadDocument, lang: AppLanguage = 'en'): P
       key: 'unlinkedDims',
       title: trUi('Dimensions left behind', lang),
       explanation: unlinkedDims.entityIds.length > 0
-        ? trUi('These dimensions are not linked and their measurement points no longer touch geometry after an edit. Check or link them before exporting.', lang)
+        ? trUi('These dimensions are not linked and their measurement points no longer touch geometry after an edit. Check them before exporting.', lang)
         : trUi('No unlinked dimensions were left behind after geometry edits.', lang),
       count: unlinkedDims.entityIds.length,
       entityIds: unlinkedDims.entityIds,
