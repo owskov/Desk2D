@@ -1,6 +1,10 @@
 import { exchangeIssues } from '@core/cadExchangeGeometry';
 import { appLanguageTag, formatUi, trBi, tUi, type AppLanguage } from '@core/i18n';
 import { translateTitleFieldNote } from '@core/titleBlockFile';
+import { MAX_DRAWING_ZIP_BYTES } from './drawingZip';
+
+const SAVE_ALL_ZIP_TOO_LARGE = 'SAVEALL: Nothing was saved. Together the {count} drawings would make a ZIP file of {size} MB, and Desk2D opens ZIP files of at most {max} MB. Save them in smaller groups: close some tabs and use Save All again, or save each drawing with Save As….';
+const SAVE_ALL_ZIP_TOO_LARGE_FOLDER = 'SAVEALL: Nothing was saved. Together the {count} drawings would make a ZIP file of {size} MB, and Desk2D opens ZIP files of at most {max} MB. Save them as separate files with Save All to Folder…, or in smaller groups: close some tabs and use Save All again.';
 
 /** oversaet-rest-app-01: the save notices in every UI language (catalog keys under "app.history::", English as the key). */
 const say2 = (english: string, lang: AppLanguage, vars: Record<string, string | number> = {}) =>
@@ -839,8 +843,17 @@ export function dxfLossQuestionFiles(files: readonly { fileName: string; losses:
   return { ...first, message, detail: say('dwgAsk.detailFiles', lang), alsoF2d: say('dwgAsk.alsoF2dFiles', lang) };
 }
 
-/** SAVEALL to a folder failed: "<file> already exists" (export/batchFileOps.ts) in the UI language, anything else as written. */
-export function saveAllError(err: unknown, lang: AppLanguage): string {
+/**
+ * SAVEALL failed: "<file> already exists" (export/batchFileOps.ts) or a ZIP larger than Desk2D opens again
+ * (`SaveAllZipTooLargeError`, with the ways to save in smaller groups; `folder` when Save All to Folder… can write
+ * to a folder here) in the UI language, anything else as written.
+ */
+export function saveAllError(err: unknown, lang: AppLanguage, options: { folder?: boolean } = {}): string {
+  const tooLarge = err as { name?: string; zipBytes?: number; count?: number };
+  if (tooLarge?.name === 'SaveAllZipTooLargeError' && typeof tooLarge.zipBytes === 'number') {
+    const vars = { count: tooLarge.count ?? 0, size: Math.ceil(tooLarge.zipBytes / (1024 * 1024)), max: MAX_DRAWING_ZIP_BYTES / (1024 * 1024) };
+    return say2(options.folder ? SAVE_ALL_ZIP_TOO_LARGE_FOLDER : SAVE_ALL_ZIP_TOO_LARGE, lang, vars);
+  }
   const exists = /^(.+) already exists\. Choose an empty folder\.$/s.exec((err as Error)?.message ?? '');
   return exists ? say2('SAVEALL: {file} already exists. Choose an empty folder.', lang, { file: exists[1] }) : 'SAVEALL: ' + String(err);
 }

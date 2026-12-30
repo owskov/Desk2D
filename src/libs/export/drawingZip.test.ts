@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { createBlankDocument, createFloorPlanSample } from '@core/index';
-import { buildSaveAllArtifacts, buildSaveAllZip } from './batchFileOps';
-import { DrawingZipError, isUnsafeZipPath, MAX_DRAWING_ZIP_UNPACKED_BYTES, readDrawingZip } from './drawingZip';
-import { createZipArchive } from './zipPackager';
+import {
+  buildSaveAllArtifacts, buildSaveAllZip, checkSaveAllZipSize, SaveAllZipTooLargeError, writeArtifactsToDirectory,
+  type BrowserDirectoryHandle,
+} from './batchFileOps';
+import { DrawingZipError, isUnsafeZipPath, MAX_DRAWING_ZIP_BYTES, MAX_DRAWING_ZIP_UNPACKED_BYTES, readDrawingZip } from './drawingZip';
+import { saveAllError } from './saveNotice';
+import { createZipArchive, zipArchiveSize } from './zipPackager';
 import { commandHistoryLine } from '@core/commandDisplay';
 import { loadAppLanguage, APP_LANGUAGES } from '@core/i18n';
 
@@ -77,7 +81,7 @@ describe('opening a ZIP of drawings (skabelon-indgange-01)', () => {
 
     const huge = new Uint8Array(good);
     new DataView(huge.buffer).setUint32(cd + 24, MAX_DRAWING_ZIP_UNPACKED_BYTES + 1, true);
-    expect(problemOf(huge)).toBe('too-large');
+    expect(problemOf(huge)).toBe('unpacked-too-large');
 
     for (const name of ['../evil.dxf', 'a/../../evil.dxf', '/etc/evil.dxf', '\\evil.dxf', 'C:/evil.dxf', 'sub\\..\\..\\evil.dxf']) {
       expect(isUnsafeZipPath(name)).toBe(true);
@@ -86,6 +90,30 @@ describe('opening a ZIP of drawings (skabelon-indgange-01)', () => {
     expect(isUnsafeZipPath('sub/ok..dxf')).toBe(false);
 
     expect(problemOf(createZipArchive([{ name: 'readme.txt', data: enc.encode('x') }]))).toBe('no-drawings');
+  });
+
+  it('adds up the unpacked size of all drawings in bytes: 402,653,184 together is read, one byte more is refused (#315)', () => {
+    expect(MAX_DRAWING_ZIP_UNPACKED_BYTES).toBe(402_653_184);
+    const two = createZipArchive([
+      { name: 'a.dxf', data: enc.encode('0\nEOF\n') },
+      { name: 'notes.txt', data: enc.encode('not counted') },
+      { name: 'b.f2d', data: enc.encode('{}') },
+    ]);
+    const declare = (first: number, second: number) => {
+      const zip = new Uint8Array(two);
+      const dv = new DataView(zip.buffer);
+      const [a, , b] = centralHeaders(zip);
+      dv.setUint32(a + 24, first, true);
+      dv.setUint32(b + 24, second, true);
+      return problemOf(zip);
+    };
+    const half = MAX_DRAWING_ZIP_UNPACKED_BYTES / 2;
+    // At the limit the sizes pass; the made-up sizes then no longer match the data, so nothing opens either way.
+    expect(declare(half, half)).toBe('corrupt');
+    expect(declare(half, half + 1)).toBe('unpacked-too-large');
+    expect(declare(MAX_DRAWING_ZIP_UNPACKED_BYTES, 0)).toBe('corrupt');
+    expect(declare(MAX_DRAWING_ZIP_UNPACKED_BYTES + 1, 0)).toBe('unpacked-too-large');
+    expect(declare(0xffffffff, 0)).toBe('unpacked-too-large');
   });
 
   it('Save All copies an unchanged drawing byte for byte and writes only the changed ones', () => {
@@ -107,6 +135,65 @@ describe('opening a ZIP of drawings (skabelon-indgange-01)', () => {
     expect(new TextDecoder().decode(artifacts[2].bytes)).not.toContain('AC1009');
     const back = readDrawingZip(buildSaveAllZip(artifacts).bytes);
     expect(Array.from(back.drawings[1].bytes)).toEqual(Array.from(original));
+  });
+
+  it('counts the Save All ZIP in bytes with every header and stored name, as it is written (#315)', () => {
+    const files = [
+      { name: 'Plan æøå.dxf', data: enc.encode('0\nEOF\n') },
+      { name: 'plan ÆØÅ.DXF', data: enc.encode('x') },
+      { name: 'Plan æøå.dxf', data: new Uint8Array(1000) }, // stored as "Plan æøå_2.dxf"
+      { name: 'Snit:1?.f2d', data: enc.encode('{}') }, // stored as "Snit_1_.f2d"
+      { name: '../ud/Kælder.dwg', data: new Uint8Array(3) },
+    ];
+    const zip = createZipArchive(files);
+    expect(zipArchiveSize(files.map((f) => ({ name: f.name, size: f.data.length })))).toBe(zip.length);
+    const artifacts = buildSaveAllArtifacts([
+      { doc: { ...createFloorPlanSample(), name: 'Plan' }, sourceFileName: 'Plan æøå.f2d', dirty: true },
+      { doc: createBlankDocument('Plate', 'mm'), sourceFileName: 'Plate.dxf', dirty: true },
+    ], 'f2d');
+    expect(checkSaveAllZipSize(artifacts)).toBe(buildSaveAllZip(artifacts).bytes.length);
+  });
+
+  it('Save All refuses, before building it, a ZIP one byte larger than Desk2D opens; at the limit it is made (#315)', () => {
+    // Untouched buffers: only their length is read, so nothing near 256 MiB is filled in this test.
+    const names = ['Plan_1.dxf', 'Snit_ØST.f2d'];
+    const overhead = zipArchiveSize(names.map((name) => ({ name, size: 0 })));
+    const first = 100 * 1024 * 1024;
+    const at = [
+      { fileName: names[0], bytes: new Uint8Array(first) },
+      { fileName: names[1], bytes: new Uint8Array(MAX_DRAWING_ZIP_BYTES - overhead - first) },
+    ];
+    expect(checkSaveAllZipSize(at)).toBe(MAX_DRAWING_ZIP_BYTES);
+    const over = [at[0], { fileName: names[1], bytes: new Uint8Array(MAX_DRAWING_ZIP_BYTES - overhead - first + 1) }];
+    let err: unknown;
+    try { checkSaveAllZipSize(over); } catch (e) { err = e; }
+    expect(err).toBeInstanceOf(SaveAllZipTooLargeError);
+    expect((err as SaveAllZipTooLargeError).zipBytes).toBe(MAX_DRAWING_ZIP_BYTES + 1);
+    // buildSaveAllZip itself refuses before it builds anything.
+    expect(() => buildSaveAllZip(over.map((a, k) => ({ ...a, mimeType: '', format: 'dxf' as const, notices: [], tabIndex: k }))))
+      .toThrow(SaveAllZipTooLargeError);
+    // The message says nothing was saved and how to save in smaller groups, with or without Save All to Folder.
+    expect(saveAllError(err, 'en')).toBe('SAVEALL: Nothing was saved. Together the 2 drawings would make a ZIP file of 257 MB, '
+      + 'and Desk2D opens ZIP files of at most 256 MB. Save them in smaller groups: close some tabs and use Save All again, '
+      + 'or save each drawing with Save As….');
+    expect(saveAllError(err, 'en', { folder: true })).toContain('Save them as separate files with Save All to Folder…');
+  });
+
+  it('Save All to Folder writes drawings larger together than a ZIP can hold, as separate files (#315)', async () => {
+    const written = new Map<string, number>();
+    const dir: BrowserDirectoryHandle = {
+      getFileHandle: async (name: string, opts?: { create?: boolean }) => {
+        if (!opts?.create) throw Object.assign(new Error('missing'), { name: 'NotFoundError' });
+        return { createWritable: async () => ({ write: async (b: Blob) => { written.set(name, b.size); }, close: async () => {} }) };
+      },
+    } as unknown as BrowserDirectoryHandle;
+    const big = MAX_DRAWING_ZIP_BYTES / 2 + 1;
+    const artifacts = ['A.dxf', 'B.dxf'].map((fileName, k) => ({
+      fileName, bytes: new Uint8Array(big), mimeType: 'application/dxf', format: 'dxf' as const, notices: [], tabIndex: k,
+    }));
+    expect(() => checkSaveAllZipSize(artifacts)).toThrow(SaveAllZipTooLargeError);
+    expect(await writeArtifactsToDirectory(dir, artifacts)).toBe(2);
+    expect([...written.values()]).toEqual([big, big]);
   });
 
   it('the Save All lines that name the files are translated in every language', async () => {
