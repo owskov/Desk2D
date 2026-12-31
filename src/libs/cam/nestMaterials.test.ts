@@ -21,7 +21,6 @@ import {
   nestParts2D,
 } from './nestingEngine';
 import { inspectNestExport, nestSheetsOnlyDoc } from './nestExport';
-import { buildNestOverviewPdf } from './nestOverviewPdf';
 import { resolveNestRemnant } from './nestRemnant';
 import {
   applyKerfToolpathPlan,
@@ -331,7 +330,7 @@ describe('nesting-materialer-01 · Red-first test suite (items 1-5)', () => {
     expect(bendLines.every((e) => e.linetype === 'DASHED')).toBe(true);
   });
 
-  it('Item 5: Separate sheets per material keeps sheets, PDF, DXF, Apply, and remnant strictly per material with zero double-counting', () => {
+  it('Item 5: Separate sheets per material keeps sheets, DXF, Apply, and remnant strictly per material with zero double-counting', () => {
     const doc = createBlankDocument('multi_mat_job', 'mm');
     doc.layers.push(
       { name: 'STEEL_3MM', color: '#ef4444', visible: true, frozen: false, locked: false, linetype: 'CONTINUOUS', lineweight: 0.25, printable: true },
@@ -373,13 +372,6 @@ describe('nesting-materialer-01 · Red-first test suite (items 1-5)', () => {
     expect(dxf0.exportDoc.entities).toHaveLength(3);
     expect(dxf1.exportDoc.entities.every((e) => e.layer === 'ALU_5MM')).toBe(true);
     expect(dxf1.exportDoc.entities).toHaveLength(4);
-
-    // Overview PDF names both materials on their respective pages
-    const pdfRaw = new TextDecoder('latin1').decode(
-      buildNestOverviewPdf(res, { docName: 'multi_mat_job.dxf', units: 'mm', lang: 'en' }),
-    );
-    expect(pdfRaw).toContain('STEEL_3MM');
-    expect(pdfRaw).toContain('ALU_5MM');
 
     // Post-Apply shortcut nestSheetsOnlyDoc keeps all 7 parts with zero double-counting
     const shortcutDoc = nestSheetsOnlyDoc(res.doc, '_sheets', { stripLayouts: true });

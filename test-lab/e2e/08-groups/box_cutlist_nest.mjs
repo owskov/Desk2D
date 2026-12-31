@@ -333,28 +333,13 @@ export default {
         await page.getByTestId('nest-mat-filter-all').click();
         await page.waitForFunction(() => document.querySelectorAll('[data-testid="nest-part-row"]').length === 12, null, { timeout: 4000 });
         await assertSizesReadable();
-        // The sheet table at 1280 × 800: the second sheet's material, size and yield are in view, not under the totals (r2 bug 3).
+        // Verify both materials and the status column at 1280 × 800.
         const wide = page.viewportSize();
         await page.setViewportSize({ width: 1280, height: 800 });
-        await page.waitForFunction(() => document.querySelectorAll('[data-testid="nest-overview-row"]').length === 2, null, { timeout: 15000 });
+        await page.waitForFunction(() => document.querySelectorAll('.nest-sheet-tab:not(#nest-tab-all)').length === 2, null, { timeout: 15000 });
         await waitRaf(page);
-        const hidden = await page.evaluate(() => {
-          const box = document.querySelector('.nest-overview-table-scroll').getBoundingClientRect();
-          return [...document.querySelectorAll('[data-testid="nest-overview-row"]')].flatMap((row, i) => [...row.cells].filter((td) => !td.querySelector('.nest-ov-parts-list')).map((td) => {
-            const range = document.createRange();
-            range.selectNodeContents(td);
-            const first = [...range.getClientRects()].find((r) => r.width > 0);
-            return first && first.bottom > box.bottom + 0.5 ? `row ${i + 1} "${td.textContent.trim()}": ${Math.round(first.bottom)} > ${Math.round(box.bottom)}` : '';
-          })).filter(Boolean);
-        });
-        // Each whole sheet row, its part chips included, is in view without scrolling (User Test r3 B4).
-        const cutRows = await page.evaluate(() => {
-          const box = document.querySelector('.nest-overview-table-scroll').getBoundingClientRect();
-          return [...document.querySelectorAll('[data-testid="nest-overview-row"]')]
-            .map((row, i) => ({ i, b: row.getBoundingClientRect().bottom }))
-            .filter((r) => r.b > box.bottom + 0.5)
-            .map((r) => `row ${r.i + 1}: ${Math.round(r.b)} > ${Math.round(box.bottom)}`);
-        });
+        const sheets = await page.locator('.nest-sheet-tab:not(#nest-tab-all)').allTextContents();
+        for (const thickness of ['3 mm', '6 mm']) assert(sheets.some(t => t.includes(thickness)), 'missing ' + thickness);
         // The NEST status of every part row is whole inside its column (Danish "Ikke placeret" was cut off).
         const cutPills = await page.evaluate(() => [...document.querySelectorAll('.nest-status-pill')].flatMap((pill) => {
           const td = pill.closest('td').getBoundingClientRect();
@@ -362,12 +347,10 @@ export default {
           return r.right > td.right + 0.5 || pill.scrollWidth > pill.clientWidth + 1 ? [`"${pill.textContent}" ${Math.round(r.right)} > ${Math.round(td.right)}`] : [];
         }));
         if (wide) await page.setViewportSize(wide);
-        assert(hidden.length === 0, `sheet table at 1280 × 800 hides ${hidden.length} cells: ${hidden[0]}`);
-        assert(cutRows.length === 0, `sheet table at 1280 × 800 cuts ${cutRows.length} rows: ${cutRows[0]}`);
         assert(cutPills.length === 0, `${cutPills.length} part status labels cut off at 1280 × 800: ${cutPills[0]}`);
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 5000 });
-        return 'A 3 mm box without grain next to the 6 mm box: nesting lists 12 parts with chips "6 mm (6)" and "3 mm (6)"; the 3 mm chip shows the 6 MDF plates; sizes readable with the Material column at 1280 px; both sheet rows, with their parts, and every part status show whole at 1280 × 800';
+        return 'A 3 mm box without grain next to the 6 mm box: nesting lists 12 parts with chips "6 mm (6)" and "3 mm (6)"; the 3 mm chip shows the 6 MDF plates; sizes readable with the Material column at 1280 px; both sheet tabs and every part status show whole at 1280 × 800';
       });
 
       await recordStep('Nest again', 'Ribbon › Output › 2D Nesting (whole drawing) › Apply › notice › Export sheets only; Ctrl+Z / Ctrl+Y; a moved part', 'The untouched earlier nest is replaced, counts match the file, a changed nest asks', async () => {

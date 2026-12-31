@@ -3,7 +3,7 @@
 //   A.2 Keep holes with part OFF shows warning banner + 1-click re-enable
 //   A.3 Sheet size, gap, and Fill Sheet remembered across reopenings
 //   A.5 + Add Files keeps both active drawing and added files
-//   B   Part names from marking text / block name in original file order, per-sheet breakdown strip, and Export PDF with sheet numbers
+//   B   Part names from marking text / block name in original file order
 
 import { readFile } from 'node:fs/promises';
 import { selectLanguage } from '../select-language.mjs';
@@ -256,7 +256,7 @@ function parseDxfSimple(raw) {
 
 export default {
   id: 'nesting_rest_fixes',
-  title: '2D Nesting: crossing corners, Keep holes warning, remembered choices, + Add Files, part names in file order & overview PDF',
+  title: '2D Nesting: crossing corners, Keep holes warning, remembered choices, + Add Files, part names in file order',
   commands: ['NEST'],
   async run(ctx) {
     const { assert, recordStep, clickRibbonTab, clickRibbonTool, waitRaf } = ctx;
@@ -285,7 +285,7 @@ export default {
     };
 
     try {
-      await recordStep('B + A.3 + A.5', 'File › Open ordre-a-e.dxf › 2D Nesting', 'Part names in file order, per-sheet breakdown, Overview PDF, remembered settings, and + Add Files keeps drawing', async () => {
+      await recordStep('B + A.3 + A.5', 'File › Open ordre-a-e.dxf › 2D Nesting', 'Part names in file order, remembered settings, and + Add Files keeps drawing', async () => {
         await openFile('ordre-a-e.dxf', buildOrderAEDxf());
         await openNesting();
 
@@ -310,27 +310,8 @@ export default {
           await qtys.nth(i).fill('4');
           await qtys.nth(i).press('Enter');
         }
-        await page.waitForFunction(
-          () => !document.querySelector('[data-testid="nest-export-pdf-btn"]')?.hasAttribute('disabled') &&
-                document.querySelectorAll('[data-testid="nest-sheet-part-chip"]').length > 0,
-          null,
-          { timeout: 15000 },
-        );
-
-        // Per-sheet breakdown visible and contains real part names
-        const sheetPartsText = await page.getByTestId('nest-sheet-parts').innerText();
-        assert(/Sheet 1/.test(sheetPartsText) && /(?:A|B|C|D|BESLAG_E)\s*×\d+/.test(sheetPartsText), `Per-sheet breakdown: ${sheetPartsText}`);
-
-        // Export Overview PDF with sheet numbers and part counts
-        const [pdfDl] = await Promise.all([
-          page.waitForEvent('download', { timeout: 15000 }),
-          page.getByTestId('nest-export-pdf-btn').click(),
-        ]);
-        const pdfPath = await pdfDl.path();
-        const pdfRaw = (await readFile(pdfPath)).toString('latin1');
-        assert(pdfRaw.startsWith('%PDF-1.4'), 'Overview PDF header');
-        assert(pdfRaw.includes('Sheet 1 /') && pdfRaw.includes('Sheet 2 /'), 'Overview PDF contains sheet numbers');
-        assert(pdfRaw.includes('BESLAG_E'), 'Overview PDF contains part names');
+        await page.waitForSelector('#nest-tab-1', { timeout: 15000 });
+        await page.waitForFunction(() => document.querySelector('[data-testid="nest-export-dxf-btn"]')?.disabled === false);
 
         // A.5: + Add Files keeps both active drawing (5 parts) and added file (1 part) = 6 parts
         await page.setInputFiles('[data-testid="nest-file-input"]', {
@@ -361,7 +342,7 @@ export default {
         assert(Number(rememberedGap) === 8, `Remembered gap: ${rememberedGap}`);
         assert(fillPressed === 'true', `Remembered Fill Sheet: aria-pressed=${fillPressed}`);
         await closeNesting();
-        return `Names=${cleaned.join(',')} · PDF=${pdfDl.suggestedFilename()} · +AddFiles=6 parts · Remembered=1000x600 gap 8 FillSheet`;
+        return `Names=${cleaned.join(',')} · +AddFiles=6 parts · Remembered=1000x600 gap 8 FillSheet`;
       });
 
       await recordStep('A.1', 'File › Open overhaeng-kryds.dxf › 2D Nesting', 'Small crossing corner overhangs trimmed to exact 200x100', async () => {
@@ -524,7 +505,7 @@ export default {
 
       await recordStep(
         'D (nesting-materialer-01)',
-        'File › Open multi-mat-workshop.dxf › 2D Nesting › Separate sheets › SKYLT marking › Export per material DXF/PDF & Apply',
+        'File › Open multi-mat-workshop.dxf › 2D Nesting › Separate sheets › SKYLT marking › Export per material DXF & Apply',
         'Multi-material question & column, suggested qty & round disc naming, live SKYLT counter & dashed linetype, unique material filenames, zero double-counting',
         async () => {
           await openFile('multi-mat-workshop.dxf', buildMultiMaterialWorkshopDxf());
@@ -601,20 +582,13 @@ export default {
           assert(!aluParsed.entities.some((e) => e.layer === 'STEEL_3MM'), 'ALU_5MM DXF must not contain STEEL_3MM parts');
           assert(aluParsed.entities.filter((e) => e.layer === 'ALU_5MM').length === 3, `ALU_5MM must have 2+1=3 outlines, got ${aluParsed.entities.filter((e) => e.layer === 'ALU_5MM').length}`);
 
-          // Export PDF for all materials -> contains both STEEL_3MM and ALU_5MM pages
           await scopeSel.selectOption('each');
-          const [pdfDl] = await Promise.all([
-            page.waitForEvent('download', { timeout: 15000 }),
-            page.getByTestId('nest-export-pdf-btn').click(),
-          ]);
-          const pdfRaw = (await readFile(await pdfDl.path())).toString('latin1');
-          assert(pdfRaw.includes('STEEL_3MM') && pdfRaw.includes('ALU_5MM'), 'Overview PDF names both materials');
 
           // Apply -> zero double-counting (total 9 placed parts: 6 STEEL_3MM + 3 ALU_5MM)
           await page.getByTestId('nest-apply-btn').click();
           await page.waitForFunction(() => !document.querySelector('.nest-studio-modal'), null, { timeout: 15000 });
           await waitRaf(page);
-          return `STEEL_3MM=${fn1}/${fn2}, ALU_5MM=${aluFn}, SKYLT=DASHED live 4->6, PDF=${pdfDl.suggestedFilename()}`;
+          return `STEEL_3MM=${fn1}/${fn2}, ALU_5MM=${aluFn}, SKYLT=DASHED live 4->6`;
         },
       );
 
@@ -675,7 +649,7 @@ export default {
                   overflow: Math.round(th.scrollWidth - th.clientWidth),
                 }))
                 .filter((h) => h.overflow > 2);
-              const footerBtns = ['nest-export-pdf-btn', 'nest-export-dxf-btn', 'nest-cancel-btn', 'nest-apply-btn'].map((id) => {
+              const footerBtns = ['nest-export-dxf-btn', 'nest-cancel-btn', 'nest-apply-btn'].map((id) => {
                 const b = document.querySelector(`[data-testid="${id}"]`);
                 const r = b ? b.getBoundingClientRect() : null;
                 return { id, visible: Boolean(r && r.height > 0 && r.top >= 0 && r.bottom <= vpH + 1) };

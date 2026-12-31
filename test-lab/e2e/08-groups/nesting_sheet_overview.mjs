@@ -1,8 +1,5 @@
-// Suite 08 · 8.G[nesting_sheet_overview] — full-window Nesting Studio, live Sheet Overview with
-// identical-sheet grouping, totals by material, unplaced parts, keyboard/click navigation,
-// contour-bounded part labels, first-page PDF overview, and Excel-ready CSV in EN & DA (nesting-pladeoversigt-01).
-
-import { readFile } from 'node:fs/promises';
+// Suite 08 · nesting_sheet_overview — multi-material placement, labels and export boundaries.
+import { waitNestFresh } from '../nest-two-materials.mjs';
 import { selectLanguage } from '../select-language.mjs';
 
 /** Synthetic two-material DXF: STAAL_3MM (2 parts), ALU_5MM (2 parts + 1 oversized), plus a narrow strip. */
@@ -38,19 +35,25 @@ function multiMaterialOverviewDxf() {
 
 export default {
   id: 'nesting_sheet_overview',
-  title: '2D Nesting Sheet Overview: full-viewport modal, identical-sheet grouping, material totals, unplaced parts, keyboard nav, bounded labels, PDF & Excel CSV (EN + DA)',
+  title: '2D Nesting: sheet tabs, material choices, unplaced parts, bounded labels and DXF',
   commands: ['NEST'],
   async run(ctx) {
     const { assert, recordStep, clickRibbonTab, clickRibbonTool, waitRaf } = ctx;
     const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1920, height: 1080 } });
     await page.evaluate(() => localStorage.setItem('desk2d_result_feedback_v1', JSON.stringify({ exports: 0, nextAt: 0, off: true })));
-    const bytesOf = async (download) => readFile(await download.path());
+    const checkExports = async () => {
+      await waitNestFresh(page);
+      for (const id of ['nest-sheet-overview', 'nest-sheet-parts', 'nest-overview-row', 'nest-export-csv-btn', 'nest-export-pdf-btn']) {
+        assert(await page.getByTestId(id).count() === 0, 'Unexpected sheet report control: ' + id);
+      }
+      assert(await page.getByTestId('nest-export-dxf-btn').isEnabled(), 'Sheet DXF remains available');
+    };
 
     try {
       await recordStep(
         '2D Nesting',
         'Open DXF › Ribbon › Output › 2D Nesting › 900 × 650',
-        'Two-material nest with grouped sheets, material totals, and unplaced part',
+        'Two materials and an oversized part',
         async () => {
         await page.locator('[data-testid="file-open-input"]').setInputFiles({
           name: 'workshop-overview-test.dxf',
@@ -79,17 +82,13 @@ export default {
         await page.getByTestId('nest-gap').fill('10');
         await page.getByTestId('nest-gap').press('Tab');
 
-        await page.waitForSelector('[data-testid="nest-sheet-overview"]', { timeout: 15000 });
-        await page.waitForFunction(() => {
-          const btn = document.querySelector('[data-testid="nest-export-csv-btn"]');
-          return Boolean(btn && !btn.disabled);
-        }, null, { timeout: 15000 });
+        await checkExports();
       });
 
       await recordStep(
         'Full-Viewport Layout',
         'Resize 1920×1080 → 2560×1440 → 1366×768 → 960×540 (200% zoom)',
-        'Uniform narrow border, zero horizontal scroll, buttons reachable, extra space goes to sheets/overview',
+        'Uniform narrow border, zero horizontal scroll, buttons reachable, extra space goes to sheets',
         async () => {
         const viewports = [
           { name: '1920x1080', width: 1920, height: 1080 },
@@ -111,15 +110,13 @@ export default {
             const sheetWInput = document.querySelector('[data-testid="nest-sheet-w"]');
             const footer = document.querySelector('.nest-studio-footer');
             const applyBtn = document.querySelector('[data-testid="nest-apply-btn"]');
-            const csvBtn = document.querySelector('[data-testid="nest-export-csv-btn"]');
-            const pdfBtn = document.querySelector('[data-testid="nest-export-pdf-btn"]');
+            const dxfBtn = document.querySelector('[data-testid="nest-export-dxf-btn"]');
             const mr = modal.getBoundingClientRect();
             const pr = preview.getBoundingClientRect();
             const ir = sheetWInput.getBoundingClientRect();
             const fr = footer.getBoundingClientRect();
             const ar = applyBtn.getBoundingClientRect();
-            const cr = csvBtn.getBoundingClientRect();
-            const pdfr = pdfBtn.getBoundingClientRect();
+            const dr = dxfBtn.getBoundingClientRect();
             return {
               vw: window.innerWidth,
               vh: window.innerHeight,
@@ -136,8 +133,7 @@ export default {
               inputW: ir.width,
               footerBottom: fr.bottom,
               applyInView: ar.right <= window.innerWidth + 1 && ar.bottom <= window.innerHeight + 1 && ar.width > 20,
-              csvInView: cr.right <= window.innerWidth + 1 && cr.bottom <= window.innerHeight + 1 && cr.width > 20,
-              pdfInView: pdfr.right <= window.innerWidth + 1 && pdfr.bottom <= window.innerHeight + 1 && pdfr.width > 20,
+              dxfInView: dr.right <= window.innerWidth + 1 && dr.bottom <= window.innerHeight + 1 && dr.width > 20,
             };
           });
 
@@ -148,10 +144,10 @@ export default {
           assert(m.modalScrollW <= m.modalClientW + 2, `${vp.name}: modal horizontal overflow (${m.modalScrollW} > ${m.modalClientW})`);
           assert(Math.abs(m.left - m.right) <= 4 && Math.abs(m.top - m.bottom) <= 4, `${vp.name}: modal edges not uniform (${m.left}/${m.right}/${m.top}/${m.bottom})`);
           assert(m.modalW >= m.vw - 36 && m.modalH >= m.vh - 36, `${vp.name}: modal does not fill viewport (${m.modalW}x${m.modalH} in ${m.vw}x${m.vh})`);
-          assert(m.applyInView && m.csvInView && m.pdfInView, `${vp.name}: footer action buttons must stay reachable`);
+          assert(m.applyInView && m.dxfInView, `${vp.name}: footer action buttons must stay reachable`);
         }
 
-        // Extra space at 2560 goes to preview/overview, NOT bigger input fields
+        // Extra space at 2560 goes to preview, NOT bigger input fields
         assert(previewWidths['2560x1440'] > previewWidths['1366x768'] + 700, `Preview pane must grow on 2560x1440 (${previewWidths['1366x768']} -> ${previewWidths['2560x1440']})`);
         assert(Math.abs(inputWidths['2560x1440'] - inputWidths['1366x768']) <= 2, `Input fields must stay compact (${inputWidths['1366x768']} vs ${inputWidths['2560x1440']})`);
 
@@ -160,40 +156,21 @@ export default {
       });
 
       await recordStep(
-        'Sheet Overview & Labels',
-        'Verify grouped rows, material totals, unplaced part, ArrowDown+Enter navigation, and bounded SVG part labels',
-        'Identical sheets grouped, totals match rows, unplaced AL-BIG shown, keyboard switches preview, labels stay inside parts',
+        'Sheets and labels',
+        'Check the material tabs, unplaced part, keyboard navigation and label bounds',
+        'Both materials appear, AL-BIG stays unplaced and the keyboard switches sheets',
         async () => {
-        const rows = page.getByTestId('nest-overview-row');
-        const rowCount = await rows.count();
-        assert(rowCount >= 2, `Expected grouped overview rows >= 2, got ${rowCount}`);
-
-        const rowCounts = await rows.evaluateAll((els) => els.map((el) => Number(el.getAttribute('data-sheet-count') || '1')));
-        assert(rowCounts.some((c) => c >= 2), `Expected identical sheets to be grouped (sheetCount >= 2), got [${rowCounts.join(', ')}]`);
-        const totalFromRows = rowCounts.reduce((a, b) => a + b, 0);
-
-        const totals = await page.getByTestId('nest-overview-material-total').evaluateAll((els) =>
-          els.map((el) => ({
-            material: el.getAttribute('data-material'),
-            sheets: Number(el.getAttribute('data-sheets') || '0'),
-            parts: Number(el.getAttribute('data-parts') || '0'),
-            text: el.textContent || '',
-          })),
-        );
-        assert(totals.length === 2, `Expected 2 material totals (STAAL_3MM, ALU_5MM), got ${totals.length}`);
-        assert(totals.reduce((s, t) => s + t.sheets, 0) === totalFromRows, 'Material totals sheet sum must equal grouped overview rows');
-
+        const tabs = await page.locator('.nest-sheet-tab:not(#nest-tab-all)').allTextContents();
+        assert(tabs.length >= 5 && tabs.some(t => t.includes('STAAL_3MM')) && tabs.some(t => t.includes('ALU_5MM')), JSON.stringify(tabs));
+        const count = await page.locator('.nest-kpi-val').nth(1).textContent();
+        assert(parseInt(count, 10) >= 20, 'Placed parts: ' + count);
         // Unplaced oversized part shown separately
         const unplacedText = await page.getByTestId('nest-overview-unplaced').innerText();
         assert(unplacedText.includes('AL-BIG'), `Unplaced section must name AL-BIG, got: ${unplacedText}`);
 
-        // Click + keyboard navigation (ArrowDown + Enter) switches large sheet preview
-        await rows.first().focus();
-        await page.keyboard.press('ArrowDown');
-        await page.keyboard.press('Enter');
+        await page.locator('#nest-tab-0').press('ArrowRight');
         await waitRaf(page);
-        const secondRowSelected = await rows.nth(1).getAttribute('aria-selected');
-        assert(secondRowSelected === 'true', 'ArrowDown + Enter must activate the next sheet row');
+        assert(await page.locator('#nest-tab-1[aria-selected="true"]').count() === 1, 'ArrowRight selects sheet 2');
 
         // Verify all rendered SVG part labels stay inside their part path bounding box
         const labelCheck = await page.evaluate(() => {
@@ -213,70 +190,24 @@ export default {
         assert(labelCheck.length === 0, `SVG part labels must not overflow parts: ${JSON.stringify(labelCheck)}`);
       });
 
-      let expectedSheets = 0;
-      let expectedParts = 0;
-
-      await recordStep(
-        'Overview PDF & Excel CSV (EN + DA)',
-        'Export PDF & CSV in English, Apply to Drawing, switch to Danish, export Danish CSV',
-        'Page-1 overview in PDF and Excel-ready CSV in EN (comma/dot) and DA (semicolon/comma) match totals',
-        async () => {
-        const totals = await page.getByTestId('nest-overview-material-total').evaluateAll((els) =>
-          els.map((el) => ({
-            sheets: Number(el.getAttribute('data-sheets') || '0'),
-            parts: Number(el.getAttribute('data-parts') || '0'),
-          })),
-        );
-        expectedSheets = totals.reduce((s, t) => s + t.sheets, 0);
-        expectedParts = totals.reduce((s, t) => s + t.parts, 0);
-
-        const [pdfDl] = await Promise.all([
-          page.waitForEvent('download'),
-          page.getByTestId('nest-export-pdf-btn').click(),
-        ]);
-        const pdfText = (await bytesOf(pdfDl)).toString('latin1');
-        assert(pdfText.startsWith('%PDF-1.4'), 'Overview PDF must be valid PDF 1.4');
-        assert(pdfText.includes(`/Count ${expectedSheets + 1}`), `PDF must have 1 overview page + ${expectedSheets} sheet pages`);
-        assert(pdfText.includes('STAAL_3MM') && pdfText.includes('ALU_5MM') && pdfText.includes('AL-BIG'), 'PDF overview must list both materials and unplaced AL-BIG');
-
-        const [csvEnDl] = await Promise.all([
-          page.waitForEvent('download'),
-          page.getByTestId('nest-export-csv-btn').click(),
-        ]);
-        const csvEn = (await bytesOf(csvEnDl)).toString('utf8');
-        assert(csvEn.startsWith('\uFEFF'), 'English CSV must start with UTF-8 BOM');
-        assert(csvEn.includes('STAAL_3MM') && csvEn.includes('ALU_5MM') && csvEn.includes('AL-BIG'), 'English CSV must contain materials and unplaced part');
-        assert(csvEn.split('\r\n')[0].includes(','), 'English CSV must use comma delimiter');
-
-        // Apply to drawing and verify applied drawing matches sheet/part counts
+      await recordStep('Material choices', 'Combine, separate, apply and reopen in Danish', 'Only the sheet DXF action remains', async () => {
+        for (const mode of ['combined', 'separate']) {
+          await page.getByTestId('nest-material-' + mode).click();
+          await waitRaf(page);
+          await checkExports();
+          assert(await page.getByTestId('nest-material-' + mode).getAttribute('aria-pressed') === 'true', mode);
+        }
         await page.getByTestId('nest-apply-btn').click();
         await page.waitForFunction(() => !document.querySelector('.nest-studio-modal'), null, { timeout: 15000 });
         await waitRaf(page);
 
-        // Switch UI language to Danish, reopen Nesting Studio on same drawing, and verify Danish CSV (semicolon + decimal comma)
         await selectLanguage(page, 'da');
         await clickRibbonTab(page, 'Eksport');
         await clickRibbonTool(page, /^2D Nesting$/i);
-        await page.waitForSelector('[data-testid="nest-sheet-overview"]', { timeout: 15000 });
-        await page.waitForFunction(() => {
-          const btn = document.querySelector('[data-testid="nest-export-csv-btn"]');
-          return Boolean(btn && !btn.disabled);
-        }, null, { timeout: 15000 });
-
-        const [csvDaDl] = await Promise.all([
-          page.waitForEvent('download'),
-          page.getByTestId('nest-export-csv-btn').click(),
-        ]);
-        const csvDa = (await bytesOf(csvDaDl)).toString('utf8');
-        assert(csvDa.startsWith('\uFEFF'), 'Danish CSV must start with UTF-8 BOM');
-        assert(csvDa.split('\r\n')[0].includes(';'), 'Danish CSV must use semicolon delimiter for Danish Excel');
-        assert(/\d+,\d+/.test(csvDa), 'Danish CSV must use comma decimal mark');
-        assert(csvDa.includes('Total pr. materiale'), 'Danish CSV must have localized Danish headings');
-
+        await checkExports();
         await page.getByTestId('nest-cancel-btn').click();
       });
 
-      assert(expectedSheets >= 5 && expectedParts >= 20, `Expected multi-sheet test with >=5 sheets and >=20 parts, got ${expectedSheets} sheets / ${expectedParts} parts`);
       assert(
         guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
         `Console/page errors: ${JSON.stringify([...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors]).slice(0, 400)}`,

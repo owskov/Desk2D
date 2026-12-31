@@ -1,6 +1,4 @@
-// One sheet, one number (nesting-tal-finpuds-01 A): with two materials every physical sheet keeps the same number in the
-// overview, tabs, drawing titles, PDF, CSV and DXF file names, identical sheets are shown with their numbers
-// ("Sheet 1–4 (identical)"), and nesting again or reading the applied drawing gives the same numbers.
+// One number per physical sheet across materials, drawing titles, tabs and DXF files.
 
 import { describe, expect, it } from 'vitest';
 import { createBlankDocument, createId, makeBaseProps, type CadDocument, type CadUnit, type PolylineEntity } from '@core/index';
@@ -8,8 +6,7 @@ import { loadAppLanguage } from '@core/i18n';
 import { parseDxf, writeDxf } from '@dxf/index';
 import { pt } from '@geom/index';
 import { buildSheetLocalExportDocument, nestParts2D, type NestResult } from './nestingEngine';
-import { buildNestOverviewPdf } from './nestOverviewPdf';
-import { buildNestOverviewCsv, buildNestSheetOverview, buildNestSheetOverviewFromDoc, formatSheetNumberList } from './nestSheetOverview';
+import { formatSheetNumberList } from './nestSheetOverview';
 import { layoutNestSheetTitle } from './nestSheetTitle';
 
 function rect(doc: CadDocument, x: number, y: number, w: number, h: number, layer: string): PolylineEntity {
@@ -52,9 +49,6 @@ function twoMaterialNest(units: CadUnit): NestResult {
   });
 }
 
-const sheetNumbersOf = (rows: ReadonlyArray<{ displaySheetNumbers: number[] }>) =>
-  rows.flatMap((r) => r.displaySheetNumbers).sort((a, b) => a - b);
-
 describe('nesting-tal-finpuds-01 A · one number per physical sheet everywhere', () => {
   it('formats sheet number lists as ranges', () => {
     expect(formatSheetNumberList([1, 2, 3, 4])).toBe('1–4');
@@ -64,26 +58,11 @@ describe('nesting-tal-finpuds-01 A · one number per physical sheet everywhere',
   });
 
   for (const units of ['mm', 'in'] as const) {
-    it(`window, drawing, PDF, CSV and DXF agree with two materials and 9 sheets (${units})`, async () => {
+    it(`tabs, drawing and DXF agree with two materials and 9 sheets (${units})`, async () => {
       await loadAppLanguage('da');
       const res = twoMaterialNest(units);
       expect(res.sheetsUsed).toBe(9);
       expect(res.sheets.map((s) => s.material)).toEqual([...Array(5).fill('STEEL_3MM'), ...Array(4).fill('ALU_5MM')]);
-
-      // Window: overview rows. Global numbers 1..9, the aluminium sheets are 6..9, groups show their numbers.
-      const ov = buildNestSheetOverview(res, { units, lang: 'en' });
-      expect(sheetNumbersOf(ov.rows)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
-      expect(ov.rows.map((r) => r.sheetLabel)).toEqual([
-        'Sheet 1–4 (identical)',
-        'Sheet 5',
-        'Sheet 6–8 (identical)',
-        'Sheet 9',
-      ]);
-      for (const r of ov.rows) {
-        expect(r.displaySheetNumbers).toEqual(r.sheetIndices.map((i) => i + 1));
-      }
-      const ovDa = buildNestSheetOverview(res, { units, lang: 'da' });
-      expect(ovDa.rows.map((r) => r.sheetLabel)).toEqual(['Plade 1–4 (ens)', 'Plade 5', 'Plade 6–8 (ens)', 'Plade 9']);
 
       // Window: tab/title text for each sheet (shared title rule) carries the global number.
       for (const sh of res.sheets) {
@@ -97,22 +76,6 @@ describe('nesting-tal-finpuds-01 A · one number per physical sheet everywhere',
         .map((e) => (e.type === 'text' ? e.text : ''));
       expect(titleTexts).toHaveLength(9);
       titleTexts.forEach((text, i) => expect(text).toContain(`SHEET ${i + 1} `));
-
-      // Reopened drawing: the overview read back from the applied entities has the same numbers and labels.
-      const docOv = buildNestSheetOverviewFromDoc(res.doc, { lang: 'en' });
-      expect(docOv.rows.map((r) => r.sheetLabel)).toEqual(ov.rows.map((r) => r.sheetLabel));
-      expect(docOv.rows.map((r) => r.displaySheetNumbers)).toEqual(ov.rows.map((r) => r.displaySheetNumbers));
-
-      // PDF: overview table rows and every sheet page header use the same numbers out of 9.
-      const pdf = new TextDecoder('latin1').decode(buildNestOverviewPdf(res, { docName: 'numbers.f2d', units, lang: 'en' }));
-      for (let n = 1; n <= 9; n++) expect(pdf).toContain(`Sheet ${n} / 9`);
-      expect(pdf).not.toContain('Sheet 1 / 4');
-      // The PDF writes the en dash as WinAnsi octal 226 and escapes the brackets.
-      expect(pdf).toContain('(Sheet 6\\2268 \\(identical\\)) Tj');
-
-      // CSV: first column is the same label.
-      const csv = buildNestOverviewCsv(ov, { lang: 'en' });
-      for (const r of ov.rows) expect(csv).toContain(`\r\n${r.sheetLabel},`);
 
       // DXF file names: sheet_6 .. sheet_9 for aluminium, never a second sheet_1.
       const suffixes = res.sheets.map((sh) => buildSheetLocalExportDocument(res.doc, res, sh.sheetIndex)?.suffix);
@@ -131,8 +94,7 @@ describe('nesting-tal-finpuds-01 A · one number per physical sheet everywhere',
       }
 
       // Nest again: the same numbers.
-      const again = buildNestSheetOverview(twoMaterialNest(units), { units, lang: 'en' });
-      expect(again.rows.map((r) => r.sheetLabel)).toEqual(ov.rows.map((r) => r.sheetLabel));
+      expect(twoMaterialNest(units).sheets.map(s => s.sheetIndex)).toEqual(res.sheets.map(s => s.sheetIndex));
     });
   }
 });

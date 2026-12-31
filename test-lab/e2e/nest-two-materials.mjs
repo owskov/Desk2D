@@ -16,16 +16,16 @@ export function twoMaterialDxf() {
   return rows.map(String).join('\r\n') + '\r\n';
 }
 
-/** Waits until the preview is fresh (export enabled and the overview drawn). */
+/** Waits until the preview is fresh (export enabled and sheet tabs ready). */
 export function waitNestFresh(page) {
   return page.waitForFunction(() => {
     const btn = document.querySelector('[data-testid="nest-export-dxf-btn"]');
-    return Boolean(btn && !btn.disabled && document.querySelector('[data-testid="nest-overview-row"]'));
+    return Boolean(btn && !btn.disabled && document.querySelector('.nest-sheet-tab'));
   }, null, { timeout: 20000 });
 }
 
 /** Opens the drawing and 2D Nesting, separate sheets, 1000 × 600, spacing 5; returns the number of sheets. */
-export async function openTwoMaterialNest(ctx, page, name = 'numbers-overview.dxf', ribbonTab = 'Output') {
+export async function openTwoMaterialNest(ctx, page, name = 'numbers.dxf', ribbonTab = 'Output') {
   const { clickRibbonTab, clickRibbonTool, waitRaf } = ctx;
   await page.locator('[data-testid="file-open-input"]').setInputFiles({
     name,
@@ -47,14 +47,4 @@ export async function openTwoMaterialNest(ctx, page, name = 'numbers-overview.dx
   await waitRaf(page);
   await waitRaf(page);
   return page.locator('.nest-sheet-tab[id^="nest-tab-"]:not(#nest-tab-all)').count();
-}
-
-/** The overview rows as the window shows them. */
-export function readOverviewRows(page) {
-  return page.getByTestId('nest-overview-row').evaluateAll((els) => els.map((el) => ({
-    label: el.querySelector('.nest-ov-sheet-label')?.textContent?.trim() ?? '',
-    material: el.querySelector('.nest-ov-mat-text')?.textContent?.trim() ?? '',
-    count: Number(el.getAttribute('data-sheet-count') || '1'),
-    numbers: (el.getAttribute('data-sheet-numbers') || '').split(',').filter(Boolean).map(Number),
-  })));
 }

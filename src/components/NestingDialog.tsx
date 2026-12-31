@@ -21,9 +21,6 @@ import {
   allocateUniqueNestFileName,
   buildCompositeNestDocument,
   buildNestExportFileName,
-  buildNestOverviewCsv,
-  buildNestOverviewPdf,
-  buildNestSheetOverview,
   buildSheetLocalExportDocument,
   checkNestStudioExportSafety,
   closeRemnantPolyline,
@@ -35,13 +32,13 @@ import {
   findNonPartSuspects,
   findRemnantSuspects,
   fitPartLabelInContour,
-  formatOverviewArea,
   formatCutListThickness,
   formatFinishedAndCutSize,
   formatOverviewNumber,
   isNonCuttingLayer,
   layoutNestSheetTitle,
   localizeUnplacedReason,
+  looksLikeMaterialOrThicknessLayer,
   nestPartRowLabel,
   nestPartGeomSig,
   nestPartStableKey,
@@ -107,6 +104,7 @@ import {
   rememberNestDialogSettings,
   type NestExportScope,
 } from '@cam/index';
+import { nestLayerName } from '@cam/nestLeftOut';
 import { formatPrepNumber, NestPrepPanel, stripTrailingDims, type NestSuspectState } from './NestPrepPanel';
 import { historyCount, historyJoin, historyLine, historyLineCount } from '@core/historyMessage';
 import { writeDxf } from '@dxf/index';
@@ -2070,53 +2068,6 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     return map;
   }, [previewResult]);
 
-  const overviewLabelMaps = useMemo(() => {
-    const displayLabelByPartId = new Map<string, string>();
-    const partNameByPartId = new Map<string, string>();
-    // What a chip under "Parts on sheet" shows: the short name, as in the parts list (the full label is its tooltip).
-    const chipNameByPartId = new Map<string, string>();
-    for (const p of previewSnapshot?.extractedParts ?? composite.parts) {
-      const shown = getEffectivePartLabel(p);
-      displayLabelByPartId.set(p.id, shown);
-      const sn = getEffectiveShortName(p);
-      if (sn) partNameByPartId.set(p.id, sn);
-      const meta = composite.partMetaById.get(p.id);
-      chipNameByPartId.set(
-        p.id,
-        sn ??
-          nestPartRowLabel({
-            shown,
-            raw: p.label,
-            custom: Boolean(partCustomNames[p.id]?.trim()),
-            sourceName: meta && meta.sourceKind !== 'drawing' ? meta.sourceName : undefined,
-            partWord: __tr('Part', 'nestPart'),
-          }).name,
-      );
-    }
-    return { displayLabelByPartId, partNameByPartId, chipNameByPartId };
-  }, [composite.parts, composite.partMetaById, getEffectivePartLabel, getEffectiveShortName, partCustomNames, previewSnapshot?.extractedParts]);
-
-  const sheetOverview = useMemo(() => {
-    if (!previewResult) return null;
-    return buildNestSheetOverview(previewResult, {
-      units: doc.settings.units,
-      lang,
-      displayLabelByPartId: overviewLabelMaps.displayLabelByPartId,
-      partNameByPartId: overviewLabelMaps.partNameByPartId,
-      requestedQtyByPart: previewSnapshot?.requestedQtyByPart ?? requestedQtyByPart,
-    });
-  }, [
-    doc.settings.units,
-    lang,
-    overviewLabelMaps.displayLabelByPartId,
-    overviewLabelMaps.partNameByPartId,
-    previewResult,
-    previewSnapshot?.requestedQtyByPart,
-    requestedQtyByPart,
-  ]);
-
-  const overviewRowRefs = useRef<Map<string, HTMLTableRowElement>>(new Map());
-
   const placedCountByPart = useMemo(() => {
     const counts = new Map<string, number>();
     if (!previewResult) return counts;
@@ -2125,6 +2076,25 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     }
     return counts;
   }, [previewResult]);
+
+  // Unplaced copies are a safety warning, independent of sheet reporting.
+  const unplacedParts = useMemo(() => {
+    if (!previewSnapshot) return [];
+    const { result, requestedQtyByPart } = previewSnapshot;
+    return result.extractedParts.flatMap((part, index) => {
+      const remaining = (requestedQtyByPart.get(part.id) ?? 0) - (placedCountByPart.get(part.id) ?? 0);
+      if (remaining <= 0) return [];
+      const layer = nestLayerName(part.layer).trim();
+      return [{
+        partId: part.id,
+        partNumber: index + 1,
+        label: getEffectiveShortName(part) || getEffectivePartLabel(part),
+        material: part.outerEntities[0]?.cutListMeta?.material?.trim() || (looksLikeMaterialOrThicknessLayer(layer) ? layer : ''),
+        unplacedCount: remaining,
+        reason: localizeUnplacedReason(result.unplacedReasons[part.id] ?? '', lang),
+      }];
+    });
+  }, [previewSnapshot, placedCountByPart, getEffectiveShortName, getEffectivePartLabel, lang]);
 
   // Filtered rows for the spreadsheet grid (supports material filter pill, remnant material, and text search)
   const visibleParts = useMemo(() => {
@@ -2847,109 +2817,6 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     setStatusMsg(useDrawingCoords ? `${doneMsg} ${camUsedDrawingCoordsText(lang)}` : doneMsg);
   };
 
-  const handleExportOverviewPdf = () => {
-    if (!isPreviewFresh || !previewSnapshot || !previewResult) return;
-    const matGrp = exportMaterialScopeName
-      ? previewMaterialSheets.find((g) => g.name === exportMaterialScopeName) ?? null
-      : null;
-    const sheetFilter: number | 'all' | readonly number[] = matGrp
-      ? matGrp.sheetIndices
-      : typeof exportScopeNow === 'number'
-        ? exportScopeNow
-        : 'all';
-    const exportedIndices = matGrp
-      ? matGrp.sheetIndices
-      : typeof exportScopeNow === 'number'
-        ? [exportScopeNow]
-        : previewResult.sheets.map((s) => s.sheetIndex);
-    const pdfMats = resolveMaterialsOnSheets(exportedIndices, previewResult);
-    const pdfSuffix =
-      typeof sheetFilter === 'number'
-        ? (() => {
-            const sh = previewResult.sheets[sheetFilter];
-            const n = (sh?.sheetIndex ?? sheetFilter) + 1;
-            return `sheet-${n}`;
-          })()
-        : 'sheets';
-    const fileName = allocateUniqueNestFileName(
-      buildNestExportFileName({
-        docName: doc.name,
-        material: pdfMats.length > 0 ? pdfMats : undefined,
-        suffix: pdfSuffix,
-        ext: 'pdf',
-      }),
-    );
-    const displayLabelByPartId = new Map<string, string>();
-    const partNameByPartId = new Map<string, string>();
-    for (const p of previewSnapshot.extractedParts) {
-      displayLabelByPartId.set(p.id, getEffectivePartLabel(p));
-      const sn = getEffectiveShortName(p);
-      if (sn) partNameByPartId.set(p.id, sn);
-    }
-    const pdfBytes = buildNestOverviewPdf(previewResult, {
-      docName: doc.name || 'Desk2D',
-      units: doc.settings.units,
-      lang,
-      sheetFilter,
-      displayLabelByPartId,
-      partNameByPartId,
-      requestedQtyByPart: previewSnapshot.requestedQtyByPart,
-    });
-    onDownloadText(fileName, pdfBytes, 'application/pdf');
-    setStatusMsg(
-      __trFmt('Exported sheet overview PDF ({file}) with sheet numbers and per-sheet part counts.', {
-        file: fileName,
-      }),
-    );
-  };
-
-  const handleExportOverviewCsv = () => {
-    if (!isPreviewFresh || !previewSnapshot || !previewResult) return;
-    const matGrp = exportMaterialScopeName
-      ? previewMaterialSheets.find((g) => g.name === exportMaterialScopeName) ?? null
-      : null;
-    const sheetFilter: number | 'all' | readonly number[] = matGrp
-      ? matGrp.sheetIndices
-      : typeof exportScopeNow === 'number'
-        ? exportScopeNow
-        : 'all';
-    const exportedIndices = matGrp
-      ? matGrp.sheetIndices
-      : typeof exportScopeNow === 'number'
-        ? [exportScopeNow]
-        : previewResult.sheets.map((s) => s.sheetIndex);
-    const csvMats = resolveMaterialsOnSheets(exportedIndices, previewResult);
-    const csvSuffix =
-      typeof sheetFilter === 'number'
-        ? (() => {
-            const sh = previewResult.sheets[sheetFilter];
-            const n = (sh?.sheetIndex ?? sheetFilter) + 1;
-            return `sheet-${n}`;
-          })()
-        : 'overview';
-    const fileName = allocateUniqueNestFileName(
-      buildNestExportFileName({
-        docName: doc.name,
-        material: csvMats.length > 0 ? csvMats : undefined,
-        suffix: csvSuffix,
-        ext: 'csv',
-      }),
-    );
-    const scopedOverview = buildNestSheetOverview(previewResult, {
-      units: doc.settings.units,
-      lang,
-      sheetFilter,
-      displayLabelByPartId: overviewLabelMaps.displayLabelByPartId,
-      partNameByPartId: overviewLabelMaps.partNameByPartId,
-      requestedQtyByPart: previewSnapshot.requestedQtyByPart,
-    });
-    const csvText = buildNestOverviewCsv(scopedOverview, { lang, docName: doc.name || 'Desk2D' });
-    onDownloadText(fileName, csvText, 'text/csv;charset=utf-8');
-    setStatusMsg(
-      __trFmt('Exported sheet overview CSV ({file}).', { file: fileName }, 'nestOverview'),
-    );
-  };
-
   const renderSheetW = previewResult?.effectiveSheetWidth ?? sheetW;
   const renderSheetH = previewResult?.effectiveSheetHeight ?? sheetH;
   const renderMargin = previewResult?.effectiveMargin ?? sheetMargin;
@@ -3053,32 +2920,17 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     const el = sheetTabsRef.current;
     if (el) el.scrollBy({ left: dir * Math.max(120, el.clientWidth * 0.7) });
   };
-  // Clicking a row of identical sheets marks all of its sheets in the tab strip.
-  const activeGroupSheets = useMemo(() => {
-    if (activeSheetIdx === 'all' || !sheetOverview) return null;
-    const row = sheetOverview.rows.find((r) => r.sheetIndices.includes(activeSheetIdx));
-    return row && row.sheetCount > 1 ? new Set(row.sheetIndices) : null;
-  }, [activeSheetIdx, sheetOverview]);
-  // A string, so the strip only scrolls when the chosen sheet or group changes, not on every render.
-  const activeGroupKey = activeGroupSheets ? [...activeGroupSheets].join(',') : '';
   useEffect(() => {
     const el = sheetTabsRef.current;
     const tab = el ? document.getElementById(activeTabDomId) : null;
     if (!el || !tab) return;
-    // Scroll only the strip, never the dialog around it. A row of identical sheets brings all of its tabs into
-    // view when they fit; otherwise, and for a single sheet, the active tab.
-    const span = (t: HTMLElement) => [t.offsetLeft - el.offsetLeft, t.offsetLeft - el.offsetLeft + t.offsetWidth];
-    let [left, right] = span(tab);
-    if (activeGroupKey) {
-      const tabs = activeGroupKey.split(',').map((i) => document.getElementById(`nest-tab-${i}`)).filter((t): t is HTMLElement => !!t);
-      const lo = Math.min(...tabs.map((t) => span(t)[0]));
-      const hi = Math.max(...tabs.map((t) => span(t)[1]));
-      if (tabs.length && hi - lo + 16 <= el.clientWidth) [left, right] = [lo, hi];
-    }
+    // Scroll only the strip, never the surrounding dialog.
+    const left = tab.offsetLeft - el.offsetLeft;
+    const right = left + tab.offsetWidth;
     if (left < el.scrollLeft) el.scrollTo({ left: Math.max(0, left - 8) });
     else if (right > el.scrollLeft + el.clientWidth) el.scrollTo({ left: right - el.clientWidth + 8 });
     updateTabsOverflow();
-  }, [activeTabDomId, activeGroupKey, previewResult?.sheets.length, updateTabsOverflow]);
+  }, [activeTabDomId, previewResult?.sheets.length, updateTabsOverflow]);
   const focusedVisibleIdx = focusedCell ? visibleParts.findIndex((p) => p.id === focusedCell.partId) : -1;
   const canFillDown = focusedVisibleIdx >= 0 && focusedVisibleIdx < visibleParts.length - 1;
   const fillBtnLabel = __tr(focusedCell?.col === 'rot' ? '↓ Fill Rot' : focusedCell?.col === 'qty' ? '↓ Fill Qty' : '↓ Fill');
@@ -4964,8 +4816,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                     aria-selected={activeSheetIdx === sh.sheetIndex}
                     aria-controls="nest-sheet-tabpanel"
                     tabIndex={activeSheetIdx === sh.sheetIndex ? 0 : -1}
-                    data-in-group={activeGroupSheets?.has(sh.sheetIndex) ? 'true' : undefined}
-                    className={`nest-sheet-tab ${activeSheetIdx === sh.sheetIndex ? 'active' : ''}${activeGroupSheets?.has(sh.sheetIndex) ? ' in-group' : ''}`}
+                    className={`nest-sheet-tab ${activeSheetIdx === sh.sheetIndex ? 'active' : ''}`}
                     onClick={() => setActiveSheetIdx(sh.sheetIndex)}
                     onKeyDown={(e) => handleSheetTabKeyDown(e, tabIdx)}
                   >
@@ -5080,203 +4931,27 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
               </div>
             </div>
 
-            {/* Sheet Overview: grouped identical sheets, material totals & unplaced parts */}
-            {previewResult && sheetOverview && (sheetOverview.rows.length > 0 || sheetOverview.unplacedParts.length > 0) && (
-              <div
-                className={`nest-sheet-overview${sheetOverview.rows.length <= 1 ? ' single-sheet' : ''}`}
-                data-testid="nest-sheet-overview"
-                aria-label={__tr('Sheet overview', 'nestOverview')}
-              >
-                {sheetOverview.rows.length > 0 && (
-                  <div className="nest-overview-table-scroll" data-testid="nest-sheet-parts">
-                    <table
-                      className={`nest-overview-table${sheetOverview.hasAnyMaterial || sheetOverview.hasAnyThickness ? ' has-material' : ''}`}
-                      aria-label={__tr('Sheet overview', 'nestOverview')}
+            {unplacedParts.length > 0 && (
+              <div className="nest-overview-unplaced" data-testid="nest-overview-unplaced" role="alert">
+                <strong className="nest-ov-unplaced-title">
+                  ⚠ {__tr('Unplaced parts', 'nestOverview')} ({unplacedParts.reduce((total, item) => total + item.unplacedCount, 0)}):
+                </strong>
+                <div className="nest-ov-unplaced-items">
+                  {unplacedParts.map((u) => (
+                    <span
+                      key={u.partId}
+                      data-testid="nest-overview-unplaced-item"
+                      className="nest-ov-unplaced-chip"
+                      title={u.reason}
                     >
-                      <thead>
-                        <tr>
-                          <th className="col-ov-sheet">{__tr('Sheet', 'nest')}</th>
-                          {(sheetOverview.hasAnyMaterial || sheetOverview.hasAnyThickness) && (
-                            <th className="col-ov-mat">{__tr('Material / Thk.', 'nestOverview')}</th>
-                          )}
-                          <th className="col-ov-size">{__tr('Sheet size', 'nestOverview')}</th>
-                          <th className="col-ov-parts">{__tr('Parts on sheet', 'nestOverview')}</th>
-                          <th className="col-ov-yield">{__tr('Used', 'nestOverview')}</th>
-                          <th className="col-ov-scrap">{__tr('Scrap', 'nestOverview')}</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {sheetOverview.rows.map((row, rIdx) => {
-                          const isSelected = activeSheetIdx !== 'all' && row.sheetIndices.includes(activeSheetIdx);
-                          const matColorIdx = row.material ? (materialColorIdxByName.get(row.material) ?? 0) : 0;
-                          const matDisplay = row.material
-                            ? row.thicknessLabel && !row.material.toLowerCase().includes(row.thicknessLabel.replace(/\s+/g, '').toLowerCase())
-                              ? `${row.material} · ${row.thicknessLabel}`
-                              : row.material
-                            : row.thicknessLabel || __tr('Default', 'nestOverview');
-                          const sheetNumsTitle =
-                            row.sheetCount > 1
-                              ? `${row.sheetLabel} (${row.displaySheetNumbers.map((n) => `#${n}`).join(', ')})`
-                              : row.sheetLabel;
-                          return (
-                            <tr
-                              key={row.key}
-                              ref={(el) => {
-                                if (el) overviewRowRefs.current.set(row.key, el);
-                                else overviewRowRefs.current.delete(row.key);
-                              }}
-                              data-testid="nest-overview-row"
-                              data-sheet-index={row.representativeSheetIndex}
-                              data-sheet-count={row.sheetCount}
-                              data-sheet-numbers={row.displaySheetNumbers.join(',')}
-                              tabIndex={isSelected || (activeSheetIdx === 'all' && rIdx === 0) ? 0 : -1}
-                              aria-selected={isSelected}
-                              className={`nest-overview-row${isSelected ? ' active' : ''}`}
-                              onClick={() => setActiveSheetIdx(row.representativeSheetIndex)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'ArrowDown') {
-                                  e.preventDefault();
-                                  const next = sheetOverview.rows[Math.min(sheetOverview.rows.length - 1, rIdx + 1)];
-                                  if (next) overviewRowRefs.current.get(next.key)?.focus();
-                                } else if (e.key === 'ArrowUp') {
-                                  e.preventDefault();
-                                  const prev = sheetOverview.rows[Math.max(0, rIdx - 1)];
-                                  if (prev) overviewRowRefs.current.get(prev.key)?.focus();
-                                } else if (e.key === 'Enter' || e.key === ' ') {
-                                  e.preventDefault();
-                                  setActiveSheetIdx(row.representativeSheetIndex);
-                                }
-                              }}
-                              title={`${sheetNumsTitle} — ${__tr('Click or press Enter to view sheet', 'nestOverview')}`}
-                            >
-                              <td className="col-ov-sheet">
-                                <span className="nest-ov-sheet-label">{row.sheetLabel}</span>
-                              </td>
-                              {(sheetOverview.hasAnyMaterial || sheetOverview.hasAnyThickness) && (
-                                <td className="col-ov-mat">
-                                  <span className={`nest-ov-mat-pill nest-color-${matColorIdx % PALETTE_COUNT}`} title={matDisplay}>
-                                    <span className="nest-mat-dot" aria-hidden="true" />
-                                    <span className="nest-ov-mat-text">{matDisplay}</span>
-                                  </span>
-                                </td>
-                              )}
-                              <td className="col-ov-size mono">
-                                {formatOverviewNumber(row.width, Math.abs(row.width - Math.round(row.width)) < 1e-4 ? 0 : dimPrec, lang)} × {formatOverviewNumber(row.height, Math.abs(row.height - Math.round(row.height)) < 1e-4 ? 0 : dimPrec, lang)} {doc.settings.units}
-                              </td>
-                              <td className="col-ov-parts">
-                                <div className="nest-ov-parts-list">
-                                  {row.parts.map((entry) => {
-                                    const cIdx = partColorMap.get(entry.partId) ?? Math.max(0, entry.partNumber - 1);
-                                    const isHi = hoveredPartId === entry.partId;
-                                    return (
-                                      <span
-                                        key={entry.partId}
-                                        data-testid="nest-sheet-part-chip"
-                                        className={`nest-sheet-part-chip nest-color-${cIdx % PALETTE_COUNT}${isHi ? ' highlighted' : ''}`}
-                                        onMouseEnter={() => setHoveredPartId(entry.partId)}
-                                        onMouseLeave={() => setHoveredPartId((prev) => (prev === entry.partId ? null : prev))}
-                                        title={`#${entry.partNumber} ${entry.label} · ${formatOverviewNumber(entry.width, dimPrec, lang)}×${formatOverviewNumber(entry.height, dimPrec, lang)} ${doc.settings.units}`}
-                                      >
-                                        <span className="nest-sheet-part-dot" aria-hidden="true" />
-                                        {entry.partNumber > 0 && <span className="nest-ov-part-num">#{entry.partNumber}</span>}
-                                        <span className="nest-sheet-part-name">{overviewLabelMaps.chipNameByPartId.get(entry.partId) ?? entry.label}</span>
-                                        <strong className="nest-sheet-part-qty">×{entry.countPerSheet}</strong>
-                                      </span>
-                                    );
-                                  })}
-                                </div>
-                              </td>
-                              <td className="col-ov-yield mono">
-                                {formatOverviewNumber(row.utilizationPct, 1, lang)}%
-                              </td>
-                              <td
-                                className="col-ov-scrap mono"
-                                title={`${formatOverviewArea(row.scrapAreaPerSheet, lang)} ${sheetOverview.areaUnit}`}
-                              >
-                                {formatOverviewNumber(row.wastePct, 1, lang)}%
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-
-                {/* Material Totals Bar — always visible below rows */}
-                {sheetOverview.materialTotals.length > 0 && (
-                  <div className="nest-overview-totals" data-testid="nest-overview-totals" aria-label={__tr('Total by material', 'nestOverview')}>
-                    <span className="nest-ov-totals-heading">{__tr('Total by material', 'nestOverview')}:</span>
-                    <div className="nest-ov-totals-chips">
-                      {sheetOverview.materialTotals.map((tot) => {
-                        const matColorIdx = tot.material ? (materialColorIdxByName.get(tot.material) ?? 0) : 0;
-                        const matName = tot.material
-                          ? tot.thicknessLabel && !tot.material.toLowerCase().includes(tot.thicknessLabel.replace(/\s+/g, '').toLowerCase())
-                            ? `${tot.material} · ${tot.thicknessLabel}`
-                            : tot.material
-                          : tot.thicknessLabel || __tr('Default', 'nestOverview');
-                        const sheetUnitWord = __tr(tot.sheetCount === 1 ? 'sheet' : 'sheets', 'nestOverview');
-                        const partUnitWord = __tr(tot.placedPartsCount === 1 ? 'part' : 'parts', 'nestOverview');
-                        return (
-                          <button
-                            key={tot.key}
-                            type="button"
-                            data-testid="nest-overview-material-total"
-                            data-material={tot.material || 'default'}
-                            data-sheets={tot.sheetCount}
-                            data-parts={tot.placedPartsCount}
-                            className={`nest-ov-total-chip nest-color-${matColorIdx % PALETTE_COUNT}`}
-                            onClick={() => {
-                              if (tot.sheetIndices.length > 0) setActiveSheetIdx(tot.sheetIndices[0]);
-                            }}
-                            title={__tr('Click to view first sheet of this material', 'nestOverview')}
-                          >
-                            <span className="nest-mat-dot" aria-hidden="true" />
-                            <span className="nest-ov-total-mat">{matName}</span>
-                            <strong className="nest-ov-total-sheets">{tot.sheetCount} {sheetUnitWord}</strong>
-                            <span className="nest-ov-total-sep" aria-hidden="true">·</span>
-                            <span className="nest-ov-total-area mono">{formatOverviewArea(tot.totalArea, lang)} {sheetOverview.areaUnit}</span>
-                            <span className="nest-ov-total-sep" aria-hidden="true">·</span>
-                            <span className="nest-ov-total-parts">{tot.placedPartsCount} {partUnitWord}</span>
-                          </button>
-                        );
-                      })}
-                      {sheetOverview.materialTotals.length > 1 && (
-                        <span className="nest-ov-grand-total" data-testid="nest-overview-grand-total">
-                          <strong>{__tr('Grand total', 'nestOverview')}:</strong>{' '}
-                          {sheetOverview.totalSheets} {__tr(sheetOverview.totalSheets === 1 ? 'sheet' : 'sheets', 'nestOverview')} ·{' '}
-                          <span className="mono">{formatOverviewArea(sheetOverview.totalArea, lang)} {sheetOverview.areaUnit}</span> ·{' '}
-                          {sheetOverview.totalPlacedParts} {__tr(sheetOverview.totalPlacedParts === 1 ? 'part' : 'parts', 'nestOverview')}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {/* Unplaced Parts Callout — clearly separated */}
-                {sheetOverview.unplacedParts.length > 0 && (
-                  <div className="nest-overview-unplaced" data-testid="nest-overview-unplaced" role="alert">
-                    <strong className="nest-ov-unplaced-title">
-                      ⚠ {__tr('Unplaced parts', 'nestOverview')} ({sheetOverview.totalUnplacedParts}):
-                    </strong>
-                    <div className="nest-ov-unplaced-items">
-                      {sheetOverview.unplacedParts.map((u) => (
-                        <span
-                          key={u.partId}
-                          data-testid="nest-overview-unplaced-item"
-                          className="nest-ov-unplaced-chip"
-                          title={u.reason}
-                        >
-                          {u.partNumber > 0 && <span className="nest-ov-part-num">#{u.partNumber}</span>}
-                          <span>{u.label}</span>
-                          {u.material && <span className="nest-ov-unplaced-mat">({u.material})</span>}
-                          <strong>×{u.unplacedCount}</strong>
-                          <span className="nest-ov-unplaced-reason">— {u.reason}</span>
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                )}
+                      <span className="nest-ov-part-num">#{u.partNumber}</span>
+                      <span>{u.label}</span>
+                      {u.material && <span className="nest-ov-unplaced-mat">({u.material})</span>}
+                      <strong>×{u.unplacedCount}</strong>
+                      <span className="nest-ov-unplaced-reason">— {u.reason}</span>
+                    </span>
+                  ))}
+                </div>
               </div>
             )}
 
@@ -5751,34 +5426,6 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 </button>
               </span>
             )}
-            <button
-              type="button"
-              data-testid="nest-export-pdf-btn"
-              className="mini-btn"
-              disabled={applyDisabled}
-              onClick={handleExportOverviewPdf}
-              title={
-                pendingLayers.length > 0
-                  ? __trFmt('Answer the question about layer {layer} before export.', { layer: pendingLayers.map((d) => d.layer).join(', ') }, 'nestLayers')
-                  : __tr('Download sheet overview PDF with sheet numbers and part counts')
-              }
-            >
-              {__tr('Export PDF')}
-            </button>
-            <button
-              type="button"
-              data-testid="nest-export-csv-btn"
-              className="mini-btn"
-              disabled={applyDisabled}
-              onClick={handleExportOverviewCsv}
-              title={
-                pendingLayers.length > 0
-                  ? __trFmt('Answer the question about layer {layer} before export.', { layer: pendingLayers.map((d) => d.layer).join(', ') }, 'nestLayers')
-                  : __tr('Download sheet overview CSV for Excel', 'nestOverview')
-              }
-            >
-              {__tr('Export CSV', 'nestOverview')}
-            </button>
             {previewResult?.remnant && (
               <label
                 className="nest-check nest-remnant-outline-check"

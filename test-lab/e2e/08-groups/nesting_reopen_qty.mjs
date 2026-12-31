@@ -2,7 +2,7 @@
 // quantity from drawing text again (nest-genaabn-antal-01). Mouse-first on a synthetic DXF (no customer files):
 //   1. Two parts marked "BRACKET-A x6" and "PLATE-B x4" on ENGRAVE: the window starts at 6 + 4 = 10, Apply to Drawing.
 //   2. 2D Nesting again on the 10 packed copies (still selected): 10 rows of 1, no "from text", 10 placed, and the
-//      CSV, the overview PDF and the cutting DXF (ZIP) hold 10 parts, read without the Desk2D code.
+//      cutting DXF (ZIP) holds 10 parts, read without the Desk2D code.
 //   3. COPY the laid-out parts on purpose to make twice as many, then 2D Nesting on both sets: 20.
 
 import { readFile } from 'node:fs/promises';
@@ -74,7 +74,7 @@ function cutOutlines(text) {
 
 export default {
   id: 'nesting_reopen_qty',
-  title: '2D Nesting reopened on laid-out parts keeps the count: window, CSV, PDF and cutting DXF agree; copies made on purpose count as they are',
+  title: '2D Nesting reopened on laid-out parts keeps the count: window, cutting DXF agree; copies made on purpose count as they are',
   commands: ['NEST', 'COPY'],
   async run(ctx) {
     const { assert, recordStep, getActiveDoc, clickRibbonTab, clickRibbonTool, waitRaf, submitCli, worldToPagePoint } = ctx;
@@ -106,7 +106,7 @@ export default {
         await page.getByTestId(id).fill(v);
         await page.getByTestId(id).press('Tab');
       }
-      await waitEnabled('nest-export-csv-btn');
+      await waitEnabled('nest-export-dxf-btn');
       await waitEnabled('nest-apply-btn');
     };
     /** What the window says: rows, the sum of the quantity cells, "from text" marks and the Parts Placed figure. */
@@ -124,24 +124,14 @@ export default {
         };
       });
     };
-    /** CSV, overview PDF and cutting DXF (one file or a ZIP), read without the Desk2D code. */
+    /** Cutting DXF (one file or a ZIP), read without the Desk2D code. */
     const exportedCounts = async () => {
-      const [csvDl] = await Promise.all([page.waitForEvent('download', { timeout: 20000 }), page.getByTestId('nest-export-csv-btn').click()]);
-      // The sheet rows come first, under a header with "Total parts" (sheets × parts per sheet); a blank line ends them.
-      const csv = (await bytesOf(csvDl)).toString('utf8').replace(/^\uFEFF/, '').split(/\r?\n/);
-      const col = csv[0].split(',').indexOf('Total parts');
-      const end = csv.findIndex((l, i) => i > 0 && !l.trim());
-      const csvParts = col < 0 ? NaN : csv.slice(1, end < 0 ? csv.length : end).reduce((s, l) => s + Number(l.split(',')[col]), 0);
-      await waitEnabled('nest-export-pdf-btn');
-      const [pdfDl] = await Promise.all([page.waitForEvent('download', { timeout: 20000 }), page.getByTestId('nest-export-pdf-btn').click()]);
-      const pdf = (await bytesOf(pdfDl)).toString('latin1');
-      const pdfParts = pdf.match(/(\d+) parts/)?.[1];
       await waitEnabled('nest-export-dxf-btn');
       const [dxfDl] = await Promise.all([page.waitForEvent('download', { timeout: 20000 }), page.getByTestId('nest-export-dxf-btn').click()]);
       const bytes = await bytesOf(dxfDl);
       const files = /\.zip$/i.test(dxfDl.suggestedFilename()) ? [...unzipStored(bytes).values()] : [bytes];
       const cuts = files.reduce((s, b) => s + cutOutlines(b.toString('utf8')), 0);
-      return { csv: csvParts, pdf: Number(pdfParts), dxf: cuts, dxfFiles: files.length };
+      return { dxf: cuts, dxfFiles: files.length };
     };
     const packedCopies = async () => (await getActiveDoc(page)).entities.filter((e) => e.nestCopy?.role === 'part' && !e.nestCopy.mark && e.type === 'polyline');
 
@@ -163,7 +153,7 @@ export default {
         return `window ${JSON.stringify(w)}; ${copies.length} copies applied`;
       });
 
-      await recordStep('Reopen on the laid-out parts', 'Ribbon › Output › 2D Nesting (copies still selected) › Export CSV, PDF, Sheet DXF', 'Still 10 in window, CSV, PDF and cutting DXF', async () => {
+      await recordStep('Reopen on the laid-out parts', 'Ribbon › Output › 2D Nesting (copies still selected) › Export Sheet DXF', 'Still 10 in window, cutting DXF', async () => {
         const sel = (await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds)).length;
         assert(sel > 0, 'Apply leaves the packed copies selected');
         await openNesting();
@@ -171,7 +161,7 @@ export default {
         const w = await windowCount();
         assert(w.rows === 10 && w.qty === 10 && w.fromText === 0 && w.placed === 10 && w.wanted === 10, `reopened: ${JSON.stringify(w)} (52 before the fix)`);
         const out = await exportedCounts();
-        assert(out.csv === 10 && out.pdf === 10 && out.dxf === 10, `files agree with the window: ${JSON.stringify(out)}`);
+        assert(out.dxf === 10, `files agree with the window: ${JSON.stringify(out)}`);
         await closeNesting();
         return `window ${JSON.stringify(w)}; files ${JSON.stringify(out)}`;
       });
@@ -217,7 +207,7 @@ export default {
         const w = await windowCount();
         assert(w.rows === 20 && w.qty === 20 && w.fromText === 0 && w.placed === 20, `both sets: ${JSON.stringify(w)}`);
         const out = await exportedCounts();
-        assert(out.csv === 20 && out.pdf === 20 && out.dxf === 20, `files agree with the window: ${JSON.stringify(out)}`);
+        assert(out.dxf === 20, `files agree with the window: ${JSON.stringify(out)}`);
         await closeNesting();
         return `window ${JSON.stringify(w)}; files ${JSON.stringify(out)}`;
       });
@@ -238,7 +228,7 @@ export default {
         const after = await windowCount();
         assert(after.qty === 24 && after.rows === 4 && await button.count() === 0, JSON.stringify(after));
         const files = await exportedCounts();
-        assert(files.csv === 24 && files.pdf === 24 && files.dxf === 24, JSON.stringify(files));
+        assert(files.dxf === 24, JSON.stringify(files));
         await closeNesting();
         return JSON.stringify({ before, after, files });
       });

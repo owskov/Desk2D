@@ -27,8 +27,6 @@ import {
   NEST_SHEET_LABEL_LAYER,
   nestParts2D,
 } from './nestingEngine';
-import { buildNestSheetOverview } from './nestSheetOverview';
-import { buildNestOverviewPdf } from './nestOverviewPdf';
 import { nestSheetsOnlyDoc } from './nestExport';
 import { analyzeCamContours, exportDocumentToGcode } from './camOps';
 
@@ -367,7 +365,7 @@ describe('nest-pladetitel-overlap-01: sheet title width, identity, parity, and s
     assertAllTitlesFitOwnSheet(remRes, 'Narrow remnant 160x900');
   });
 
-  it('4) drawing, DXF, DWG, Overview PDF, and paper-sheet Plot PDF use the same rule and match Sheet Overview', async () => {
+  it('4) drawing, DXF, DWG, and paper-sheet Plot PDF use the same rule', async () => {
     await loadAppLanguage('da');
     const { doc, partIds } = buildThreePartDoc('mm', 1, ['P1 BASE', 'P2 GUSSET', 'P3 FLANGE 640x240']);
     const res = nestParts2D(doc, doc.entities.map((e) => e.id), {
@@ -407,15 +405,7 @@ describe('nest-pladetitel-overlap-01: sheet title width, identity, parity, and s
     const dwgBytes = writeDwgR2000(built.exportDoc);
     expect(dwgBytes.length).toBeGreaterThan(200);
 
-    // Sheet Overview + Overview PDF consistency
-    const overview = buildNestSheetOverview(res, { units: 'mm', lang: 'da' });
-    expect(overview.totalSheets).toBe(res.sheetsUsed);
-    const pdfBytes = buildNestOverviewPdf(res, { docName: 'three-parts-nest-text.dxf', units: 'mm', lang: 'da' });
-    const rawPdf = new TextDecoder('latin1').decode(pdfBytes);
-    expect(rawPdf.startsWith('%PDF-1.4')).toBe(true);
-    expect(rawPdf).toContain('S235_4MM');
-
-    // Paper sheet Plot PDF renders cleanly with per-material sheet numbering matching Sheet Overview
+    // Paper sheet Plot PDF renders cleanly.
     const layout = { ...createDefaultLayouts('mm')[0], showTitleBlock: true };
     const plotPdf = new TextDecoder('latin1').decode(exportMultiLayoutPdf({ ...res.doc, layouts: [layout] }, [layout.id], { lang: 'da' }));
     expect(plotPdf.startsWith('%PDF-1.4')).toBe(true);
@@ -445,7 +435,7 @@ describe('nest-pladetitel-overlap-01: sheet title width, identity, parity, and s
     expect(mmPlotPdf).toContain('ALU_5MM');
     expect(mmPlotPdf).toMatch(/ALU_5MM.*Plade 1:/);
 
-    // Overview PDF long material title never exceeds budget against right-hand KPI
+    // A long material title never exceeds budget against right-hand KPI
     const fittedPdfTitle = fitMaterialAndSheetTag(
       'ULTRA_LONG_STAINLESS_STEEL_AISI_316L_BRUSHED_FINISH_5MM_CERTIFIED',
       'Plade 1 / 4',

@@ -1,6 +1,6 @@
 // Single-source-of-truth sheet title sizing, measurement, and width-safe formatting for 2D Nesting.
 // Shared by model drawing entities, Nesting Studio Apply & SVG preview, Sheet DXF/DWG exports,
-// Nesting Overview PDF, and paper-sheet Plot PDF so every output obeys the exact same rule.
+// and paper-sheet Plot PDF so every output obeys the exact same rule.
 
 import type { CadUnit, NestCopyTag } from '@core/index';
 import { trFmt, trUi, type AppLanguage } from '@core/i18n';
@@ -189,7 +189,7 @@ export function defaultNestSheetTitleHeight(sheetHeight: number, units: CadUnit 
  * Guarantees:
  * 1. `measuredWidth <= maxWidth` (default `sheet.width * 0.96`), so titles NEVER cross into a neighbor sheet.
  * 2. Sheet number (or Remnant label) and material are ALWAYS preserved (never sliced off the sheet number).
- * 3. Parts list is shortened cleanly at item boundaries with `…` (full list lives in Sheet Overview).
+ * 3. Parts list is shortened cleanly at item boundaries with `…`.
  * 4. Text height stays at the familiar preferred size on normal sheets and stays legible on print (`>= 2.5 mm`
  *    floor unless a micro-sheet is physically narrower than the sheet tag itself).
  */
@@ -303,7 +303,7 @@ export function layoutNestSheetTitle(options: NestSheetTitleOptions): NestSheetT
       return `${headText} · ${trimmed}…`;
     }
 
-    // 4. Not enough room for a readable part snippet — keep clean header (Sheet Overview lists every part)
+    // 4. Not enough room for a readable part snippet — keep clean header
     return headText;
   };
 

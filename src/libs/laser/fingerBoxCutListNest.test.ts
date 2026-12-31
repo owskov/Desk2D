@@ -8,8 +8,7 @@ import { createBlankDocument, mirrorEntity, rotateEntity, type CadDocument, type
 import { cutListCsvFileName, cutListTableToExcelCsv, cutListToExcelCsv, cutListToTableEntity, excelCsvFormatFor, generateWoodworkingCutList, otherExcelCsvFormat } from '@niche/nicheOps';
 import { parseCsvToTableData } from '@scripting/fieldsAndFormulas';
 import { parseDelimitedTable } from '@export/dataLinkOps';
-import { buildNestOverviewPdf } from '@cam/nestOverviewPdf';
-import { buildNestSheetOverviewFromDoc, buildNestSheetOverview, formatFinishedAndCutSize } from '@cam/nestSheetOverview';
+import { formatFinishedAndCutSize } from '@cam/nestSheetOverview';
 import { parseSpreadsheetPaste } from '@cam/nestingBatch';
 import { detectNestMaterialGroups } from '@cam/nestMaterials';
 import { commandFileHistoryLine, writtenHistoryLine } from '@core/historyMessage';
@@ -68,24 +67,13 @@ describe('FINGERBOX → CUTLIST → NEST (kasse-skaereliste-nest-01)', () => {
     const result = nestParts2D(doc, doc.entities.map(e => e.id), {
       sheetWidth: 1200, sheetHeight: 800, spacing: 5, sheetGrain: 'x', allowedRotationsDeg: [0, 90],
     });
-    const overview = buildNestSheetOverview(result, { units: 'mm', lang: 'en' });
     expect(result.placedCount).toBe(6);
-    if (fixed) {
-      const pdf = new TextDecoder('latin1').decode(buildNestOverviewPdf(result, { units: 'mm', lang: 'en', docName: 'box' }));
-      expect(pdf).toContain('252.15');
-      expect(pdf).not.toContain('298.44');
-      const reopened = buildNestSheetOverviewFromDoc(result.doc).rows.flatMap(r => r.parts);
-      expect(reopened.find(p => p.label === 'Bund')?.width).toBeCloseTo(252.15, 2);
-    }
     for (const row of list.rows) {
       const part = result.extractedParts.find(p => p.partName === row.partName)!;
       expect(part.cutSize?.width).toBeCloseTo(row.length, 2);
       expect(part.cutSize?.height).toBeCloseTo(row.width, 2);
-      const item = overview.rows.flatMap(r => r.parts).find(p => p.partId === part.id)!;
-      expect(item.width).toBeCloseTo(row.length, 2);
-      expect(item.height).toBeCloseTo(row.width, 2);
       if (fixed && row.partName === 'Bund') {
-        expect(formatFinishedAndCutSize(item.width, item.height, 0.15, 'mm', 'en'))
+        expect(formatFinishedAndCutSize(part.cutSize!.width, part.cutSize!.height, 0.15, 'mm', 'en'))
           .toBe('finished 252 × 172 · cut size 252.15 × 172.15 mm');
       }
     }
@@ -368,8 +356,7 @@ describe('the kerf is added once: NC file and DXF re-measured (kasse-skaereliste
       sheetWidth: 900, sheetHeight: 900, spacing: 5, sheetMargin: 5, allowedRotationsDeg: [0, 90, 180, 270],
       materialGroups: found.groups.map((g) => ({ name: g.name, partIds: g.partIds })),
     });
-    const ov = buildNestSheetOverview(res, { units: 'mm', lang: 'en' });
-    expect(ov.rows.map((r) => [r.material, r.thicknessLabel])).toEqual([['6 mm', '6 mm'], ['3 mm', '3 mm']]);
+    expect(res.sheets.map(s => s.material)).toEqual(['6 mm', '3 mm']);
     // The material chips filter the part list by the group key: every part of a chip is found again (User Test r2 bug 4).
     for (const g of found.groups) {
       expect(g.partIds.filter((id) => found.materialByPartId.get(id)?.toLowerCase() === g.key)).toHaveLength(g.partIds.length);
@@ -425,4 +412,3 @@ describe('the kerf is added once: NC file and DXF re-measured (kasse-skaereliste
     expect(report.csv.split('\r\n')[1]).toContain(',241.45,165.25,');
   });
 });
-

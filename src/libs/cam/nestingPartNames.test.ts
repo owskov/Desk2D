@@ -13,7 +13,6 @@ import {
 import { pt } from '@geom/index';
 import { exportMultiLayoutPdf } from '@export/multiPagePdf';
 import { extractNestableParts, nestParts2D } from './nestingEngine';
-import { buildNestOverviewPdf } from './nestOverviewPdf';
 
 function addLooseRect(doc: CadDocument, x: number, y: number, w: number, h: number, layer = 'SKAER'): void {
   const segs: Array<[[number, number], [number, number]]> = [
@@ -161,7 +160,7 @@ describe('B · Part names from marking text / block name, file order, per-sheet 
     expect(nestedBends[0].layer).not.toBe('NESTED');
   });
 
-  it('reports per-sheet part names and counts in NestSheetSummary and in multi-sheet Overview PDF', () => {
+  it('reports per-sheet part names and counts in NestSheetSummary', () => {
     const doc = buildOrderAEDoc();
     const ext = extractNestableParts(doc, doc.entities.map((e) => e.id), {
       groupHoles: true,
@@ -196,27 +195,6 @@ describe('B · Part names from marking text / block name, file order, per-sheet 
       }
     }
     expect(Object.fromEntries(totalByName)).toEqual({ A: 4, B: 4, C: 4, D: 4, BESLAG_E: 4 });
-
-    // Direct Nesting Overview PDF: consolidated Sheet Overview on page 1 + 1 page per sheet
-    const pdfBytes = buildNestOverviewPdf(res, {
-      docName: 'ordre-a-e.dxf',
-      units: 'mm',
-      lang: 'da',
-    });
-    const rawPdf = new TextDecoder('latin1').decode(pdfBytes);
-    expect(rawPdf.startsWith('%PDF-1.4')).toBe(true);
-    const pageMatches = rawPdf.match(/\/Type\s*\/Page\b[^s]/g) ?? [];
-    expect(pageMatches).toHaveLength(res.sheetsUsed + 1);
-    expect(rawPdf).toContain('Pladeoversigt');
-    expect(rawPdf).toContain(`Plade 1 / ${res.sheetsUsed}`);
-    expect(rawPdf).toContain(`Plade 2 / ${res.sheetsUsed}`);
-    expect(rawPdf).toContain('BESLAG_E');
-    // Every sheet's listed parts appear in the PDF
-    for (const sh of res.sheets) {
-      for (const p of sh.parts) {
-        expect(rawPdf).toContain(p.label);
-      }
-    }
 
     // Plot PDF with Title Block also includes per-sheet summary text without breaking cut subpaths
     const layout = { ...createDefaultLayouts('mm')[0], showTitleBlock: true };

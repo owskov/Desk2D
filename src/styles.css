@@ -6034,7 +6034,7 @@ body {
   overflow: hidden;
 }
 
-/* LEFT PANE: File Intake + Spreadsheet (capped so extra viewport width goes to sheets & overview) */
+/* LEFT PANE: File Intake + Spreadsheet (capped so extra viewport width goes to sheets) */
 .nest-parts-pane {
   /* 35 %: a size ("520.0×360.0 mm") and a part name fit beside qty, rotation and status at 1366 × 768. */
   flex: 0 0 clamp(380px, 35%, 520px);
@@ -6942,223 +6942,9 @@ body {
   flex-shrink: 0;
 }
 
-/* Sheet Overview Panel (nesting-pladeoversigt-01) */
-.nest-sheet-overview {
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-panel);
-  border-bottom: 1px solid var(--border);
-  flex-shrink: 0;
-  min-width: 0;
-}
-.nest-overview-table-scroll {
-  /* Room for two sheets with a few lines of parts each (User Test r3: the second sheet hid under the totals). */
-  max-height: clamp(120px, 28vh, 280px);
-  overflow-y: auto;
-  overflow-x: hidden;
-  scrollbar-width: thin;
-}
-.nest-sheet-overview.single-sheet .nest-overview-table-scroll {
-  max-height: none;
-}
-.nest-overview-table {
-  width: 100%;
-  border-collapse: collapse;
-  table-layout: fixed;
-  font-size: 11px;
-}
-.nest-overview-table thead th {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  background: var(--bg-topbar);
-  color: var(--text-dim);
-  font-size: 9.5px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  text-align: left;
-  padding: 4px 7px;
-  border-bottom: 1px solid var(--border);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.nest-overview-table .col-ov-sheet {
-  width: 96px;
-}
-/* Reserve space for sheet ranges only when present, so individual sheets leave room for their part names. */
-.nest-overview-table:where(:has(.nest-overview-row:not([data-sheet-count="1"]))) .col-ov-sheet {
-  width: 140px;
-}
-.nest-overview-table .col-ov-mat {
-  width: 122px;
-}
-.nest-overview-table .col-ov-size {
-  width: 128px;
-  white-space: nowrap;
-}
-.nest-overview-table .col-ov-parts {
-  width: auto;
-}
-.nest-overview-table .col-ov-yield {
-  width: 88px;
-  text-align: right;
-  white-space: nowrap;
-}
-.nest-overview-table .col-ov-scrap {
-  width: 72px;
-  text-align: right;
-  white-space: nowrap;
-}
-.nest-overview-table thead th.col-ov-yield,
-.nest-overview-table thead th.col-ov-scrap {
-  text-align: right;
-}
-.nest-overview-row {
-  cursor: pointer;
-  border-bottom: 1px solid var(--border-subtle);
-  background: var(--bg-canvas);
-  transition: background 0.1s;
-}
-.nest-overview-row:nth-child(even) {
-  background: var(--bg-panel);
-}
-.nest-overview-row:hover {
-  background: var(--bg-hover);
-}
-.nest-overview-row.active {
-  background: var(--bg-active);
-  box-shadow: inset 3px 0 0 var(--accent);
-}
-.nest-overview-row:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-.nest-overview-row td {
-  padding: 4px 7px;
-  /* Top: a row that is partly scrolled out of view still shows its sheet, material, size and yield on its first line. */
-  vertical-align: top;
-  color: var(--text-main);
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.nest-overview-row td.mono {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  font-variant-numeric: tabular-nums;
-}
-.nest-overview-row td.col-ov-yield {
-  color: var(--accent);
-  font-weight: 700;
-}
-.nest-overview-row td.col-ov-scrap {
-  color: var(--text-muted);
-}
-.nest-ov-sheet-label {
-  font-weight: 700;
-  color: var(--text-main);
-  /* A row of identical sheets names its numbers ("Sheet 1–4 (identical)"); a narrow column wraps it, never cuts it. */
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.nest-overview-row.active .nest-ov-sheet-label {
-  color: var(--accent);
-}
-.nest-ov-mat-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 100%;
-  font-weight: 600;
-  color: var(--text-main);
-}
-.nest-ov-mat-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.nest-ov-parts-list {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-wrap: wrap;
-}
-.nest-ov-part-num {
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  color: var(--text-muted);
-}
-.nest-overview-totals {
-  display: flex;
-  align-items: center;
-  gap: 6px 8px;
-  flex-wrap: wrap;
-  padding: 5px 10px;
-  background: var(--bg-topbar);
-  border-top: 1px solid var(--border);
-  font-size: 11px;
-}
-.nest-ov-totals-heading {
-  font-size: 10px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  color: var(--text-dim);
-  white-space: nowrap;
-}
-.nest-ov-totals-chips {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  flex-wrap: wrap;
-  flex: 1;
-  min-width: 0;
-}
-.nest-ov-total-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 8px;
-  border-radius: 5px;
-  border: 1px solid var(--border);
-  background: var(--bg-panel-alt);
-  color: var(--text-main);
-  font-size: 11px;
-  cursor: pointer;
-  max-width: 100%;
-}
-.nest-ov-total-chip:hover {
-  border-color: var(--accent);
-  background: var(--bg-hover);
-}
-.nest-ov-total-mat {
-  font-weight: 600;
-}
-.nest-ov-total-sheets {
-  color: var(--accent);
-  font-weight: 700;
-}
-.nest-ov-total-sep {
-  color: var(--text-muted);
-}
-.nest-ov-total-area,
-.nest-ov-total-parts {
-  color: var(--text-dim);
-  font-variant-numeric: tabular-nums;
-}
-.nest-ov-total-chip .mono,
-.nest-ov-grand-total .mono {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-}
-.nest-ov-grand-total {
-  margin-left: auto;
-  font-size: 11px;
-  color: var(--text-main);
-  white-space: nowrap;
-}
 .nest-overview-unplaced {
+  max-height: 25%;
+  overflow-y: auto;
   display: flex;
   align-items: center;
   gap: 6px 8px;
@@ -7181,6 +6967,9 @@ body {
 }
 .nest-ov-unplaced-chip {
   display: inline-flex;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+  min-width: 0;
   align-items: center;
   gap: 4px;
   padding: 1px 6px;
@@ -7189,51 +6978,14 @@ body {
   background: var(--bg-canvas);
   color: var(--text-main);
 }
+.nest-ov-part-num {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--text-muted);
+}
 .nest-ov-unplaced-mat,
 .nest-ov-unplaced-reason {
   color: var(--text-dim);
-}
-.nest-sheet-part-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--bg-topbar);
-  color: var(--text-primary);
-  line-height: 1.35;
-  cursor: default;
-  font-size: 10.5px;
-}
-.nest-sheet-part-chip.highlighted {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
-}
-.nest-sheet-part-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: currentColor;
-  opacity: 0.85;
-}
-.nest-sheet-part-chip.nest-color-0 .nest-sheet-part-dot { background: #38bdf8; }
-.nest-sheet-part-chip.nest-color-1 .nest-sheet-part-dot { background: #34d399; }
-.nest-sheet-part-chip.nest-color-2 .nest-sheet-part-dot { background: #fbbf24; }
-.nest-sheet-part-chip.nest-color-3 .nest-sheet-part-dot { background: #a78bfa; }
-.nest-sheet-part-chip.nest-color-4 .nest-sheet-part-dot { background: #fb7185; }
-.nest-sheet-part-chip.nest-color-5 .nest-sheet-part-dot { background: #2dd4bf; }
-.nest-sheet-part-chip.nest-color-6 .nest-sheet-part-dot { background: #f97316; }
-.nest-sheet-part-chip.nest-color-7 .nest-sheet-part-dot { background: #60a5fa; }
-.nest-sheet-part-name {
-  max-width: 140px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.nest-sheet-part-qty {
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
 }
 /* Tab strip with ‹ › arrows when tabs are hidden (nesting-tal-finpuds-01). */
 .nest-sheet-tabs-wrap {
@@ -7283,12 +7035,6 @@ body {
   border-color: var(--accent);
   color: var(--accent);
   font-weight: 600;
-}
-/* The other sheets of the chosen row of identical sheets. */
-.nest-sheet-tab.in-group:not(.active) {
-  border-color: var(--accent);
-  border-style: dashed;
-  color: var(--text-main);
 }
 .nest-view-controls {
   display: flex;
@@ -7725,24 +7471,6 @@ body {
     flex: 1 0 auto;
     min-height: 300px;
   }
-  .nest-overview-table .col-ov-size {
-    width: 112px;
-  }
-  .nest-overview-table .col-ov-mat {
-    width: 96px;
-  }
-  .nest-overview-table .col-ov-sheet {
-    width: 104px;
-  }
-  .nest-overview-table .col-ov-yield {
-    width: 74px;
-  }
-  .nest-overview-table .col-ov-scrap {
-    width: 62px;
-  }
-  .nest-ov-grand-total {
-    margin-left: 0;
-  }
   .nest-advanced-drawer {
     grid-template-columns: 1fr;
   }
@@ -7770,16 +7498,6 @@ body {
   .nest-preview-toolbar {
     padding: 4px 10px;
   }
-  .nest-overview-table-scroll {
-    max-height: clamp(118px, 27vh, 220px);
-  }
-  .nest-overview-row td {
-    padding: 3px 6px;
-  }
-  .nest-overview-totals {
-    padding: 3px 8px;
-    gap: 4px 6px;
-  }
 }
 @media (max-height: 620px) {
   .nest-studio-header {
@@ -7796,9 +7514,6 @@ body {
   .nest-kpi {
     padding: 3px 7px;
   }
-  .nest-overview-table-scroll {
-    max-height: 118px;
-  }
   .nest-studio-footer {
     padding: 5px 10px;
     gap: 6px;
@@ -7806,7 +7521,7 @@ body {
 }
 
 /* Very low windows, e.g. 1280 × 720 at 200 % zoom (640 × 360): the header, settings and bottom bar give way and
-   scroll with the dialog, so the parts, sheets and overview keep a usable height (nesting-tal-finpuds-01). */
+   scroll with the dialog, so the parts and sheets keep a usable height (nesting-tal-finpuds-01). */
 @media (max-height: 500px) {
   .nest-studio-modal {
     overflow-y: auto;

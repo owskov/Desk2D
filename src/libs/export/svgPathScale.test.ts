@@ -17,16 +17,19 @@ function endpoints(doc: CadDocument) {
 
 describe('SVG path CSS scaleX', () => {
   it.each([
-    ['direct', path, [50, 30, 90, 30]],
-    ['inside a translated group', `<g transform="translate(7 3)">${path}</g>`, [57, 27, 97, 27]],
-    ['replaces the attribute once', `<g style="transform:translateX(7px)">
+    ['negative scale with a fill-box pivot', '<path style="transform-origin:center;transform-box:fill-box;transform:scaleX(-1)" d="M25 30H45"/>', [25, 30, 45, 30]],
+    ['CSS path data', '<path style="d:path(\'M25 30H45\');transform:scaleX(2)" d="M10 30H15"/>', [25, 30, 45, 30]],
+    ['use translation', `<defs>${path.replace('<path', '<path id="bar"')}</defs><use href="#bar" x="7"/>`, [32, 30, 52, 30]],
+    ['direct', path, [25, 30, 45, 30]],
+    ['inside a translated group', `<g transform="translate(7 3)">${path}</g>`, [32, 27, 52, 27]],
+    ['preserves the attribute inside a CSS group', `<g style="transform:translateX(7px)">
       <path transform="scale(2 1)" style="transform:scaleX(2)" d="M25 30H45"/></g>`, [57, 30, 97, 30]],
     ['class and CSS priority', `<style>.wide { transform:scaleX(200%) !important }</style>
-      <path class="wide" style="transform:scaleX(3)" d="M25 30H45"/>`, [50, 30, 90, 30]],
+      <path class="wide" style="transform:scaleX(3)" d="M25 30H45"/>`, [25, 30, 45, 30]],
     ['explicit pivot and last valid declaration',
-      '<path style="transform-origin:10px 0;transform:scaleX(2);transform:scaleX(bad)" d="M25 30H45"/>', [40, 30, 80, 30]],
-    ['winning declaration overrides the attribute',
-      '<path transform="translate(5)" style="transform:scaleX(2)" d="M25 30H45"/>', [50, 30, 90, 30]],
+      '<path style="transform-origin:10px 0;transform:scaleX(2);transform:scaleX(bad)" d="M25 30H45"/>', [25, 30, 45, 30]],
+    ['preserves the attribute alongside a valid declaration',
+      '<path transform="translate(5)" style="transform:scaleX(2)" d="M25 30H45"/>', [30, 30, 50, 30]],
     ['invalid declaration falls back to the attribute',
       '<path transform="translate(5)" style="transform:scaleX(bad)" d="M25 30H45"/>', [30, 30, 50, 30]],
   ] as const)('%s preserves both lines in mm at import and after reopening', (_, content, scaled) => {

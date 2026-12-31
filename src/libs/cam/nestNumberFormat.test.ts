@@ -1,12 +1,8 @@
-// Numbers in 2D Nesting (nesting-tal-finpuds-01 C): utilization and the preview's sheet title and sizes use the
-// language's decimal mark, and the PDF sheet pages say "1 part" in the singular in all 13 languages.
-
 import { describe, expect, it } from 'vitest';
 import { createBlankDocument, createId, makeBaseProps, type CadDocument, type PolylineEntity } from '@core/index';
-import { SUPPORTED_APP_LANGUAGES, loadAppLanguage, trUi } from '@core/i18n';
+import { loadAppLanguage } from '@core/i18n';
 import { pt } from '@geom/index';
 import { nestParts2D } from './nestingEngine';
-import { buildNestOverviewPdf, nestPartCountText } from './nestOverviewPdf';
 import { layoutNestSheetTitle } from './nestSheetTitle';
 
 function rect(doc: CadDocument, w: number, h: number): PolylineEntity {
@@ -40,26 +36,10 @@ describe('nesting-tal-finpuds-01 C · decimal mark and singular part count', () 
     expect(rem.text).toContain('77,7');
   });
 
-  it('PDF sheet pages say 1 part in the singular in all 13 languages', async () => {
-    await Promise.all(SUPPORTED_APP_LANGUAGES.map((l) => loadAppLanguage(l)));
-    for (const lang of SUPPORTED_APP_LANGUAGES) {
-      const one = nestPartCountText(1, lang);
-      const many = nestPartCountText(4, lang);
-      expect(one, lang).toBe(`1 ${trUi('part', lang, 'nestOverview')}`);
-      expect(many, lang).toBe(`4 ${trUi('parts', lang)}`);
-      // Turkish and Chinese use the same word after a number.
-      if (lang !== 'zh' && lang !== 'tr') expect(one.slice(2), `${lang} singular differs from plural`).not.toBe(many.slice(2));
-    }
-    expect(nestPartCountText(1, 'da')).toBe('1 emne');
-    expect(nestPartCountText(1, 'de')).toBe('1 Teil');
-
-    // A sheet with one part: its PDF page header says "1 emne", never "1 emner".
+  it('counts one part per sheet when the two copies cannot share a sheet', () => {
     const doc = createBlankDocument('one_part', 'mm');
     const big = rect(doc, 400, 300);
     const res = nestParts2D(doc, [big.id], { sheetWidth: 500, sheetHeight: 400, spacing: 5, sheetMargin: 5, quantities: { [big.id]: 2 }, quality: 'fast' });
     expect(res.sheets.map((s) => s.placedCount)).toEqual([1, 1]);
-    const pdf = new TextDecoder('latin1').decode(buildNestOverviewPdf(res, { docName: 'one.f2d', units: 'mm', lang: 'da' }));
-    expect(pdf).toContain('  \\267  1 emne  \\267  ');
-    expect(pdf).not.toContain('1 emner');
   });
 });

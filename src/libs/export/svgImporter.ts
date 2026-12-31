@@ -2038,10 +2038,8 @@ function readSvg(svgText: string, name: string, options: SvgImportOptions): SvgI
       ? cssTransform(node, pathStyle ? parseInlineStyle(pathStyle) : emptyStyle, styleRules, parent, dpi)
       : undefined;
     const style = group?.style ?? path?.style ?? resolvedStyle(node);
-    // Only a winning single scaleX replaces the path's SVG attribute.
-    const scale = path && /^scalex\([^()]*\)$/i.test(style.transform ?? '')
-      ? aroundOrigin(path.matrix, path.origin) : undefined;
-    const localMat = group ? group.matrix : scale ?? (attrs.transform ? parseSvgTransform(attrs.transform) : undefined);
+    // Only groups use a CSS transform. Keep the SVG attribute on paths.
+    const localMat = group ? group.matrix : attrs.transform ? parseSvgTransform(attrs.transform) : undefined;
     let mat = localMat ? matMultiply(parent.matrix, localMat) : parent.matrix;
     if (styleRules.hidden(node, style)) return;
     // Unlike display:none, visibility is inherited and a descendant can override it.

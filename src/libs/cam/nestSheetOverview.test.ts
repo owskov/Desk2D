@@ -8,19 +8,14 @@ import {
   type PolylineEntity,
   type TextEntity,
 } from '@core/index';
-import { SUPPORTED_APP_LANGUAGES, loadAppLanguage } from '@core/i18n';
+import * as cam from './index';
+import { parseDxf, writeDxf } from '@dxf/index';
+import { deserializeProject, serializeProject } from '../export/projectIO';
 import { pointInPolygon, pt } from '@geom/index';
 import { generateWoodworkingCutList } from '@niche/nicheOps';
 import { nestParts2D } from './nestingEngine';
 import { splitCutByNestSheet } from './nestSheetCut';
-import { buildNestOverviewPdf } from './nestOverviewPdf';
-import {
-  buildNestOverviewCsv,
-  buildNestSheetOverview,
-  buildNestSheetOverviewFromDoc,
-  fitPartLabelInContour,
-} from './nestSheetOverview';
-import { cpuNow } from '../../test-support/cpuTime';
+import { fitPartLabelInContour } from './nestSheetOverview';
 
 function addRect(
   doc: CadDocument,
@@ -88,53 +83,8 @@ function addLayer(doc: CadDocument, name: string, color = '#38bdf8') {
   }
 }
 
-/** Independent RFC-4180 CSV parser (handles quoted cells and custom delimiter). */
-function parseCsvRows(raw: string, delimiter: ',' | ';'): string[][] {
-  const clean = raw.startsWith('\uFEFF') ? raw.slice(1) : raw;
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let cell = '';
-  let inQuotes = false;
-  for (let i = 0; i < clean.length; i++) {
-    const ch = clean[i];
-    if (inQuotes) {
-      if (ch === '"' && clean[i + 1] === '"') {
-        cell += '"';
-        i++;
-      } else if (ch === '"') {
-        inQuotes = false;
-      } else {
-        cell += ch;
-      }
-    } else if (ch === '"') {
-      inQuotes = true;
-    } else if (ch === delimiter) {
-      row.push(cell);
-      cell = '';
-    } else if (ch === '\r' && clean[i + 1] === '\n') {
-      row.push(cell);
-      rows.push(row);
-      row = [];
-      cell = '';
-      i++;
-    } else if (ch === '\n') {
-      row.push(cell);
-      rows.push(row);
-      row = [];
-      cell = '';
-    } else {
-      cell += ch;
-    }
-  }
-  if (cell.length > 0 || row.length > 0) {
-    row.push(cell);
-    rows.push(row);
-  }
-  return rows;
-}
-
-describe('nesting-pladeoversigt-01 · Sheet Overview, Identical Grouping, PDF/CSV & Label Fit', () => {
-  it('1) Single sheet, 4 sheets (with identical-sheet grouping), and 40 sheets across 2 and 3 materials', () => {
+describe('Nesting placement and labels', () => {
+  it('places the requested copies on single and multiple sheets and separates material groups', () => {
     // --- 1 sheet ---
     const doc1 = createBlankDocument('single_sheet', 'mm');
     addLayer(doc1, 'STAAL_3MM', '#ef4444');
@@ -150,17 +100,7 @@ describe('nesting-pladeoversigt-01 · Sheet Overview, Identical Grouping, PDF/CS
       quality: 'fast',
     });
     expect(res1.sheetsUsed).toBe(1);
-    const ov1 = buildNestSheetOverview(res1, { units: 'mm', lang: 'en' });
-    expect(ov1.totalSheets).toBe(1);
-    expect(ov1.totalPlacedParts).toBe(2);
-    expect(ov1.rows).toHaveLength(1);
-    expect(ov1.rows[0].sheetCount).toBe(1);
-    expect(ov1.rows[0].material).toBe('STAAL_3MM');
-    expect(ov1.rows[0].thicknessLabel).toBe('3 mm');
-    expect(ov1.materialTotals).toHaveLength(1);
-    expect(ov1.materialTotals[0].sheetCount).toBe(1);
-    expect(ov1.materialTotals[0].totalArea).toBeCloseTo(0.5, 4);
-    expect(ov1.areaUnit).toBe('m²');
+    expect(res1.placedCount).toBe(2);
 
     // --- 4 sheets with 3 identical + 1 remainder sheet ---
     const doc4 = createBlankDocument('four_sheets', 'mm');
@@ -177,15 +117,7 @@ describe('nesting-pladeoversigt-01 · Sheet Overview, Identical Grouping, PDF/CS
       quality: 'fast',
     });
     expect(res4.sheetsUsed).toBe(4);
-    const ov4 = buildNestSheetOverview(res4, { units: 'mm', lang: 'da' });
-    expect(ov4.totalSheets).toBe(4);
-    expect(ov4.totalPlacedParts).toBe(13);
-    expect(ov4.rows).toHaveLength(2);
-    expect(ov4.rows[0].sheetCount).toBe(3);
-    expect(ov4.rows[0].sheetLabel).toBe('Plade 1–3 (ens)');
-    expect(ov4.rows[1].sheetCount).toBe(1);
-    expect(ov4.materialTotals[0].sheetCount).toBe(4);
-    expect(ov4.materialTotals[0].placedPartsCount).toBe(13);
+    expect(res4.placedCount).toBe(13);
 
     // --- 3 materials (two + three materials) ---
     const doc3 = createBlankDocument('three_materials', 'mm');
@@ -208,44 +140,49 @@ describe('nesting-pladeoversigt-01 · Sheet Overview, Identical Grouping, PDF/CS
       ],
       quality: 'fast',
     });
-    const ov3 = buildNestSheetOverview(res3, { units: 'mm', lang: 'en' });
-    expect(ov3.materialTotals.map((t) => t.material)).toEqual(['STAAL_3MM', 'ALU_5MM', 'INOX_2MM']);
-    expect(ov3.materialTotals.reduce((s, t) => s + t.sheetCount, 0)).toBe(res3.sheetsUsed);
-    expect(ov3.materialTotals.reduce((s, t) => s + t.placedPartsCount, 0)).toBe(res3.placedCount);
-    expect(ov3.totalPlacedParts).toBe(20);
+    expect([...new Set(res3.sheets.map(s => s.material))]).toEqual(['STAAL_3MM', 'ALU_5MM', 'INOX_2MM']);
+    expect(res3.placedCount).toBe(20);
   });
 
-  it('2) Identical-sheet grouping strictly requires same material, size, parts, AND placements', () => {
-    const doc = createBlankDocument('diff_layout', 'mm');
-    addLayer(doc, 'STEEL_3MM', '#ef4444');
-    const a = addRect(doc, 0, 0, 200, 100, 'STEEL_3MM');
-    const res = nestParts2D(doc, [a.id], {
-      sheetWidth: 250,
-      sheetHeight: 150,
-      spacing: 5,
-      sheetMargin: 5,
-      quantities: { [a.id]: 2 },
-      materialLabel: 'STEEL_3MM',
-      quality: 'fast',
-    });
-    expect(res.sheetsUsed).toBe(2);
-    // Identical placements -> merged into 1 row with count 2
-    const merged = buildNestSheetOverview(res, { units: 'mm', lang: 'en' });
-    expect(merged.rows).toHaveLength(1);
-    expect(merged.rows[0].sheetCount).toBe(2);
-
-    // Shift placement on sheet 1 -> MUST NOT merge (different placement!)
-    const shiftedRes = {
-      ...res,
-      placements: res.placements.map((pl, idx) => (idx === 1 ? { ...pl, localX: pl.localX + 12 } : pl)),
-    };
-    const unmerged = buildNestSheetOverview(shiftedRes, { units: 'mm', lang: 'en' });
-    expect(unmerged.rows).toHaveLength(2);
-    expect(unmerged.rows[0].sheetCount).toBe(1);
-    expect(unmerged.rows[1].sheetCount).toBe(1);
+  it.each([false, true])('preserves both stock records on CUT and exports both outlines (swap materials: %s)', (swap) => {
+    const doc = createBlankDocument('two-materials', 'mm');
+    addLayer(doc, 'CUT');
+    const discs = [addCircle(doc, 0, 0, 40, 'CUT'), addCircle(doc, 200, 0, 50, 'CUT')];
+    const stock = [{ material: 'STEEL', thickness: 3 }, { material: 'ALU', thickness: 5 }];
+    if (swap) stock.reverse();
+    discs.forEach((disc, i) => { disc.cutListMeta = { ...stock[i], partName: 'Disc' + i }; });
+    const ids = discs.map(disc => disc.id);
+    const { parts } = cam.extractNestableParts(doc, ids, {});
+    const { groups } = cam.detectNestMaterialGroups(parts, 'mm');
+    expect(groups).toHaveLength(2);
+    for (const materialGroups of [groups, undefined]) {
+      const result = nestParts2D(doc, ids, {
+        sheetWidth: 250, sheetHeight: 250, spacing: 5, sheetMargin: 5, materialGroups, origin: pt(500, 0),
+      });
+      expect(result.sheetsUsed).toBe(materialGroups ? 2 : 1);
+      expect(result.placedCount).toBe(2);
+      const reopened = deserializeProject(serializeProject(result.doc));
+      const copies = reopened.entities.filter(e => e.type === 'circle' && e.nestCopy?.role === 'part');
+      expect(copies).toHaveLength(2);
+      discs.forEach((disc, i) => {
+        const copy = copies.find(e => e.type === 'circle' && e.radius === disc.radius);
+        expect(copy?.cutListMeta).toMatchObject(stock[i]);
+      });
+      const radii = result.sheets.flatMap(sheet => {
+        const file = cam.buildSheetLocalExportDocument(doc, result, sheet.sheetIndex)!;
+        return parseDxf(writeDxf(file.exportDoc)).entities.flatMap(e => e.type === 'circle' ? [e.radius] : []);
+      });
+      expect(radii.sort((a, b) => a - b)).toEqual([40, 50]);
+    }
   });
 
-  it('3) Single source of truth: overview, applied drawing (nestCopy/sheetBox/cutListMeta), cutlist, PDF, CSV and CNC split all agree', () => {
+  it('does not expose sheet reports or their exporters in the CAM API', () => {
+    for (const key of ['buildNestSheetOverview', 'buildNestSheetOverviewFromDoc', 'buildNestOverviewCsv', 'buildNestOverviewPdf']) {
+      expect(cam).not.toHaveProperty(key);
+    }
+  });
+
+  it('agrees with the applied cut list and CAM split and flags the oversized part', () => {
     const doc = createBlankDocument('parity_check', 'mm');
     addLayer(doc, 'BIRCH_18MM', '#d97706');
     addLayer(doc, 'ALU_4MM', '#3b82f6');
@@ -267,8 +204,6 @@ describe('nesting-pladeoversigt-01 · Sheet Overview, Identical Grouping, PDF/CS
       quality: 'fast',
     });
 
-    const ov = buildNestSheetOverview(res, { units: 'mm', lang: 'en' });
-    const docOv = buildNestSheetOverviewFromDoc(res.doc, { lang: 'en' });
     const cutList = generateWoodworkingCutList(
       res.doc,
       res.doc.entities.filter((e) => e.nestCopy?.role === 'part').map((e) => e.id),
@@ -278,46 +213,13 @@ describe('nesting-pladeoversigt-01 · Sheet Overview, Identical Grouping, PDF/CS
       res.doc.entities.filter((e) => e.nestCopy?.role === 'part').map((e) => e.id),
     );
 
-    // Exact parity across Overview, Applied Doc, CutList, and CAM Sheet Split
-    expect(ov.totalSheets).toBe(docOv.totalSheets);
-    expect(ov.totalSheets).toBe(camSplit.sheets.length);
-    expect(ov.totalPlacedParts).toBe(docOv.totalPlacedParts);
-    expect(ov.totalPlacedParts).toBe(cutList.totalParts);
-    expect(ov.materialTotals.map((m) => [m.material, m.sheetCount, m.placedPartsCount])).toEqual(
-      docOv.materialTotals.map((m) => [m.material, m.sheetCount, m.placedPartsCount]),
-    );
-    // Unplaced oversized part listed separately with exact unplaced count = 2
-    expect(ov.unplacedParts).toHaveLength(1);
-    expect(ov.unplacedParts[0].unplacedCount).toBe(2);
-    expect(ov.unplacedParts[0].material).toBe('ALU_4MM');
-
-    // PDF has overview on page 1 + sheet diagram pages
-    const pdfBytes = buildNestOverviewPdf(res, { docName: 'parity_check.f2d', units: 'mm', lang: 'en' });
-    const pdfText = new TextDecoder('latin1').decode(pdfBytes);
-    expect(pdfText).toContain(`/Count ${res.sheetsUsed + 1}`);
-    expect(pdfText).toContain('BIRCH_18MM');
-    expect(pdfText).toContain('ALU_4MM');
-    expect(pdfText).toContain('OversizedFrame');
-
-    // CSV matches overview in English (comma delimiter, dot decimal) and Danish (semicolon delimiter, comma decimal)
-    const csvEn = buildNestOverviewCsv(ov, { lang: 'en' });
-    expect(csvEn.startsWith('\uFEFF')).toBe(true);
-    const rowsEn = parseCsvRows(csvEn, ',');
-    expect(rowsEn.some((r) => r.includes('BIRCH_18MM'))).toBe(true);
-    expect(rowsEn.some((r) => r.includes('ALU_4MM'))).toBe(true);
-    expect(rowsEn.some((r) => r.includes('OversizedFrame'))).toBe(true);
-
-    const ovDa = buildNestSheetOverview(res, { units: 'mm', lang: 'da' });
-    const csvDa = buildNestOverviewCsv(ovDa, { lang: 'da' });
-    expect(csvDa.startsWith('\uFEFF')).toBe(true);
-    const rowsDa = parseCsvRows(csvDa, ';');
-    // Numeric cells in Danish CSV use comma decimal separator
-    expect(rowsDa.some((r) => r.some((cell) => /^\d+,\d+$/.test(cell)))).toBe(true);
-    // Numeric cells in English CSV use period decimal separator
-    expect(rowsEn.some((r) => r.some((cell) => /^\d+\.\d+$/.test(cell)))).toBe(true);
+    expect(res.sheetsUsed).toBe(camSplit.sheets.length);
+    expect(res.placedCount).toBe(cutList.totalParts);
+    expect(res.placedCount).toBe(11);
+    expect(res.unplacedReasons[big.id]).toBeTruthy();
   });
 
-  it('4) Remnant, part-in-hole, and inch units produce accurate overview, PDF, and CSV', () => {
+  it('places parts in holes in inch units and on a remnant', () => {
     // Part-in-hole in inches
     const docIn = createBlankDocument('inch_hole', 'in');
     addLayer(docIn, 'PLYWOOD_0.75IN', '#d97706');
@@ -335,10 +237,7 @@ describe('nesting-pladeoversigt-01 · Sheet Overview, Identical Grouping, PDF/CS
       quality: 'fast',
     });
     expect(resIn.placements.some((p) => p.nestedInHole)).toBe(true);
-    const ovIn = buildNestSheetOverview(resIn, { units: 'in', lang: 'en' });
-    expect(ovIn.areaUnit).toBe('ft²');
-    expect(ovIn.materialTotals[0].totalArea).toBeCloseTo((48 * 36) / 144, 3);
-    expect(ovIn.totalPlacedParts).toBe(2);
+    expect(resIn.placedCount).toBe(2);
 
     // Remnant nesting
     const docRem = createBlankDocument('remnant_ov', 'mm');
@@ -354,13 +253,11 @@ describe('nesting-pladeoversigt-01 · Sheet Overview, Identical Grouping, PDF/CS
       },
       quality: 'fast',
     });
-    const ovRem = buildNestSheetOverview(resRem, { units: 'mm', lang: 'en' });
-    expect(ovRem.isRemnant).toBe(true);
-    expect(ovRem.rows).toHaveLength(1);
-    expect(ovRem.rows[0].sheetLabel).toMatch(/Remnant/i);
+    expect(resRem.remnant).toBeDefined();
+    expect(resRem.sheetsUsed).toBe(1);
   });
 
-  it('5) Part labels stay strictly inside contours (rings, narrow strips, L-shapes, tiny parts) and never overflow into neighbors', () => {
+  it('keeps part labels inside rings, narrow strips, L-shapes and tiny parts', () => {
     // Narrow strip 120 × 12 mm with long name -> shrinks or uses #N, box stays strictly inside contour
     const strip = [pt(0, 0), pt(120, 0), pt(120, 12), pt(0, 12)];
     const fitStrip = fitPartLabelInContour(strip, [], {
@@ -416,74 +313,5 @@ describe('nesting-pladeoversigt-01 · Sheet Overview, Identical Grouping, PDF/CS
     ]) {
       expect(pointInPolygon(c, lShape)).toBe(true);
     }
-  });
-
-  it('6) All 13 languages produce valid localized overview CSV and PDF without missing keys or ? placeholders', async () => {
-    await Promise.all(SUPPORTED_APP_LANGUAGES.map((l) => loadAppLanguage(l)));
-    const doc = createBlankDocument('i18n_overview', 'mm');
-    addLayer(doc, 'STEEL_3MM', '#ef4444');
-    addLayer(doc, 'ALU_5MM', '#3b82f6');
-    const a = addRect(doc, 0, 0, 300, 200, 'STEEL_3MM');
-    const b = addRect(doc, 400, 0, 250, 180, 'ALU_5MM');
-    const res = nestParts2D(doc, [a.id, b.id], {
-      sheetWidth: 650,
-      sheetHeight: 450,
-      spacing: 5,
-      sheetMargin: 5,
-      quantities: { [a.id]: 5, [b.id]: 3 },
-      materialGroups: [
-        { name: 'STEEL_3MM', partIds: [a.id] },
-        { name: 'ALU_5MM', partIds: [b.id] },
-      ],
-      quality: 'fast',
-    });
-
-    for (const lang of SUPPORTED_APP_LANGUAGES) {
-      const ov = buildNestSheetOverview(res, { units: 'mm', lang });
-      const csv = buildNestOverviewCsv(ov, { lang });
-      expect(csv.startsWith('\uFEFF'), `${lang} CSV BOM`).toBe(true);
-      expect(csv, `${lang} CSV non-empty`).toContain('STEEL_3MM');
-      expect(csv, `${lang} CSV ALU`).toContain('ALU_5MM');
-      const pdf = buildNestOverviewPdf(res, { docName: 'i18n_overview.f2d', units: 'mm', lang });
-      const raw = new TextDecoder('latin1').decode(pdf);
-      expect(raw.startsWith('%PDF-1.4'), `${lang} PDF header`).toBe(true);
-      // Must never degrade translated text into '?' runs
-      expect(raw, `${lang} PDF must not emit ??? replacement`).not.toContain('???');
-    }
-  });
-
-  it('7) Performance at 40 sheets: overview + CSV + PDF scales linearly and adds negligible overhead relative to nesting', () => {
-    const doc = createBlankDocument('forty_sheets', 'mm');
-    addLayer(doc, 'STAAL_3MM', '#ef4444');
-    addLayer(doc, 'ALU_5MM', '#3b82f6');
-    const p1 = addRect(doc, 0, 0, 420, 300, 'STAAL_3MM');
-    const p2 = addRect(doc, 500, 0, 420, 300, 'ALU_5MM');
-    const t0 = cpuNow();
-    const res = nestParts2D(doc, [p1.id, p2.id], {
-      sheetWidth: 900,
-      sheetHeight: 650,
-      spacing: 10,
-      sheetMargin: 10,
-      quantities: { [p1.id]: 80, [p2.id]: 80 }, // 4 per sheet -> 20 + 20 = 40 sheets!
-      materialGroups: [
-        { name: 'STAAL_3MM', partIds: [p1.id] },
-        { name: 'ALU_5MM', partIds: [p2.id] },
-      ],
-      quality: 'fast',
-    });
-    const nestMs = Math.max(1, cpuNow() - t0);
-    expect(res.sheetsUsed).toBe(40);
-
-    const t1 = cpuNow();
-    const ov = buildNestSheetOverview(res, { units: 'mm', lang: 'da' });
-    const csv = buildNestOverviewCsv(ov, { lang: 'da' });
-    const ovMs = cpuNow() - t1;
-
-    expect(ov.totalSheets).toBe(40);
-    expect(ov.totalPlacedParts).toBe(160);
-    expect(ov.rows.length).toBeLessThanOrEqual(4); // identical sheets collapsed!
-    expect(csv.length).toBeGreaterThan(100);
-    // Relative overhead ratio (never fails just because PC is busy): overview+CSV is a tiny fraction of nesting time
-    expect(ovMs).toBeLessThan(Math.max(nestMs * 2, 250));
   });
 });

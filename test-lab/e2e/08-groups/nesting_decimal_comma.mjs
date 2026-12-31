@@ -1,6 +1,6 @@
 // Suite 08 · 8.G[nesting_decimal_comma] — numbers in 2D Nesting follow the language (nesting-tal-finpuds-01 C).
 // Two materials on 9 sheets in Danish (see ../nest-two-materials.mjs). Facit: the utilization and scrap in the KPI bar,
-// the preview's sheet title and its sheet sizes use a decimal comma, as the overview already did; English keeps points.
+// the preview's sheet title and its sheet sizes use a decimal comma; English keeps points.
 
 import { selectLanguage } from '../select-language.mjs';
 import { openTwoMaterialNest } from '../nest-two-materials.mjs';
@@ -24,7 +24,7 @@ export default {
         await selectLanguage(page, 'da');
         const n = await openTwoMaterialNest(ctx, page, 'komma.dxf', 'Eksport');
         assert(n === 9, `expected 9 sheets, got ${n}`);
-        await page.getByTestId('nest-overview-row').nth(1).click();
+        await page.locator('#nest-tab-1').click();
         await waitRaf(page);
         const t = await readNumbers();
         assert(/\d+,\d%.*\|.*\d+,\d%/.test(t.kpi) && !/\d\.\d/.test(t.kpi), `Danish utilization and scrap must use a decimal comma: ${t.kpi}`);

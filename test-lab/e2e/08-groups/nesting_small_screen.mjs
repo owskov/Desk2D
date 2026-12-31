@@ -1,13 +1,13 @@
 // Suite 08 · 8.G[nesting_small_screen] — 2D Nesting on a small screen (nesting-tal-finpuds-01 D).
 // Two materials on 9 sheets (see ../nest-two-materials.mjs). Facit: at 1280 × 720, after a ZIP export with a long file
 // name, the status text stays inside its box and clear of the export note. At 200 % zoom on 1280 × 720 (640 × 360 CSS
-// pixels) the work area keeps room, an overview row can be scrolled to and chosen, and Apply stays reachable.
+// pixels) the work area keeps room, an sheet tab can be scrolled to and chosen, and Apply stays reachable.
 
 import { openTwoMaterialNest } from '../nest-two-materials.mjs';
 
 export default {
   id: 'nesting_small_screen',
-  title: '2D Nesting on small screens: status clear of the export note at 1280 × 720, usable overview at 200 % zoom',
+  title: '2D Nesting on small screens: status clear of the export note at 1280 × 720, usable sheet at 200 % zoom',
   commands: ['NEST'],
   async run(ctx) {
     const { assert, recordStep, waitRaf } = ctx;
@@ -41,18 +41,18 @@ export default {
         return `overflow ${m.sw - m.cw} px, overlap 0`;
       });
 
-      await recordStep('Small screen', '640 × 360 (1280 × 720 at 200 %) › scroll to the overview › click a row › scroll to Apply', 'The work area keeps room; the overview can be used; Apply stays reachable', async () => {
+      await recordStep('Small screen', '640 × 360 (1280 × 720 at 200 %) › scroll to the sheet › click a row › scroll to Apply', 'The work area keeps room; the sheet can be used; Apply stays reachable', async () => {
         await page.setViewportSize({ width: 640, height: 360 });
         await settle();
         const bodyH = await page.evaluate(() => Math.round(document.querySelector('.nest-studio-body').getBoundingClientRect().height));
         assert(bodyH >= 220, `the work area must keep room at 640 × 360, got ${bodyH} px`);
-        const row = page.getByTestId('nest-overview-row').nth(1);
+        const row = page.locator('#nest-tab-1');
         await row.scrollIntoViewIfNeeded();
         const r = await row.boundingBox();
         assert(r && r.y >= 0 && r.y + r.height <= 360, `the row must come on screen: ${JSON.stringify(r)}`);
         await row.click();
         await settle();
-        assert((await row.getAttribute('aria-selected')) === 'true', 'the overview row must be clickable at 640 × 360');
+        assert((await row.getAttribute('aria-selected')) === 'true', 'the sheet tab must be clickable at 640 × 360');
         const apply = page.getByTestId('nest-apply-btn');
         await apply.scrollIntoViewIfNeeded();
         const a = await apply.boundingBox();
