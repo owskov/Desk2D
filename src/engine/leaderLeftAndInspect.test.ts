@@ -34,68 +34,69 @@ function makeLeaderDoc(points: Array<{ x: number; y: number }>, text: string, un
   return doc;
 }
 
-describe('Commit C: Left-pointing LEADER/MLEADER & DIMINSPECT PDF dividers', () => {
+describe('LEADER/MLEADER text placement and DIMINSPECT PDF dividers', () => {
   it.each([
     { label: 'long mm', pts: [{ x: 28, y: 42 }, { x: -45, y: 42 }], text: 'TOPKANT R420 LANG NOTE', units: 'mm' as const },
     { label: 'short mm multi-segment', pts: [{ x: 28, y: 42 }, { x: 0, y: 60 }, { x: -45, y: 60 }], text: 'H1', units: 'mm' as const },
     { label: 'inches', pts: [{ x: 2, y: 1.5 }, { x: -1, y: 1.5 }], text: 'HOLE 1 LEFT', units: 'in' as const },
-  ])('keeps left-pointing leader text strictly to the left of the landing point across BBox, SVG, PDF, DXF, and DWG ($label)', async ({ pts, text, units }) => {
+  ])('starts left-pointing leader text to the right of the landing point across BBox, SVG, PDF, DXF, and DWG ($label)', async ({ pts, text, units }) => {
     const doc = makeLeaderDoc(pts, text, units);
     const leader = doc.entities[0] as LeaderEntity;
     const landing = pts[pts.length - 1];
     const gap = leader.textHeight * 0.4;
 
-    // 1. BBox & box-selection extend to the LEFT of landing
+    // Probe below the horizontal segment so only the text can intersect the box.
     const bb = entityBBox(leader, doc);
-    expect(bb.minX).toBeLessThan(landing.x - gap - leader.textHeight * 0.5);
+    expect(bb.minX).toBeCloseTo(landing.x, 6);
+    const textBox = {
+      minX: landing.x + gap,
+      minY: landing.y - leader.textHeight * 0.4,
+      maxX: landing.x + gap + leader.textHeight,
+      maxY: landing.y - leader.textHeight * 0.2,
+    };
+    expect(entityMatchesBox(leader, textBox, true, doc)).toBe(true);
     expect(entityMatchesBox(leader, {
+      ...textBox,
       minX: landing.x - gap - leader.textHeight,
-      minY: landing.y - leader.textHeight,
-      maxX: landing.x - gap * 0.5,
-      maxY: landing.y + leader.textHeight,
-    }, true, doc)).toBe(true);
+      maxX: landing.x - gap,
+    }, true, doc)).toBe(false);
 
-    // 2. SVG: right-aligned (`text-anchor="end"`) strictly left of landing
     const svg = exportDocumentToSvg(doc);
-    const svgMatch = svg.match(/<text x="([-\d.]+)" y="([-\d.]+)"[^>]*text-anchor="end"[^>]*>/);
+    expect(svg).not.toContain('text-anchor="end"');
+    const svgMatch = svg.match(/<text x="([-\d.]+)" y="([-\d.]+)"[^>]*>/);
     expect(svgMatch).not.toBeNull();
-    expect(Number(svgMatch![1])).toBeCloseTo(landing.x - gap, 3);
+    expect(Number(svgMatch![1])).toBeCloseTo(landing.x + gap, 3);
 
-    // 3. PDF: text end X in PDF points must sit strictly to the left of the leader landing X
     const pdf = new TextDecoder().decode(exportDocumentToPdf(doc, { ...doc.layouts[0], showTitleBlock: false }));
     const tmMatch = pdf.match(/BT \/F1 ([\d.]+) Tf 1 0 0 1 ([-\d.]+) ([-\d.]+) Tm \(([^)]+)\) Tj ET/);
     expect(tmMatch).not.toBeNull();
-    const fontPt = Number(tmMatch![1]);
     const textStartX = Number(tmMatch![2]);
-    const textEndX = textStartX + measurePdfTextEm(text) * fontPt;
-    // Find the leader landing stroke endpoint in PDF points (the rightmost/leftmost x of the leader path)
     const strokeMatch = pdf.match(/^([-\d.]+) ([-\d.]+) m .*?([-\d.]+) ([-\d.]+) l S$/m);
     expect(strokeMatch).not.toBeNull();
     const landingPdfX = Number(strokeMatch![3]);
-    expect(textEndX).toBeLessThan(landingPdfX - 0.1);
+    expect(textStartX).toBeGreaterThan(landingPdfX + 0.1);
 
-    // 4. DXF round-trip: exported TEXT is right-aligned strictly left of landing
     const dxfDoc = parseDxf(writeDxf(doc));
     const dxfText = dxfDoc.entities.find((e) => e.type === 'text' && e.text === text);
     expect(dxfText).toBeDefined();
-    expect(dxfText!.type === 'text' && dxfText.align).toBe('right');
-    expect(dxfText!.type === 'text' && dxfText.position.x).toBeCloseTo(landing.x - gap, 3);
+    expect(dxfText!.type === 'text' && dxfText.align).toBe('left');
+    expect(dxfText!.type === 'text' && dxfText.position.x).toBeCloseTo(landing.x + gap, 3);
 
-    // 5. DWG R2000 (via explodeEntity) & AC1004 round-trip
+    // DWG R2000 (via explodeEntity) and AC1004 round-trip
     const exploded = explodeEntity(leader, doc)!;
     const expText = exploded.find((e) => e.type === 'text');
-    expect(expText && expText.type === 'text' && expText.align).toBe('right');
-    expect(expText && expText.type === 'text' && expText.position.x).toBeCloseTo(landing.x - gap, 3);
+    expect(expText && expText.type === 'text' && expText.align).toBe('left');
+    expect(expText && expText.type === 'text' && expText.position.x).toBeCloseTo(landing.x + gap, 3);
 
     const dwgR2000 = (await parseDwg(serializeDrawingDwg(doc).bytes)).doc;
     const r2000Text = dwgR2000.entities.find((e) => e.type === 'text' && e.text === text);
-    expect(r2000Text && r2000Text.type === 'text' && r2000Text.align).toBe('right');
-    expect(r2000Text && r2000Text.type === 'text' && r2000Text.position.x).toBeCloseTo(landing.x - gap, 2);
+    expect(r2000Text && r2000Text.type === 'text' && r2000Text.align).toBe('left');
+    expect(r2000Text && r2000Text.type === 'text' && r2000Text.position.x).toBeCloseTo(landing.x + gap, 2);
 
     const dwgAc1004 = (await parseDwg(writeDwg(doc))).doc;
     const acText = dwgAc1004.entities.find((e) => e.type === 'text' && e.text === text);
-    expect(acText && acText.type === 'text' && acText.align).toBe('right');
-    expect(acText && acText.type === 'text' && acText.position.x).toBeCloseTo(landing.x - gap, 2);
+    expect(acText && acText.type === 'text' && acText.align).toBe('left');
+    expect(acText && acText.type === 'text' && acText.position.x).toBeCloseTo(landing.x + gap, 2);
   });
 
   it('keeps right-pointing leaders unchanged (left-aligned to the right of landing)', () => {

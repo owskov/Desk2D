@@ -154,7 +154,6 @@ import { distanceToOutline, outlineGripCorners, visibleUnderlayOutline } from '.
 import {
   CJK_TEXT_RE,
   estimateTextWidth,
-  leaderPointsLeft,
   leaderTextOrigin,
   MTEXT_STACK_CAP,
   mtextLinePitch,
@@ -503,7 +502,6 @@ function estimateLeaderTextSpan(
   text: string,
   th: number,
   rs: ResolvedLeaderTextStyle,
-  left: boolean,
 ): { leftPad: number; rightSpan: number } {
   const norm = text.normalize('NFC');
   const baseW = Math.max(th, estimateStyledTextWidth(norm, th, rs.widthFactor, rs));
@@ -515,7 +513,7 @@ function estimateLeaderTextSpan(
   const botShear = -shear * th * TEXT_DESCENT;
   const rightOverhang = Math.max(0, topShear, botShear) + italicPad;
   const leftOverhang = Math.max(0, -topShear, -botShear);
-  return left ? { leftPad: baseW + leftOverhang, rightSpan: rightOverhang } : { leftPad: leftOverhang, rightSpan: baseW + rightOverhang };
+  return { leftPad: leftOverhang, rightSpan: baseW + rightOverhang };
 }
 
 /**
@@ -3956,11 +3954,7 @@ export function enlargedSpanLabel(
       Math.max(96, 12 * g.label.length + 24);
 }
 
-/**
- * Where a leader's text starts, how it is turned (tekst-i-drejet-ucs-01) and to which side it is aligned: a little
- * after the last point along the text direction, or right-aligned a little before it when the leader points left
- * (radiusmaal-fri-luft-02 C). A leader without a text direction gives exactly the horizontal placement used before.
- */
+/** Place text after the last point along the text direction, independently of the leader segments. */
 export function leaderTextPlacement(
   e: Pick<LeaderEntity, 'points' | 'textHeight' | 'textRotation'>,
   height = e.textHeight,
@@ -3968,10 +3962,8 @@ export function leaderTextPlacement(
   const last = e.points[e.points.length - 1];
   if (!last) return null;
   const rot = typeof e.textRotation === 'number' && Number.isFinite(e.textRotation) ? e.textRotation : 0;
-  const left = leaderPointsLeft(e.points, rot);
-  const align = left ? 'right' : 'left';
-  // The text origin of every output (leaderTextOrigin); in a rotated UCS it turns about the last point.
-  const origin = leaderTextOrigin(last, height, left);
+  const align = 'left';
+  const origin = leaderTextOrigin(last, height);
   if (rot === 0) return { position: origin, rotation: 0, align };
   return { position: rotatePoint(origin, last, rot), rotation: rot, align };
 }
@@ -3985,11 +3977,10 @@ export function leaderTextCorners(e: Pick<LeaderEntity, 'points' | 'text' | 'tex
   if (!e.text || !last) return null;
 
   const rot = typeof e.textRotation === 'number' && Number.isFinite(e.textRotation) ? e.textRotation : 0;
-  const left = leaderPointsLeft(e.points, rot);
-  const at = leaderTextOrigin(last, th, left);
+  const at = leaderTextOrigin(last, th);
   const { leftPad, rightSpan } = style
-    ? estimateLeaderTextSpan(e.text, th, style, left)
-    : { leftPad: left ? Math.max(th, estimateTextWidth(e.text, th)) : 0, rightSpan: left ? 0 : Math.max(th, estimateTextWidth(e.text, th)) };
+    ? estimateLeaderTextSpan(e.text, th, style)
+    : { leftPad: 0, rightSpan: Math.max(th, estimateTextWidth(e.text, th)) };
   const x0 = Math.min(last.x, at.x - leftPad);
   const x1 = Math.max(last.x, at.x + rightSpan);
   const box = [
