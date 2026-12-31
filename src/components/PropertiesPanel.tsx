@@ -420,6 +420,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   const allLocked = selected.length > 0 && selected.every((e) => isEntityLocked(e, doc));
   const notes = doc.activeSpace === 'model' ? selected.filter(acceptsPaperHeight) : [];
   const inInches = doc.settings.units === 'in' || doc.settings.units === 'ft';
+  // An object on a sheet is measured in sheet mm. Inch and foot marks follow the drawing's unit, so 1" would become 1 mm.
+  const takesUnitMarks = doc.activeSpace === 'model';
+  const measuredIn = takesUnitMarks ? doc.settings.units : 'mm';
   const unitMm = inInches ? 25.4 : 1;
   const paperLabel = tr('Height on paper') + (inInches ? ' (in)' : ' (mm)');
   const paperOn = notes.length > 0 && notes.every(e => validPaperHeight(e.paperHeightMm));
@@ -578,7 +581,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
           step={step}
           label={shown}
           disabled={targetsLocked}
-          drawingLength={isDrawingLength(label)} angle={/°|\bDeg$/.test(label)}
+          drawingLength={takesUnitMarks && isDrawingLength(label)} angle={/°|\bDeg$/.test(label)}
           onFocus={() => setNotice(null)}
           onNotANumber={() => setNotice({ text: trFmt('{field} must be a number.', { field: shown }, uiLang), error: true })}
           onEmpty={() => setNotice({ text: trFmt('{field} was left empty, so nothing changed. Type a number.', { field: shown }, uiLang) })}
@@ -894,7 +897,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
       <React.Fragment key={label}>
         <div className="prop-row" title={title}>
           <label>{shown}</label>
-          <DraftNumberInput value={val} step={step} label={shown} disabled={singleLocked} drawingLength={length}
+          <DraftNumberInput value={val} step={step} label={shown} disabled={singleLocked} drawingLength={takesUnitMarks && length}
             angle={/°|\bDeg$/.test(label)} onCommit={onChange}
             onFocus={() => setInvalidLength(previous => previous?.label === label ? null : previous)}
             onNotANumber={length ? () => setInvalidLength({ label }) : undefined} />
@@ -904,7 +907,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
             {invalidLength.nonPositive ? tr('Enter a length greater than zero. The value is unchanged.')
               : label === 'Length' ? tr('Cannot read this length. The value is unchanged.')
               : trFmt('{field} needs a valid length. The value is unchanged.', { field: shown }, uiLang)}
-            {inInches && !invalidLength.nonPositive && <span style={{ display: 'block' }}>{tr('Examples')} · 16′ · 1′-4 5/16″ · 5/16″</span>}
+            {inInches && takesUnitMarks && !invalidLength.nonPositive && <span style={{ display: 'block' }}>{tr('Examples')} · 16′ · 1′-4 5/16″ · 5/16″</span>}
           </p>
         )}
       </React.Fragment>
@@ -1475,7 +1478,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       return (
                         <React.Fragment key={param.id}>
                           {numField(
-                            `${tr(param.name, 'dynamicParam')}${openingSize ? '' : ' offset'} (${doc.settings.units})`,
+                            `${tr(param.name, 'dynamicParam')}${openingSize ? '' : ' offset'} (${openingSize ? measuredIn : doc.settings.units})`,
                             openingSize ? shown : stretch,
                             (v) =>
                               updateSingle((c) => {
@@ -1791,7 +1794,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                             document.getElementById(`${checkUid}-3`)?.focus();
                           }
                         }}>
-                        <strong role="status">{tr("Gap")} {Number(closePlan.gap.toPrecision(6))} {doc.settings.units}</strong>
+                        <strong role="status">{tr("Gap")} {Number(closePlan.gap.toPrecision(6))} {measuredIn}</strong>
                         {closePlan.tolerance != null && (
                           <button type="button" className="mini-btn" onClick={() => closePolyline('merge')}>
                             {tr("Move end to start")}
@@ -2745,11 +2748,11 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
             {/* COMPUTED MEASUREMENTS */}
             {metrics && Object.keys(metrics).length > 0 && (
               <div className="prop-section">
-                <div className="prop-section-title">{tr("Measurements (")}{doc.settings.units})</div>
+                <div className="prop-section-title">{tr("Measurements (")}{measuredIn})</div>
                 {metrics.length !== undefined && <div className="prop-kv"><span>{tr("Length")}</span><strong>{lineInches && Number(metrics.length.toFixed(prec)) !== metrics.length
                   ? formatNumberForInput(metrics.length) : metrics.length.toFixed(prec)}</strong></div>}
                 {metrics.perimeter !== undefined && <div className="prop-kv"><span>{tr("Perimeter")}</span><strong>{metrics.perimeter.toFixed(prec)}</strong></div>}
-                {metrics.area !== undefined && <div className="prop-kv"><span>{tr("Area")}</span><strong>{metrics.area.toFixed(prec)} {doc.settings.units}²</strong></div>}
+                {metrics.area !== undefined && <div className="prop-kv"><span>{tr("Area")}</span><strong>{metrics.area.toFixed(prec)} {measuredIn}²</strong></div>}
                 {metrics.angleDeg !== undefined && <div className="prop-kv"><span>{tr("Angle")}</span><strong>{metrics.angleDeg.toFixed(2)}°</strong></div>}
                 {metrics.deltaX !== undefined && <div className="prop-kv"><span>{tr("Delta X")}</span><strong>{metrics.deltaX.toFixed(prec)}</strong></div>}
                 {metrics.deltaY !== undefined && <div className="prop-kv"><span>{tr("Delta Y")}</span><strong>{metrics.deltaY.toFixed(prec)}</strong></div>}
