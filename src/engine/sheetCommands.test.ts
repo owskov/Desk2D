@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { commandHistoryLine } from '@core/commandDisplay';
+import { withTypedCommaMode } from '@core/coords';
 import ribbonSource from '../components/Ribbon.tsx?raw';
 import {
   createBlankDocument,
@@ -956,6 +957,54 @@ describe('§7.2 — MVIEW viewports are placed with the mouse on the sheet', () 
     expect(da(done.logs![0])).toContain('1 visningsvindue placeret på "' + name + '". Visningsvinduerne er arrangeret.');
     expect(commandHistoryLine(placed.logs![0], 'en')).toBe(placed.logs![0]);
     expect(da('> MVIEW Fit')).toBe('> MVIEW Fit');
+  });
+
+  // A typed corner is sheet mm in every drawing. Inch marks followed the drawing's unit, so 1",2" and 9",8" gave an
+  // 8 x 6 mm viewport at (1, 2) in an inch drawing.
+  describe.each(['in', 'ft', 'mm'] as const)('typed corners in a drawing in %s', (units) => {
+    const doc = createBlankDocument('Detail', units);
+    const sheet = { ...doc, activeSpace: doc.layouts[0].id };
+    const start = startCommand('MVIEW', sheet, new Set()).nextState!;
+    const type = (state: ActiveCommandState, text: string, mode?: 'separator' | 'decimal') => {
+      const run = () => handleCommandInput(state, text, sheet, null, 1);
+      return mode ? withTypedCommaMode(mode, run).result : run();
+    };
+
+    it.each([undefined, 'separator', 'decimal'] as const)('reads plain numbers as sheet mm (comma choice: %s)', (mode) => {
+      for (const [text, x, y] of [['10,20', 10, 20], ['10;20', 10, 20], ['0,2', 0, 2], ['12.5,20', 12.5, 20], ['12.5;20.25', 12.5, 20.25]] as const) {
+        const first = type(start, text, mode).nextState!;
+        expect(first.step, text).toBe(1);
+        expect(first.basePoint, text).toEqual({ x, y });
+        expect(first.numbers?.[0], text).toBe(0);
+      }
+      const placed = type(type(start, '10,40', mode).nextState!, '213.2,192.4', mode);
+      const vp = apply(sheet, placed).layouts[0].viewports!.at(-1)!;
+      expect([vp.x, vp.y, vp.width, vp.height].map((n) => Number(n.toFixed(6)))).toEqual([10, 40, 203.2, 152.4]);
+    });
+
+    it.each([undefined, 'separator', 'decimal'] as const)('refuses unit marks and @ at both corners (comma choice: %s)', (mode) => {
+      const first = type(start, '10,20', mode).nextState!;
+      for (const state of [start, first]) {
+        for (const text of ['1",2"', '9",8"', '1";2"', '1″,2″', "1',2'", `1'-2",3"`, '6-3/4,2', '25mm,50mm', '@10,5', '@10;5', '@10<45', '#10,5', '12,5;20', '12,5,3']) {
+          const res = type(state, text, mode);
+          expect(res.docPatch, text).toBeUndefined();
+          expect(res.nextState, text).toBe(state);
+          expect(res.logs, text).toHaveLength(1);
+          expect(res.logs![0], text).toMatch(/^MVIEW: Click on the sheet, type x,y in sheet mm, a scale/);
+        }
+      }
+    });
+
+    it.each([undefined, 'separator', 'decimal'] as const)('still takes the typed scales, before and after the first corner (comma choice: %s)', (mode) => {
+      const first = type(start, '10,20', mode).nextState!;
+      for (const state of [start, first]) {
+        for (const [text, scale] of [['50', 50], ['1:50', 50], ['5:1', 0.2], ['1/20', 20], ['0.2', 0.2], ['1:2,5', 2.5], ['FIT', 0]] as const) {
+          const next = type({ ...state, numbers: [7, 0] }, text, mode).nextState!;
+          expect(next.numbers?.[0], text).toBeCloseTo(scale, 12);
+          expect(next.basePoint, text).toEqual(state.basePoint);
+        }
+      }
+    });
   });
 
   it('starting from Model Space switches to the sheet and waits for two corners', () => {

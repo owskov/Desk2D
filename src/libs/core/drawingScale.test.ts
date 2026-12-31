@@ -153,21 +153,16 @@ describe('MVIEW and CANNOSCALE read the typed scale and say what they did', () =
       expect(placed.logs!.at(-1)).toContain(label);
     });
 
-  it('"0,2" follows the comma choice of the command line: 5:1 with the decimal comma, a corner with x,y', () => {
+  it('"0,2" is a corner of the viewport with either comma choice, never the scale 5:1', () => {
     const sheet = sheetDoc();
     const start = startCommand('MVIEW', sheet, new Set()).nextState!;
-    const decimal = withTypedCommaMode('decimal', () => handleCommandInput(start, '0,2', sheet, null, 1));
-    expect(decimal.result.nextState?.numbers?.[0]).toBeCloseTo(0.2, 12);
-    expect(decimal.result.logs?.[0]).toBe('MVIEW: New viewports will use scale 5:1.');
-    expect(decimal.readings).toEqual([{ raw: '0,2', as: 'number', value: 0.2 }]);
-    // As x,y (the default, as in other CAD programs) it is the sheet point (0, 2): the first corner, not a scale.
-    const point = handleCommandInput(start, '0,2', sheet, null, 1);
-    expect(point.nextState?.step).toBe(1);
-    expect(point.nextState?.basePoint).toEqual({ x: 0, y: 2 });
-    expect(point.nextState?.numbers?.[0]).toBe(0);
-    // A point with the decimal comma is typed with a semicolon.
-    const semi = withTypedCommaMode('decimal', () => handleCommandInput(start, '12,5;20', sheet, null, 1)).result;
-    expect(semi.nextState?.basePoint).toEqual({ x: 12.5, y: 20 });
+    for (const mode of ['separator', 'decimal'] as const) {
+      const { result, readings } = withTypedCommaMode(mode, () => handleCommandInput(start, '0,2', sheet, null, 1));
+      expect(result.nextState?.step, mode).toBe(1);
+      expect(result.nextState?.basePoint, mode).toEqual({ x: 0, y: 2 });
+      expect(result.nextState?.numbers?.[0], mode).toBe(0);
+      expect(readings, mode).toEqual([]);
+    }
   });
 
   it('the prompt says what a single number means and that 5:1 enlarges', () => {

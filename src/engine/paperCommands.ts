@@ -3,7 +3,8 @@ import { applyEntityGripMove, entityMatchesBox, getEntityGrips, pickBestEntity, 
 import { isEntityLocked, isEntityVisible } from '@core/colors';
 import type { BBox } from '@geom/index';
 import { isMutantActive } from '@core/testHooks';
-import type { CadDocument, CadEntity } from '@core/types';
+import type { BlockDefinition, CadDocument, CadEntity } from '@core/types';
+import { isSurfaceFinish } from '@core/surfaceFinish';
 import type { Point2D } from '@geom/index';
 import { pickPaperBlockAt } from './blockXrefCommands';
 import {
@@ -32,6 +33,14 @@ export const PAPER_EDIT_COMMANDS: ReadonlySet<string> = new Set([
 /** The command `name` (as resolved by the Command Line) runs on the active sheet in `doc`. */
 export function runsOnSheet(doc: CadDocument, name: string | null | undefined): boolean {
   return !!name && doc.activeSpace !== 'model' && !!activePaperLayout(doc) && PAPER_EDIT_COMMANDS.has(name.toUpperCase());
+}
+
+/**
+ * A copy of `block` can be placed on the active sheet. A surface finish symbol gets its size from the dimension style,
+ * which is in drawing units and not in paper millimetres, so it is placed in Model Space only.
+ */
+export function blockPlacesOnSheet(doc: CadDocument, block: BlockDefinition | undefined): boolean {
+  return runsOnSheet(doc, 'PLACEBLOCK') && !isSurfaceFinish(block);
 }
 
 /**

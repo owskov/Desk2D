@@ -4,6 +4,7 @@ import { createBlankDocument, type CadDocument, type CadEntity } from '@core/typ
 import { mergePaperSpaceView, paperPatch, paperSpaceView, PAPER_TEXT_HEIGHT_MM } from '@core/paperSpaceView';
 import { commandHistoryLine } from '@core/commandDisplay';
 import {
+  blockPlacesOnSheet,
   computeCommandPreviewInSpace,
   handleCommandInputInSpace,
   handleCommandPointInSpace,
@@ -18,9 +19,11 @@ import {
   sheetGripMove,
   startCommandInSpace,
 } from './paperCommands';
+import app from '../App.tsx?raw';
 import { createPlaceBlockCommandState, type ActiveCommandState } from './commandRunner';
 import { createPlaceEntitiesState } from './sheetCommands';
 import { createSheetSetProject, generateSheetSetTocTable } from '@export/sheetSetOps';
+import { STANDARD_SYMBOL_LIBRARY } from '@core/symbolLibrary';
 import { placementBlockedReason } from './annotatePlacement';
 
 beforeAll(async () => {
@@ -364,5 +367,46 @@ describe('Trin 3: move, copy, turn, grips and box selection on a sheet', () => {
     // A grip of a locked object changes nothing.
     const lkGrip = paperGrips({ ...doc, layers: doc.layers.map((l) => ({ ...l, locked: false })) }, new Set(['lk']))[0];
     expect(sheetGripMove('sheet-1', 'lk', lkGrip.gripId, { x: 0, y: 0 })(doc)).toBe(doc);
+  });
+});
+
+describe('surface finish symbols stay in Model Space', () => {
+  const finishes = STANDARD_SYMBOL_LIBRARY.filter((s) => /^SURFACE-FINISH/.test(s.block.name)).map((s) => s.block);
+  const others = STANDARD_SYMBOL_LIBRARY.filter((s) => !/^SURFACE-FINISH/.test(s.block.name)).map((s) => s.block);
+
+  it.each(['in', 'ft', 'mm'] as const)('%s drawing: refused on a sheet, every other library block is placed there', (units) => {
+    const doc = sheetDoc();
+    doc.settings = { ...doc.settings, units };
+    expect(finishes.length).toBeGreaterThan(0);
+    for (const block of finishes) {
+      expect(blockPlacesOnSheet(doc, block)).toBe(false);
+      // A second definition with the same name gets a number in the drawing.
+      expect(blockPlacesOnSheet(doc, { ...block, name: `${block.name}_2` })).toBe(false);
+    }
+    expect(others.filter((block) => !blockPlacesOnSheet(doc, block)).map((b) => b.name)).toEqual([]);
+  });
+
+  it('a surface finish copy already on a sheet is still copied with its size', () => {
+    const doc = sheetDoc();
+    const block = finishes[0];
+    doc.blocks = { ...doc.blocks, [block.name]: block };
+    doc.layouts = doc.layouts.map((l) => l.id !== doc.activeSpace ? l : { ...l, paperEntities: [...(l.paperEntities ?? []),
+      { ...base, id: 'sf', type: 'insert', layer: '0', blockName: block.name, position: { x: 20, y: 20 }, scaleX: 4, scaleY: 4, rotation: 0 } as CadEntity] });
+    const start = startCommandInSpace('COPY', doc, new Set(['sf']));
+    const from = handleCommandPointInSpace(start.nextState!, { x: 0, y: 0 }, doc, 1);
+    const to = handleCommandPointInSpace(from.nextState!, { x: 30, y: 0 }, doc, 1);
+    const after = to.docPatch!(doc).layouts.find((l) => l.id === doc.activeSpace)!.paperEntities!;
+    const copies = after.filter((e) => e.type === 'insert' && e.blockName === block.name);
+    expect(copies.map((e) => (e as { scaleX: number }).scaleX)).toEqual([4, 4]);
+  });
+
+  it('INSERT, Insert a Copy and the symbol library all ask the same question before they place on a sheet', () => {
+    const between = (from: string, to: string) => app.slice(app.indexOf(from), app.indexOf(to, app.indexOf(from)));
+    for (const path of [
+      between('onInsertBlock={(', 'onStartPlaceBlock={('),
+      between('onStartPlaceBlock={(', 'onStartPlaceSymbol={('),
+      between("onStartCommandState={(state) => {", 'onWBlockExport='),
+      between('const handleStartPlaceSymbol = useCallback(', 'const stableStringify'),
+    ]) expect(path).toContain('!blockPlacesOnSheet(doc, ');
   });
 });

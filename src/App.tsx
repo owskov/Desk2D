@@ -581,7 +581,7 @@ import {
   syncCommandStateWithDoc,
   undoActiveCommand,
 } from './engine/commandRunner';
-import { handleCommandInputInSpace, handleCommandPointInSpace, resultInSpace, runsOnSheet, sheetGripMove, startCommandInSpace } from './engine/paperCommands';
+import { blockPlacesOnSheet, handleCommandInputInSpace, handleCommandPointInSpace, resultInSpace, runsOnSheet, sheetGripMove, startCommandInSpace } from './engine/paperCommands';
 import { activePaperLayout, paperPatch, paperSpaceView } from '@core/paperSpaceView';
 import { startSmartDimPick } from './engine/smartDim';
 import { nextEraseBuffer, restoreErased, type EraseBuffer } from './engine/eraseBuffer';
@@ -4953,7 +4953,7 @@ export const App: React.FC = () => {
       workflowId?: UsageWorkflowId,
       weldValues?: Record<string, string>,
     ) => {
-      if (doc.activeSpace !== 'model' && !runsOnSheet(doc, 'PLACEBLOCK')) {
+      if (doc.activeSpace !== 'model' && !blockPlacesOnSheet(doc, block)) {
         appendLogs(['SYMBOLS: Switch to Model Space before placing symbols on canvas.']);
         return;
       }
@@ -17919,7 +17919,7 @@ export const App: React.FC = () => {
         onStartCommandState={(state) => {
           pendingWorkflowDoneRef.current = null;
           // Never silently switch to Model Space when "Insert a Copy" is clicked from a layout sheet.
-          if (state.name === 'PLACEBLOCK' && doc.activeSpace !== 'model' && !runsOnSheet(doc, 'PLACEBLOCK')) {
+          if (state.name === 'PLACEBLOCK' && doc.activeSpace !== 'model' && !blockPlacesOnSheet(doc, doc.blocks[state.pendingText ?? ''])) {
             rejectModelCommandInPaperSpace('INSERT');
             return;
           }
@@ -18170,6 +18170,10 @@ export const App: React.FC = () => {
             appendLogs(['INSERT: Switch to Model Space before inserting blocks.']);
             return;
           }
+          if (sheet && !blockPlacesOnSheet(doc, doc.blocks[name])) {
+            rejectModelCommandInPaperSpace('INSERT');
+            return;
+          }
           const target = sheet ?? doc;
           if (
             currentTab.beditSession &&
@@ -18206,6 +18210,10 @@ export const App: React.FC = () => {
         onStartPlaceBlock={(name, scaleX, scaleY, rotDeg, fieldEntry) => {
           if (doc.activeSpace !== 'model' && !runsOnSheet(doc, 'PLACEBLOCK')) {
             appendLogs(['INSERT: Switch to Model Space before placing blocks on canvas.']);
+            return;
+          }
+          if (doc.activeSpace !== 'model' && !blockPlacesOnSheet(doc, doc.blocks[name])) {
+            rejectModelCommandInPaperSpace('INSERT');
             return;
           }
           if (

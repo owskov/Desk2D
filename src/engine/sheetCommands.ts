@@ -30,7 +30,6 @@ import type { ActiveCommandState, CommandActionResult } from './commandRunner';
 import { paperViewLayoutId } from '@core/paperSpaceView';
 import { trBi } from '@core/i18n';
 import { formatDrawingScale, parseDrawingScale } from '@core/drawingScale';
-import { parseCadInput } from '@core/coords';
 import { historyCount, historyLine, historyLineCount, historyPart, type HistoryText } from '@core/historyMessage';
 
 /** Commands from this group that are safe (and meaningful) while a Paper Space sheet is active. */
@@ -465,14 +464,12 @@ export function tryHandleSheetCommandInput(
         ],
       };
     }
-    // A point first, read like every typed point (#252): with the comma as x,y separator "0,2" is a corner, with the
-    // decimal comma choice it is the number 0.2 (= 5:1), and 10;20 is always a point. "1/20" stays the scale 1:20.
-    const read = parseCadInput(trimmed, state.basePoint ?? null);
-    if (read.kind === 'point') return tryHandleSheetCommandPoint(state, read.point, doc);
-    const commaNumber = read.kind === 'number' && trimmed.includes(',') ? (read.value > 0 ? read.value : null) : undefined;
-    const scaleRaw = upper === 'FIT' ? 0 : commaNumber !== undefined ? commaNumber : parseDrawingScale(trimmed);
-    if (scaleRaw !== null) {
-      const scale = scaleRaw;
+    // A corner first, as plain sheet mm in every drawing unit and with either comma choice: "0,2" is always a corner.
+    // Inch and foot marks are refused below. They follow the drawing's unit, so 1" would become 1 mm on the sheet.
+    const corner = parseXY(trimmed);
+    if (corner) return tryHandleSheetCommandPoint(state, corner, doc);
+    const scale = upper === 'FIT' ? 0 : parseDrawingScale(trimmed);
+    if (scale !== null) {
       return {
         nextState: { ...state, numbers: [scale, placed, state.numbers?.[2] ?? 0], ...mviewPrompt(state.step, scale, placed) },
         logs: [historyLine('MVIEW: New viewports will use scale {scale}.', { scale: scale > 0 ? scaleLabel(scale) : historyPart('Fit') })],
