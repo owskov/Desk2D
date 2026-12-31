@@ -1969,15 +1969,16 @@ const PlotModal: React.FC<{
             {precheckIssues.length > 0 && (
               // Name every item. Each opens the check on that item; the way back keeps these choices.
               <span className="plot-precheck-items" data-testid="plot-precheck-items">
-                {precheckIssues.map((c) =>
-                  onOpenPreExportCheck ? (
+                {precheckIssues.map((c) => {
+                  const label = c.key === 'unlinkedDims' ? tr(c.explanation) : `${tr(c.title)} (${c.count})`;
+                  return onOpenPreExportCheck ? (
                     <button key={c.key} type="button" className="mini-btn" data-testid={`plot-precheck-item-${c.key}`} onClick={() => openPreExportCheck(c.key)}>
-                      {`${tr(c.title)} (${c.count})`}
+                      {label}
                     </button>
                   ) : (
-                    <span key={c.key} data-testid={`plot-precheck-item-${c.key}`}>{`${tr(c.title)} (${c.count})`}</span>
-                  ),
-                )}
+                    <span key={c.key} data-testid={`plot-precheck-item-${c.key}`}>{label}</span>
+                  );
+                })}
               </span>
             )}
             {precheckIssues.length > 0 && onOpenPreExportCheck && (

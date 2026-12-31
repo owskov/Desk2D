@@ -10023,8 +10023,8 @@ export const App: React.FC = () => {
     const tab = tabsRef.current.find(t => t.tabId === currentTab.tabId);
     publishOutcome({
       cmd: analysis.cmd,
-      summary: unlinkedDimsBannerText(analysis.dimIds.length, 'en'),
-      summaryForLang: l => unlinkedDimsBannerText(analysis.dimIds.length, l),
+      summary: unlinkedDimsBannerText('en'),
+      summaryForLang: unlinkedDimsBannerText,
       tone: 'warn',
       persistent: true,
       changedIds: analysis.dimIds,

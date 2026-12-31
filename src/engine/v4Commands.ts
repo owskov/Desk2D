@@ -703,7 +703,9 @@ export function tryStartV4Command(
         executed: true,
         openDialog: 'preflight',
         logs: [
-          historyLine('PREEXPORTAUDIT: {counts}.', {
+          historyLine(n('unlinkedDims') > 0
+            ? 'PREEXPORTAUDIT: {counts}. Check all dimensions and center marks against the geometry, even those not highlighted.'
+            : 'PREEXPORTAUDIT: {counts}.', {
             counts: historyJoin([
               historyCount(n('database'), '1 drawing error', '{count} drawing errors'),
               historyCount(n('zeroLength'), '1 zero-length object', '{count} zero-length objects'),
@@ -711,7 +713,6 @@ export function tryStartV4Command(
               historyCount(n('openEnds'), '1 loose line end', '{count} loose line ends'),
               historyCount(n('doublePaths'), '1 double path', '{count} double paths'),
               historyCount(n('dimOverlap'), '1 overlapping dimension text', '{count} overlapping dimension texts'),
-              ...(n('unlinkedDims') > 0 ? [historyCount(n('unlinkedDims'), '1 dimension left behind', '{count} dimensions left behind')] : []),
               historyCount(n('stackedBlocks'), '1 stacked block copy', '{count} stacked block copies'),
               historyCount(n('hidden'), '1 hidden or non-printing object', '{count} hidden or non-printing objects'),
             ]),

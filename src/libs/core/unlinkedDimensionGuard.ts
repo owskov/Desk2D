@@ -3,7 +3,7 @@ import type { CadDocument, CadEntity, DimensionAssocRef, DimensionEntity, Dimens
 import { jambVisitor, resolveJamb } from './jambDimensions';
 import { getLayerMap, isEntityLocked, isEntityVisible } from './colors';
 import { getCachedRegionSnapData } from './regionSnap';
-import { trFmt, trUi, type AppLanguage } from './i18n';
+import { trUi, type AppLanguage } from './i18n';
 
 // maal-modtaget-kobling-01: when geometry is moved, stretched, rotated or scaled in a received drawing whose
 // dimensions have no file link (DIMASSOC), an unlinked dimension whose measurement point lay precisely on that
@@ -1030,8 +1030,7 @@ export function clearUnlinkedDimBannerSuppression(suppressedTabs: Set<string>, t
 
 // ---------- Localized short messages (all 13 languages via UI catalog) ----------
 
-export function unlinkedDimsBannerText(count: number, lang: AppLanguage): string {
-  return count === 1
-    ? trUi('1 dimension did not follow.', lang)
-    : trFmt('{count} dimensions did not follow.', { count }, lang);
+// The detected IDs drive Show, but other dimensions and center marks can also be stale.
+export function unlinkedDimsBannerText(lang: AppLanguage): string {
+  return trUi('Check all dimensions and center marks against the geometry, including those Show does not highlight.', lang);
 }

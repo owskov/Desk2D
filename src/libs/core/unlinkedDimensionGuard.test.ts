@@ -13,6 +13,8 @@ import {
   type CadEntity,
   type DimensionEntity,
 } from '@core/index';
+import { writtenHistoryLine } from './historyMessage';
+import { loadAppLanguage, SUPPORTED_APP_LANGUAGES, trUi } from './i18n';
 import * as guard from './unlinkedDimensionGuard';
 import {
   clearUnlinkedDimBannerSuppression,
@@ -93,6 +95,27 @@ const dimVal = (doc: CadDocument, id: string): number =>
   Number(computeDimensionGeometry(dimById(doc, id), doc).value.toFixed(3));
 
 describe('unlinkedDimensionGuard — received drawings warn without linking', () => {
+  it('warns about all dimensions and center marks, including those outside Show, in every UI language', async () => {
+    const before = makePlateWithUnlinkedDims();
+    const after = trackUnlinkedDimensionsInPatch(before, {
+      ...before, entities: before.entities.map(e => e.id === 'hole1' ? translateEntity(e, 15, 0) : e),
+    }, 'MOVE');
+    const [history] = startCommand('PREEXPORTAUDIT', after, new Set<string>()).logs!;
+    for (const lang of SUPPORTED_APP_LANGUAGES) {
+      expect(await loadAppLanguage(lang)).toBe(true);
+      const banner = guard.unlinkedDimsBannerText(lang);
+      const check = getPreExportCheck(after, lang).find(c => c.key === 'unlinkedDims')!;
+      expect(banner).toContain(trUi('Show', lang));
+      expect(writtenHistoryLine(history, lang) ?? history).toContain(check.explanation);
+      expect(banner + check.explanation).not.toMatch(/\d|\{count\}/);
+      if (lang !== 'en') {
+        expect(banner).not.toBe(guard.unlinkedDimsBannerText('en'));
+        expect(check.explanation).not.toContain('Check all dimensions');
+      }
+    }
+    expect(guard.unlinkedDimsBannerText('en')).toBe('Check all dimensions and center marks against the geometry, including those Show does not highlight.');
+  });
+
   it('detects unlinked linear dim left behind on MOVE and never offers or applies a link', () => {
     const before = makePlateWithUnlinkedDims();
     const rawAfter: CadDocument = {

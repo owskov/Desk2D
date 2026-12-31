@@ -117,7 +117,9 @@ export default {
         await bar.waitFor({ timeout: 5000 });
         const showBtn = page.getByTestId('outcome-zoom-btn');
         assert(await showBtn.isVisible(), 'Expected Show button');
-        assert((await bar.textContent() ?? '').includes('did not follow'), 'Expected the dimensions-did-not-follow notice');
+        const warning = 'Check all dimensions and center marks against the geometry, including those Show does not highlight.';
+        const check = 'Check all dimensions and center marks against the geometry, even those not highlighted.';
+        assert((await bar.textContent() ?? '').includes(warning), 'Expected the warning about the limits of Show');
         assert(!(await page.getByTestId('outcome-link-dims-btn').isVisible().catch(() => false)), 'No one-click link may be offered');
         assert(!/\blink\b/i.test(await bar.textContent() ?? ''), 'The notice must not promise a link');
 
@@ -128,12 +130,13 @@ export default {
         // Clicking Show keeps the bar open
         await showBtn.click();
         await waitRaf(page);
-        assert(await bar.isVisible(), 'Show must keep the notice open');
+        assert(await bar.isVisible() && (await bar.textContent() ?? '').includes(warning), 'Show must keep the full warning open');
 
         // Plot dialog warns about left-behind dimension without promising a link (and Download remains enabled)
         await submitCli(page, 'PLOT');
         const item = page.getByTestId('plot-precheck-item-unlinkedDims');
         await item.waitFor({ timeout: 5000 });
+        assert((await item.textContent()) === check, 'Plot must warn without a partial count');
         assert(!/\blink them\b/i.test(await item.textContent() ?? ''), 'Pre-Export Check must not promise linking');
         await page.keyboard.press('Escape');
         await waitRaf(page);
@@ -142,7 +145,7 @@ export default {
         assert(Math.abs(cur.p2x - 30) < 1e-3 && !cur.linked, 'Plot check must not change the dimension');
 
         const pre = await preExportRow();
-        assert(pre.visible && /Check them before exporting/.test(pre.text) && !/link them|Link dimensions|Linked \d/.test(pre.text),
+        assert(pre.visible && pre.text.includes(check) && !/link them|Link dimensions|Linked \d/.test(pre.text),
           `Pre-Export Check must show the left-behind dimension without a link promise: ${pre.text}`);
 
         // Ctrl+Z undoes Move (hole back to 30, dimension unchanged)
@@ -161,7 +164,7 @@ export default {
         await submitCli(page, '30,45');
         await submitCli(page, '45,45');
         await waitRaf(page);
-        await page.getByTestId('command-outcome-bar').filter({ hasText: 'did not follow' }).waitFor({ timeout: 5000 });
+        await page.getByTestId('command-outcome-bar').filter({ hasText: 'Check all dimensions and center marks' }).waitFor({ timeout: 5000 });
         await page.getByTestId('outcome-dismiss-btn').click();
         await waitRaf(page);
 
@@ -170,7 +173,7 @@ export default {
         await submitCli(page, '130,45');
         await submitCli(page, '120,45');
         await waitRaf(page);
-        assert(!(await page.getByTestId('command-outcome-bar').filter({ hasText: 'did not follow' }).isVisible().catch(() => false)), 'Banner must not repeat on consecutive move after dismissal');
+        assert(!(await page.getByTestId('command-outcome-bar').filter({ hasText: 'Check all dimensions and center marks' }).isVisible().catch(() => false)), 'Banner must not repeat on consecutive move after dismissal');
         return 'Suppressed repeated banner on second consecutive move';
       });
 

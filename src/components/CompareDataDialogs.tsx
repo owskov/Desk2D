@@ -1198,7 +1198,7 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
         {fromPlot !== null && onRunHostAction && (
           <div className="preflight-from-plot warning-box" data-testid="preflight-from-plot" role="status">
             <span>
-              {plotItem
+              {plotItem && plotItem.key !== 'unlinkedDims'
                 ? trFmt('From the PDF dialog: {item} ({count})', { item: tr(plotItem.title), count: plotItem.count }, uiLang)
                 : tr('From the PDF dialog')}
             </span>
@@ -1255,7 +1255,8 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
               </div>
               <label><input type="checkbox" checked={join} onChange={e => setJoin(e.target.checked)}/> {tr("Join matching lines on the same layer (0.001 mm)")}</label>
               {cleanup.skipped.map(note => <div key={note}>{tr(note)}</div>)}
-              <div>{cleanup.remaining.length ? (tr("Still to review: ")) + cleanup.remaining.map(c => tr(c.title, 'preflightRemaining') + ' (' + c.count + ')').join(', ') : (tr("No remaining pre-export findings."))}</div>
+              <div>{cleanup.remaining.length ? (tr("Still to review: ")) + cleanup.remaining.map(c =>
+                c.key === 'unlinkedDims' ? tr(c.title) : tr(c.title, 'preflightRemaining') + ' (' + c.count + ')').join(', ') : (tr("No remaining pre-export findings."))}</div>
               {cleanup.changed ? <button className="mini-btn accent" onClick={applyCleanup}>{traceActive ? tr('Exit trace and apply cleanup') : tr("Apply cleanup")}</button> : <span>{tr("Nothing to change.")}</span>}
             </>}
             <button className="mini-btn" onClick={cancelPreview}>{tr("Cancel preview")}</button>
@@ -1280,7 +1281,7 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
                 aria-current={c.key === fromPlot ? 'true' : undefined}
               >
                 <div className="preflight-head">
-                  <span className="preflight-badge">{c.count > 0 ? c.count : '✓'}</span>
+                  <span className="preflight-badge">{c.key === 'unlinkedDims' ? '!' : c.count > 0 ? c.count : '✓'}</span>
                   <strong>{tr(c.title)}</strong>
                 </div>
                 <div className="preflight-text">
