@@ -126,6 +126,20 @@ try {
       await page.waitForFunction(() => document.documentElement.lang === 'da', null, { timeout: 10000 });
     }
     await ui('chat').getByText(language === 'da' ? /Installér eller skift/ : /Install or switch/).waitFor();
+    // The Quick Bar (Preview) takes a row above the panel. With it, every starter must still be reachable by scrolling;
+    // without it, they all fit at once.
+    if (language === 'en') {
+      await page.getByTestId('quick-band').waitFor();
+      const lastStarter = ui('chat').locator('.local-prompts button').last();
+      await lastStarter.scrollIntoViewIfNeeded();
+      assert.ok(await ui('chat').evaluate(el => {
+        const area = el.querySelector('.local-scroll').getBoundingClientRect();
+        const last = el.querySelector('.local-prompts button:last-child').getBoundingClientRect();
+        return last.top >= area.top && last.bottom <= area.bottom;
+      }), 'The last starter cannot be reached next to the Quick Bar');
+      await page.getByTestId('quick-band-hide').click();
+      await page.getByTestId('quick-band').waitFor({ state: 'detached' });
+    }
     assert.ok(await ui('chat').evaluate(el => {
       const area = el.querySelector('.local-scroll').getBoundingClientRect();
       const last = el.querySelector('.local-prompts button:last-child').getBoundingClientRect();
@@ -623,6 +637,14 @@ try {
   await page.getByTestId('lang-opt-da').click();
   await page.waitForFunction(() => document.documentElement.lang === 'da', null, { timeout: 10000 });
   await commandBar.pressSequentially('CIR');
+  // Up on a half-typed name recalls the earlier command and Down brings the typed text back. Once the person is in the
+  // list, Up and Down move in it.
+  await commandBar.press('ArrowUp');
+  assert.equal(await commandBar.inputValue(), 'CIRCLE');
+  await commandBar.press('ArrowDown');
+  assert.equal(await commandBar.inputValue(), 'CIR');
+  await commandBar.press('ArrowDown');
+  assert.equal(await picked.innerText(), 'CIRCLE');
   await commandBar.press('ArrowUp');
   assert.equal(await picked.innerText(), await suggestions.locator('.cli-auto-name').last().innerText());
   await commandBar.press('ArrowDown');

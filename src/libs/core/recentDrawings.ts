@@ -321,6 +321,9 @@ export function createIdbRecentBackend(factory: IDBFactory | undefined = typeof 
         tx.onerror = () => reject(tx.error);
         tx.onabort = () => reject(tx.error);
       });
+      // A refused write (WebKit cannot keep a file copy in a private window) fails the request first; the transaction's
+      // own failure is then already answered by the fallback below.
+      done.catch(() => undefined);
       const result = await idbRequest(work(tx.objectStore(RECENT_STORE)));
       await done;
       return result;

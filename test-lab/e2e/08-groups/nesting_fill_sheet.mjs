@@ -169,7 +169,7 @@ export default {
         ]);
         const dxf = await readFile(await download.path(), 'utf8');
         const counts = countDxfPolylines(dxf);
-        assert(counts.frames === 1, 'one reference frame in the sheet file');
+        assert(counts.frames === 0, 'no sheet frame in the file unless it is chosen');
         assert(counts.parts === placed, `sheet DXF holds ${counts.parts} parts, the studio shows ${placed}`);
         // One sheet: no sheet choice beside the button, and the message counts the parts in the file (nesting-alle-plader-01).
         assert((await page.getByTestId('nest-export-scope').count()) === 0, 'one sheet needs no choice of sheets');

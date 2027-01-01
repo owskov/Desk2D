@@ -11,9 +11,8 @@
 //   C. Inches, kerf 0.125 in: 4.125 × 2.125 in; 0.1254 in (0.01 mm more) is blocked, then 4.1254 × 2.1254 in.
 //   D. After 2D Nesting with kerf on the sheets, a packed hole moved by 0.01 mm: Export DXF › Sheets only and Batch ZIP
 //      are not written, the notice has one click, after it the sheet file has the new path (r 8.5, moved 0.01).
-//   E. Laser Studio on a plate with current toolpaths: the details say it cuts 2 toolpaths (3 mm kerf) instead of the
-//      outlines; the DXF has the 103 × 53 path and the r 8.5 hole, once each, no bridges and no 100 × 50 / r 10
-//      outline. With the hole moved: the row is not made, one click makes the toolpaths again, the row follows.
+//   E. Laser Studio on a plate with generated toolpaths, current or out of date: a plain reason, no file, no Apply,
+//      and the drawing is unchanged.
 //   F. Line + TEXT on ENGRAVE selected: the studio, the G-code and the DXF message say the text is not cut (TXTEXP).
 
 import { readFile } from 'node:fs/promises';
@@ -166,21 +165,6 @@ function plateFacts(shapes) {
     ox: outer ? outer.minX : NaN,
     text: `${polys.map(sizeOf).join(', ')} | ${circles.map((c) => `r ${c.r.toFixed(4)} @ ${c.cx.toFixed(4)},${c.cy.toFixed(4)}`).join(', ')}`,
   };
-}
-
-function unzipStored(buf) {
-  const out = new Map();
-  let p = 0;
-  while (p + 30 <= buf.length && buf.readUInt32LE(p) === 0x04034b50) {
-    const size = buf.readUInt32LE(p + 18);
-    const nameLen = buf.readUInt16LE(p + 26);
-    const extraLen = buf.readUInt16LE(p + 28);
-    const name = buf.subarray(p + 30, p + 30 + nameLen).toString('utf8');
-    const s = p + 30 + nameLen + extraLen;
-    out.set(name, buf.subarray(s, s + size));
-    p = s + size;
-  }
-  return out;
 }
 
 export default {
@@ -416,7 +400,7 @@ export default {
         return blocked;
       });
 
-      await recordStep('E · Laser Studio', 'Open plate › CNC / CAM Kerf 3 › Tools › Laser Studio › Cut CAM_KERF › Save · MOVE hole @0.01,0 › Laser Studio › Refresh › Cut CAM_KERF › Save', '103 × 53 and r 8.5 once each, no bridges; stale blocked with one click', async () => {
+      await recordStep('E · Laser Studio', 'Open plate › CNC / CAM Kerf 3 › Tools › Laser Studio · MOVE hole @0.01,0 › Laser Studio', 'Generated toolpaths block the studio with a plain reason: no file, no apply, drawing unchanged', async () => {
         await openDxf('kerf-laser.dxf', plateDxf(100, 50, 20, 4));
         await openCam();
         await page.getByTestId('cam-scope-all').check();
@@ -424,54 +408,30 @@ export default {
         await applyKerf();
         await closeCam();
         const studio = page.getByTestId('batch-file-studio');
-        const openStudio = async () => {
+        const blockedStudio = async () => {
+          const before = JSON.stringify((await getActiveDoc(page)).entities);
+          assert(before.includes('camKerf'), 'the drawing holds generated toolpaths');
           await clickRibbonTab(page, 'Tools');
           await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="AILASER"]').first().click();
           await studio.waitFor({ state: 'visible', timeout: 5000 });
-          // With Preview on (Laser-Heal) the open drawing is suggested, not loaded by itself (laser-heal-ux-01).
-          await page.waitForFunction(() => document.querySelector('[data-testid="ailaser-suggest-load"]') || document.querySelector('[data-testid="bfs-row"]'), null, { timeout: 15000 });
-          const load = page.getByTestId('ailaser-suggest-load');
-          if (await load.isVisible().catch(() => false)) await load.click();
+          const err = page.getByTestId('bfs-preview-error');
+          await err.waitFor({ state: 'visible', timeout: 15000 });
+          const text = await err.innerText();
+          assert(/CAM toolpaths in this drawing could cause missing cuts or cut an edge twice/.test(text) &&
+            /No file was written and the drawing is unchanged/.test(text), `the studio says why: "${text}"`);
+          assert(await page.getByTestId('bfs-save').isDisabled(), 'no file can be saved');
+          assert(await page.getByTestId('bfs-apply-drawing').isDisabled(), 'nothing can be applied');
+          await page.keyboard.press('Escape');
+          const discard = page.getByTestId('bfs-confirm-discard');
+          if (await discard.isVisible().catch(() => false)) await discard.click();
+          await studio.waitFor({ state: 'detached', timeout: 5000 });
+          assert(JSON.stringify((await getActiveDoc(page)).entities) === before, 'the drawing is unchanged');
+          return text;
         };
-        const saveFile = async () => {
-          // A fresh Studio session must ask about the generated layer, even after refreshing stale toolpaths.
-          const kerf = page.locator('[data-testid="laser-plan-unknown"][data-layer="CAM_KERF"]');
-          await kerf.waitFor({ state: 'visible' });
-          assert(await page.getByTestId('bfs-save').isDisabled(), 'Saving waits for the CAM_KERF role');
-          await kerf.getByTestId('laser-plan-role-cut').click();
-          await kerf.waitFor({ state: 'detached' });
-          const { name, bytes } = await download(() => page.getByTestId('bfs-save').click());
-          const text = /\.zip$/i.test(name) ? [...unzipStored(bytes).values()][0].toString('utf8') : bytes.toString('utf8');
-          return plateFacts(readDxfShapes(text));
-        };
-        await openStudio();
-        await page.getByTestId('ailaser-ready-badge').waitFor({ state: 'visible', timeout: 15000 });
-        const notes = await page.getByTestId('ailaser-notes').innerText();
-        assert(/Cuts 2 kerf toolpaths from CNC \/ CAM \(3 mm kerf\) instead of their outlines/.test(notes), `the studio says what it cuts: "${notes}"`);
-        const a = await saveFile();
-        assert(a.polys === 1 && a.circles === 1 && a.other === 0 && close(a.w, 103) && close(a.h, 53) && close(a.r, 8.5), `laser file: ${a.text} (+${a.other} other)`);
-        await page.keyboard.press('Escape');
-        const discard = page.getByTestId('bfs-confirm-discard');
-        if (await discard.isVisible().catch(() => false)) await discard.click();
-        await studio.waitFor({ state: 'detached', timeout: 5000 });
-        const h = await hole(10);
-        await move(h, 0.01, 0);
-        await openStudio();
-        const err = page.getByTestId('bfs-preview-error');
-        await err.waitFor({ state: 'visible', timeout: 15000 });
-        const errText = await err.innerText();
-        assert(/1 kerf toolpath is out of date/.test(errText), `the row is not made: "${errText}"`);
-        const banner = page.getByTestId('ailaser-kerf-stale');
-        assert(/1 kerf toolpath is out of date/.test(await banner.innerText()), 'the studio says it above the rules');
-        await page.getByTestId('ailaser-kerf-refresh').click();
-        await page.getByTestId('ailaser-ready-badge').waitFor({ state: 'visible', timeout: 15000 });
-        assert((await banner.count()) === 0, 'the banner goes once the toolpaths are current');
-        const b = await saveFile();
-        assert(b.polys === 1 && b.circles === 1 && b.other === 0 && close(b.cx, 50.01) && close(b.r, 8.5) && close(b.w, 103), `after one click: ${b.text}`);
-        await page.keyboard.press('Escape');
-        if (await discard.isVisible().catch(() => false)) await discard.click();
-        await studio.waitFor({ state: 'detached', timeout: 5000 });
-        return `"${notes.match(/Cuts[^.]*\./)?.[0]}" → ${a.text} · moved: "${errText.slice(0, 90)}" → one click → ${b.text}`;
+        const fresh = await blockedStudio();
+        await move(await hole(10), 0.01, 0);
+        await blockedStudio();
+        return `current and moved: "${fresh.replace(/\s+/g, ' ').slice(0, 90)}"`;
       });
 
       await recordStep('F · marking text', 'Open marks.dxf › select line + text › CNC / CAM › G-code › DXF', 'The studio, the G-code and the DXF message name the text and TXTEXP', async () => {

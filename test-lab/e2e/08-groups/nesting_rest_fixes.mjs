@@ -441,10 +441,11 @@ export default {
           assert(!(await page.locator('.nest-view-controls input[type="checkbox"]').first().isChecked()), 'Remembered preview Labels=false');
           assert((await page.locator('[data-testid="nest-part-row"]').nth(2).locator('.nest-part-name').innerText()).includes('Washer_A'), 'Remembered renamed Washer_A');
 
-          // 1) Turn ON NEST_SHEET and NEST_LABELS in Options, export combined all-sheets DXF -> verify layers, colors, Washer_A, (0,0)
+          // 1) One option turns ON both NEST_SHEET and NEST_LABELS in Options, export combined all-sheets DXF -> verify layers, colors, Washer_A, (0,0)
           await page.getByTestId('nest-options-btn').click();
-          await page.getByTestId('nest-opt-dxf-frames').check();
-          await page.getByTestId('nest-opt-dxf-labels').check();
+          const framesInDxf = page.getByTestId('nest-opt-dxf-frames');
+          assert(!(await framesInDxf.isChecked()), 'Frame and labels are off by default');
+          await framesInDxf.check();
           await page.getByTestId('nest-options-btn').click();
 
           await page.waitForFunction(() => !document.querySelector('[data-testid="nest-export-dxf-btn"]')?.hasAttribute('disabled'), null, { timeout: 15000 });

@@ -1463,8 +1463,8 @@ export default {
           assert(JSON.stringify((await summary()).selectionIds.sort()) === JSON.stringify(selection), 'Preview changed the selection');
           if (n === 2) {
             await clickRibbonTool(page, /^Laser Studio$/i);
-            await page.getByTestId('ailaser-suggest-load').waitFor({ state: 'visible', timeout: 10000 });
-            assert(await rows.count() === 0, 'An ordinary opening reused the audited drawing');
+            await rows.first().waitFor({ state: 'visible', timeout: 10000 });
+            assert(await rows.count() === 1 && (await rows.innerText()).includes('Current drawing'), 'An ordinary opening shows the open drawing once');
             await page.keyboard.press('Escape');
             await noModal();
           }

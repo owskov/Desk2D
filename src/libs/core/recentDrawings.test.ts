@@ -9,6 +9,7 @@ import {
   STORAGE_RESERVE_BYTES,
   copyFits,
   copyFileOf,
+  createIdbRecentBackend,
   findSameRecent,
   readRecent,
   recentDrawingsAvailable,
@@ -265,6 +266,56 @@ describe('recent drawings (browser edition)', () => {
       expect(fetchSpy).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();
+    }
+  });
+
+  it('keeps the name and leaves no unhandled error when the browser refuses a file copy (WebKit private window)', async () => {
+    // The browser reports the refused request first and then ends the transaction without an error of its own.
+    const rows = new Map<string, RecentEntry>();
+    const transaction = () => {
+      const tx: Record<string, unknown> = { error: null };
+      const fire = (on: string) => (tx[on] as (() => void) | undefined)?.();
+      const request = (work: () => unknown, refuse = false) => {
+        const req: Record<string, unknown> = { error: null };
+        setTimeout(() => {
+          if (refuse) {
+            req.error = new Error('BlobURLs are not yet supported');
+            (req.onerror as () => void)();
+            setTimeout(() => fire('onabort'), 0);
+          } else {
+            req.result = work();
+            (req.onsuccess as () => void)();
+            setTimeout(() => fire('oncomplete'), 0);
+          }
+        }, 0);
+        return req;
+      };
+      tx.objectStore = () => ({
+        getAll: () => request(() => [...rows.values()]),
+        put: (e: RecentEntry) => request(() => { rows.set(e.id, e); return e.id; }, Boolean(e.copy)),
+      });
+      return tx;
+    };
+    const factory = {
+      open: () => {
+        const req: Record<string, unknown> = { result: { transaction } };
+        setTimeout(() => (req.onsuccess as () => void)(), 0);
+        return req;
+      },
+    } as unknown as IDBFactory;
+    const unhandled = vi.fn();
+    const proc = (globalThis as unknown as { process: { on(e: string, f: () => void): void; off(e: string, f: () => void): void } }).process;
+    proc.on('unhandledRejection', unhandled);
+    try {
+      const store = createIdbRecentBackend(factory);
+      await rememberRecent(store, { name: 'plan.f2d', how: 'downloaded', bytes: blob('x') }, { now: 5 });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      const [kept] = await store.all();
+      expect(kept).toMatchObject({ name: 'plan.f2d', at: 5 });
+      expect(kept.copy).toBeUndefined();
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      proc.off('unhandledRejection', unhandled);
     }
   });
 });

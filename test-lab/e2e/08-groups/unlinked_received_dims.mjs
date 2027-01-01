@@ -75,6 +75,7 @@ export default {
       // findings (no green tick that could be read as "all dimensions are fine" in an opened drawing).
       const preExportRow = async () => {
         await page.keyboard.press('Escape');
+        await ctx.clickRibbonTab(page, 'Tools');
         await clickRibbonTool(page, /^Pre-Export Check$/i);
         await page.locator('[data-tool-panel="preflight"]').waitFor({ state: 'visible', timeout: 4000 });
         await page.getByTestId('preflight-summary').waitFor({ timeout: 4000 });

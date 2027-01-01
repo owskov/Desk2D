@@ -1,6 +1,6 @@
 // Suite 08 · 8.G[jogged_leader_arc_dim] — Real-mouse workflow for:
 // A/B: DIMJOGGED on a large R420 arc (live preview at step 1 & step 2, arrowhead on arc, tight BBox not -310)
-// C: Left-pointing LEADER (text rendered strictly to the left of landing, clear of leader line) + DIMINSPECT
+// C: Left-pointing LEADER (text starts at the landing point) + DIMINSPECT
 // D: DIMARC on right semicircle (label strictly clear to the right of the dimension arc) + Ctrl+Z undo.
 export default {
   id: 'jogged_leader_arc_dim',
@@ -113,8 +113,8 @@ export default {
             await waitRaf(page);
           });
 
-        // --- C: Left-pointing LEADER text strictly left of landing ---
-        await ctx.recordStep('Left-pointing LEADER places text left of landing', 'Ribbon > Annotate > Leader',
+        // --- C: LEADER text starts at the landing point, also when the leader points left ---
+        await ctx.recordStep('Left-pointing LEADER starts its text at the landing', 'Ribbon > Annotate > Leader',
           `Mouse, ${viewport.width}`, async () => {
             await tool('Annotate', /^Leader$/i, 'LEADER');
             await click(28, 42);
@@ -123,11 +123,13 @@ export default {
             await ctx.submitCli(page, 'HOLE 1 LEFT');
             await waitRaf(page);
 
-            const leftTextInk = await inkBox(-58, 37, -21.5, 47);
-            assert(leftTextInk > 0, `Left-pointing LEADER must draw text strictly left of x=-20 (got ${leftTextInk} px)`);
-            // Region above the horizontal leader line between landing (-20) and left bracket edge (0) must have 0 text ink
-            const lineAboveInk = await inkBox(-16, 44.5, -2, 48.5);
-            assert(lineAboveInk === 0, `Left-pointing LEADER text must not overlap the leader line (got ${lineAboveInk} px)`);
+            const leader = (await getActiveDoc(page)).entities.find((e) => e.type === 'leader');
+            assert(leader?.text === 'HOLE 1 LEFT', `Expected the leader with its text, got ${JSON.stringify(leader)}`);
+            // The text runs right from the landing (-20, 42), the same way on screen and in every export.
+            const textInk = await inkBox(-20, 42.6, 0, 47);
+            assert(textInk > 0, `LEADER must draw its text from the landing at x=-20 (got ${textInk} px)`);
+            const leftInk = await inkBox(-58, 37, -21.5, 47);
+            assert(leftInk === 0, `LEADER must draw nothing left of its landing (got ${leftInk} px)`);
           });
 
         // --- D: DIMARC on right semicircle keeps label clear to the right of dim arc ---

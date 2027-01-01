@@ -168,24 +168,20 @@ export default {
           await waitRaf(page);
           return `${clouds(saved)} clouds on REVISION_CLOUDS, one undo step, second click adds none, Ctrl+Z removes all`;
         });
-        await recordStep('Compare to laser DXF', 'Output > Laser file (DXF)', 'Keep dimensions, never the five clouds', async () => {
+        await recordStep('Compare to DXF', 'Output > Export DXF', 'The saved clouds follow the drawing, and clearing the compare result changes nothing', async () => {
           await page.evaluate(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined, configurable: true }));
           await page.getByRole('button', { name: 'Clear compare result' }).click();
           await clickRibbonTab(page, 'Output');
-          await page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: 'Laser file (DXF)' }).first().click();
-          const keep = page.getByTestId('confirm-dialog-secondary');
-          await keep.waitFor({ timeout: 5000 });
-          assert(/Keep them/.test(await keep.innerText()), 'Expected the choice to keep dimensions and sheets');
           const download = page.waitForEvent('download', { timeout: 8000 });
-          await keep.click();
-          const file = path.join(tmpDir, 'plate-laser.dxf');
+          await page.locator('.cad-ribbon-strip [data-ribbon-cmd="DXFOUT"]').first().click();
+          const file = path.join(tmpDir, 'plate-compare.dxf');
           await (await download).saveAs(file);
           const dxf = fs.readFileSync(file, 'utf8');
-          assert(!dxf.includes('REVISION_CLOUDS') && /\nDIMENSION\r?\n/.test(dxf) && /\nCIRCLE\r?\n/.test(dxf),
-            'The laser DXF contains clouds or lost the dimension or holes');
+          assert(dxf.includes('REVISION_CLOUDS') && /\nDIMENSION\r?\n/.test(dxf) && /\nCIRCLE\r?\n/.test(dxf),
+            'The DXF lost the clouds, the dimension or the holes');
           const state = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
-          assert(state.entityCountsByLayer?.REVISION_CLOUDS === 5, 'Laser export modified the drawing');
-          return 'Dimension and holes in DXF, five clouds only in the drawing';
+          assert(state.entityCountsByLayer?.REVISION_CLOUDS === 5, 'DXF export modified the drawing');
+          return 'Dimension, holes and clouds in the DXF, five clouds still in the drawing';
         });
         assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Console/page errors in compare list/CSV');
       } finally {

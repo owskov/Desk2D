@@ -192,10 +192,12 @@ export default {
 
       await recordStep('Material choices', 'Combine, separate, apply and reopen in Danish', 'Only the sheet DXF action remains', async () => {
         for (const mode of ['combined', 'separate']) {
+          // An answered question is one line until Change opens it again.
+          await page.getByTestId('nest-material-change').click();
           await page.getByTestId('nest-material-' + mode).click();
           await waitRaf(page);
           await checkExports();
-          assert(await page.getByTestId('nest-material-' + mode).getAttribute('aria-pressed') === 'true', mode);
+          assert(await page.getByTestId('nest-material-bar').getAttribute('data-mode') === mode, mode);
         }
         await page.getByTestId('nest-apply-btn').click();
         await page.waitForFunction(() => !document.querySelector('.nest-studio-modal'), null, { timeout: 15000 });

@@ -256,8 +256,8 @@ export default {
           assert(new RegExp(`sheet_${i + 1}\\.dxf$`).test(entry), `file ${i + 1} is named after its sheet: ${entry}`);
           expectSheet(facts, FACIT[i], entry);
           expectZeroed(facts, entry);
-          assert(read.frames.length === 1 && read.labels.length === 1 && read.labels[0] === `Sheet ${i + 1}`, `${entry}: numbered reference frame`);
-          // Apart from the sheet number, no text. The bend line travels as marking on its own layer.
+          assert(read.frames.length === 0 && read.labels.length === 0, `${entry}: no frame or sheet number unless it is chosen`);
+          // No text. The bend line travels as marking on its own layer.
           assert(!read.other.TEXT && Object.keys(read.otherAt).every((k) => k === 'LINE@BEND'), `${entry}: no text, lines only on BEND: ${JSON.stringify(read.otherAt)}`);
           bendLines += read.otherAt['LINE@BEND'] ?? 0;
           seen.push(`${entry}: ${facts.parts} parts, ${facts.contours} contours (${facts.holes} holes), ${boxText(facts.box)}`);
@@ -279,7 +279,7 @@ export default {
         const name = download.suggestedFilename();
         assert(/all_sheets\.dxf$/.test(name), `one DXF of all sheets: ${name}`);
         const read = readDxf((await bytesOf(download)).toString('utf8'));
-        assert(read.frames.length === 2 && read.labels.join(',') === 'Sheet 1,Sheet 2', 'both numbered reference frames');
+        assert(read.frames.length === 0 && read.labels.length === 0, 'no frames or sheet numbers unless they are chosen');
         const groups = splitSheets(read.contours);
         assert(groups.length === 2, `the 2 sheets lie side by side in the file, got ${groups.length} groups`);
         groups.forEach((g, i) => expectSheet(sheetFacts(g), FACIT[i], `${name} sheet ${i + 1}`));
@@ -296,7 +296,7 @@ export default {
         const name = download.suggestedFilename();
         assert(/sheet_2\.dxf$/.test(name), `sheet 2 only: ${name}`);
         const read = readDxf((await bytesOf(download)).toString('utf8'));
-        assert(read.frames.length === 1 && read.labels.join(',') === 'Sheet 2', 'only the sheet 2 reference frame');
+        assert(read.frames.length === 0 && read.labels.length === 0, 'no frame or sheet number unless it is chosen');
         const facts = sheetFacts(read.contours);
         expectSheet(facts, FACIT[1], name);
         expectZeroed(facts, name);

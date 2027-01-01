@@ -112,7 +112,7 @@ export default {
           await studio.waitFor({ state: 'visible', timeout: 5000 });
           const title = (await studio.locator('.bfs-header h3').innerText()).trim();
           assert(title === 'Laser Studio', `Studio title "${title}"`);
-          assert(/\.dxf\b/i.test(await studio.getByTestId('ailaser-start').innerText()), 'The empty studio says it takes DXF files');
+          assert(/\bDXF\b/.test(await studio.innerText()), 'The empty studio says it takes DXF files');
 
           await dropFile('plyta.dxf', makePolishPlateDxf());
           // Before a choice: the yellow warning, never green.
@@ -132,8 +132,8 @@ export default {
           const blocked = page.locator('[data-testid="bfs-row"]').first().getByTestId('bfs-blocked');
           assert(await blocked.isVisible(), 'The file is kept out of Save until KONTROLA_QC has a choice');
           assert(/choose Cut, Engrave or Leave out for KONTROLA_QC/.test((await blocked.getAttribute('title')) || ''), `⛔ reason: "${await blocked.getAttribute('title')}"`);
-          const applyBtn = page.getByTestId('ailaser-heal-apply');
-          assert(await applyBtn.isDisabled(), 'Apply plan to drawing waits for the choice');
+          const applyBtn = page.getByTestId('bfs-apply-drawing');
+          assert(await applyBtn.isDisabled(), 'Apply to Drawing waits for the choice');
           assert(/choose Cut, Engrave or Leave out for KONTROLA_QC/.test((await applyBtn.getAttribute('title')) || ''), `Apply says why: "${await applyBtn.getAttribute('title')}"`);
           // The After view keeps unchanged paths in their role colours with Show changes on (no grey).
           const showChanges = page.getByTestId('ailaser-show-changes');
@@ -211,8 +211,7 @@ export default {
 
           const undo0 = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().undoDepth);
           const n0 = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().entityCount);
-          const footer = page.getByTestId('bfs-apply-drawing');
-          await ((await footer.count()) > 0 ? footer : page.getByTestId('ailaser-heal-apply')).click();
+          await page.getByTestId('bfs-apply-drawing').click();
           await page.waitForFunction((u) => window.__DESK2D_TEST__.getStateSummary().undoDepth === u + 1, undo0, { timeout: 8000 });
           if (await studio.isVisible()) await closeStudio();
           await ctx.waitRaf(page);
@@ -227,7 +226,7 @@ export default {
       );
 
       await ctx.recordStep(
-        'P3 · Plot off excludes the diagonal unless its role is selected explicitly',
+        'P3 · Laser roles do not follow Plot: a Plot off layer is scored until it is ignored',
         'Output > Laser Studio > plate.dxf > Auto > SCORE > Ignore > Auto',
         'AILASER',
         async () => {
@@ -239,17 +238,19 @@ export default {
           await dropFile('plate.dxf', makePlotPlateDxf());
           const role = page.getByTestId('ailaser-layer-role-SCORE');
           const after = page.getByTestId('bfs-after');
-          assert(await studio.getByText('Plot off', { exact: true }).isVisible(), 'The excluded layer explains why');
           assert(await role.inputValue() === 'auto', 'No override by default');
-          const showExcluded = page.getByTestId('ailaser-leftout-show-ignored');
-          await showExcluded.click();
-          const status = await page.getByTestId('ailaser-chg-status').textContent();
-          assert(status.includes('1 / 1') && status.includes('Excluded'), `Excluded object announcement: ${status}`);
-          await showExcluded.click();
           for (const choice of [null, 'score', 'ignore', 'auto']) {
             if (choice) await role.selectOption(choice);
-            const include = choice === 'score';
+            const include = choice !== 'ignore';
             await after.locator('path[d="M12 12L148 88"]').waitFor({ state: include ? 'visible' : 'detached', timeout: 8000 });
+            if (!include) {
+              // The left-out object is named, can be shown, and is announced.
+              const showExcluded = page.getByTestId('ailaser-leftout-show-ignored');
+              await showExcluded.click();
+              const status = await page.getByTestId('ailaser-chg-status').textContent();
+              assert(status.includes('1 / 1') && status.includes('Excluded'), `Excluded object announcement: ${status}`);
+              await showExcluded.click();
+            }
             // A horizontal SVG path has a zero-height bounding box even when its stroke is painted.
             const fold = after.locator('path[data-role="score"][d="M12 70L148 70"]');
             const painted = await fold.evaluate(p => {
@@ -257,15 +258,15 @@ export default {
               return p.getBoundingClientRect().width > 0 && style.visibility === 'visible' &&
                 style.stroke === 'rgb(56, 189, 248)' && Number(style.strokeOpacity) > 0;
             });
-            assert(painted, 'Printable fold retains its blue score stroke');
+            assert(painted, 'The fold keeps its blue score stroke');
             const ents = dxfEntities((await save('dxf-r2000')).text);
             const scores = ents.filter(e => e.layer === 'SCORE');
             assert(scores.length === (include ? 2 : 1) && scores.some(e => e.x === 12 && e.y === 70), `DXF fold after ${choice}`);
             assert(scores.some(e => e.x === 12 && e.y === 12) === include, `DXF diagonal after ${choice}`);
-            assert(ents.filter(e => e.layer === 'CUT').length === 1, 'Printable outline remains in DXF');
+            assert(ents.filter(e => e.layer === 'CUT').length === 1, 'The outline remains in the DXF');
           }
           await closeStudio();
-          return 'After and downloaded DXF agree for default, explicit inclusion, exclusion and reset';
+          return 'After and downloaded DXF agree for default, Score, Ignore and reset';
         },
       );
 

@@ -1142,7 +1142,8 @@ export default {
         for (const input of ['LEADER', '0,30', '-18,30', '', 'Pos 7 Plade S235 5mm 2 stk']) await submitCli(page, input);
         for (const input of ['ZOOM', 'E']) await submitCli(page, input);
         await waitRaf(page);
-        for (const [index, [x, y]] of [[210, 297], [63, 26], [40, 46]].entries()) {
+        // The leader text runs across the top of the hole, so the hole is picked at its lowest point.
+        for (const [index, [x, y]] of [[210, 297], [53, 16], [40, 46]].entries()) {
           const point = await worldToPagePoint(page, x, y);
           if (index > 0) await page.keyboard.down('Shift');
           await page.mouse.click(point.x, point.y);

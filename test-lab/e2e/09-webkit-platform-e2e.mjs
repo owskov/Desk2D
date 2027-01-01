@@ -121,7 +121,18 @@ async function runSuite() {
       await page.goto(server.baseUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
       await waitForDesk2dReady(page, { requireTestHooks: false, timeoutMs: 25000 });
 
-      // Wait until starter drawing renders non-background pixels on the 2D canvas
+      // New users start on a blank sheet, so pick the sample floor plan in Quick setup (one click) to have something to paint.
+      assert.equal(await readEntityCountFromStatus(page), 0, 'A first start must open a blank sheet');
+      const setup = page.locator('.quick-setup');
+      await setup.getByTestId('welcome-template-floorplan').click();
+      await setup.waitFor({ state: 'detached', timeout: 10000 });
+      await page.waitForFunction(
+        () => /[1-9]\d*\s*obj/i.test(document.querySelector('[data-testid="status-sel-badge"]')?.textContent || ''),
+        null,
+        { timeout: 15000 },
+      );
+
+      // Wait until the sample drawing renders non-background pixels on the 2D canvas
       const distinctColors = await page.waitForFunction(() => {
         const canvas = document.querySelector('[data-testid="cad-scene-canvas"]');
         if (!canvas || !(canvas instanceof HTMLCanvasElement)) return 0;
@@ -139,9 +150,9 @@ async function runSuite() {
       }, { timeout: 15000 }).then((h) => h.jsonValue());
 
       const count = await readEntityCountFromStatus(page);
-      assert.ok(count > 0, `Expected starter drawing entities > 0, got ${count}`);
+      assert.ok(count > 0, `Expected sample drawing entities > 0, got ${count}`);
       assert.ok(distinctColors >= 4, `Expected painted non-background canvas pixels, got ${distinctColors} distinct colors`);
-      return `starter=${count} obj, paintedColors>=${distinctColors}`;
+      return `sample=${count} obj, paintedColors>=${distinctColors}`;
     });
 
     await runCheck('P2', 'Binary .dwg (GNU LibreDWG WASM) & .dxf import under strict CSP', async () => {

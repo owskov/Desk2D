@@ -194,7 +194,7 @@ export default {
         const { dxf } = await exportDxf();
         const by = perLayer(dxf.entities);
         const texts = dxf.entities.filter(isText);
-        assert(texts.length === 1 && texts[0].layer === 'NEST_LABELS', `only the sheet number remains: ${JSON.stringify(by)}`);
+        assert(texts.length === 0, `no text is left in the file: ${JSON.stringify(by)}`);
         const cutCount = (by['0'] ?? 0) + (by.CUT_OUTER ?? 0) + (by.CUT_INNER ?? 0);
         assert(cutCount === 16, `still 16 cut objects on original layers: ${JSON.stringify(by)}`);
         assert((by.SKYLT ?? 0) > 3 && (by.ENGRAVE ?? 0) > 3, `texts became strokes on their own layer: ${JSON.stringify(by)}`);

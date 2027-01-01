@@ -52,7 +52,6 @@ export const SUITE08_VERIFIED_COMMANDS = [
   'AIIMPORT',
   'AILASER',
   'FINDBLOCKS',
-  'LASERHEAL',
 ];
 
 async function ensurePreviewFeaturesEnabled(page) {
