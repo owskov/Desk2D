@@ -1,12 +1,12 @@
 # Desk2D v1.0.0-beta.40 — Sheet setup, SVG export and drawing tools
 
-- **Release date** 2026-12-31
+- **Release date** 2027-01-01
 - **Channel** Public Beta (v1.0.0-beta.40)
 - **License** GNU General Public License v3.0 or later (`GPL-3.0-or-later`)
 
 ## Known issues
 
-- **Missing, wrong or duplicate cuts.** Inspect every layer in the actual file before cutting, especially in older drawings. Whole drawing and partial selections can include originals, nested copies and offset toolpaths together. An edge can be cut twice. Holes can be missing, doubled or separated from their outlines. Check the number and size of parts and holes against the source. Keep the original .f2d. DXF can lose CAM and nesting information. Reopening or recalculating cannot restore lost links reliably.
+- **Missing, wrong or duplicate cuts.** Inspect every layer in the actual file before cutting, especially in older drawings. Exporting the whole drawing still includes CAM paths, as in beta.39. Whole drawing and partial selections can include originals, nested copies and offset toolpaths together. An edge can be cut twice. Holes can be missing, doubled or separated from their outlines. Check the number and size of parts and holes against the source. Keep the original .f2d. DXF can lose CAM and nesting information. Reopening or recalculating cannot restore lost links reliably.
 - **Export stops with CAM paths.** Sheets only, Laser Studio, Laser Clean and part export can refuse a job when toolpaths are present. Recalculating does not unlock these exports. Do not bypass a warning by changing format, selecting part of the drawing or exporting everything. A successful save does not verify the cut.
 - **Marking and layer choices.** Turning Plot off can hide a line in a PDF while leaving it in a laser file. A mark may appear as SCORE with automatic settings, disappear with Cut Only or become a cut line during cleanup. Check saved presets, layer assignments, slits, scores and engraving in the output, including after reopening. Do not send unverified files to a machine.
 - **Hole dimensions.** After moving or resizing a hole, its position, diameter or centre marks can still refer to the old hole, even after saving and reopening. A position dimension can keep its old value from a moved start point. SMARTDIM on the changed part adds new dimensions and leaves the old ones in place. Check Drawing Before Export only covers changes made since the drawing was opened, so after reopening it can report no issues while these dimensions are out of date. Showing a dimension does not link it to a hole. Check the geometry and count the holes and centre marks directly. Delete outdated or duplicate dimensions and centre marks, and recreate them before making a part.
@@ -15,6 +15,8 @@
 - **SVG placement and older imports.** CSS positioning on `use` can put copies in the wrong place or on top of each other. CSS transforms on a path, including horizontal scaling, rotation and mirroring, can be ignored. Use a copy with the final coordinates written into the paths. Measure the outlines and hole spacing again in the exported file. Existing drawings can contain misplaced or incorrectly sized circles, ellipses, rectangles and paths, or missing contours. Reopening a saved drawing does not repair it. Keep a backup, import the original SVG again and compare every contour, hole and corner with the source.
 - **Large SVG files.** Split or simplify a copy before importing. A path with more than 200,000 commands can lose its end. At 250,000 vertices the last arc can already be missing. Check the command history and compare the result with the original. Some complex CSS paths can cause the entire import to stop.
 - **SVG viewing copies.** Ordinary SVG files can include dimensions and leaders. After you reopen a DXF, the line, arrowhead and text of a leader may appear as separate objects on layer 0. A cutter could follow these lines. Do not send a viewing copy directly to a cutter. Check the actual paths and scale of any file you plan to cut.
+- **Extra view on sheets from DWG.** A sheet in an opened DWG file can get an extra viewport that is much larger than the paper, and the sheet can look empty. Open Sheets, find the extra viewport and click Remove. Check the sheet before printing. This is also in beta.39, and the fix comes in a later beta.
+- **Foot and inch marks in millimetre drawings.** Properties in Model Space drops the mark while you type, so 1' is saved as 1 mm, as in beta.39. Type the length in millimetres.
 - **Earlier BREAK edits.** A short piece near the end of a long line or an arc may be missing in older drawings. Compare them with a backup. Reopening a drawing does not restore lost pieces.
 
 ## What’s new

@@ -3,14 +3,14 @@
   "releases": [
     {
       "version": "1.0.0-beta.40",
-      "storeNotesEn": "Choose sheet borders and fetch blocks. SVG import reads CSS paths and rounded corners.\n\nKnown issues\nCheck hole positions, diameters and centre marks after edits. Showing dimensions does not link them. SMARTDIM leaves old dimensions in place. Checks cover changes since opening. Tables over 5,000 rows including headings or 1,000 columns can prevent reopening and autosave recovery. Keep the original and reopen a separate copy.\n\nBefore cutting, check every layer for missing, wrong or double cuts and markings. Whole drawings and partial selections may include originals, nested copies and offset paths. Holes may be missing, doubled or detached. Older DXF files can lose CAM and nesting links. Sheets only, laser tools and part export can stop on CAM paths. Recalculating does not unlock export. Do not bypass the warning.\n\nPlot off can still send a layer to a laser. Check cuts, scores and engraving in the saved file. Never cut from a viewing SVG. Dimensions and leaders can become paths after DXF import. CSS on use can misplace copies. A path can ignore CSS scaling, rotation or mirroring. Older SVG imports may have missing or incorrect contours. Reimport the original and measure each part. Split large SVGs. Paths can stop after 200,000 commands. The last arc may be missing at 250,000 vertices.\n\nCheck material and thickness on each cut list row. Compare older BREAK edits with a backup for missing pieces.",
-      "storeNotesDa": "Vælg arkrammer, og hent blokke.\n\nKendte fejl\nTjek hulplacering, diameter og centermærker efter ændringer. Vis knytter ikke mål til huller. SMARTDIM lader gamle mål stå. Kontrollen dækker ændringer siden åbning. Tabeller over 5.000 rækker inklusive overskrifter eller 1.000 kolonner kan hindre genåbning og automatisk gendannelse. Behold originalen. Genåbn en kopi.\n\nTjek alle lag for manglende, forkerte eller dobbelte snit og mærkninger før skæring. Hele tegninger og delmarkeringer kan indeholde originaler, pladekopier og forskudte baner. Huller kan mangle, optræde to gange eller stå uden omrids. Ældre DXF-filer kan miste koblinger til CAM og plader. Kun plader, laserværktøjer og eksport af dele kan stoppe ved CAM-baner. Genberegning åbner ikke for eksport. Omgå ikke advarslen.\n\nLag med Plot slået fra kan komme med i laserfilen. Tjek snit, ridselinjer og gravering i den gemte fil. Skær aldrig fra en SVG-visningskopi. Mål og henvisninger kan blive til streger efter DXF-import. CSS på use kan flytte kopier forkert. Stier kan se bort fra CSS-skalering, drejning og spejling. Tjek ældre SVG-importer for fejl og mangler. Importér originalen igen, og mål hver del. Del store SVG-filer. Stier kan stoppe efter 200.000 kommandoer. Sidste bue kan mangle ved 250.000 punkter.\n\nTjek materiale og tykkelse i hver række i skærelisten. Sammenlign ældre BREAK-redigeringer med en sikkerhedskopi for at finde manglende stykker.",
-      "date": "2026-12-31",
+      "storeNotesEn": "Hide sheet borders, place a sheet index and fetch blocks from other drawings. SVG import reads CSS paths and rounded corners.\n\nKnown issues\nCheck hole positions, diameters and centre marks after edits. Showing dimensions does not link them. SMARTDIM leaves old ones in place. Checks cover changes since opening. Tables over 5,000 rows including headings or 1,000 columns can prevent reopening and autosave recovery. Keep the original and reopen a separate copy.\n\nBefore cutting, check every layer for missing, wrong or double cuts and markings. Exporting the whole drawing still includes CAM paths. Holes may be missing or doubled. Older DXF files can lose CAM and nesting links. Sheets only, laser tools and part export can stop on CAM paths. Recalculating does not unlock export. Do not bypass the warning. Plot off can still send a layer to a laser.\n\nNever cut from a viewing SVG. Dimensions and leaders can become paths after DXF import. CSS on use can misplace copies. A path can ignore CSS scaling, rotation or mirroring. Reimport older SVGs and measure each part. Split large SVGs. Paths can stop after 200,000 commands. The last arc may be missing at 250,000 vertices.\n\nCheck material and thickness on each cut list row. Compare older BREAK edits with a backup. A sheet from DWG can get an extra viewport larger than the paper. Remove it under Sheets. In millimetre drawings, Properties in Model Space saves 1' as 1 mm.",
+      "storeNotesDa": "Skjul arkets kant, placér en tegningsliste, og hent blokke fra andre tegninger. SVG-import læser CSS-stier og runde hjørner.\n\nKendte fejl\nTjek hulplacering, diameter og centermærker efter ændringer. Vis knytter ikke mål til huller. SMARTDIM lader gamle mål stå. Kontrollen dækker ændringer siden åbning. Tabeller over 5.000 rækker med overskrifter eller 1.000 kolonner kan hindre genåbning og gendannelse. Behold originalen. Genåbn en kopi.\n\nTjek alle lag for manglende, forkerte eller dobbelte snit og mærkninger før skæring. Eksport af hele tegningen har stadig CAM-baner med. Huller kan mangle eller optræde to gange. Ældre DXF-filer kan miste koblinger til CAM og plader. Kun plader, laserværktøjer og eksport af dele kan stoppe ved CAM-baner. Genberegning åbner ikke for eksport. Omgå ikke advarslen. Lag med Plot slået fra kan komme med i laserfilen.\n\nSkær aldrig fra en SVG-visningskopi. Mål og henvisninger kan blive til streger efter DXF-import. CSS på use kan flytte kopier forkert. Stier kan se bort fra CSS-skalering, drejning og spejling. Importér ældre SVG igen, og mål hver del. Del store SVG-filer. Stier kan stoppe efter 200.000 kommandoer. Sidste bue kan mangle ved 250.000 punkter.\n\nTjek materiale og tykkelse i skærelisten. Sammenlign ældre BREAK-redigeringer med en kopi. Ark fra DWG kan få et ekstra visningsvindue, der er større end papiret. Fjern det under Ark. I mm-tegninger gemmer Egenskaber i modelrum 1' som 1 mm.",
+      "date": "2027-01-01",
       "status": "released",
       "headlineEn": "Sheet setup, SVG export and drawing tools",
       "headlineDa": "Arkopsætning, SVG-eksport og tegneværktøjer",
-      "summaryEn": "Choose sheet borders and fetch blocks. Check hole dimensions and large tables before saving. Before cutting, inspect every layer for missing, wrong or duplicate cuts and markings, especially in older files. Recalculating CAM paths does not unlock blocked exports.",
-      "summaryDa": "Vælg arkrammer, og hent blokke. Tjek hulmål og store tabeller før gemning. Tjek alle lag for manglende, forkerte eller dobbelte snit og mærkninger før skæring, især i ældre filer. Genberegning af CAM-baner åbner ikke for blokeret eksport.",
+      "summaryEn": "Hide sheet borders, fetch blocks from other drawings and export SVG. Check hole dimensions and large tables before saving. Before cutting, inspect every layer for missing, wrong or duplicate cuts and markings, especially in older files. Recalculating CAM paths does not unlock blocked exports.",
+      "summaryDa": "Skjul arkets kant, hent blokke fra andre tegninger, og eksportér SVG. Tjek hulmål og store tabeller før gemning. Tjek alle lag for manglende, forkerte eller dobbelte snit og mærkninger før skæring, især i ældre filer. Genberegning af CAM-baner åbner ikke for blokeret eksport.",
       "highlights": [
         {
           "tagEn": "Known issues · Cutting",
@@ -19,8 +19,8 @@
             "NEST",
             "CAM"
           ],
-          "en": "Do not cut a whole drawing or partial selection without checking it. Originals, nested copies and offset paths can cut an edge twice. Holes can be missing, doubled or separate from their outlines. Older DXF files may have lost CAM and nesting links. Recalculating does not unlock blocked exports.",
-          "da": "Skær først efter kontrol af hele tegningen eller delmarkeringen. Originaler, pladekopier og forskudte baner kan give dobbeltsnit. Huller kan mangle, optræde to gange eller stå uden omrids. Ældre DXF-filer kan have mistet koblinger til CAM og plader. Genberegning åbner ikke for blokeret eksport."
+          "en": "Exporting the whole drawing still includes CAM paths. Do not cut a whole drawing or partial selection without checking it. Originals, nested copies and offset paths can cut an edge twice. Holes can be missing, doubled or separate from their outlines. Older DXF files may have lost CAM and nesting links. Recalculating does not unlock blocked exports.",
+          "da": "Eksport af hele tegningen har stadig CAM-baner med. Skær først efter kontrol af hele tegningen eller delmarkeringen. Originaler, pladekopier og forskudte baner kan give dobbeltsnit. Huller kan mangle, optræde to gange eller stå uden omrids. Ældre DXF-filer kan have mistet koblinger til CAM og plader. Genberegning åbner ikke for blokeret eksport."
         },
         {
           "tagEn": "Known issues",
@@ -55,6 +55,16 @@
           "da": "Del store SVG-filer. Slutningen af en sti kan gå tabt efter 200.000 kommandoer og den sidste bue ved 250.000 punkter. Tjek materiale og tykkelse i hver række af skærelisten. Beskeden viser kun det valgte materiale. Sammenlign ældre BREAK-redigeringer med en sikkerhedskopi for at finde manglende stykker."
         },
         {
+          "tagEn": "Known issues · Sheets and units",
+          "tagDa": "Kendte fejl · Ark og enheder",
+          "commands": [
+            "LAYOUT",
+            "PROPERTIES"
+          ],
+          "en": "A sheet in an opened DWG file can get an extra viewport that is much larger than the paper, and the sheet can look empty. Open Sheets and click Remove at the extra viewport. The fix comes in a later beta. In millimetre drawings, Properties in Model Space drops foot and inch marks, so 1' is saved as 1 mm. Both are also in beta.39.",
+          "da": "Et ark i en åbnet DWG-fil kan få et ekstra visningsvindue, der er meget større end papiret, og arket kan se tomt ud. Åbn Ark, og klik på Fjern ud for det ekstra visningsvindue. Rettelsen kommer i en senere beta. I mm-tegninger fjerner Egenskaber i modelrum fod- og tommetegn, så 1' gemmes som 1 mm. Begge fejl findes også i beta.39."
+        },
+        {
           "tagEn": "CAM paths",
           "tagDa": "CAM-baner",
           "commands": [
@@ -71,7 +81,7 @@
             "PLOT"
           ],
           "en": "Hide the sheet border when printing or making a PDF. Place a sheet index in the drawing and show sheet numbers in the title block.",
-          "da": "Skjul arkrammen ved udskrift eller i PDF. Placér en arkoversigt i tegningen, og vis arknumre i tegningshovedet."
+          "da": "Skjul arkets kant ved udskrift eller i PDF. Placér en tegningsliste i tegningen, og vis arknumre i tegningshovedet."
         },
         {
           "tagEn": "SVG",
@@ -91,6 +101,28 @@
           ],
           "en": "Fetch named blocks from a DWG, DXF or Desk2D drawing and choose where to place them.",
           "da": "Hent navngivne blokke fra en DWG-, DXF- eller Desk2D-tegning, og vælg, hvor de skal placeres."
+        },
+        {
+          "tagEn": "Dimensions, TRIM and EXTEND",
+          "tagDa": "Mål, TRIM og EXTEND",
+          "commands": [
+            "DIMRADIUS",
+            "DIMDIAMETER",
+            "TRIM",
+            "EXTEND"
+          ],
+          "en": "Radius and diameter dimensions can show an extension arc to the arrow. TRIM and EXTEND provide more guidance when a click misses.",
+          "da": "Radius- og diametermål kan vise en hjælpebue hen til pilen. TRIM og EXTEND giver mere vejledning, når et klik rammer ved siden af."
+        },
+        {
+          "tagEn": "Laser Studio and part files",
+          "tagDa": "Laser Studio og delfiler",
+          "commands": [
+            "AILASER",
+            "SPLITPARTS"
+          ],
+          "en": "Check the preset when you reopen Laser Studio. Cut Only keeps closed slits on CUT. The automatic preset can treat a narrow slit as a score. Changing the source or export settings of part files clears the previous save confirmation.",
+          "da": "Tjek forvalget, når du åbner Laser Studio igen. Kun skæring beholder lukkede slidser på CUT. Det automatiske forvalg kan gøre en smal slids til en ridselinje. Skifter du kilde eller eksportvalg for delfiler, forsvinder den tidligere kvittering for gemning."
         }
       ]
     },
