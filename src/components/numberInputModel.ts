@@ -9,6 +9,9 @@
 
 import { currentInputUnits, isImperialUnits, readFeetInches, parseNumberExpr } from '@core/coords';
 
+/** A typed foot or inch mark, straight or curly. */
+export const hasUnitMark = (text: string): boolean => /['"′″]/.test(text);
+
 /** Characters a (possibly mistyped / pasted) number can contain; anything else is rejected outright. */
 export function isNumberishDraft(text: string): boolean {
   return /^[\s0-9.,+\-−eE/]*$/.test(text);
@@ -97,7 +100,7 @@ export function parseNumberDraft(raw: string, angle = false, length = false): nu
  */
 export function commitNumberDraft(raw: string, angle = false, length = false): number | null {
   const direct = parseNumberDraft(raw, angle, length);
-  if (direct !== null || /['"′″]/.test(raw)) return direct;
+  if (direct !== null || hasUnitMark(raw)) return direct;
   const t = raw.trim();
   return /\d[.,]$/.test(t) ? parseNumberDraft(t.slice(0, -1), angle) : null;
 }

@@ -130,13 +130,14 @@ const DraftNumberInput: React.FC<{
   /** Degrees (Rotation °, Start Deg, Grain (°)): 45-1/2 is never read as a fraction there. */
   angle?: boolean;
   drawingLength?: boolean;
+  refuseUnitMarks?: boolean;
   onCommit: (v: number) => void;
   onFocus?: () => void;
   /** A letter was refused, or the field was left holding text that is not a number ("12 mm"); nothing was committed. */
   onNotANumber?: () => void;
   /** The field was emptied and left; nothing was committed. */
   onEmpty?: () => void;
-}> = ({ value, step, label, placeholder, disabled, angle, drawingLength, onCommit, onFocus, onNotANumber, onEmpty }) => (
+}> = ({ value, step, label, placeholder, disabled, angle, drawingLength, refuseUnitMarks, onCommit, onFocus, onNotANumber, onEmpty }) => (
   <CommitNumberInput
     aria-label={label}
     step={step}
@@ -144,6 +145,7 @@ const DraftNumberInput: React.FC<{
     placeholder={placeholder}
     angle={angle}
     drawingLength={drawingLength}
+    refuseUnitMarks={refuseUnitMarks}
     onFocus={onFocus}
     onRejectedInput={onNotANumber}
     value={value === null || (drawingLength && isImperialUnits(currentInputUnits())) ? value : Number(value.toFixed(4))}
@@ -581,7 +583,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
           step={step}
           label={shown}
           disabled={targetsLocked}
-          drawingLength={takesUnitMarks && isDrawingLength(label)} angle={/°|\bDeg$/.test(label)}
+          drawingLength={takesUnitMarks && isDrawingLength(label)} refuseUnitMarks={!takesUnitMarks && isDrawingLength(label)} angle={/°|\bDeg$/.test(label)}
           onFocus={() => setNotice(null)}
           onNotANumber={() => setNotice({ text: trFmt('{field} must be a number.', { field: shown }, uiLang), error: true })}
           onEmpty={() => setNotice({ text: trFmt('{field} was left empty, so nothing changed. Type a number.', { field: shown }, uiLang) })}
@@ -897,7 +899,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
       <React.Fragment key={label}>
         <div className="prop-row" title={title}>
           <label>{shown}</label>
-          <DraftNumberInput value={val} step={step} label={shown} disabled={singleLocked} drawingLength={takesUnitMarks && length}
+          <DraftNumberInput value={val} step={step} label={shown} disabled={singleLocked} drawingLength={takesUnitMarks && length} refuseUnitMarks={!takesUnitMarks && length}
             angle={/°|\bDeg$/.test(label)} onCommit={onChange}
             onFocus={() => setInvalidLength(previous => previous?.label === label ? null : previous)}
             onNotANumber={length ? () => setInvalidLength({ label }) : undefined} />

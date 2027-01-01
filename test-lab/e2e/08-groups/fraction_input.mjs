@@ -255,6 +255,41 @@ export default {
           }
         });
 
+        await recordStep('Sheet: foot and inch marks in Properties', "Select a circle on a sheet, type 1', 2\" and 1'-2\" in Radius, Enter; then 7", 'Sheets are measured in mm: a mark is refused with a message, never saved as 1 or 2 mm; 7 is saved', async () => {
+          for (const unit of ['in', 'ft', 'mm']) {
+            await newDrawing(unit);
+            await page.locator('[data-testid^="space-tab-"]:not([data-testid="space-tab-model"])').first().click();
+            await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeSpace !== 'model', null, { timeout: 4000 });
+            const onSheet = async () => {
+              const d = await getActiveDoc(page);
+              return d.layouts.find((l) => l.id === d.activeSpace).paperEntities.find((e) => e.type === 'circle')?.radius;
+            };
+            await submitCli(page, 'CIRCLE');
+            await typeCli('150,120');
+            await typeCli('20');
+            await key('Escape');
+            const s = await page.evaluate(() => window.__DESK2D_TEST__.paperToScreen(170, 120));
+            const box = await page.locator('[data-testid="cad-viewport"]').boundingBox();
+            await page.mouse.click(box.x + s.x, box.y + s.y);
+            await waitRaf(page);
+            if (!(await props.isVisible().catch(() => false))) await key('Control+1');
+            const field = props.locator('input[aria-label="Radius"]');
+            await field.waitFor({ state: 'visible', timeout: 4000 });
+            for (const bad of ["1'", '2"', `1'-2"`]) {
+              await typeInField(field, bad);
+              assert(close(await onSheet(), 20), `${unit}: ${bad} on a sheet saved ${await onSheet()} instead of keeping 20`);
+              assert((await field.inputValue()) === '20', `${unit}: the field must show 20 again, got "${await field.inputValue()}"`);
+              assert(/Radius must be a number/.test(await props.innerText()), `${unit}: ${bad} was refused without a message`);
+            }
+            await capture(`sheet-marks-${unit}`);
+            await typeInField(field, '7');
+            assert(close(await onSheet(), 7), `${unit}: 7 on a sheet gave ${await onSheet()}`);
+            await key('Escape');
+            await page.getByTestId('space-tab-model').click();
+            await waitRaf(page);
+          }
+        });
+
         await recordStep('Inch: decimal comma + fraction with minus', 'Decimal mark active: LINE 14-1/2,-1 and filled 14 1/2,-1; OFFSET 14 1/2,-1', 'Point steps draw (14.5, -1); OFFSET refuses with semicolon hint', async () => {
           await newDrawing('in');
           await page.evaluate(() => localStorage.setItem('desk2d_command_comma_v1', 'decimal'));

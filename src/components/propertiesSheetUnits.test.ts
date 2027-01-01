@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createBlankDocument, setActiveInputUnits, type CadDocument, type CadEntity } from '@core/index';
 import { commitNumberDraft } from './numberInputModel';
 
-type Field = { 'aria-label'?: string; angle?: boolean; drawingLength?: boolean };
+type Field = { 'aria-label'?: string; angle?: boolean; drawingLength?: boolean; refuseUnitMarks?: boolean };
 const fields = vi.hoisted(() => [] as Field[]);
 vi.mock('./NumberInput', async (load) => ({
   ...(await load<typeof import('./NumberInput')>()),
@@ -31,6 +31,8 @@ function saved(units: 'in' | 'ft' | 'mm', onSheet: boolean, entities: CadEntity[
   }));
   const field = fields.find((f) => f['aria-label'] === label);
   expect(field, `${label} is shown`).toBeDefined();
+  // A mark that is dropped while typing would leave 1 of 1'. On a sheet the field must keep it until it is refused.
+  expect(field!.refuseUnitMarks).toBe(onSheet);
   return commitNumberDraft(typed, field!.angle, field!.drawingLength);
 }
 

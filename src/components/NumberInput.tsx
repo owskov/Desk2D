@@ -4,6 +4,7 @@ import {
   acceptNumberKeystroke,
   commitNumberDraft,
   formatNumberForInput,
+  hasUnitMark,
   isNumberishDraft,
   isPartialNumberDraft,
   numberCommitChanged,
@@ -65,6 +66,8 @@ export interface NumberInputProps extends NativeInputProps {
   onRejectedInput?: (text: string) => void;
   /** Keep rejected typing visible in forms with live field validation. */
   keepInvalidDraft?: boolean;
+  /** Sheet lengths in mm: keep a typed ' or " visible, so 1' is refused when the field is left and not saved as 1. */
+  refuseUnitMarks?: boolean;
   min?: number | string;
   max?: number | string;
   step?: number | string;
@@ -93,7 +96,7 @@ const toNum = (v: number | string | undefined): number | undefined => {
  * swallowed while typing. The parent only sees complete numbers. On blur the field shows the stored value again.
  */
 export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(function NumberInput(
-  { value, onChange, onDraftChange, onRejectedInput, keepInvalidDraft, onBlur, onFocus, onKeyDown, min, max, step, className, angle = false, drawingLength = false, displayDigits, ...rest },
+  { value, onChange, onDraftChange, onRejectedInput, keepInvalidDraft, refuseUnitMarks, onBlur, onFocus, onKeyDown, min, max, step, className, angle = false, drawingLength = false, displayDigits, ...rest },
   ref,
 ) {
   const numeric = typeof value === 'number' ? (Number.isFinite(value) ? value : null) : parseNumberDraft(String(value ?? ''), angle);
@@ -169,7 +172,7 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
           // Deleting characters is always allowed, so a pasted "12 mm" can be fixed with Backspace.
           // (Length check only where the browser gives no inputType; typing a letter over a selection stays rejected.)
           const deleting = inputType.startsWith('delete') || (inputType === '' && e.target.value.length < draft.length);
-          if (!keepInvalidDraft && !isNumberishDraft(e.target.value) && !pasted && !deleting && !(drawingLength && isImperialUnits(currentInputUnits()))) {
+          if (!keepInvalidDraft && !(refuseUnitMarks && hasUnitMark(e.target.value)) && !isNumberishDraft(e.target.value) && !pasted && !deleting && !(drawingLength && isImperialUnits(currentInputUnits()))) {
             onRejectedInput?.(e.target.value);
             return;
           }
