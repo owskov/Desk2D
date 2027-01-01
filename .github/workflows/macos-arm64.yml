@@ -46,6 +46,7 @@ jobs:
 
       - name: Build browser-only production bundle
         env:
+          NODE_OPTIONS: --max-old-space-size=5120
           VITE_ENABLE_AI: 'false'
           VITE_ENABLE_MCP: 'false'
           VITE_TEST_HOOKS: 'false'

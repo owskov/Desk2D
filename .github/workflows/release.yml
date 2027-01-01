@@ -40,6 +40,8 @@ jobs:
 
       - name: Run quality gates (typecheck, tests, licenses, legacy AI check, portable browser build)
         shell: pwsh
+        env:
+          NODE_OPTIONS: --max-old-space-size=5120
         run: |
           npm run release:check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -110,6 +112,7 @@ jobs:
       - name: Build Windows installers with experimental AI
         shell: pwsh
         env:
+          NODE_OPTIONS: --max-old-space-size=5120
           DESK2D_NO_TELEMETRY: '1'
           TAURI_UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
         run: |
@@ -530,6 +533,8 @@ jobs:
       - name: Install npm dependencies
         run: npm ci
       - name: Build and verify desktop frontend with experimental AI
+        env:
+          NODE_OPTIONS: --max-old-space-size=5120
         run: |
           npm run build
           node scripts/verify-release-frontend.mjs agent dist
@@ -657,6 +662,8 @@ jobs:
       - name: Install npm dependencies
         run: npm ci
       - name: Build and verify desktop frontend with experimental AI
+        env:
+          NODE_OPTIONS: --max-old-space-size=5120
         run: |
           npm run build
           node scripts/verify-release-frontend.mjs agent dist

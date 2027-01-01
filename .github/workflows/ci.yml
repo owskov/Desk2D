@@ -85,10 +85,13 @@ jobs:
           node scripts/check-licenses.mjs --dir test-lab/node_modules
 
       - name: Build experimental v2 AI bundle sanity check
+        env:
+          NODE_OPTIONS: --max-old-space-size=5120
         run: npm run build:ai
 
       - name: Build browser-only production bundle
         env:
+          NODE_OPTIONS: --max-old-space-size=5120
           VITE_ENABLE_AI: 'false'
           VITE_ENABLE_MCP: 'false'
           VITE_TEST_HOOKS: 'false'
@@ -216,6 +219,7 @@ jobs:
 
       - name: Build browser-only production bundle
         env:
+          NODE_OPTIONS: --max-old-space-size=5120
           VITE_ENABLE_AI: 'false'
           VITE_ENABLE_MCP: 'false'
           VITE_TEST_HOOKS: 'false'
