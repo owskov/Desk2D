@@ -1,4 +1,4 @@
-# Desk2D v1.0.0-beta.40 — Sheet setup, SVG export and drawing tools
+# Desk2D v1.0.0-beta.40 — Drawing on sheets, PDF scale and blocks from other files
 
 - **Release date** 2027-01-01
 - **Channel** Public Beta (v1.0.0-beta.40)
@@ -7,9 +7,9 @@
 ## Known issues
 
 - **Missing, wrong or duplicate cuts.** Inspect every layer in the actual file before cutting, especially in older drawings. Exporting the whole drawing still includes CAM paths, as in beta.39. Whole drawing and partial selections can include originals, nested copies and offset toolpaths together. An edge can be cut twice. Holes can be missing, doubled or separated from their outlines. Check the number and size of parts and holes against the source. Keep the original .f2d. DXF can lose CAM and nesting information. Reopening or recalculating cannot restore lost links reliably.
-- **Export stops with CAM paths.** Sheets only, Laser Studio, Laser Clean and part export can refuse a job when toolpaths are present. Recalculating does not unlock these exports. Do not bypass a warning by changing format, selecting part of the drawing or exporting everything. A successful save does not verify the cut.
-- **Marking and layer choices.** Turning Plot off can hide a line in a PDF while leaving it in a laser file. A mark may appear as SCORE with automatic settings, disappear with Cut Only or become a cut line during cleanup. Check saved presets, layer assignments, slits, scores and engraving in the output, including after reopening. Do not send unverified files to a machine.
-- **Hole dimensions.** After moving or resizing a hole, its position, diameter or centre marks can still refer to the old hole, even after saving and reopening. A position dimension can keep its old value from a moved start point. SMARTDIM on the changed part adds new dimensions and leaves the old ones in place. Check Drawing Before Export only covers changes made since the drawing was opened, so after reopening it can report no issues while these dimensions are out of date. Showing a dimension does not link it to a hole. Check the geometry and count the holes and centre marks directly. Delete outdated or duplicate dimensions and centre marks, and recreate them before making a part.
+- **Export stops with CAM paths.** Sheets only, Laser Studio, Laser Clean and part export can refuse a job when toolpaths are present. Recalculating does not unlock these exports. Do not bypass a warning by changing format, selecting part of the drawing or exporting everything. A successful save does not verify the cut. In Split Parts, changing the source or the export settings clears the save confirmation, so use only files saved after the change.
+- **Marking and layer choices.** Turning Plot off can hide a line in a PDF while leaving it in a laser file. A mark may appear as SCORE with automatic settings, disappear with Cut Only or become a cut line during cleanup. When you reopen Laser Studio, check the preset first. The automatic preset can treat a narrow slit as a score. Check saved presets, layer assignments, slits, scores and engraving in the output, including after reopening. Do not send unverified files to a machine.
+- **Hole dimensions.** After moving or resizing a hole, its position, diameter or centre marks can still refer to the old hole, even after saving and reopening. A position dimension can keep its old value from a moved start point. SMARTDIM on the changed part adds new dimensions and leaves the old ones in place. Check Drawing Before Export only covers changes made since the drawing was opened, so after reopening it can report no issues while these dimensions are out of date. The Show button does not link the dimension to the hole. Check the geometry and count the holes and centre marks directly. Delete outdated or duplicate dimensions and centre marks, and recreate them before making a part.
 - **Large tables.** Keep tables within 5,000 rows including headings and 1,000 columns. Larger tables can prevent both reopening a saved .f2d file and restoring an autosave. Keep the original file unchanged. Save a separate copy and check that it reopens.
 - **Cut lists.** A layer name alone does not set the material or thickness, and older nesting DXF files may lack both. Fields Desk2D cannot confirm stay empty until you type a material and thickness. When the parts have different materials, the message after placing the cut list names only the material you chose, while each row shows its own material and thickness. Check each row against the original drawing before exporting or cutting.
 - **SVG placement and older imports.** CSS positioning on `use` can put copies in the wrong place or on top of each other. CSS transforms on a path, including horizontal scaling, rotation and mirroring, can be ignored. Use a copy with the final coordinates written into the paths. Measure the outlines and hole spacing again in the exported file. Existing drawings can contain misplaced or incorrectly sized circles, ellipses, rectangles and paths, or missing contours. Reopening a saved drawing does not repair it. Keep a backup, import the original SVG again and compare every contour, hole and corner with the source.
@@ -21,13 +21,14 @@
 
 ## What’s new
 
-- **SVG import.** Circles, ellipses and rectangles now use CSS geometry, including font-relative lengths and rounded rectangle corners. Paths can use CSS path data. Repeated placements share parsed data and count towards the import limits individually.
-- **Laser Studio.** Check the preset when you reopen the studio. Cut Only keeps closed slits on CUT. The automatic preset can treat a narrow slit as a score.
-- **Part files.** Changing the source or export settings clears the previous save confirmation. Check the files from the current job before using them.
-- **Sheets.** Hide the sheet border when printing or making a PDF. Place a sheet index in the drawing and show sheet numbers in the title block.
-- **SVG.** Export SVG (SVGOUT) and Save As › SVG keep ordinary drawings as viewing copies with a page and margin. Text stays text. Save As keeps the whole drawing.
-- **Blocks.** Fetch named blocks from a DWG, DXF or Desk2D drawing and choose where to place them.
-- **Drafting.** Radius and diameter dimensions can show an extension arc to the arrow. TRIM and EXTEND provide more guidance when a click misses.
+- **Sheets.** Draw, write, select, move and edit directly on a sheet.
+- **PDF import.** Choose the page and scale when you open a PDF, and use Calibrate Scale afterwards to correct it from a known length.
+- **Blocks from other files.** Fetch named blocks from a DWG, DXF or Desk2D drawing and choose where to place them.
+- **PDF output.** Print the whole drawing, selected objects or a window, and hide the sheet border.
+- **Groups.** Name a group and edit one object in it without ungrouping.
+- **2D Nesting.** Put each material on its own sheets and use the part names from the drawing.
+- **SVG.** Import CSS shapes and rounded corners, and export drawings as viewing copies.
+- **Hatches.** Choose the pattern size in mm, in the drawing or on paper.
 
 See [CHANGELOG.md](CHANGELOG.md) for the full list of changes.
 

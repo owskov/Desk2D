@@ -3,14 +3,14 @@
   "releases": [
     {
       "version": "1.0.0-beta.40",
-      "storeNotesEn": "Hide sheet borders, place a sheet index and fetch blocks from other drawings. SVG import reads CSS paths and rounded corners.\n\nKnown issues\nCheck hole positions, diameters and centre marks after edits. Showing dimensions does not link them. SMARTDIM leaves old ones in place. Checks cover changes since opening. Tables over 5,000 rows including headings or 1,000 columns can prevent reopening and autosave recovery. Keep the original and reopen a separate copy.\n\nBefore cutting, check every layer for missing, wrong or double cuts and markings. Exporting the whole drawing still includes CAM paths. Holes may be missing or doubled. Older DXF files can lose CAM and nesting links. Sheets only, laser tools and part export can stop on CAM paths. Recalculating does not unlock export. Do not bypass the warning. Plot off can still send a layer to a laser.\n\nNever cut from a viewing SVG. Dimensions and leaders can become paths after DXF import. CSS on use can misplace copies. A path can ignore CSS scaling, rotation or mirroring. Reimport older SVGs and measure each part. Split large SVGs. Paths can stop after 200,000 commands. The last arc may be missing at 250,000 vertices.\n\nCheck material and thickness on each cut list row. Compare older BREAK edits with a backup. A sheet from DWG can get an extra viewport larger than the paper. Remove it under Sheets. In millimetre drawings, Properties in Model Space saves 1' as 1 mm.",
-      "storeNotesDa": "Skjul arkets kant, placér en tegningsliste, og hent blokke fra andre tegninger. SVG-import læser CSS-stier og runde hjørner.\n\nKendte fejl\nTjek hulplacering, diameter og centermærker efter ændringer. Vis knytter ikke mål til huller. SMARTDIM lader gamle mål stå. Kontrollen dækker ændringer siden åbning. Tabeller over 5.000 rækker med overskrifter eller 1.000 kolonner kan hindre genåbning og gendannelse. Behold originalen. Genåbn en kopi.\n\nTjek alle lag for manglende, forkerte eller dobbelte snit og mærkninger før skæring. Eksport af hele tegningen har stadig CAM-baner med. Huller kan mangle eller optræde to gange. Ældre DXF-filer kan miste koblinger til CAM og plader. Kun plader, laserværktøjer og eksport af dele kan stoppe ved CAM-baner. Genberegning åbner ikke for eksport. Omgå ikke advarslen. Lag med Plot slået fra kan komme med i laserfilen.\n\nSkær aldrig fra en SVG-visningskopi. Mål og henvisninger kan blive til streger efter DXF-import. CSS på use kan flytte kopier forkert. Stier kan se bort fra CSS-skalering, drejning og spejling. Importér ældre SVG igen, og mål hver del. Del store SVG-filer. Stier kan stoppe efter 200.000 kommandoer. Sidste bue kan mangle ved 250.000 punkter.\n\nTjek materiale og tykkelse i skærelisten. Sammenlign ældre BREAK-redigeringer med en kopi. Ark fra DWG kan få et ekstra visningsvindue, der er større end papiret. Fjern det under Ark. I mm-tegninger gemmer Egenskaber i modelrum 1' som 1 mm.",
+      "storeNotesEn": "Draw and edit on sheets, choose page and scale when opening a PDF, fetch blocks from other drawings, and print a selection or window.\n\nKnown issues\nCheck hole positions, diameters and centre marks after edits. The Show button does not link them. SMARTDIM leaves old ones in place. Checks cover changes since opening. Tables over 5,000 rows including headings or 1,000 columns can prevent reopening and autosave recovery. Keep the original and reopen a separate copy.\n\nBefore cutting, check every layer for missing, wrong or double cuts and markings. Exporting the whole drawing still includes CAM paths. Holes may be missing or doubled. Older DXF files can lose CAM and nesting links. Sheets only, laser tools and part export can stop on CAM paths. Recalculating does not unlock export. Do not bypass the warning. Plot off can still send a layer to a laser.\n\nNever cut from a viewing SVG. Dimensions and leaders can become paths after DXF import. CSS on use can misplace copies. A path can ignore CSS scaling, rotation or mirroring. Reimport older SVGs and measure each part. Split large SVGs. Paths can stop after 200,000 commands. The last arc may be missing at 250,000 vertices.\n\nCheck material and thickness on each cut list row. Compare older BREAK edits with a backup. A sheet from DWG can get an extra viewport larger than the paper. Remove it under Sheets. In millimetre drawings, Properties in Model Space saves 1' as 1 mm.",
+      "storeNotesDa": "Tegn og ret på ark, vælg side og målestok for en PDF, hent blokke fra andre tegninger, og udskriv en markering eller et vindue.\n\nKendte fejl\nTjek hulplacering, diameter og centermærker efter ændringer. Knappen Vis knytter ikke målet til hullet. SMARTDIM lader gamle mål stå. Kontrollen dækker ændringer siden åbning. Tabeller over 5.000 rækker med overskrifter eller 1.000 kolonner kan hindre genåbning og gendannelse. Behold originalen. Genåbn en kopi.\n\nTjek alle lag for manglende, forkerte eller dobbelte snit og mærkninger før skæring. Eksport af hele tegningen har stadig CAM-baner med. Huller kan mangle eller optræde to gange. Ældre DXF-filer kan miste koblinger til CAM og plader. Kun plader, laserværktøjer og eksport af dele kan stoppe ved CAM-baner. Genberegning åbner ikke for eksport. Omgå ikke advarslen. Lag med Plot slået fra kan komme med i laserfilen.\n\nSkær aldrig fra en SVG-visningskopi. Mål og henvisninger kan blive til streger efter DXF-import. CSS på use kan flytte kopier forkert. Stier kan se bort fra CSS-skalering, drejning og spejling. Importér ældre SVG igen, og mål hver del. Del store SVG-filer. Stier kan stoppe efter 200.000 kommandoer. Sidste bue kan mangle ved 250.000 punkter.\n\nTjek materiale og tykkelse i skærelisten. Sammenlign ældre BREAK-redigeringer med en kopi. Ark fra DWG kan få et ekstra visningsvindue, der er større end papiret. Fjern det under Ark. I mm-tegninger gemmer Egenskaber i modelrum 1' som 1 mm.",
       "date": "2027-01-01",
       "status": "released",
-      "headlineEn": "Sheet setup, SVG export and drawing tools",
-      "headlineDa": "Arkopsætning, SVG-eksport og tegneværktøjer",
-      "summaryEn": "Hide sheet borders, fetch blocks from other drawings and export SVG. Check hole dimensions and large tables before saving. Before cutting, inspect every layer for missing, wrong or duplicate cuts and markings, especially in older files. Recalculating CAM paths does not unlock blocked exports.",
-      "summaryDa": "Skjul arkets kant, hent blokke fra andre tegninger, og eksportér SVG. Tjek hulmål og store tabeller før gemning. Tjek alle lag for manglende, forkerte eller dobbelte snit og mærkninger før skæring, især i ældre filer. Genberegning af CAM-baner åbner ikke for blokeret eksport.",
+      "headlineEn": "Drawing on sheets, PDF scale and blocks from other files",
+      "headlineDa": "Tegning på ark, PDF-målestok og blokke fra andre filer",
+      "summaryEn": "Draw and edit directly on a sheet, choose the page and scale when you open a PDF, and fetch blocks from other drawings. Check hole dimensions and large tables before saving. Before cutting, inspect every layer for missing, wrong or duplicate cuts and markings, especially in older files. Recalculating CAM paths does not unlock blocked exports.",
+      "summaryDa": "Tegn og ret direkte på et ark, vælg side og målestok, når du åbner en PDF, og hent blokke fra andre tegninger. Tjek hulmål og store tabeller før gemning. Tjek alle lag for manglende, forkerte eller dobbelte snit og mærkninger før skæring, især i ældre filer. Genberegning af CAM-baner åbner ikke for blokeret eksport.",
       "highlights": [
         {
           "tagEn": "Known issues · Cutting",
@@ -29,8 +29,8 @@
             "SMARTDIM",
             "TABLE"
           ],
-          "en": "Check hole dimensions after moving or resizing holes. Showing dimensions does not link them. SMARTDIM leaves old dimensions in place. “Check Drawing Before Export” only sees changes since opening. Tables over 5,000 rows including headings or 1,000 columns can prevent reopening and autosave recovery. Keep the original unchanged. Save a separate copy and check that it reopens.",
-          "da": "Kontrollér hulmål, når du har flyttet et hul eller ændret størrelsen. Vis knytter ikke mål til huller. SMARTDIM lader gamle mål stå. »Kontrollér tegningen før eksport« ser kun ændringer siden åbning. Tabeller over 5.000 rækker inklusive overskrifter eller 1.000 kolonner kan hindre genåbning og automatisk gendannelse. Lad originalen være urørt. Gem en separat kopi, og tjek, at den kan genåbnes."
+          "en": "Check hole dimensions after moving or resizing holes. The Show button does not link a dimension to its hole. SMARTDIM leaves old dimensions in place. “Check Drawing Before Export” only sees changes since opening. Tables over 5,000 rows including headings or 1,000 columns can prevent reopening and autosave recovery. Keep the original unchanged. Save a separate copy and check that it reopens.",
+          "da": "Kontrollér hulmål, når du har flyttet et hul eller ændret størrelsen. Knappen Vis knytter ikke målet til hullet. SMARTDIM lader gamle mål stå. »Kontrollér tegningen før eksport« ser kun ændringer siden åbning. Tabeller over 5.000 rækker inklusive overskrifter eller 1.000 kolonner kan hindre genåbning og automatisk gendannelse. Lad originalen være urørt. Gem en separat kopi, og tjek, at den kan genåbnes."
         },
         {
           "tagEn": "Known issues · Layers and SVG",
@@ -65,64 +65,70 @@
           "da": "Et ark i en åbnet DWG-fil kan få et ekstra visningsvindue, der er meget større end papiret, og arket kan se tomt ud. Åbn Ark, og klik på Fjern ud for det ekstra visningsvindue. Rettelsen kommer i en senere beta. I mm-tegninger fjerner Egenskaber i modelrum fod- og tommetegn, så 1' gemmes som 1 mm. Begge fejl findes også i beta.39."
         },
         {
-          "tagEn": "CAM paths",
-          "tagDa": "CAM-baner",
+          "tagEn": "Known issues · CAM paths and laser",
+          "tagDa": "Kendte fejl · CAM-baner og laser",
           "commands": [
             "NEST",
             "CAM"
           ],
-          "en": "Sheets only, Laser Studio, Laser Clean and part export can stop when CAM paths are present. Keep the original .f2d. Do not switch to a different format or selection to bypass a warning. A successful save does not verify the cut.",
-          "da": "Kun plader, Laser Studio, Laserrens og eksport af dele kan stoppe ved CAM-baner. Behold den oprindelige .f2d. Skift ikke format eller markering for at komme uden om en advarsel. En gemt fil er ingen garanti for korrekte snit."
+          "en": "Sheets only, Laser Studio, Laser Clean and part export can stop when CAM paths are present. Keep the original .f2d. Do not switch to a different format or selection to bypass a warning. A successful save does not verify the cut. In Split Parts, changing the source or the export settings clears the save confirmation, so use only files saved after the change. When you reopen Laser Studio, check the preset first. The automatic preset can treat a narrow slit as a score.",
+          "da": "Kun plader, Laser Studio, Laserrens og eksport af dele kan stoppe ved CAM-baner. Behold den oprindelige .f2d. Skift ikke format eller markering for at komme uden om en advarsel. En gemt fil er ingen garanti for korrekte snit. Skifter du kilde eller eksportvalg i Opdel emner, forsvinder kvitteringen, så brug kun filer, der er gemt efter ændringen. Tjek forvalget først, når du åbner Laser Studio igen. Det automatiske forvalg kan gøre en smal slids til en ridselinje."
         },
         {
           "tagEn": "Sheets",
           "tagDa": "Ark",
-          "commands": [
-            "PLOT"
-          ],
-          "en": "Hide the sheet border when printing or making a PDF. Place a sheet index in the drawing and show sheet numbers in the title block.",
-          "da": "Skjul arkets kant ved udskrift eller i PDF. Placér en tegningsliste i tegningen, og vis arknumre i tegningshovedet."
+          "commands": ["LINE", "MTEXT", "MOVE"],
+          "en": "Draw, write, select, move and edit directly on a sheet.",
+          "da": "Tegn, skriv, markér, flyt og ret direkte på et ark."
         },
         {
-          "tagEn": "SVG",
-          "tagDa": "SVG",
-          "commands": [
-            "SVGIMPORT",
-            "SVGOUT"
-          ],
-          "en": "SVG import now uses the winning CSS path and font size for relative lengths and reads rounded rectangle corners. Export SVG and Save As make viewing copies of ordinary drawings. Save As includes the whole drawing.",
-          "da": "SVG-import bruger nu den gældende CSS-sti og skriftstørrelse ved relative mål og læser afrundede hjørner på rektangler. Eksportér SVG og Gem som giver visningskopier af almindelige tegninger. Gem som tager hele tegningen med."
+          "tagEn": "PDF import",
+          "tagDa": "PDF-import",
+          "commands": ["PDFIMPORT"],
+          "en": "Choose the page and scale when you open a PDF, and use Calibrate Scale afterwards to correct it from a known length.",
+          "da": "Vælg side og målestok, når du åbner en PDF, og brug Kalibrér skala bagefter til at rette den ud fra en kendt længde."
         },
         {
-          "tagEn": "Blocks",
-          "tagDa": "Blokke",
-          "commands": [
-            "INSERT"
-          ],
+          "tagEn": "Blocks from other files",
+          "tagDa": "Blokke fra andre filer",
+          "commands": ["INSERT"],
           "en": "Fetch named blocks from a DWG, DXF or Desk2D drawing and choose where to place them.",
           "da": "Hent navngivne blokke fra en DWG-, DXF- eller Desk2D-tegning, og vælg, hvor de skal placeres."
         },
         {
-          "tagEn": "Dimensions, TRIM and EXTEND",
-          "tagDa": "Mål, TRIM og EXTEND",
-          "commands": [
-            "DIMRADIUS",
-            "DIMDIAMETER",
-            "TRIM",
-            "EXTEND"
-          ],
-          "en": "Radius and diameter dimensions can show an extension arc to the arrow. TRIM and EXTEND provide more guidance when a click misses.",
-          "da": "Radius- og diametermål kan vise en hjælpebue hen til pilen. TRIM og EXTEND giver mere vejledning, når et klik rammer ved siden af."
+          "tagEn": "PDF output",
+          "tagDa": "PDF-udskrift",
+          "commands": ["PLOT"],
+          "en": "Print the whole drawing, selected objects or a window, and hide the sheet border.",
+          "da": "Udskriv hele tegningen, det markerede eller et vindue, og skjul arkets kant."
         },
         {
-          "tagEn": "Laser Studio and part files",
-          "tagDa": "Laser Studio og delfiler",
-          "commands": [
-            "AILASER",
-            "SPLITPARTS"
-          ],
-          "en": "Check the preset when you reopen Laser Studio. Cut Only keeps closed slits on CUT. The automatic preset can treat a narrow slit as a score. Changing the source or export settings of part files clears the previous save confirmation.",
-          "da": "Tjek forvalget, når du åbner Laser Studio igen. Kun skæring beholder lukkede slidser på CUT. Det automatiske forvalg kan gøre en smal slids til en ridselinje. Skifter du kilde eller eksportvalg for delfiler, forsvinder den tidligere kvittering for gemning."
+          "tagEn": "Groups",
+          "tagDa": "Grupper",
+          "commands": ["GROUP"],
+          "en": "Name a group and edit one object in it without ungrouping.",
+          "da": "Giv en gruppe et navn, og ret ét objekt i den uden at opløse gruppen."
+        },
+        {
+          "tagEn": "2D Nesting",
+          "tagDa": "2D Nesting",
+          "commands": ["NEST"],
+          "en": "Put each material on its own sheets and use the part names from the drawing.",
+          "da": "Læg hvert materiale på sine egne plader, og brug emnenavnene fra tegningen."
+        },
+        {
+          "tagEn": "SVG",
+          "tagDa": "SVG",
+          "commands": ["SVGIMPORT", "SVGOUT"],
+          "en": "Import CSS shapes and rounded corners, and export drawings as viewing copies.",
+          "da": "Importér CSS-former og runde hjørner, og eksportér tegninger som visningskopier."
+        },
+        {
+          "tagEn": "Hatches",
+          "tagDa": "Skraveringer",
+          "commands": ["HATCH"],
+          "en": "Choose the pattern size in mm, in the drawing or on paper.",
+          "da": "Vælg mønstrets størrelse i mm, i tegningen eller på papiret."
         }
       ]
     },
